@@ -25,6 +25,7 @@
       <div><p class="eyebrow" data-i18n="controlCenter">KONTROL MERKEZİ</p><h1 id="view-title">Genel bakış</h1></div>
       <div class="topbar-tools">
         <label class="language-picker"><span data-i18n="language">Dil</span><select id="language-select" aria-label="Language"><option value="tr">Türkçe</option><option value="ru">Русский</option><option value="en">English</option></select></label>
+        <button id="update-banner" class="button update-chip hidden" type="button"></button>
         <button id="theme-toggle" class="button ghost" type="button">☼ <span>Açık tema</span></button>
       </div>
     </header>
@@ -33,11 +34,12 @@
       <article class="stat-card"><span class="stat-label" data-i18n="customerAccounts">MÜŞTERİ HESAPLARI</span><div class="stat-row"><strong id="user-count">—</strong></div><small class="muted" data-i18n="activeAndDisabled">Aktif ve devre dışı hesaplar</small></article>
       <article class="stat-card"><span class="stat-label" data-i18n="vpnAddress">VPN ADRESİ</span><div class="stat-row"><strong id="vpn-domain" class="domain-value">—</strong></div><small class="muted"><span data-i18n="connectionPort">Bağlantı portu:</span> <span id="vpn-port">—</span></small></article>
     </section>
-    <div id="domain-warning" class="notice warning hidden" role="status" data-i18n="domainWarning">VPN alan adı sertifika ayarlarından bulunamadı. Profil URL’leri çalışmayabilir; kurulum betiğini aynı VPN alan adıyla güncelle.</div>
-    <div id="auth-warning" class="notice error hidden" role="alert"><span data-i18n="authWarning">VPN kullanıcı dosyası</span> <code id="auth-path"></code> <span data-i18n="authWarningEnd">bulunamadı. Panelde oluşturulan hesaplar bağlanamayabilir.</span></div>
+    <div id="domain-warning" class="overview-notice notice warning hidden" role="status" data-i18n="domainWarning">VPN alan adı sertifika ayarlarından bulunamadı. Profil URL’leri çalışmayabilir; kurulum betiğini aynı VPN alan adıyla güncelle.</div>
+    <div id="auth-warning" class="overview-notice notice error hidden" role="alert"><span data-i18n="authWarning">VPN kullanıcı dosyası</span> <code id="auth-path"></code> <span data-i18n="authWarningEnd">bulunamadı. Panelde oluşturulan hesaplar bağlanamayabilir.</span></div>
 
     <section id="customers" class="panel">
       <div class="panel-head"><div><p class="eyebrow" data-i18n="accessManagement">ERİŞİM YÖNETİMİ</p><h2 data-i18n="customers">Müşteriler</h2><p class="muted" data-i18n="profilesDescription">Her aktif müşteri için ayrı AnyConnect profil URL’si oluşturulur.</p></div><button class="button primary" id="show-add" type="button"><span data-i18n="addCustomer">＋ Müşteri ekle</span></button></div>
+      <p id="subscription-warning" class="notice warning hidden" role="status" data-i18n="subscriptionRequired">Müşteri oluşturmadan önce Ayarlar bölümünde ana abonelik adresini kaydet.</p>
       <div id="add-form-wrap" class="add-form-wrap hidden"><form id="add-form" class="add-form">
         <label><span data-i18n="username">Kullanıcı adı</span><input name="username" placeholder="musteri01" required maxlength="32" autocomplete="off"></label>
         <label><span data-i18n="vpnPassword">VPN şifresi</span><div class="password-field"><input name="password" type="text" placeholder="İstediğin parolayı yaz veya üret" data-i18n-placeholder="passwordPlaceholder" required maxlength="128" autocomplete="new-password"><button class="text-button" id="generate-password" type="button" data-i18n="generatePassword">Güvenli şifre üret</button></div></label>
@@ -47,13 +49,40 @@
         <label id="new-date-wrap" class="hidden"><span data-i18n="expiryDate">Bitiş tarihi</span><input name="expiry_date" type="date"></label>
         <button class="button primary" type="submit"><span data-i18n="createCustomer">Müşteri oluştur</span></button><button class="button ghost" id="cancel-add" type="button" data-i18n="cancel">Vazgeç</button>
       </form></div>
-      <div class="table-wrap"><table><thead><tr><th data-i18n="username">KULLANICI ADI</th><th data-i18n="status">DURUM</th><th data-i18n="expiry">BİTİŞ TARİHİ</th><th data-i18n="deviceLimitShort">CİHAZ SINIRI</th><th data-i18n="profile">ANYCONNECT PROFİLİ</th><th class="align-right" data-i18n="actions">İŞLEMLER</th></tr></thead><tbody id="users-body"><tr><td colspan="6" class="muted" data-i18n="customersLoading">Müşteriler yükleniyor…</td></tr></tbody></table></div>
+      <div class="customer-toolbar">
+        <label><span data-i18n="searchCustomers">Müşteri ara</span><input id="customer-search" type="search" autocomplete="off"></label>
+        <label><span data-i18n="connection">Bağlantı</span><select id="customer-filter"><option value="all" data-i18n="allCustomers">Tüm müşteriler</option><option value="online" data-i18n="online">Çevrimiçi</option><option value="offline" data-i18n="offline">Çevrimdışı</option></select></label>
+        <small id="live-summary" class="muted"></small>
+      </div>
+      <div class="table-wrap">
+        <table class="customer-table">
+          <thead><tr><th data-i18n="username">Kullanıcı adı</th><th data-i18n="status">Durum</th><th data-i18n="remaining">Kalan süre</th><th data-i18n="traffic">Trafik</th><th data-i18n="deviceLimitShort">Cihaz sınırı</th><th data-i18n="profile">AnyConnect profili</th><th data-i18n="actions">İşlemler</th></tr></thead>
+          <tbody id="users-body"><tr><td colspan="7" class="muted" data-i18n="customersLoading">Müşteriler yükleniyor…</td></tr></tbody>
+        </table>
+      </div>
     </section>
 
     <section id="settings" class="panel">
       <div class="panel-head"><div><p class="eyebrow" data-i18n="serverSettings">SUNUCU YAPILANDIRMASI</p><h2 data-i18n="settings">Ayarlar</h2></div><span class="muted" data-i18n="dnsNote">DNS kaydı VPN servisini yeniden başlatır</span></div>
       <div class="settings-grid">
-        <div class="setting-block profile-settings"><h3 data-i18n="subscriptionAndServers">Sabit abonelik ve VPN sunucuları</h3><p class="muted" data-i18n="subscriptionNote">Müşterinin profil URL’si sabit kalır. XML, burada seçtiğin aktif VPN sunucusunu önce, yedeği sonra gösterir. Değişiklikten sonra müşteri profili yeniden içe aktarılmalıdır.</p><label><span data-i18n="subscriptionBase">Sabit abonelik taban adresi</span><small data-i18n="subscriptionExample">Örnek: https://userrtm.sub.com:8443 — bu adres AnyConnect paneline yönlenmeli</small><input id="subscription-base" type="url" placeholder="https://userrtm.sub.com:8443" autocomplete="url"></label><div class="endpoint-grid"><label><span data-i18n="primaryVpn">Birincil VPN domain/IP</span><input id="primary-host" placeholder="vpn.example.com or IP" data-i18n-placeholder="hostPlaceholder" autocomplete="off"></label><label><span data-i18n="port">Port</span><input id="primary-port" type="number" min="1" max="65535" value="443"></label><label><span data-i18n="backupVpn">Yedek VPN domain/IP</span><input id="backup-host" placeholder="Backup domain or IP" data-i18n-placeholder="backupPlaceholder" autocomplete="off"></label><label><span data-i18n="backupPort">Yedek port</span><input id="backup-port" type="number" min="1" max="65535" value="443"></label></div><label><span data-i18n="activeServer">Profilde ilk gösterilecek sunucu</span><select id="active-endpoint"><option value="primary" data-i18n="primary">Birincil</option><option value="backup" data-i18n="backup">Yedek</option></select></label><button id="save-profile-settings" class="button primary" type="button" data-i18n="saveServers">Abonelik ve sunucuları kaydet</button></div>
+        <article class="setting-block panel-tool">
+          <h3 data-i18n="panelUpdate">Panel güncellemesi</h3>
+          <p class="muted" id="update-details" data-i18n="checkingUpdate" role="status">Sürüm kontrol ediliyor…</p>
+          <p class="muted last-version-check" id="update-checked-at"></p>
+          <button id="check-update" type="button" class="button ghost" data-i18n="checkUpdate">Sürümü kontrol et</button>
+          <button id="install-update" type="button" class="button primary hidden" data-i18n="installUpdate">Güncellemeyi yükle</button>
+        </article>
+        <article class="setting-block panel-tool">
+          <h3 data-i18n="diagnostics">VPN bağlantı teşhisi</h3>
+          <p class="muted" data-i18n="diagnosticsHint">Kontroller VPS üzerinde çalışır. Telefonda uygulama hızını ölçmez.</p>
+          <ul id="diagnostic-list" class="diagnostic-list" aria-live="polite"></ul>
+          <ul id="resolver-list" class="diagnostic-list resolver-list"></ul>
+          <p id="dns-repair-hint" class="muted hidden" data-i18n="dnsRepairHint">VPN DNS’leri yanıt vermiyor. Onarım, VPS’ten yanıt veren genel DNS adreslerini kaydeder ve VPN’i yeniden başlatır.</p>
+          <button id="run-diagnostics" type="button" class="button ghost" data-i18n="runDiagnostics">Bağlantıyı test et</button>
+          <button id="repair-network" type="button" class="button ghost hidden" data-i18n="repairNetwork">Yönlendirmeyi onar</button>
+          <button id="repair-dns" type="button" class="button ghost hidden" data-i18n="repairDns">VPN DNS’ini onar</button>
+        </article>
+        <div class="setting-block profile-settings"><h3 data-i18n="subscriptionAndServers">Sabit abonelik ve VPN sunucuları</h3><p class="muted" data-i18n="subscriptionNote">Müşterinin profil URL’si sabit kalır. XML, burada seçtiğin aktif VPN sunucusunu önce, yedeği sonra gösterir. Değişiklikten sonra müşteri profili yeniden içe aktarılmalıdır.</p><label><span data-i18n="subscriptionBase">Ana abonelik adresi</span><small data-i18n="subscriptionExample">Örnek: https://userrtm.sub.com:8443 — bu adres AnyConnect paneline yönlenmeli</small><input id="subscription-base" type="url" required placeholder="https://userrtm.sub.com:8443" autocomplete="url"></label><div class="endpoint-grid"><label><span data-i18n="primaryVpn">Birincil VPN domain/IP</span><input id="primary-host" placeholder="vpn.example.com or IP" data-i18n-placeholder="hostPlaceholder" autocomplete="off"></label><label><span data-i18n="port">Port</span><input id="primary-port" type="number" min="1" max="65535" value="443"></label><label><span data-i18n="backupVpn">Yedek VPN domain/IP</span><input id="backup-host" placeholder="Backup domain or IP" data-i18n-placeholder="backupPlaceholder" autocomplete="off"></label><label><span data-i18n="backupPort">Yedek port</span><input id="backup-port" type="number" min="1" max="65535" value="443"></label></div><label><span data-i18n="activeServer">Profilde ilk gösterilecek sunucu</span><select id="active-endpoint"><option value="primary" data-i18n="primary">Birincil</option><option value="backup" data-i18n="backup">Yedek</option></select></label><button id="save-profile-settings" class="button primary" type="button" data-i18n="saveServers">Abonelik ve sunucuları kaydet</button></div>
         <div class="setting-block"><label><span data-i18n="dnsServers">DNS sunucuları</span><small data-i18n="dnsHelp">Her satıra bir IPv4 veya IPv6 adresi yaz</small><textarea id="dns-input" rows="3" spellcheck="false"></textarea></label><button id="save-dns" class="button primary" type="button" data-i18n="saveDns">DNS ayarını kaydet</button></div>
         <div class="setting-block"><label data-i18n="vpnService">VPN servisi</label><p class="muted" data-i18n="serviceCheckNote">Yeniden başlatmadan önce yapılandırmayı kontrol edebilirsin.</p><div class="button-row"><button id="check-config" class="button ghost" type="button" data-i18n="checkConfig">Yapılandırmayı kontrol et</button><button id="restart-service" class="button danger" type="button" data-i18n="restartVpn">VPN’i yeniden başlat</button></div></div>
         <form id="admin-password-form" class="setting-block"><label><span data-i18n="changePanelPassword">Panel şifresini değiştir</span><input name="current" type="password" placeholder="Mevcut panel şifresi" data-i18n-placeholder="currentPassword" required autocomplete="current-password"></label><label><span data-i18n="newPassword">Yeni şifre</span><input name="new" type="password" placeholder="İstediğin parolayı gir" data-i18n-placeholder="newPasswordPlaceholder" required autocomplete="new-password"></label><button class="button primary" type="submit" data-i18n="updatePanelPassword">Panel şifresini güncelle</button></form>

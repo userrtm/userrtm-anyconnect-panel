@@ -1,6 +1,6 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.4.0**
+**Sürüm: 1.5.1**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
@@ -15,6 +15,19 @@ bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-p
 Kurulum VPN domain'ini, sabit profil/abonelik hostname'ini, Let's Encrypt e-postasını ve panel yöneticisi hesabını sorar. Abonelik hostname'i müşteriye vereceğin sabit adres içindir. Bu domain'in A kaydı profil panelini çalıştıran VPS'e yönlenmeli; TLS sertifikası VPN domain'i ve abonelik domain'i için alınır. Kurulum mevcut kullanıcı verisini korur.
 
 Sağlayıcı güvenlik duvarında 80/TCP (Let's Encrypt), VPN için 443/TCP ve 443/UDP, web paneli için 8443/TCP açık olmalı. Kurulum, VPN IP havuzuna göre NAT/FORWARD kurallarını servisin her açılışında uygular.
+
+## Sürüm 1.5.1
+
+- **Sürümü kontrol et** GitHub'dan yeniden sorgular ve sonucu son kontrol saatiyle gösterir.
+- **VPN bağlantı teşhisi** her DNS adresi için yanıt durumunu gösterir. Hiçbir DNS yanıt vermiyorsa **VPN DNS’ini onar** düğmesi VPS’ten yanıt veren genel DNS adreslerini kullanır. Mevcut DNS yeniden denemede yanıt verirse, ya da alternatiflerden hiçbiri yanıt vermezse ayarlar değiştirilmez. DNS değişirse VPN kısa süre yeniden başlar ve müşteriler yeniden bağlanır.
+
+## Sürüm 1.5.0
+
+- **Müşteriler** ekranı hesap durumunu ve canlı bağlantıyı ayrı gösterir. Kalan süre, indirme ve yükleme, bağlı oturum sayısı ve kullanımda olan TLS/TCP veya DTLS/UDP taşıması görünür. Sayaç bu sürüm kurulduktan sonra ölçmeye başlar ve yalnızca bu VPS'i kapsar. Normal kapanan oturumların toplamı diske yazılır. Ocserv'de özel bir disconnect script'i varsa korunur ve bu durumda yalnızca açık oturumların trafiği görünür. Sunucu aniden kapanırsa son açık oturumun son değerleri kaybolabilir.
+- **Ayarlar → VPN bağlantı teşhisi** IPv4 yönlendirme, tünel rotası, NAT, TCP paket boyutu, VPN DNS, VPS HTTPS çıkışı ve VPN UDP dinleyicisini kontrol eder. **Yönlendirmeyi onar** tünelin IPv4 kurallarını uygular. Bu kontroller VPS üzerinden yapılır. iPhone'daki Wi-Fi/4G, sağlayıcı UDP erişimi ve uygulama performansı cihazda ayrıca denenmelidir.
+- **Ayarlar → Panel güncellemesi** kurulu sürümü ve GitHub `main` dalındaki `VERSION` değerini gösterir. `main` üzerinde sürüm arttığında üstte bir bildirim çıkar. Yeni sürümü panelden yüklemek için düğmeye bas. Güncelleme panel portuna, müşteri verilerine veya abonelik adresine dokunmaz. Kurulum sonrası panel açılmazsa önceki dosyalar geri yüklenir. Python bağımlılıkları değişen sürümler sunucudan ayrıca kurulmalıdır.
+
+Mevcut 1.4.x kurulumuna 1.5.0'ı bir kez sunucudan kurmak gerekir. Bu ilk geçiş VPN'i kısa süre yeniden başlatabilir. ZIP paketinden, dosyaları açtıktan sonra `sudo bash scripts/install-core.sh` çalıştır. Mevcut kurulum algılanırsa domainler ve yönetici bilgileri yeniden istenmez.
 
 ## Sürüm 1.4.0
 
@@ -38,13 +51,15 @@ Takvimde seçilen tarih, paneli açan yöneticinin yerel saatine göre o günün
 
 Web panelinde **Ayarlar → Sabit abonelik ve VPN sunucuları** bölümünde şunları gir:
 
-- Sabit abonelik taban adresi, örneğin `https://userrtm.sub.com:8443`
+- Ana abonelik adresi, örneğin `https://userrtm.sub.com:8443`
 - Birincil ve yedek VPN domain/IP ve portları
 - Profilde önce gösterilecek aktif uç
 
 Sabit abonelik domain'i profil XML'ini sunan bu panele gitmeli. Alan adının TLS sertifikasında yoksa `sudo any` menüsünde **Birincil/yedek VPN ve abonelik URL ayarla** seçeneği sertifikayı Let's Encrypt ile genişletir; DNS kaydı önce bu VPS'e yönlenmeli ve doğrulama sırasında TCP 80 boş olmalı.
 
-Müşterinin sabit profil URL'si XML'i açtığında en son kayıtlı aktif VPN ucu ile yedek ucu alır. AnyConnect harici XML URL'sini sürekli takip etmez: aktif ucu panelden değiştirdikten sonra müşteri aynı sabit URL'yi yeniden içe aktarmalıdır. Profilde iki sunucu da önceden varsa müşteri AnyConnect sunucu listesinden yedeği seçebilir.
+Panel ve bayi API'si, yeni müşterinin profil linkini kayıtlı ana abonelik adresiyle oluşturur. Müşteri listesinden kopyalanan link de aynı adresi kullanır. Adres kaydedilene kadar yeni müşteri oluşturulamaz.
+
+VPN ucu değiştiğinde müşteri linki sabit kalır. Link açıldığında XML en son kayıtlı aktif VPN ucunu ve varsa yedek ucu gösterir. Aktif ucu panelden değiştirdikten sonra müşteri aynı URL'yi yeniden içe aktarmalıdır. Profilde iki sunucu da önceden varsa müşteri AnyConnect sunucu listesinden yedeği seçebilir.
 
 Yeni VPS'te aynı müşterinin bağlanabilmesi için o kullanıcı adı ve VPN şifresi yeni VPS'teki AnyConnect sunucusunda da bulunmalıdır. Bu API her paneldeki yerel `ocserv` hesaplarını yönetir; sunucular arasında parola veritabanını kendiliğinden çoğaltmaz. Bayi paneli aynı müşteri hesabını primary ve backup VPS'lerde ayrı ayrı oluşturup yönetmelidir.
 

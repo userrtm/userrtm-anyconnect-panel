@@ -1,17 +1,151 @@
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
 const $ = (selector) => document.querySelector(selector);
-let profileBaseUrl = location.origin;
 let expiryUser = '';
 
 const words = {
   tr: {
-    panelName:'ANYCONNECT PANELİ',overview:'Genel bakış',customers:'Müşteriler',settings:'Ayarlar',activity:'Hareketler',panelVersion:'Panel sürümü',logout:'Çıkış yap',controlCenter:'KONTROL MERKEZİ',language:'Dil',lightTheme:'Açık tema',darkTheme:'Koyu tema',serverStatus:'SUNUCU DURUMU',loading:'Yükleniyor',checkingService:'Servis kontrol ediliyor',customerAccounts:'MÜŞTERİ HESAPLARI',activeAndDisabled:'Aktif ve devre dışı hesaplar',vpnAddress:'VPN ADRESİ',connectionPort:'Bağlantı portu:',domainWarning:'VPN alan adı sertifika ayarlarından bulunamadı. Profil URL’leri çalışmayabilir; kurulum betiğini aynı VPN alan adıyla güncelle.',authWarning:'VPN kullanıcı dosyası',authWarningEnd:'bulunamadı. Panelde oluşturulan hesaplar bağlanamayabilir.',accessManagement:'ERİŞİM YÖNETİMİ',profilesDescription:'Her aktif müşteri için ayrı AnyConnect profil URL’si oluşturulur.',addCustomer:'＋ Müşteri ekle',username:'Kullanıcı adı',vpnPassword:'VPN şifresi',passwordPlaceholder:'İstediğin parolayı yaz veya üret',generatePassword:'Güvenli şifre üret',deviceLimit:'Eşzamanlı cihaz sınırı',deviceLimitShort:'CİHAZ SINIRI',device1:'1 cihaz',device2:'2 cihaz',device3:'3 cihaz',device4:'4 cihaz',subscriptionTerm:'Abonelik süresi',byDays:'Gün sayısı',specificDate:'Bitiş tarihi',unlimited:'Sınırsız',days:'Gün',expiryDate:'Bitiş tarihi',createCustomer:'Müşteri oluştur',cancel:'Vazgeç',status:'DURUM',expiry:'BİTİŞ TARİHİ',profile:'ANYCONNECT PROFİLİ',actions:'İŞLEMLER',customersLoading:'Müşteriler yükleniyor…',serverSettings:'SUNUCU YAPILANDIRMASI',dnsNote:'DNS kaydı VPN servisini yeniden başlatır',subscriptionAndServers:'Sabit abonelik ve VPN sunucuları',subscriptionNote:'Müşterinin profil URL’si sabit kalır. XML, burada seçtiğin aktif VPN sunucusunu önce, yedeği sonra gösterir. Değişiklikten sonra müşteri profili yeniden içe aktarılmalıdır.',subscriptionBase:'Sabit abonelik taban adresi',subscriptionExample:'Örnek: https://userrtm.sub.com:8443 — bu adres AnyConnect paneline yönlenmeli',primaryVpn:'Birincil VPN domain/IP',backupVpn:'Yedek VPN domain/IP',hostPlaceholder:'vpn.example.com veya IP',backupPlaceholder:'Yedek domain veya IP',port:'Port',backupPort:'Yedek port',activeServer:'Profilde ilk gösterilecek sunucu',primary:'Birincil',backup:'Yedek',saveServers:'Abonelik ve sunucuları kaydet',dnsServers:'DNS sunucuları',dnsHelp:'Her satıra bir IPv4 veya IPv6 adresi yaz',saveDns:'DNS ayarını kaydet',vpnService:'VPN servisi',serviceCheckNote:'Yeniden başlatmadan önce yapılandırmayı kontrol edebilirsin.',checkConfig:'Yapılandırmayı kontrol et',restartVpn:'VPN’i yeniden başlat',changePanelPassword:'Panel şifresini değiştir',currentPassword:'Mevcut panel şifresi',newPassword:'Yeni şifre',newPasswordPlaceholder:'İstediğin parolayı gir',updatePanelPassword:'Panel şifresini güncelle',adminActions:'YÖNETİCİ EYLEMLERİ',recentActivity:'Son hareketler',refresh:'Yenile',activityLoading:'Hareketler yükleniyor…',vpnLogs:'VPN servis günlükleri',chooseExpiry:'Süreyi nasıl belirlemek istiyorsun?',save:'Kaydet',unlimitedDate:'Sınırsız',unknown:'Bilinmiyor',serviceStartUnknown:'Başlangıç zamanı alınamadı',notConfigured:'Ayarlanmamış',noLogs:'Henüz kayıt yok.',noCustomers:'Henüz müşteri yok. İlk hesabı ekleyebilirsin.',noActivity:'Henüz yönetici hareketi yok.',done:'İşlem tamamlandı',active:'Aktif',expired:'Süresi doldu',disabled:'Devre dışı',stop:'Durdur',extend:'Süreyi uzat',enable:'Etkinleştir',copyUri:'URI’yi kopyala',unavailable:'Kullanılamıyor',term:'Süre',deviceLimitAction:'Cihaz sınırı',password:'Şifre',delete:'Sil',daysPrompt:'Aynı anda izin verilen cihaz sayısı (1-4):',limitInvalid:'Cihaz sınırı 1 ile 4 arasında olmalı.',confirmDelete:'“{user}” hesabı kalıcı olarak silinsin mi?',confirmDisable:'“{user}” hesabı devre dışı bırakılsın mı?',confirmRestart:'VPN servisi yeniden başlatılsın mı? Bağlı kullanıcıların bağlantısı kesilir.',passwordPrompt:'{user} için yeni VPN şifresi:',passwordInvalid:'Şifre boş olamaz; en fazla 128 karakter olabilir.',expiryInvalid:'Süre 1–3650 gün arasında olmalı.',dateRequired:'Bir bitiş tarihi seç.',createdCopied:'Müşteri eklendi. Giriş bilgileri ve profili panoya kopyalandı.',customerAdded:'Müşteri eklendi.',limitUpdated:'Eşzamanlı cihaz sınırı güncellendi.',profileCopied:'Müşterinin kişisel AnyConnect URL’si kopyalandı.',customerDeleted:'Müşteri silindi.',enabledToast:'Hesap etkinleştirildi.',disabledToast:'Hesap durduruldu.',expiryUpdated:'Abonelik süresi güncellendi.',passwordUpdated:'VPN şifresi güncellendi.',dnsSaved:'DNS ayarları kaydedildi.',serversSaved:'Abonelik ve sunucular kaydedildi.',configValid:'Yapılandırma geçerli.',vpnRestarted:'VPN servisi yeniden başlatıldı.',creating:'Oluşturuluyor…',unlimitedTerm:'Sınırsız',expiryTitle:'Abonelik süresi: {user}',unnamed:'Kullanıcı',copyCredentials:'Kullanıcı adı: {user}\nVPN şifresi: {password}\nEşzamanlı cihaz sınırı: {limit}\nAnyConnect profil URL: {url}',eventAdd:'Müşteri oluşturuldu',eventDelete:'Müşteri silindi',eventDisable:'Müşteri durduruldu',eventEnable:'Müşteri etkinleştirildi',eventExpiry:'Abonelik süresi güncellendi',eventPassword:'VPN parolası yenilendi',eventDns:'DNS ayarları değiştirildi',eventRestart:'VPN servisi yeniden başlatıldı',eventNetwork:'Abonelik ve VPN uçları güncellendi'
+    checkedAt: "Son kontrol: {time}",
+    dnsNoResponse: "Yanıt yok",
+    repairDns: "VPN DNS’ini onar",
+    dnsRepairHint: "VPN DNS’leri yanıt vermiyor. Onarım, VPS’ten yanıt veren genel DNS adreslerini kaydeder ve VPN’i yeniden başlatır.",
+    dnsRepaired: "Çalışan DNS kaydedildi: {servers}. VPN’e yeniden bağlan.",
+    dnsAlreadyWorks: "Mevcut DNS yanıt veriyor: {servers}.",
+    dnsUnchanged: "DNS adresleri zaten kayıtlı.",
+    searchCustomers: "Müşteri ara",
+    connection: "Bağlantı",
+    allCustomers: "Tüm müşteriler",
+    online: "Çevrimiçi",
+    offline: "Çevrimdışı",
+    remaining: "Kalan süre",
+    traffic: "VPN trafiği",
+    noMatchingCustomers: "Aramana uyan müşteri yok.",
+    daysHours: "{days} gün {hours} sa",
+    hoursMinutes: "{hours} sa {minutes} dk",
+    minutesOnly: "{minutes} dk",
+    connectedNow: "Şu an {count} müşteri bağlı",
+    telemetryUnavailable: "Anlık durum alınamadı",
+    liveOnly: "Yalnızca açık oturumlar",
+    panelUpdate: "Panel güncellemesi",
+    checkingUpdate: "Sürüm kontrol ediliyor…",
+    checkUpdate: "Sürümü kontrol et",
+    installUpdate: "Güncellemeyi yükle",
+    updateBanner: "↑ v{version} hazır",
+    updateRunning: "Güncelleme yükleniyor. Panel kısa süreliğine yeniden başlayabilir.",
+    updateFailed: "v{version} güncellemesi tamamlanamadı.",
+    releaseInfo: "Kurulu v{current} · Yeni v{latest}",
+    upToDate: "Panel güncel · v{version}",
+    releaseUnavailable: "Kurulu v{version} · Yayın bilgisi alınamadı.",
+    updateTimeout: "Güncelleme sonucu henüz alınamadı. Ayarlar’dan tekrar kontrol et.",
+    diagnostics: "VPN bağlantı teşhisi",
+    diagnosticsHint: "Kontroller VPS üzerinde çalışır. Telefonda uygulama hızını ölçmez.",
+    runDiagnostics: "Bağlantıyı test et",
+    repairNetwork: "Yönlendirmeyi onar",
+    testForwarding: "IPv4 yönlendirme",
+    testRoute: "VPN varsayılan rotası",
+    testNat: "NAT ve TCP paket boyutu",
+    testDns: "VPN DNS sunucusu",
+    testHttps: "VPS HTTPS erişimi",
+    testUdp: "VPN UDP dinleyicisi",
+    testOk: "Sağlam",
+    testFail: "Kontrol et",
+    repairDone: "VPN yönlendirme kuralları uygulandı.",
+    panelName:'ANYCONNECT PANELİ',overview:'Genel bakış',customers:'Müşteriler',settings:'Ayarlar',activity:'Hareketler',panelVersion:'Panel sürümü',logout:'Çıkış yap',controlCenter:'KONTROL MERKEZİ',language:'Dil',lightTheme:'Açık tema',darkTheme:'Koyu tema',serverStatus:'SUNUCU DURUMU',loading:'Yükleniyor',checkingService:'Servis kontrol ediliyor',customerAccounts:'MÜŞTERİ HESAPLARI',activeAndDisabled:'Aktif ve devre dışı hesaplar',vpnAddress:'VPN ADRESİ',connectionPort:'Bağlantı portu:',domainWarning:'VPN alan adı sertifika ayarlarından bulunamadı. Profil URL’leri çalışmayabilir; kurulum betiğini aynı VPN alan adıyla güncelle.',authWarning:'VPN kullanıcı dosyası',authWarningEnd:'bulunamadı. Panelde oluşturulan hesaplar bağlanamayabilir.',accessManagement:'ERİŞİM YÖNETİMİ',profilesDescription:'Her aktif müşteri için ayrı AnyConnect profil URL’si oluşturulur.',addCustomer:'＋ Müşteri ekle',username:'Kullanıcı adı',vpnPassword:'VPN şifresi',passwordPlaceholder:'İstediğin parolayı yaz veya üret',generatePassword:'Güvenli şifre üret',deviceLimit:'Eşzamanlı cihaz sınırı',deviceLimitShort:'CİHAZ SINIRI',device1:'1 cihaz',device2:'2 cihaz',device3:'3 cihaz',device4:'4 cihaz',subscriptionTerm:'Abonelik süresi',byDays:'Gün sayısı',specificDate:'Bitiş tarihi',unlimited:'Sınırsız',days:'Gün',expiryDate:'Bitiş tarihi',createCustomer:'Müşteri oluştur',cancel:'Vazgeç',status:'DURUM',expiry:'BİTİŞ TARİHİ',profile:'ANYCONNECT PROFİLİ',actions:'İŞLEMLER',customersLoading:'Müşteriler yükleniyor…',serverSettings:'SUNUCU YAPILANDIRMASI',dnsNote:'DNS kaydı VPN servisini yeniden başlatır',subscriptionAndServers:'Sabit abonelik ve VPN sunucuları',subscriptionNote:'Müşterinin profil URL’si sabit kalır. XML, burada seçtiğin aktif VPN sunucusunu önce, yedeği sonra gösterir. Değişiklikten sonra müşteri profili yeniden içe aktarılmalıdır.',subscriptionBase:'Ana abonelik adresi',subscriptionRequired:'Müşteri oluşturmadan önce Ayarlar bölümünde ana abonelik adresini kaydet.',subscriptionExample:'Örnek: https://userrtm.sub.com:8443 — bu adres AnyConnect paneline yönlenmeli',primaryVpn:'Birincil VPN domain/IP',backupVpn:'Yedek VPN domain/IP',hostPlaceholder:'vpn.example.com veya IP',backupPlaceholder:'Yedek domain veya IP',port:'Port',backupPort:'Yedek port',activeServer:'Profilde ilk gösterilecek sunucu',primary:'Birincil',backup:'Yedek',saveServers:'Abonelik ve sunucuları kaydet',dnsServers:'DNS sunucuları',dnsHelp:'Her satıra bir IPv4 veya IPv6 adresi yaz',saveDns:'DNS ayarını kaydet',vpnService:'VPN servisi',serviceCheckNote:'Yeniden başlatmadan önce yapılandırmayı kontrol edebilirsin.',checkConfig:'Yapılandırmayı kontrol et',restartVpn:'VPN’i yeniden başlat',changePanelPassword:'Panel şifresini değiştir',currentPassword:'Mevcut panel şifresi',newPassword:'Yeni şifre',newPasswordPlaceholder:'İstediğin parolayı gir',updatePanelPassword:'Panel şifresini güncelle',adminActions:'YÖNETİCİ EYLEMLERİ',recentActivity:'Son hareketler',refresh:'Yenile',activityLoading:'Hareketler yükleniyor…',vpnLogs:'VPN servis günlükleri',chooseExpiry:'Süreyi nasıl belirlemek istiyorsun?',save:'Kaydet',unlimitedDate:'Sınırsız',unknown:'Bilinmiyor',serviceStartUnknown:'Başlangıç zamanı alınamadı',notConfigured:'Ayarlanmamış',noLogs:'Henüz kayıt yok.',noCustomers:'Henüz müşteri yok. İlk hesabı ekleyebilirsin.',noActivity:'Henüz yönetici hareketi yok.',done:'İşlem tamamlandı',active:'Aktif',expired:'Süresi doldu',disabled:'Devre dışı',stop:'Durdur',extend:'Süreyi uzat',enable:'Etkinleştir',copyUri:'URI’yi kopyala',unavailable:'Kullanılamıyor',term:'Süre',deviceLimitAction:'Cihaz sınırı',password:'Şifre',delete:'Sil',daysPrompt:'Aynı anda izin verilen cihaz sayısı (1-4):',limitInvalid:'Cihaz sınırı 1 ile 4 arasında olmalı.',confirmDelete:'“{user}” hesabı kalıcı olarak silinsin mi?',confirmDisable:'“{user}” hesabı devre dışı bırakılsın mı?',confirmRestart:'VPN servisi yeniden başlatılsın mı? Bağlı kullanıcıların bağlantısı kesilir.',passwordPrompt:'{user} için yeni VPN şifresi:',passwordInvalid:'Şifre boş olamaz; en fazla 128 karakter olabilir.',expiryInvalid:'Süre 1–3650 gün arasında olmalı.',dateRequired:'Bir bitiş tarihi seç.',createdCopied:'Müşteri eklendi. Giriş bilgileri ve profili panoya kopyalandı.',customerAdded:'Müşteri eklendi.',limitUpdated:'Eşzamanlı cihaz sınırı güncellendi.',profileCopied:'Müşterinin kişisel AnyConnect URL’si kopyalandı.',customerDeleted:'Müşteri silindi.',enabledToast:'Hesap etkinleştirildi.',disabledToast:'Hesap durduruldu.',expiryUpdated:'Abonelik süresi güncellendi.',passwordUpdated:'VPN şifresi güncellendi.',dnsSaved:'DNS ayarları kaydedildi.',serversSaved:'Abonelik ve sunucular kaydedildi.',configValid:'Yapılandırma geçerli.',vpnRestarted:'VPN servisi yeniden başlatıldı.',creating:'Oluşturuluyor…',unlimitedTerm:'Sınırsız',expiryTitle:'Abonelik süresi: {user}',unnamed:'Kullanıcı',copyCredentials:'Kullanıcı adı: {user}\nVPN şifresi: {password}\nEşzamanlı cihaz sınırı: {limit}\nAnyConnect profil URL: {url}',eventAdd:'Müşteri oluşturuldu',eventDelete:'Müşteri silindi',eventDisable:'Müşteri durduruldu',eventEnable:'Müşteri etkinleştirildi',eventExpiry:'Abonelik süresi güncellendi',eventPassword:'VPN parolası yenilendi',eventDns:'DNS ayarları değiştirildi',eventRestart:'VPN servisi yeniden başlatıldı',eventNetwork:'Abonelik ve VPN uçları güncellendi'
   },
   ru: {
-    panelName:'ПАНЕЛЬ ANYCONNECT',overview:'Обзор',customers:'Клиенты',settings:'Настройки',activity:'События',panelVersion:'Версия панели',logout:'Выйти',controlCenter:'ЦЕНТР УПРАВЛЕНИЯ',language:'Язык',lightTheme:'Светлая тема',darkTheme:'Тёмная тема',serverStatus:'СОСТОЯНИЕ СЕРВЕРА',loading:'Загрузка',checkingService:'Проверяем службу',customerAccounts:'АККАУНТЫ КЛИЕНТОВ',activeAndDisabled:'Активные и отключённые аккаунты',vpnAddress:'АДРЕС VPN',connectionPort:'Порт подключения:',domainWarning:'Домен VPN не найден в настройках сертификата. Ссылки профилей могут не работать; обновите установщик с тем же доменом VPN.',authWarning:'Файл пользователей VPN',authWarningEnd:'не найден. Созданные в панели аккаунты могут не подключаться.',accessManagement:'УПРАВЛЕНИЕ ДОСТУПОМ',profilesDescription:'Для каждого активного клиента создаётся отдельная ссылка профиля AnyConnect.',addCustomer:'＋ Добавить клиента',username:'Имя пользователя',vpnPassword:'Пароль VPN',passwordPlaceholder:'Введите пароль или сгенерируйте его',generatePassword:'Создать надёжный пароль',deviceLimit:'Лимит одновременных устройств',deviceLimitShort:'ЛИМИТ УСТРОЙСТВ',device1:'1 устройство',device2:'2 устройства',device3:'3 устройства',device4:'4 устройства',subscriptionTerm:'Срок подписки',byDays:'Количество дней',specificDate:'Дата окончания',unlimited:'Без ограничений',days:'Дни',expiryDate:'Дата окончания',createCustomer:'Создать клиента',cancel:'Отмена',status:'СТАТУС',expiry:'ДАТА ОКОНЧАНИЯ',profile:'ПРОФИЛЬ ANYCONNECT',actions:'ДЕЙСТВИЯ',customersLoading:'Загрузка клиентов…',serverSettings:'НАСТРОЙКИ СЕРВЕРА',dnsNote:'Изменение DNS перезапустит службу VPN',subscriptionAndServers:'Постоянная подписка и серверы VPN',subscriptionNote:'Ссылка профиля клиента остаётся постоянной. XML сначала показывает выбранный активный VPN-сервер, затем резервный. После изменения клиенту нужно заново импортировать профиль.',subscriptionBase:'Базовый адрес постоянной подписки',subscriptionExample:'Пример: https://userrtm.sub.com:8443 — адрес должен вести на панель AnyConnect',primaryVpn:'Основной домен/IP VPN',backupVpn:'Резервный домен/IP VPN',hostPlaceholder:'vpn.example.com или IP',backupPlaceholder:'Резервный домен или IP',port:'Порт',backupPort:'Резервный порт',activeServer:'Первый сервер в профиле',primary:'Основной',backup:'Резервный',saveServers:'Сохранить подписку и серверы',dnsServers:'DNS-серверы',dnsHelp:'Укажите по одному IPv4 или IPv6 адресу в строке',saveDns:'Сохранить DNS',vpnService:'Служба VPN',serviceCheckNote:'Перед перезапуском можно проверить конфигурацию.',checkConfig:'Проверить конфигурацию',restartVpn:'Перезапустить VPN',changePanelPassword:'Изменить пароль панели',currentPassword:'Текущий пароль панели',newPassword:'Новый пароль',newPasswordPlaceholder:'Введите новый пароль',updatePanelPassword:'Обновить пароль панели',adminActions:'ДЕЙСТВИЯ АДМИНИСТРАТОРА',recentActivity:'Последние события',refresh:'Обновить',activityLoading:'Загрузка событий…',vpnLogs:'Журнал службы VPN',chooseExpiry:'Как задать срок?',save:'Сохранить',unlimitedDate:'Без ограничений',unknown:'Неизвестно',serviceStartUnknown:'Время запуска недоступно',notConfigured:'Не настроено',noLogs:'Записей пока нет.',noCustomers:'Клиентов пока нет. Создайте первый аккаунт.',noActivity:'Действий администратора пока нет.',done:'Выполнено',active:'Активен',expired:'Срок истёк',disabled:'Отключён',stop:'Отключить',extend:'Продлить',enable:'Включить',copyUri:'Копировать URI',unavailable:'Недоступно',term:'Срок',deviceLimitAction:'Лимит устройств',password:'Пароль',delete:'Удалить',daysPrompt:'Количество одновременных устройств (1–4):',limitInvalid:'Лимит устройств должен быть от 1 до 4.',confirmDelete:'Удалить аккаунт «{user}» без возможности восстановления?',confirmDisable:'Отключить аккаунт «{user}»?',confirmRestart:'Перезапустить VPN? Подключённые клиенты отключатся.',passwordPrompt:'Новый пароль VPN для {user}:',passwordInvalid:'Пароль не может быть пустым и должен содержать не более 128 символов.',expiryInvalid:'Срок должен быть от 1 до 3650 дней.',dateRequired:'Выберите дату окончания.',createdCopied:'Клиент создан. Данные для входа и профиль скопированы.',customerAdded:'Клиент добавлен.',limitUpdated:'Лимит одновременных устройств обновлён.',profileCopied:'Личная ссылка AnyConnect скопирована.',customerDeleted:'Клиент удалён.',enabledToast:'Аккаунт включён.',disabledToast:'Аккаунт отключён.',expiryUpdated:'Срок подписки обновлён.',passwordUpdated:'Пароль VPN обновлён.',dnsSaved:'Настройки DNS сохранены.',serversSaved:'Подписка и серверы сохранены.',configValid:'Конфигурация корректна.',vpnRestarted:'Служба VPN перезапущена.',creating:'Создание…',unlimitedTerm:'Без ограничений',expiryTitle:'Срок подписки: {user}',unnamed:'Пользователь',copyCredentials:'Имя пользователя: {user}\nПароль VPN: {password}\nЛимит одновременных устройств: {limit}\nСсылка профиля AnyConnect: {url}',eventAdd:'Создан клиент',eventDelete:'Клиент удалён',eventDisable:'Клиент отключён',eventEnable:'Клиент включён',eventExpiry:'Срок подписки обновлён',eventPassword:'Пароль VPN обновлён',eventDns:'Настройки DNS изменены',eventRestart:'Служба VPN перезапущена',eventNetwork:'Обновлены подписка и VPN-серверы'
+    checkedAt: "Последняя проверка: {time}",
+    dnsNoResponse: "Нет ответа",
+    repairDns: "Исправить DNS VPN",
+    dnsRepairHint: "DNS-серверы VPN не ответили. При исправлении сохраняются публичные DNS-серверы, доступные с VPS, а VPN перезапускается.",
+    dnsRepaired: "Рабочие DNS сохранены: {servers}. Переподключитесь к VPN.",
+    dnsAlreadyWorks: "Текущий DNS отвечает: {servers}.",
+    dnsUnchanged: "Эти DNS-адреса уже сохранены.",
+    searchCustomers: "Поиск клиентов",
+    connection: "Подключение",
+    allCustomers: "Все клиенты",
+    online: "В сети",
+    offline: "Не в сети",
+    remaining: "Оставшееся время",
+    traffic: "Трафик VPN",
+    noMatchingCustomers: "Клиенты не найдены.",
+    daysHours: "{days} дн. {hours} ч",
+    hoursMinutes: "{hours} ч {minutes} мин",
+    minutesOnly: "{minutes} мин",
+    connectedNow: "Клиентов в сети: {count}",
+    telemetryUnavailable: "Нет данных о подключениях",
+    liveOnly: "Только активные сеансы",
+    panelUpdate: "Обновление панели",
+    checkingUpdate: "Проверка обновлений…",
+    checkUpdate: "Проверить версию",
+    installUpdate: "Установить обновление",
+    updateBanner: "↑ Доступна v{version}",
+    updateRunning: "Установка обновления. Панель может ненадолго перезапуститься.",
+    updateFailed: "Не удалось завершить обновление до v{version}.",
+    releaseInfo: "Установлена v{current} · Новая v{latest}",
+    upToDate: "Установлена актуальная версия · v{version}",
+    releaseUnavailable: "Установлена v{version} · Информация о релизах недоступна.",
+    updateTimeout: "Результат ещё недоступен. Проверьте позже в настройках.",
+    diagnostics: "Диагностика VPN",
+    diagnosticsHint: "Тесты выполняются на VPS. Скорость приложений на телефоне не измеряется.",
+    runDiagnostics: "Проверить подключение",
+    repairNetwork: "Восстановить маршрутизацию",
+    testForwarding: "Пересылка IPv4",
+    testRoute: "Маршрут VPN по умолчанию",
+    testNat: "NAT и размер пакета TCP",
+    testDns: "DNS-сервер VPN",
+    testHttps: "Доступ к HTTPS с VPS",
+    testUdp: "Порт UDP VPN",
+    testOk: "Работает",
+    testFail: "Проверить",
+    repairDone: "Правила пересылки VPN применены.",
+    panelName:'ПАНЕЛЬ ANYCONNECT',overview:'Обзор',customers:'Клиенты',settings:'Настройки',activity:'События',panelVersion:'Версия панели',logout:'Выйти',controlCenter:'ЦЕНТР УПРАВЛЕНИЯ',language:'Язык',lightTheme:'Светлая тема',darkTheme:'Тёмная тема',serverStatus:'СОСТОЯНИЕ СЕРВЕРА',loading:'Загрузка',checkingService:'Проверяем службу',customerAccounts:'АККАУНТЫ КЛИЕНТОВ',activeAndDisabled:'Активные и отключённые аккаунты',vpnAddress:'АДРЕС VPN',connectionPort:'Порт подключения:',domainWarning:'Домен VPN не найден в настройках сертификата. Ссылки профилей могут не работать; обновите установщик с тем же доменом VPN.',authWarning:'Файл пользователей VPN',authWarningEnd:'не найден. Созданные в панели аккаунты могут не подключаться.',accessManagement:'УПРАВЛЕНИЕ ДОСТУПОМ',profilesDescription:'Для каждого активного клиента создаётся отдельная ссылка профиля AnyConnect.',addCustomer:'＋ Добавить клиента',username:'Имя пользователя',vpnPassword:'Пароль VPN',passwordPlaceholder:'Введите пароль или сгенерируйте его',generatePassword:'Создать надёжный пароль',deviceLimit:'Лимит одновременных устройств',deviceLimitShort:'ЛИМИТ УСТРОЙСТВ',device1:'1 устройство',device2:'2 устройства',device3:'3 устройства',device4:'4 устройства',subscriptionTerm:'Срок подписки',byDays:'Количество дней',specificDate:'Дата окончания',unlimited:'Без ограничений',days:'Дни',expiryDate:'Дата окончания',createCustomer:'Создать клиента',cancel:'Отмена',status:'СТАТУС',expiry:'ДАТА ОКОНЧАНИЯ',profile:'ПРОФИЛЬ ANYCONNECT',actions:'ДЕЙСТВИЯ',customersLoading:'Загрузка клиентов…',serverSettings:'НАСТРОЙКИ СЕРВЕРА',dnsNote:'Изменение DNS перезапустит службу VPN',subscriptionAndServers:'Постоянная подписка и серверы VPN',subscriptionNote:'Ссылка профиля клиента остаётся постоянной. XML сначала показывает выбранный активный VPN-сервер, затем резервный. После изменения клиенту нужно заново импортировать профиль.',subscriptionBase:'Основной адрес подписки',subscriptionRequired:'Перед созданием клиента сохраните основной адрес подписки в настройках',subscriptionExample:'Пример: https://userrtm.sub.com:8443 — адрес должен вести на панель AnyConnect',primaryVpn:'Основной домен/IP VPN',backupVpn:'Резервный домен/IP VPN',hostPlaceholder:'vpn.example.com или IP',backupPlaceholder:'Резервный домен или IP',port:'Порт',backupPort:'Резервный порт',activeServer:'Первый сервер в профиле',primary:'Основной',backup:'Резервный',saveServers:'Сохранить подписку и серверы',dnsServers:'DNS-серверы',dnsHelp:'Укажите по одному IPv4 или IPv6 адресу в строке',saveDns:'Сохранить DNS',vpnService:'Служба VPN',serviceCheckNote:'Перед перезапуском можно проверить конфигурацию.',checkConfig:'Проверить конфигурацию',restartVpn:'Перезапустить VPN',changePanelPassword:'Изменить пароль панели',currentPassword:'Текущий пароль панели',newPassword:'Новый пароль',newPasswordPlaceholder:'Введите новый пароль',updatePanelPassword:'Обновить пароль панели',adminActions:'ДЕЙСТВИЯ АДМИНИСТРАТОРА',recentActivity:'Последние события',refresh:'Обновить',activityLoading:'Загрузка событий…',vpnLogs:'Журнал службы VPN',chooseExpiry:'Как задать срок?',save:'Сохранить',unlimitedDate:'Без ограничений',unknown:'Неизвестно',serviceStartUnknown:'Время запуска недоступно',notConfigured:'Не настроено',noLogs:'Записей пока нет.',noCustomers:'Клиентов пока нет. Создайте первый аккаунт.',noActivity:'Действий администратора пока нет.',done:'Выполнено',active:'Активен',expired:'Срок истёк',disabled:'Отключён',stop:'Отключить',extend:'Продлить',enable:'Включить',copyUri:'Копировать URI',unavailable:'Недоступно',term:'Срок',deviceLimitAction:'Лимит устройств',password:'Пароль',delete:'Удалить',daysPrompt:'Количество одновременных устройств (1–4):',limitInvalid:'Лимит устройств должен быть от 1 до 4.',confirmDelete:'Удалить аккаунт «{user}» без возможности восстановления?',confirmDisable:'Отключить аккаунт «{user}»?',confirmRestart:'Перезапустить VPN? Подключённые клиенты отключатся.',passwordPrompt:'Новый пароль VPN для {user}:',passwordInvalid:'Пароль не может быть пустым и должен содержать не более 128 символов.',expiryInvalid:'Срок должен быть от 1 до 3650 дней.',dateRequired:'Выберите дату окончания.',createdCopied:'Клиент создан. Данные для входа и профиль скопированы.',customerAdded:'Клиент добавлен.',limitUpdated:'Лимит одновременных устройств обновлён.',profileCopied:'Личная ссылка AnyConnect скопирована.',customerDeleted:'Клиент удалён.',enabledToast:'Аккаунт включён.',disabledToast:'Аккаунт отключён.',expiryUpdated:'Срок подписки обновлён.',passwordUpdated:'Пароль VPN обновлён.',dnsSaved:'Настройки DNS сохранены.',serversSaved:'Подписка и серверы сохранены.',configValid:'Конфигурация корректна.',vpnRestarted:'Служба VPN перезапущена.',creating:'Создание…',unlimitedTerm:'Без ограничений',expiryTitle:'Срок подписки: {user}',unnamed:'Пользователь',copyCredentials:'Имя пользователя: {user}\nПароль VPN: {password}\nЛимит одновременных устройств: {limit}\nСсылка профиля AnyConnect: {url}',eventAdd:'Создан клиент',eventDelete:'Клиент удалён',eventDisable:'Клиент отключён',eventEnable:'Клиент включён',eventExpiry:'Срок подписки обновлён',eventPassword:'Пароль VPN обновлён',eventDns:'Настройки DNS изменены',eventRestart:'Служба VPN перезапущена',eventNetwork:'Обновлены подписка и VPN-серверы'
   },
   en: {
-    panelName:'ANYCONNECT PANEL',overview:'Overview',customers:'Customers',settings:'Settings',activity:'Activity',panelVersion:'Panel version',logout:'Sign out',controlCenter:'CONTROL CENTER',language:'Language',lightTheme:'Light theme',darkTheme:'Dark theme',serverStatus:'SERVER STATUS',loading:'Loading',checkingService:'Checking service',customerAccounts:'CUSTOMER ACCOUNTS',activeAndDisabled:'Active and disabled accounts',vpnAddress:'VPN ADDRESS',connectionPort:'Connection port:',domainWarning:'The VPN domain was not found in the certificate settings. Profile URLs may not work; update the installer with the same VPN domain.',authWarning:'VPN user file',authWarningEnd:'was not found. Accounts created in the panel may not connect.',accessManagement:'ACCESS MANAGEMENT',profilesDescription:'Each active customer gets a separate AnyConnect profile URL.',addCustomer:'＋ Add customer',username:'Username',vpnPassword:'VPN password',passwordPlaceholder:'Enter a password or generate one',generatePassword:'Generate secure password',deviceLimit:'Concurrent device limit',deviceLimitShort:'DEVICE LIMIT',device1:'1 device',device2:'2 devices',device3:'3 devices',device4:'4 devices',subscriptionTerm:'Subscription term',byDays:'Number of days',specificDate:'Expiry date',unlimited:'Unlimited',days:'Days',expiryDate:'Expiry date',createCustomer:'Create customer',cancel:'Cancel',status:'STATUS',expiry:'EXPIRY DATE',profile:'ANYCONNECT PROFILE',actions:'ACTIONS',customersLoading:'Loading customers…',serverSettings:'SERVER SETTINGS',dnsNote:'Changing DNS restarts the VPN service',subscriptionAndServers:'Stable subscription and VPN servers',subscriptionNote:'The customer profile URL stays the same. The XML lists the selected active VPN server first, then the backup. Customers must re-import the profile after a change.',subscriptionBase:'Stable subscription base URL',subscriptionExample:'Example: https://userrtm.sub.com:8443 — this address must point to the AnyConnect panel',primaryVpn:'Primary VPN domain/IP',backupVpn:'Backup VPN domain/IP',hostPlaceholder:'vpn.example.com or IP',backupPlaceholder:'Backup domain or IP',port:'Port',backupPort:'Backup port',activeServer:'Server listed first in profile',primary:'Primary',backup:'Backup',saveServers:'Save subscription and servers',dnsServers:'DNS servers',dnsHelp:'Enter one IPv4 or IPv6 address per line',saveDns:'Save DNS settings',vpnService:'VPN service',serviceCheckNote:'Check the configuration before restarting.',checkConfig:'Check configuration',restartVpn:'Restart VPN',changePanelPassword:'Change panel password',currentPassword:'Current panel password',newPassword:'New password',newPasswordPlaceholder:'Enter the new password',updatePanelPassword:'Update panel password',adminActions:'ADMIN ACTIONS',recentActivity:'Recent activity',refresh:'Refresh',activityLoading:'Loading activity…',vpnLogs:'VPN service logs',chooseExpiry:'How do you want to set the term?',save:'Save',unlimitedDate:'Unlimited',unknown:'Unknown',serviceStartUnknown:'Start time unavailable',notConfigured:'Not configured',noLogs:'No logs yet.',noCustomers:'No customers yet. Add the first account.',noActivity:'No administrator activity yet.',done:'Done',active:'Active',expired:'Expired',disabled:'Disabled',stop:'Disable',extend:'Extend term',enable:'Enable',copyUri:'Copy URI',unavailable:'Unavailable',term:'Term',deviceLimitAction:'Device limit',password:'Password',delete:'Delete',daysPrompt:'Concurrent device limit (1–4):',limitInvalid:'Device limit must be from 1 to 4.',confirmDelete:'Permanently delete account “{user}”?',confirmDisable:'Disable account “{user}”?',confirmRestart:'Restart the VPN service? Connected users will be disconnected.',passwordPrompt:'New VPN password for {user}:',passwordInvalid:'Password cannot be empty and must be 128 characters or fewer.',expiryInvalid:'Term must be from 1 to 3650 days.',dateRequired:'Choose an expiry date.',createdCopied:'Customer added. Login details and profile copied to clipboard.',customerAdded:'Customer added.',limitUpdated:'Concurrent device limit updated.',profileCopied:'Customer’s personal AnyConnect URL copied.',customerDeleted:'Customer deleted.',enabledToast:'Account enabled.',disabledToast:'Account disabled.',expiryUpdated:'Subscription term updated.',passwordUpdated:'VPN password updated.',dnsSaved:'DNS settings saved.',serversSaved:'Subscription and servers saved.',configValid:'Configuration is valid.',vpnRestarted:'VPN service restarted.',creating:'Creating…',unlimitedTerm:'Unlimited',expiryTitle:'Subscription term: {user}',unnamed:'User',copyCredentials:'Username: {user}\nVPN password: {password}\nConcurrent device limit: {limit}\nAnyConnect profile URL: {url}',eventAdd:'Customer created',eventDelete:'Customer deleted',eventDisable:'Customer disabled',eventEnable:'Customer enabled',eventExpiry:'Subscription term updated',eventPassword:'VPN password reset',eventDns:'DNS settings changed',eventRestart:'VPN service restarted',eventNetwork:'Subscription and VPN endpoints updated'
+    checkedAt: "Last checked: {time}",
+    dnsNoResponse: "No response",
+    repairDns: "Repair VPN DNS",
+    dnsRepairHint: "The VPN resolvers did not respond. Repair saves public DNS addresses that respond from the VPS and restarts the VPN.",
+    dnsRepaired: "Working DNS saved: {servers}. Reconnect to the VPN.",
+    dnsAlreadyWorks: "The configured DNS responds: {servers}.",
+    dnsUnchanged: "These DNS addresses are already saved.",
+    searchCustomers: "Search customers",
+    connection: "Connection",
+    allCustomers: "All customers",
+    online: "Online",
+    offline: "Offline",
+    remaining: "Time remaining",
+    traffic: "VPN traffic",
+    noMatchingCustomers: "No customers match your search.",
+    daysHours: "{days} d {hours} hr",
+    hoursMinutes: "{hours} hr {minutes} min",
+    minutesOnly: "{minutes} min",
+    connectedNow: "{count} customers online",
+    telemetryUnavailable: "Live status unavailable",
+    liveOnly: "Active sessions only",
+    panelUpdate: "Panel update",
+    checkingUpdate: "Checking for updates…",
+    checkUpdate: "Check version",
+    installUpdate: "Install update",
+    updateBanner: "↑ v{version} available",
+    updateRunning: "Installing the update. The panel may briefly restart.",
+    updateFailed: "The update to v{version} did not complete.",
+    releaseInfo: "Installed v{current} · New v{latest}",
+    upToDate: "Panel is up to date · v{version}",
+    releaseUnavailable: "Installed v{version} · Release information unavailable.",
+    updateTimeout: "The update result is still pending. Check again in Settings.",
+    diagnostics: "VPN connection diagnostics",
+    diagnosticsHint: "Tests run on the VPS. They do not measure app speeds on the phone.",
+    runDiagnostics: "Test connection",
+    repairNetwork: "Repair forwarding",
+    testForwarding: "IPv4 forwarding",
+    testRoute: "VPN default route",
+    testNat: "NAT and TCP packet size",
+    testDns: "VPN DNS resolver",
+    testHttps: "VPS HTTPS access",
+    testUdp: "VPN UDP listener",
+    testOk: "Passed",
+    testFail: "Check",
+    repairDone: "VPN forwarding rules applied.",
+    panelName:'ANYCONNECT PANEL',overview:'Overview',customers:'Customers',settings:'Settings',activity:'Activity',panelVersion:'Panel version',logout:'Sign out',controlCenter:'CONTROL CENTER',language:'Language',lightTheme:'Light theme',darkTheme:'Dark theme',serverStatus:'SERVER STATUS',loading:'Loading',checkingService:'Checking service',customerAccounts:'CUSTOMER ACCOUNTS',activeAndDisabled:'Active and disabled accounts',vpnAddress:'VPN ADDRESS',connectionPort:'Connection port:',domainWarning:'The VPN domain was not found in the certificate settings. Profile URLs may not work; update the installer with the same VPN domain.',authWarning:'VPN user file',authWarningEnd:'was not found. Accounts created in the panel may not connect.',accessManagement:'ACCESS MANAGEMENT',profilesDescription:'Each active customer gets a separate AnyConnect profile URL.',addCustomer:'＋ Add customer',username:'Username',vpnPassword:'VPN password',passwordPlaceholder:'Enter a password or generate one',generatePassword:'Generate secure password',deviceLimit:'Concurrent device limit',deviceLimitShort:'DEVICE LIMIT',device1:'1 device',device2:'2 devices',device3:'3 devices',device4:'4 devices',subscriptionTerm:'Subscription term',byDays:'Number of days',specificDate:'Expiry date',unlimited:'Unlimited',days:'Days',expiryDate:'Expiry date',createCustomer:'Create customer',cancel:'Cancel',status:'STATUS',expiry:'EXPIRY DATE',profile:'ANYCONNECT PROFILE',actions:'ACTIONS',customersLoading:'Loading customers…',serverSettings:'SERVER SETTINGS',dnsNote:'Changing DNS restarts the VPN service',subscriptionAndServers:'Stable subscription and VPN servers',subscriptionNote:'The customer profile URL stays the same. The XML lists the selected active VPN server first, then the backup. Customers must re-import the profile after a change.',subscriptionBase:'Primary subscription URL',subscriptionRequired:'Save the primary subscription URL in Settings before creating a customer.',subscriptionExample:'Example: https://userrtm.sub.com:8443 — this address must point to the AnyConnect panel',primaryVpn:'Primary VPN domain/IP',backupVpn:'Backup VPN domain/IP',hostPlaceholder:'vpn.example.com or IP',backupPlaceholder:'Backup domain or IP',port:'Port',backupPort:'Backup port',activeServer:'Server listed first in profile',primary:'Primary',backup:'Backup',saveServers:'Save subscription and servers',dnsServers:'DNS servers',dnsHelp:'Enter one IPv4 or IPv6 address per line',saveDns:'Save DNS settings',vpnService:'VPN service',serviceCheckNote:'Check the configuration before restarting.',checkConfig:'Check configuration',restartVpn:'Restart VPN',changePanelPassword:'Change panel password',currentPassword:'Current panel password',newPassword:'New password',newPasswordPlaceholder:'Enter the new password',updatePanelPassword:'Update panel password',adminActions:'ADMIN ACTIONS',recentActivity:'Recent activity',refresh:'Refresh',activityLoading:'Loading activity…',vpnLogs:'VPN service logs',chooseExpiry:'How do you want to set the term?',save:'Save',unlimitedDate:'Unlimited',unknown:'Unknown',serviceStartUnknown:'Start time unavailable',notConfigured:'Not configured',noLogs:'No logs yet.',noCustomers:'No customers yet. Add the first account.',noActivity:'No administrator activity yet.',done:'Done',active:'Active',expired:'Expired',disabled:'Disabled',stop:'Disable',extend:'Extend term',enable:'Enable',copyUri:'Copy URI',unavailable:'Unavailable',term:'Term',deviceLimitAction:'Device limit',password:'Password',delete:'Delete',daysPrompt:'Concurrent device limit (1–4):',limitInvalid:'Device limit must be from 1 to 4.',confirmDelete:'Permanently delete account “{user}”?',confirmDisable:'Disable account “{user}”?',confirmRestart:'Restart the VPN service? Connected users will be disconnected.',passwordPrompt:'New VPN password for {user}:',passwordInvalid:'Password cannot be empty and must be 128 characters or fewer.',expiryInvalid:'Term must be from 1 to 3650 days.',dateRequired:'Choose an expiry date.',createdCopied:'Customer added. Login details and profile copied to clipboard.',customerAdded:'Customer added.',limitUpdated:'Concurrent device limit updated.',profileCopied:'Customer’s personal AnyConnect URL copied.',customerDeleted:'Customer deleted.',enabledToast:'Account enabled.',disabledToast:'Account disabled.',expiryUpdated:'Subscription term updated.',passwordUpdated:'VPN password updated.',dnsSaved:'DNS settings saved.',serversSaved:'Subscription and servers saved.',configValid:'Configuration is valid.',vpnRestarted:'VPN service restarted.',creating:'Creating…',unlimitedTerm:'Unlimited',expiryTitle:'Subscription term: {user}',unnamed:'User',copyCredentials:'Username: {user}\nVPN password: {password}\nConcurrent device limit: {limit}\nAnyConnect profile URL: {url}',eventAdd:'Customer created',eventDelete:'Customer deleted',eventDisable:'Customer disabled',eventEnable:'Customer enabled',eventExpiry:'Subscription term updated',eventPassword:'VPN password reset',eventDns:'DNS settings changed',eventRestart:'VPN service restarted',eventNetwork:'Subscription and VPN endpoints updated'
   }
 };
 
@@ -29,6 +163,8 @@ function applyLanguage() {
   const theme = document.body.dataset.theme;
   $('#theme-toggle').querySelector('span').textContent = theme === 'dark' ? t('lightTheme') : t('darkTheme');
   if (cachedState) renderState(cachedState);
+  renderUpdate();
+  renderDiagnostics();
 }
 
 const toast = (message, error = false) => {
@@ -48,7 +184,7 @@ async function api(path, method = 'GET', body) {
   });
   const data = await response.json().catch(() => ({ error: 'Unexpected server response.' }));
   if (response.status === 401) { location.href = '/login'; throw new Error(data.error || 'Session expired.'); }
-  if (!response.ok) throw new Error(data.error || 'Request failed.');
+  if (!response.ok) throw new Error(data.code === 'subscription_not_configured' ? t('subscriptionRequired') : data.error || 'Request failed.');
   return data;
 }
 
@@ -66,6 +202,7 @@ const eventLabels = {
   'Müşteri oluşturuldu':'eventAdd','Müşteri silindi':'eventDelete','Müşteri durduruldu':'eventDisable',
   'Müşteri etkinleştirildi':'eventEnable','Abonelik süresi güncellendi':'eventExpiry',
   'VPN parolası yenilendi':'eventPassword','DNS ayarları değiştirildi':'eventDns',
+  'VPN DNS ayarları düzeltildi':'eventDns',
   'VPN servisi yeniden başlatıldı':'eventRestart','Abonelik ve VPN uçları güncellendi':'eventNetwork'
 };
 
@@ -78,19 +215,121 @@ function renderEvents(events = []) {
   }).join('');
 }
 
+let telemetry = null;
+let serverOffset = 0;
+
+function remainingTime(user) {
+  if (!user.expires_at) return t('unlimitedDate');
+  const seconds = Math.max(0, user.expires_at - (Date.now() / 1000 + serverOffset));
+  if (!seconds) return t('expired');
+  const formatter = new Intl.NumberFormat(locale());
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor(seconds / 3600) % 24;
+  if (days) return fill('daysHours', { days:formatter.format(days), hours:formatter.format(hours) });
+  if (hours) return fill('hoursMinutes', { hours:formatter.format(hours), minutes:formatter.format(Math.max(0, Math.floor(seconds / 60) % 60)) });
+  return fill('minutesOnly', { minutes:formatter.format(Math.max(1, Math.ceil(seconds / 60))) });
+}
+
+function trafficText(value) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  let amount = Number(value) || 0;
+  let unit = 0;
+  while (amount >= 1000 && unit < units.length - 1) { amount /= 1000; unit++; }
+  return `${new Intl.NumberFormat(locale(), { maximumFractionDigits:unit ? 2 : 0 }).format(amount)} ${units[unit]}`;
+}
+
+function connectionFor(user) {
+  if (!telemetry?.available) return 'unknown';
+  return telemetry.users[user.username]?.sessions ? 'online' : 'offline';
+}
+
 function renderUsers(users = []) {
   $('#user-count').textContent = users.length;
   const tbody = $('#users-body');
-  if (!users.length) { tbody.innerHTML = `<tr class="row-enter"><td colspan="6" class="muted">${escapeHtml(t('noCustomers'))}</td></tr>`; return; }
-  tbody.innerHTML = users.map((user) => {
+  const query = $('#customer-search').value.trim().toLowerCase();
+  const filter = $('#customer-filter').value;
+  const visible = users.filter(user => user.username.toLowerCase().includes(query)
+    && (filter === 'all' || connectionFor(user) === filter));
+  const expanded = new Set([...tbody.querySelectorAll('details[open]')].map(node => node.closest('tr').dataset.user));
+  if (!visible.length) {
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="7" class="muted">${escapeHtml(t(users.length ? 'noMatchingCustomers' : 'noCustomers'))}</td></tr>`;
+    paintCustomers(users);
+    return;
+  }
+  const label = (key) => escapeHtml(t(key));
+  tbody.innerHTML = visible.map((user) => {
     const name = escapeHtml(user.username);
     const status = user.status || 'active';
-    const statusLabel = status === 'active' ? t('active') : status === 'expired' ? t('expired') : t('disabled');
     const toggle = status === 'active' ? 'disable' : status === 'expired' ? 'expiry' : 'enable';
-    const toggleText = status === 'active' ? t('stop') : status === 'expired' ? t('extend') : t('enable');
-    const uriReady = status === 'active' && user.profile_token;
-    return `<tr class="row-enter" data-user="${name}"><td><span class="user-avatar">${escapeHtml(user.username.slice(0,1).toUpperCase())}</span><b>${name}</b></td><td><span class="pill ${status === 'active' ? '' : 'pill-off'}">${escapeHtml(statusLabel)}</span></td><td>${escapeHtml(dateText(user.expires_at))}</td><td>${Number(user.max_same_clients) || 1} ${escapeHtml(language === 'en' ? 'devices' : language === 'ru' ? 'устройства' : 'cihaz')}</td><td><button class="text-button" data-action="copy-profile" data-user="${name}" data-token="${escapeHtml(user.profile_token || '')}" ${uriReady ? '' : 'disabled'}>${escapeHtml(uriReady ? t('copyUri') : t('unavailable'))}</button></td><td class="align-right actions"><button class="text-button" data-action="${toggle}" data-user="${name}">${escapeHtml(toggleText)}</button><button class="text-button" data-action="expiry" data-user="${name}" data-expires="${Number(user.expires_at) || ''}">${escapeHtml(t('term'))}</button><button class="text-button" data-action="limit" data-user="${name}" data-limit="${Number(user.max_same_clients) || 1}">${escapeHtml(t('deviceLimitAction'))}</button><button class="text-button" data-action="password" data-user="${name}">${escapeHtml(t('password'))}</button><button class="text-button delete-user" data-action="delete" data-user="${name}">${escapeHtml(t('delete'))}</button></td></tr>`;
+    const toggleText = status === 'active' ? 'stop' : status === 'expired' ? 'extend' : 'enable';
+    const link = status === 'active' ? user.profile_url : null;
+    const button = (action, key, attrs = '') =>
+      `<button type="button" class="text-button ${action === 'delete' ? 'delete-user' : ''}" data-action="${action}" data-user="${name}" ${attrs}>${label(key)}</button>`;
+    return `<tr class="row-enter" data-user="${name}">
+      <td><span class="customer-name"><span class="user-avatar">${escapeHtml(user.username.slice(0,1).toUpperCase())}</span><b>${name}</b></span></td>
+      <td data-label="${label('status')}"><span class="connection-state"></span><small class="muted">${label(status)}<span class="session-transport"></span></small></td>
+      <td data-label="${label('remaining')}"><strong class="time-left"></strong>${user.expires_at ? `<small class="muted">${escapeHtml(dateText(user.expires_at))}</small><progress class="expiry-meter" aria-label="${label('remaining')}" max="100"></progress>` : ''}</td>
+      <td data-label="${label('traffic')}"><strong class="traffic-number"></strong><small class="traffic-detail muted"></small></td>
+      <td data-label="${label('deviceLimitShort')}">${Number(user.max_same_clients) || 1}</td>
+      <td data-label="${label('profile')}">${link ? button('copy-profile', 'copyUri', `data-url="${escapeHtml(link)}"`) : `<span class="muted">${label('unavailable')}</span>`}</td>
+      <td><details class="customer-menu" ${expanded.has(user.username) ? 'open' : ''}><summary>${label('actions')}</summary>
+        ${button(toggle, toggleText, `data-expires="${Number(user.expires_at) || ''}"`)}
+        ${toggle === 'expiry' ? '' : button('expiry', 'term', `data-expires="${Number(user.expires_at) || ''}"`)}
+        ${button('limit', 'deviceLimitAction', `data-limit="${Number(user.max_same_clients) || 1}"`)}
+        ${button('password', 'password')}${button('delete', 'delete')}</details></td>
+    </tr>`;
   }).join('');
+  paintCustomers(users);
+}
+
+function paintCustomers(users) {
+  const lookup = new Map(users.map(user => [user.username, user]));
+  for (const row of $('#users-body').querySelectorAll('tr[data-user]')) {
+    const user = lookup.get(row.dataset.user);
+    if (!user) continue;
+    const state = connectionFor(user);
+    const data = telemetry && Object.hasOwn(telemetry.users, user.username) ? telemetry.users[user.username] : null;
+    const connection = row.querySelector('.connection-state');
+    connection.textContent = t(state);
+    connection.classList.toggle('online', state === 'online');
+    const transport = row.querySelector('.session-transport');
+    transport.hidden = state !== 'online';
+    transport.textContent = state === 'online'
+      ? `${data.sessions} · ${data.dtls === data.sessions ? 'DTLS/UDP' : data.dtls ? 'DTLS + TLS' : 'TLS/TCP'}` : '—';
+    row.querySelector('.time-left').textContent = remainingTime(user);
+    const meter = row.querySelector('progress');
+    if (meter) {
+      const now = Date.now() / 1000 + serverOffset;
+      const duration = Math.max(1, user.expires_at - (user.created_at || now));
+      meter.value = Math.max(0, Math.min(100, (user.expires_at - now) / duration * 100));
+    }
+    const hasBytes = !!data || telemetry?.recording && telemetry.available;
+    const usage = row.querySelector('.traffic-number');
+    const detail = row.querySelector('.traffic-detail');
+    usage.textContent = hasBytes && (!data?.partial || data.upload + data.download > 0)
+      ? `${data?.partial ? '≥ ' : ''}${trafficText((data?.upload || 0) + (data?.download || 0))}` : '—';
+    detail.textContent = hasBytes ? `↓ ${trafficText(data?.download)} · ↑ ${trafficText(data?.upload)}` : '';
+  }
+  const online = users.filter(user => connectionFor(user) === 'online').length;
+  const summary = telemetry?.available ? fill('connectedNow', { count:online }) : t('telemetryUnavailable');
+  $('#live-summary').textContent = `${summary}${telemetry?.available && !telemetry.recording ? ' · ' + t('liveOnly') : ''}`;
+}
+
+let telemetryBusy = false;
+async function refreshTelemetry() {
+  if (telemetryBusy || document.hidden || !cachedState || document.body.dataset.view !== 'customers') return;
+  telemetryBusy = true;
+  try {
+    const result = await api('/api/telemetry');
+    telemetry = result;
+    serverOffset = (result.server_time || Date.now() / 1000) - Date.now() / 1000;
+  } catch { telemetry = null; }
+  finally {
+    telemetryBusy = false;
+    const users = cachedState?.users || [];
+    if ($('#customer-filter').value === 'all') paintCustomers(users);
+    else renderUsers(users);
+  }
 }
 
 let cachedState = null;
@@ -109,8 +348,8 @@ function renderState(data) {
   $('#auth-warning').classList.toggle('hidden', !authMissing);
   $('#auth-path').textContent = settings.auth_passwd || 'ocserv';
   $('#dns-input').value = (settings.dns || []).join('\n');
-  profileBaseUrl = settings.subscription_base_url || location.origin;
   $('#subscription-base').value = settings.subscription_base_url || '';
+  $('#subscription-warning').classList.toggle('hidden', Boolean(settings.subscription_base_url));
   $('#primary-host').value = settings.primary_host || settings.domain || '';
   $('#primary-port').value = settings.primary_port || settings.port || 443;
   $('#backup-host').value = settings.backup_host || '';
@@ -123,7 +362,7 @@ function renderState(data) {
 async function load() {
   const refreshButton = $('#refresh');
   refreshButton?.classList.add('is-loading');
-  try { renderState(await api('/api/state')); }
+  try { renderState(await api('/api/state')); void refreshTelemetry(); }
   catch (error) { toast(error.message, true); }
   finally { refreshButton?.classList.remove('is-loading'); }
 }
@@ -179,6 +418,7 @@ function showView(name, updateHash = true) {
   document.body.dataset.view = name;
   $('#view-title').textContent = t(viewTitles[name]);
   document.querySelectorAll('.nav-link').forEach((link) => link.classList.toggle('active', link.hash === `#${name}`));
+  if (name === 'customers' && cachedState) void refreshTelemetry();
   if (updateHash && location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
 }
 document.querySelectorAll('.nav-link').forEach((link) => link.onclick = (event) => { event.preventDefault(); showView(link.hash.slice(1)); });
@@ -217,8 +457,7 @@ $('#add-form').onsubmit = async (event) => {
   try {
     const expiry = expiryPayload(mode, formData.get('days'), formData.get('expiry_date'));
     const result = await api('/api/users', 'POST', { username, password, ...expiry, max_same_clients });
-    const profileUrl = result.profile_url || `${profileBaseUrl}/customer-profile/${encodeURIComponent(result.profile_token)}.xml`;
-    await copyText(fill('copyCredentials', { user:username, password, limit:max_same_clients, url:profileUrl }));
+    await copyText(fill('copyCredentials', { user:username, password, limit:max_same_clients, url:result.profile_url }));
     form.reset();
     $('#new-expiry-mode').value = 'days';
     $('#add-form [name="days"]').value = '30';
@@ -268,7 +507,7 @@ $('#users-body').onclick = async (event) => {
   const action = button.dataset.action;
   const path = `/api/users/${encodeURIComponent(user)}`;
   if (action === 'copy-profile') {
-    await copyText(`${profileBaseUrl}/customer-profile/${encodeURIComponent(button.dataset.token)}.xml`);
+    await copyText(button.dataset.url);
     toast(t('profileCopied'));
     return;
   }
@@ -304,16 +543,23 @@ $('#save-dns').onclick = async (event) => {
   const button = event.currentTarget;
   setBusy(button, true);
   const dns = $('#dns-input').value.split(/\s+/).filter(Boolean);
-  try { await api('/api/dns', 'POST', { dns }); toast(t('dnsSaved')); await load(); }
+  try {
+    const saved = await api('/api/dns', 'POST', { dns });
+    toast(t(saved.changed === false ? 'dnsUnchanged' : 'dnsSaved'));
+    await load();
+    if (diagnosticsReport) await testConnection();
+  }
   catch (error) { toast(error.message, true); }
   finally { setBusy(button, false); }
 };
 
 $('#save-profile-settings').onclick = async (event) => {
   const button = event.currentTarget;
+  const subscriptionBase = $('#subscription-base');
+  if (!subscriptionBase.reportValidity()) return;
   setBusy(button, true);
   const body = {
-    subscription_base_url:$('#subscription-base').value.trim(),
+    subscription_base_url:subscriptionBase.value.trim(),
     primary_host:$('#primary-host').value.trim(), primary_port:Number($('#primary-port').value),
     backup_host:$('#backup-host').value.trim(), backup_port:Number($('#backup-port').value),
     active_endpoint:$('#active-endpoint').value
@@ -355,5 +601,139 @@ $('#admin-password-form').onsubmit = async (event) => {
 
 $('#refresh').onclick = load;
 
+let updateInfo = null;
+let checkingRelease = false;
+let installingUpdate = false;
+let diagnosticsReport = null;
+
+function renderUpdate() {
+  const status = updateInfo?.status || {};
+  const running = installingUpdate || status.phase === 'running' && Date.now() / 1000 - status.updated_at < 300;
+  const available = updateInfo?.available && !running;
+  const banner = $('#update-banner');
+  const install = $('#install-update');
+  banner.classList.toggle('hidden', !available);
+  banner.textContent = available ? fill('updateBanner', { version:updateInfo.latest }) : '';
+  install.classList.toggle('hidden', !available);
+  setBusy($('#check-update'), checkingRelease);
+  $('#check-update').disabled = running || checkingRelease;
+  let message = t('checkingUpdate');
+  if (running) message = t('updateRunning');
+  else if (checkingRelease) message = t('checkingUpdate');
+  else if (available) message = fill('releaseInfo', { current:updateInfo.current, latest:updateInfo.latest });
+  else if (updateInfo?.latest) message = fill('upToDate', { version:updateInfo.current });
+  else if (updateInfo) message = fill('releaseUnavailable', { version:updateInfo.current || '—' });
+  $('#update-details').textContent = message;
+  $('#update-details').title = status.phase === 'failed' ? status.error || '' : '';
+  $('#update-checked-at').textContent = updateInfo?.checked_at
+    ? fill('checkedAt', { time:new Date(updateInfo.checked_at * 1000).toLocaleTimeString(locale()) }) : '';
+}
+
+async function refreshUpdate(manual = false) {
+  if (checkingRelease) return;
+  checkingRelease = true;
+  if (manual || !updateInfo) renderUpdate();
+  let error = '';
+  try {
+    const result = await api(manual ? '/api/update?refresh=1' : '/api/update');
+    if (manual || !updateInfo || result.checked_at >= (updateInfo.checked_at || 0)
+        || result.status?.updated_at > (updateInfo.status?.updated_at || 0)) updateInfo = result;
+    if (manual) {
+      const key = result.available ? 'releaseInfo' : result.latest ? 'upToDate' : 'releaseUnavailable';
+      toast(fill(key, { current:result.current, latest:result.latest, version:result.current }), !result.latest);
+    }
+  } catch (failure) { error = failure.message; if (manual) toast(error, true); }
+  finally {
+    checkingRelease = false;
+    renderUpdate();
+    if (error && !installingUpdate && (manual || !updateInfo)) $('#update-details').textContent = error;
+  }
+}
+
+$('#update-banner').onclick = () => {
+  showView('settings');
+  $('#update-details').scrollIntoView({ block:'center', behavior:'smooth' });
+};
+$('#check-update').onclick = () => refreshUpdate(true);
+$('#install-update').onclick = async () => {
+  if (!updateInfo?.available || installingUpdate) return;
+  const previous = updateInfo.current;
+  const previousStatus = updateInfo.status?.updated_at || 0;
+  installingUpdate = true;
+  renderUpdate();
+  try {
+    await api('/api/update', 'POST', {});
+    for (let attempt = 0; attempt < 90; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      await refreshUpdate();
+      const status = updateInfo?.status;
+      if (status?.phase === 'failed' && status.updated_at > previousStatus) {
+        toast(fill('updateFailed', { version:status.version || '—' }), true);
+        return;
+      }
+      if (updateInfo?.current !== previous && status?.phase === 'installed') {
+        location.reload();
+        return;
+      }
+    }
+    toast(t('updateTimeout'), true);
+  } catch (error) { toast(error.message, true); }
+  finally { installingUpdate = false; renderUpdate(); }
+};
+
+function renderDiagnostics() {
+  if (!diagnosticsReport) return;
+  const result = diagnosticsReport;
+  const fields = [['forwarding', 'testForwarding'], ['routing', 'testRoute'], ['nat', 'testNat'],
+    ['dns', 'testDns'], ['https', 'testHttps'], ['udp', 'testUdp']];
+  $('#diagnostic-list').innerHTML = fields.map(([key, title]) =>
+    `<li><span>${escapeHtml(t(title))}${key === 'udp' ? ' · ' + escapeHtml(result.udp_port) : ''}</span><b data-result="${result[key]}">${escapeHtml(t(result[key] === true ? 'testOk' : result[key] === false ? 'testFail' : 'unknown'))}</b></li>`
+  ).join('');
+  $('#diagnostic-list').title = result.nat_detail || '';
+  $('#repair-network').classList.toggle('hidden', result.forwarding && result.nat);
+  $('#resolver-list').innerHTML = (result.dns_resolvers || []).map(({address, ok}) =>
+    `<li><span>${escapeHtml(address)}</span><b data-result="${ok === true}">${escapeHtml(t(ok ? 'testOk' : 'dnsNoResponse'))}</b></li>`
+  ).join('');
+  $('#repair-dns').classList.toggle('hidden', result.dns !== false);
+  $('#dns-repair-hint').classList.toggle('hidden', result.dns !== false);
+}
+
+async function testConnection() {
+  const button = $('#run-diagnostics');
+  if (button.disabled) return;
+  setBusy(button, true);
+  try { diagnosticsReport = await api('/api/diagnostics'); renderDiagnostics(); }
+  catch (error) { toast(error.message, true); }
+  finally { setBusy(button, false); }
+}
+$('#run-diagnostics').onclick = testConnection;
+$('#repair-dns').onclick = async (event) => {
+  const button = event.currentTarget;
+  setBusy(button, true);
+  try {
+    const result = await api('/api/diagnostics/repair-dns', 'POST', {});
+    $('#dns-input').value = result.dns.join('\n');
+    toast(fill(result.changed ? 'dnsRepaired' : 'dnsAlreadyWorks', { servers:result.dns.join(', ') }));
+    await testConnection();
+  } catch (error) { toast(error.message, true); }
+  finally { setBusy(button, false); }
+};
+$('#repair-network').onclick = async (event) => {
+  const button = event.currentTarget;
+  setBusy(button, true);
+  try {
+    await api('/api/diagnostics/repair', 'POST', {});
+    toast(t('repairDone'));
+    $('#run-diagnostics').click();
+  } catch (error) { toast(error.message, true); }
+  finally { setBusy(button, false); }
+};
+$('#customer-search').oninput = $('#customer-filter').onchange = () => renderUsers(cachedState?.users || []);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshTelemetry(); });
+setInterval(refreshTelemetry, 12000);
+setInterval(() => { if (cachedState && !document.hidden) paintCustomers(cachedState.users || []); }, 30000);
+setInterval(() => { if (!document.hidden) void refreshUpdate(); }, 300000);
+
 applyLanguage();
 load();
+refreshUpdate();

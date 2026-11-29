@@ -5,6 +5,9 @@ if [[ $EUID -ne 0 ]]; then echo "Run as root: sudo bash install.sh"; exit 1; fi
 if ! grep -qi ubuntu /etc/os-release; then echo "This installer supports Ubuntu only."; exit 1; fi
 
 APP_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ -f /opt/ocserv-panel/VERSION && -f /etc/systemd/system/ocserv-panel.service ]]; then
+  exec /usr/bin/python3 -I "$APP_SRC/update_panel.py" --local "$APP_SRC"
+fi
 VPN_PORT=443
 PANEL_PORT=8443
 read -rp "VPN domain (for example vpn.example.com): " DOMAIN
@@ -17,7 +20,7 @@ if [[ ! "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ || ! "$SUBSCRIPTION_HOST" =~ ^[A-Za-z0-9.-
 echo "Installing packages..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=3 -o Acquire::ForceIPv4=true update
-apt-get install -y ocserv certbot iptables python3 python3-venv python3-pip sudo
+apt-get install -y ocserv certbot iptables python3 python3-venv python3-pip sudo curl
 
 systemctl stop ocserv-panel.service 2>/dev/null || true
 if ss -H -lntup "sport = :${VPN_PORT}" 2>/dev/null | grep -q .; then
@@ -61,9 +64,10 @@ if [[ -f /etc/ocserv/ocserv.conf ]]; then
   if [[ -s /etc/ocserv/passwd && ! -s /etc/ocserv/ocpasswd ]]; then
     install -m 0600 /etc/ocserv/passwd /etc/ocserv/ocpasswd
   fi
-  python3 - /etc/ocserv/ocserv.conf "$DOMAIN" <<'PY'
+  python3 - /etc/ocserv/ocserv.conf "$DOMAIN" "$APP_SRC/update_panel.py" <<'PY'
 from pathlib import Path
 import re
+import runpy
 import sys
 
 path = Path(sys.argv[1])
@@ -94,7 +98,8 @@ for key, value in settings.items():
         lines.append(value)
 lines = [line for line in lines if line]
 lines.append('route = default')
-path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+configure = runpy.run_path(sys.argv[3])['ocserv_configuration']
+path.write_text(configure('\n'.join(lines) + '\n'), encoding='utf-8')
 PY
   if ! grep -Eq '^\s*device\s*=' /etc/ocserv/ocserv.conf; then
     printf '\ndevice = vpns\n' >> /etc/ocserv/ocserv.conf
@@ -123,6 +128,8 @@ dns = 1.1.1.1
 dns = 8.8.8.8
 route = default
 tunnel-all-dns = true
+use-occtl = true
+disconnect-script = /usr/local/sbin/ocserv-panel-traffic
 CONF
 fi
 
@@ -138,6 +145,7 @@ SYSCTL
 sysctl --system >/dev/null
 
 install -m 0755 "$APP_SRC/helper/ocserv-panel-helper" /usr/local/sbin/ocserv-panel-helper
+install -m 0755 "$APP_SRC/helper/panel-traffic" /usr/local/sbin/ocserv-panel-traffic
 install -m 0755 "$APP_SRC/scripts/any-menu.sh" /usr/local/bin/any
 cat > /etc/sudoers.d/ocserv-panel <<'SUDOERS'
 ocserv-panel ALL=(root) NOPASSWD: /usr/local/sbin/ocserv-panel-helper
@@ -189,7 +197,7 @@ chown root:ocserv-panel /etc/ocserv-panel/secret_key
 chmod 0640 /etc/ocserv-panel/secret_key
 
 install -d -o root -g root -m 0755 /opt/ocserv-panel
-cp -a "$APP_SRC/app.py" "$APP_SRC/VERSION" "$APP_SRC/requirements.txt" "$APP_SRC/templates" "$APP_SRC/static" /opt/ocserv-panel/
+cp -a "$APP_SRC/app.py" "$APP_SRC/update_panel.py" "$APP_SRC/VERSION" "$APP_SRC/requirements.txt" "$APP_SRC/templates" "$APP_SRC/static" /opt/ocserv-panel/
 python3 -m venv /opt/ocserv-panel/.venv
 /opt/ocserv-panel/.venv/bin/pip install --upgrade pip
 /opt/ocserv-panel/.venv/bin/pip install -r /opt/ocserv-panel/requirements.txt
@@ -198,30 +206,7 @@ chown -R root:root /opt/ocserv-panel
 chmod -R a+rX /opt/ocserv-panel
 chmod 0755 /opt/ocserv-panel/.venv/bin/python /opt/ocserv-panel/.venv/bin/gunicorn
 
-cat > /usr/local/sbin/ocserv-nat <<'NAT'
-#!/usr/bin/env bash
-set -e
-WAN_IF="$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
-test -n "$WAN_IF"
-VPN_SUBNET="$(python3 - <<'PY'
-from pathlib import Path
-import ipaddress
-import re
-text = Path('/etc/ocserv/ocserv.conf').read_text(encoding='utf-8')
-def setting(name):
-    matches = re.findall(r'^\s*' + name + r'\s*=\s*([^#\s]+)', text, re.M)
-    return matches[-1] if matches else None
-network, mask = setting('ipv4-network'), setting('ipv4-netmask')
-if not network or not mask:
-    raise SystemExit('ocserv ipv4-network or ipv4-netmask is missing')
-print(ipaddress.ip_network(f'{network}/{mask}', strict=False))
-PY
- )"
-iptables -C FORWARD -s "$VPN_SUBNET" -o "$WAN_IF" -j ACCEPT 2>/dev/null || iptables -A FORWARD -s "$VPN_SUBNET" -o "$WAN_IF" -j ACCEPT
-iptables -C FORWARD -d "$VPN_SUBNET" -i "$WAN_IF" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || iptables -A FORWARD -d "$VPN_SUBNET" -i "$WAN_IF" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
-iptables -t nat -C POSTROUTING -s "$VPN_SUBNET" -o "$WAN_IF" -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s "$VPN_SUBNET" -o "$WAN_IF" -j MASQUERADE
-NAT
-chmod 0750 /usr/local/sbin/ocserv-nat
+install -m 0755 "$APP_SRC/scripts/ocserv-nat" /usr/local/sbin/ocserv-nat
 
 cat > /etc/systemd/system/ocserv-panel-expire.service <<'UNIT'
 [Unit]
@@ -287,6 +272,7 @@ systemctl restart ocserv.service ocserv-panel.service
 HOOK
 chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/restart-ocserv-services
 
+/usr/bin/python3 -I "$APP_SRC/update_panel.py" --setup
 echo "Checking ocserv configuration..."
 ocserv -t -c /etc/ocserv/ocserv.conf
 

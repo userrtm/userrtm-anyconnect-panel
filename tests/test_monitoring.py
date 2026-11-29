@@ -1,0 +1,110 @@
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import update_panel
+
+SENSOR = Path(__file__).resolve().parents[1] / "helper" / "panel-traffic"
+loader = importlib.machinery.SourceFileLoader("panel_traffic", str(SENSOR))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+traffic = importlib.util.module_from_spec(spec)
+loader.exec_module(traffic)
+
+
+class TrafficTests(unittest.TestCase):
+    def test_counts_completed_and_active_traffic_and_distinguishes_unavailable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "ocserv.conf"
+            config.write_text(f"disconnect-script = {traffic.HOOK}\n")
+            active = [
+                {"Username": "alice", "State": "connected", "RX": "25", "TX": "50", "DTLS cipher": "AES-GCM"},
+                {"Username": "alice", "State": "connected", "RX": "5", "TX": "6"},
+                {"Username": "bob", "State": "auth", "RX": "10", "TX": "20"},
+            ]
+            with patch.multiple(traffic, DB=root / "traffic.db", CONFIG=config):
+                with patch.dict(os.environ, REASON="disconnect", USERNAME="alice", STATS_BYTES_IN="100", STATS_BYTES_OUT="200"):
+                    traffic.save_session()
+                with patch.object(traffic.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout=json.dumps(active))):
+                    live = traffic.usage_report()
+                with patch.object(traffic.subprocess, "run", return_value=SimpleNamespace(returncode=1, stdout="")):
+                    offline_source = traffic.usage_report()
+            self.assertTrue(live["available"])
+            self.assertTrue(live["recording"])
+            self.assertEqual(live["users"], {"alice": {"upload": 130, "download": 256, "sessions": 2, "dtls": 1}})
+            self.assertFalse(offline_source["available"])
+            self.assertEqual(offline_source["users"]["alice"]["download"], 200)
+
+
+class UpdateTests(unittest.TestCase):
+    def test_archive_uses_only_expected_regular_files(self):
+        for bad_entry in (False, True):
+            with self.subTest(bad_entry=bad_entry), tempfile.TemporaryDirectory() as directory:
+                buffer = io.BytesIO()
+                with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+                    for name in set(update_panel.FILES) | {"requirements.txt", "../../elsewhere"}:
+                        data = b"1.5.0\n" if name == "VERSION" else b"regular content"
+                        entry = tarfile.TarInfo("repository/" + name)
+                        entry.size = len(data)
+                        if bad_entry and name == "app.py":
+                            entry.type = tarfile.SYMTYPE
+                            entry.linkname = "/etc/passwd"
+                            entry.size = 0
+                        archive.addfile(entry, io.BytesIO(data))
+                response = io.BytesIO(buffer.getvalue())
+                sha = "a" * 40
+                response.geturl = lambda: f"https://codeload.github.com/{update_panel.REPO}/tar.gz/{sha}"
+                with patch.object(update_panel, "urlopen", return_value=response):
+                    target = Path(directory)
+                    if bad_entry:
+                        with self.assertRaisesRegex(ValueError, "invalid files"):
+                            update_panel.fetch_release("1.5.0", sha, target)
+                    else:
+                        update_panel.fetch_release("1.5.0", sha, target)
+                        self.assertEqual((target / "VERSION").read_text(), "1.5.0\n")
+
+    def test_existing_custom_disconnect_hook_is_preserved(self):
+        source = "route = default\nuse-occtl = false\ndisconnect-script = /usr/local/sbin/custom\n"
+        result = update_panel.ocserv_configuration(source)
+        self.assertIn("use-occtl = true", result)
+        self.assertIn("disconnect-script = /usr/local/sbin/custom", result)
+        self.assertNotIn(update_panel.HOOK, result)
+
+    def test_failed_health_check_restores_old_files(self):
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            mock_app = Path(directory)
+            installed = {}
+            for key in update_panel.FILES:
+                destination = mock_app / key
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(b"1.4.0\n" if key == "VERSION" else b"old")
+                installed[key] = destination
+            (mock_app / "requirements.txt").write_bytes((root / "requirements.txt").read_bytes())
+            config = mock_app / "ocserv.conf"
+            original_config = "route = default\n"
+            config.write_text(original_config)
+            blocked = RuntimeError("health failed")
+            def replace(destination, content, *_):
+                destination.write_bytes(content)
+            with patch.multiple(update_panel, APP=mock_app, CONFIG=config, FILES=installed), \
+                    patch.object(update_panel, "replace_file", side_effect=replace), \
+                    patch.object(update_panel, "command"), \
+                    patch.object(update_panel, "wait_for_panel", side_effect=blocked):
+                with self.assertRaisesRegex(RuntimeError, "health failed"):
+                    update_panel.upgrade(root)
+            self.assertEqual(installed["VERSION"].read_text(), "1.4.0\n")
+            self.assertEqual(installed["app.py"].read_bytes(), b"old")
+            self.assertEqual(config.read_text(), original_config)
+
+
+if __name__ == "__main__":
+    unittest.main()

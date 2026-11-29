@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Narrow root helper for ocserv. It accepts typed operations, never shell commands."""
+import fcntl
 import ipaddress
 import json
 import os
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -21,6 +23,11 @@ NETWORK = Path('/var/lib/ocserv-panel/network.json')
 VPN_DOMAIN = Path('/etc/ocserv-panel/vpn-domain')
 USERNAME_RE = re.compile(r'^[A-Za-z0-9_-]{1,32}$')
 MAX_EXPIRY = 10 * 365 * 86400
+NAT = '/usr/local/sbin/ocserv-nat'
+TRAFFIC = '/usr/local/sbin/ocserv-panel-traffic'
+UPDATER_UNIT = Path('/etc/systemd/system/ocserv-panel-update.service')
+CONFIG_LOCK = Path('/run/ocserv-panel-update.lock')
+FALLBACK_DNS = ('1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4')
 
 
 def run(args, input_text=None, timeout=30):
@@ -177,7 +184,7 @@ def get_settings():
     return {
         'domain': domain,
         'port': one(r'^\s*tcp-port\s*=\s*(\d+)\s*$', '443'),
-        'dns': re.findall(r'^\s*dns\s*=\s*(\S+)\s*$', content, re.M),
+        'dns': configured_dns(content),
         'auth_passwd': str(auth_file) if auth_file else '',
         'auth_file_exists': bool(auth_file and auth_file.is_file()),
     }
@@ -277,14 +284,18 @@ def save_network_settings(req):
     active_endpoint = req.get('active_endpoint', 'primary')
     if active_endpoint not in ('primary', 'backup') or (active_endpoint == 'backup' and not backup_host):
         raise ValueError('Choose a configured primary or backup VPN endpoint.')
-    subscription_base_url = validate_subscription_url(req.get('subscription_base_url', ''))
-    if subscription_base_url:
+    if 'subscription_base_url' in req:
+        subscription_base_url = validate_subscription_url(req['subscription_base_url'])
+        if not subscription_base_url:
+            raise ValueError('Enter the primary HTTPS subscription URL.')
         subscription_host = urlsplit(subscription_base_url).hostname or ''
         panel_cert = Path('/etc/ocserv-panel/tls/fullchain.pem')
         if panel_cert.is_file():
             check = run(['openssl', 'x509', '-in', str(panel_cert), '-noout', '-checkhost', subscription_host])
             if check.returncode:
                 raise ValueError('The panel TLS certificate does not cover this subscription hostname. Set it through sudo any first, after its DNS points to this VPS.')
+    else:
+        subscription_base_url = network_settings()['subscription_base_url']
     payload = {
         'primary_host': primary_host,
         'primary_port': primary_port,
@@ -324,11 +335,12 @@ def service_status():
     return {'active': active, 'since': q.stdout.strip()}
 
 
-def config_check():
-    p = run(['ocserv', '-t', '-c', str(CONFIG)])
+def config_check(path=None):
+    path = path or CONFIG
+    p = run(['ocserv', '-t', '-c', str(path)], timeout=7 if path != CONFIG else 25)
     if p.returncode:
         raise RuntimeError((p.stderr or p.stdout or 'ocserv config check failed').strip())
-    passwd_path = get_auth_passwd_path()
+    passwd_path = get_auth_passwd_path(path.read_text(encoding='utf-8'))
     if passwd_path and not passwd_path.is_file():
         raise RuntimeError(f'VPN password file is missing: {passwd_path}. Set auth to /etc/ocserv/ocpasswd and restart ocserv.')
     return 'Configuration is valid.'
@@ -424,8 +436,148 @@ def customer_profile(token):
     return {'username': username, 'endpoints': endpoints, 'network': network_settings()}
 
 
+def global_config_lines(text):
+    lines = text.splitlines(keepends=True)
+    end = next((i for i, line in enumerate(lines) if re.match(r'^\s*\[', line)), len(lines))
+    return lines[:end], lines[end:]
+
+
+def configured_dns(text):
+    global_lines, _ = global_config_lines(text)
+    return re.findall(r'(?m)^[ \t]*dns[ \t]*=[ \t]*([^\s#;]+)', ''.join(global_lines))
+
+
+def save_dns(values, repair=False):
+    with CONFIG_LOCK.open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError('Another panel operation is updating the VPN configuration.') from None
+        original = CONFIG.read_text(encoding='utf-8')
+        current = configured_dns(original)
+        if repair:
+            if len(current) > 4:
+                raise RuntimeError('Review the DNS configuration manually. It contains more than four resolvers.')
+            if any(responds_to_dns(address) for address in current):
+                return {'dns': current, 'changed': False}
+            values = []
+            for address in FALLBACK_DNS:
+                if responds_to_dns(address):
+                    values.append(address)
+                    if len(values) == 2:
+                        break
+            if not values:
+                raise RuntimeError('No fallback DNS resolver responded. The existing DNS settings were kept.')
+        if not isinstance(values, list) or not 1 <= len(values) <= 4:
+            raise ValueError('Enter between one and four DNS server IPs.')
+        if not all(isinstance(value, str) for value in values):
+            raise ValueError('DNS entries must be valid IPv4 or IPv6 addresses.')
+        try:
+            addresses = list(dict.fromkeys(str(ipaddress.ip_address(value.strip())) for value in values))
+        except ValueError:
+            raise ValueError('DNS entries must be valid IPv4 or IPv6 addresses.') from None
+        if current == addresses:
+            return {'dns': addresses, 'changed': False}
+        global_lines, additional_hosts = global_config_lines(original)
+        dns_line = re.compile(r'^\s*dns\s*=')
+        index = next((i for i, line in enumerate(global_lines) if dns_line.match(line)), len(global_lines))
+        global_lines = [line for line in global_lines if not dns_line.match(line)]
+        if index and not global_lines[index - 1].endswith('\n'):
+            global_lines[index - 1] += '\n'
+        global_lines[index:index] = [f'dns = {address}\n' for address in addresses]
+        with tempfile.NamedTemporaryFile(dir=CONFIG.parent, prefix='.dns-', delete=False) as staged:
+            candidate = Path(staged.name)
+            try:
+                staged.write(''.join(global_lines + additional_hosts).encode('utf-8'))
+                staged.flush()
+                shutil.copystat(CONFIG, candidate)
+                stat = CONFIG.stat()
+                os.fchown(staged.fileno(), stat.st_uid, stat.st_gid)
+                config_check(candidate)
+                backup = CONFIG.with_name(f'{CONFIG.name}.backup.{time.time_ns()}')
+                shutil.copy2(CONFIG, backup)
+                os.chown(backup, stat.st_uid, stat.st_gid)
+                os.replace(candidate, CONFIG)
+                try:
+                    result = run(['systemctl', 'restart', 'ocserv'], timeout=12)
+                    if result.returncode:
+                        raise RuntimeError('Could not restart the VPN service. The previous DNS settings were restored.')
+                except (RuntimeError, OSError, subprocess.SubprocessError):
+                    os.replace(backup, CONFIG)
+                    run(['systemctl', 'restart', 'ocserv'], timeout=7)
+                    raise
+            finally:
+                candidate.unlink(missing_ok=True)
+        return {'dns': addresses, 'changed': True, 'message': 'DNS settings saved and ocserv restarted.'}
+
+
+def responds_to_dns(resolver):
+    try:
+        address = ipaddress.ip_address(resolver)
+        transaction = secrets.token_bytes(2)
+        question = b'\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01'
+        family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
+        with socket.socket(family, socket.SOCK_DGRAM) as probe:
+            probe.settimeout(2)
+            probe.connect((str(address), 53))
+            probe.sendall(transaction + question)
+            reply = probe.recv(1024)
+        return (len(reply) >= 12 and reply[:2] == transaction and bool(reply[2] & 0x80)
+                and not (reply[3] & 0x0f) and int.from_bytes(reply[6:8], 'big') > 0)
+    except (OSError, ValueError):
+        return False
+
+
+def diagnostics():
+    content = CONFIG.read_text(encoding='utf-8')
+    def setting(name):
+        return re.findall(r'^\s*' + name + r'\s*=\s*([^\s#]+)', content, re.M)
+
+    udp_port = (setting('udp-port') or ['443'])[-1]
+    udp_listener = run(['ss', '-H', '-lnup', f'sport = :{int(udp_port)}'], timeout=4) if udp_port.isdecimal() else None
+    firewall = run([NAT, '--check'], timeout=15)
+    resolvers = [{'address': address, 'ok': responds_to_dns(address)} for address in configured_dns(content)[:4]]
+    web = run(['curl', '-4sS', '--noproxy', '*', '--connect-timeout', '4', '--max-time', '7',
+               '--output', '/dev/null', 'https://example.com/'], timeout=9)
+    routes = setting('route')
+    return {
+        'forwarding': Path('/proc/sys/net/ipv4/ip_forward').read_text().strip() == '1',
+        'routing': not routes or 'default' in routes or '0.0.0.0/0' in routes,
+        'nat': firewall.returncode == 0,
+        'nat_detail': (firewall.stdout or firewall.stderr).strip()[:240],
+        'udp': bool(udp_listener and udp_listener.returncode == 0 and 'ocserv' in udp_listener.stdout),
+        'udp_port': udp_port,
+        'dns': any(item['ok'] for item in resolvers),
+        'dns_resolvers': resolvers,
+        'https': web.returncode == 0,
+    }
+
+
 def action(req):
     op = req.get('op')
+    if op == 'telemetry':
+        report = run([TRAFFIC, '--live'], timeout=12)
+        if report.returncode != 0:
+            raise RuntimeError('VPN connection statistics are unavailable.')
+        return json.loads(report.stdout)
+    if op == 'diagnostics':
+        return diagnostics()
+    if op == 'repair_nat':
+        repair = run(['systemctl', 'restart', 'ocserv-nat.service'], timeout=25)
+        if repair.returncode != 0:
+            raise RuntimeError('The VPN forwarding rules could not be applied. Check ocserv-nat.service.')
+        return {'message': 'VPN forwarding rules applied.'}
+    if op == 'repair_dns':
+        return save_dns([], repair=True)
+    if op == 'start_update':
+        if not UPDATER_UNIT.is_file():
+            raise RuntimeError('Panel updater is not installed.')
+        result = run(['systemctl', 'start', '--no-block', 'ocserv-panel-update.service'], timeout=5)
+        if result.returncode:
+            raise RuntimeError('Could not start the panel update service.')
+        return {'started': True}
+    if op == 'network':
+        return network_settings()
     if op == 'state':
         meta = load_meta()
         expire_users(meta)
@@ -534,34 +686,7 @@ def action(req):
     if op == 'expire':
         return {'expired': expire_users()}
     if op == 'save_dns':
-        dns_values = req.get('dns', [])
-        if not isinstance(dns_values, list) or not 1 <= len(dns_values) <= 4:
-            raise ValueError('Enter between one and four DNS server IPs.')
-        if any(not isinstance(x, str) for x in dns_values):
-            raise ValueError('DNS entries must be valid IPv4 or IPv6 addresses.')
-        try:
-            dns_values = [str(ipaddress.ip_address(x.strip())) for x in dns_values]
-        except ValueError:
-            raise ValueError('DNS entries must be valid IPv4 or IPv6 addresses.')
-        if not dns_values:
-            raise ValueError('At least one DNS server is required.')
-        lines = CONFIG.read_text(encoding='utf-8').splitlines(keepends=True)
-        backup = str(CONFIG) + '.backup.' + time.strftime('%Y%m%d%H%M%S')
-        shutil.copy2(CONFIG, backup)
-        lines = [line for line in lines if not re.match(r'^\s*dns\s*=', line)]
-        insert_at = next((i for i, line in enumerate(lines) if re.match(r'^\s*route\s*=', line)), len(lines))
-        lines[insert_at:insert_at] = [f'dns = {ip}\n' for ip in dns_values]
-        CONFIG.write_text(''.join(lines), encoding='utf-8')
-        try:
-            config_check()
-            p = run(['systemctl', 'restart', 'ocserv'])
-            if p.returncode:
-                raise RuntimeError((p.stderr or p.stdout or 'ocserv restart failed').strip())
-        except Exception:
-            shutil.copy2(backup, CONFIG)
-            run(['systemctl', 'restart', 'ocserv'])
-            raise
-        return {'message': 'DNS settings saved and ocserv restarted.'}
+        return save_dns(req.get('dns', []))
     if op == 'restart':
         config_check()
         p = run(['systemctl', 'restart', 'ocserv'])

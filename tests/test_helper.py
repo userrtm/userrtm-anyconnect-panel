@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 
 HELPER_PATH = Path(__file__).resolve().parents[1] / "helper" / "ocserv-panel-helper"
@@ -19,7 +20,10 @@ class HelperTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         root = Path(self.temp.name)
         helper.CONFIG = root / "ocserv.conf"
+        helper.CONFIG_LOCK = root / "configuration.lock"
         helper.PASSWD = root / "ocpasswd"
+        helper.USER_CONFIG_DIR = root / "config-per-user"
+        helper.NETWORK = root / "panel" / "network.json"
         helper.META = root / "panel" / "users.json"
         helper.VPN_DOMAIN = root / "panel" / "vpn-domain"
         helper.CONFIG.write_text(
@@ -101,8 +105,36 @@ class HelperTests(unittest.TestCase):
         self.assertIn("dns = 2001:4860:4860::8888\n", contents)
         self.assertEqual(contents.count("dns ="), 2)
 
+    def test_dns_repair_keeps_working_custom_dns(self):
+        original = helper.CONFIG.read_text().replace("1.1.1.1", "192.168.1.1")
+        helper.CONFIG.write_text(original)
+        with patch.object(helper, "responds_to_dns", return_value=True) as probe:
+            result = helper.action({"op": "repair_dns"})
+        probe.assert_called_once_with("192.168.1.1")
+        self.assertFalse(result["changed"])
+        self.assertEqual(helper.CONFIG.read_text(), original)
+
+    def test_dns_repair_uses_only_responding_fallbacks_and_preserves_vhosts(self):
+        base = helper.CONFIG.read_text().replace("dns = 1.1.1.1", "dns = 192.168.1.1 # old")
+        vhost = "[vhost:private.example.com]\ndns = 10.0.0.53\n"
+        helper.CONFIG.write_text(base + vhost)
+        with patch.object(helper, "responds_to_dns", side_effect=lambda address: address in ("1.0.0.1", "8.8.8.8")):
+            result = helper.action({"op": "repair_dns"})
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["dns"], ["1.0.0.1", "8.8.8.8"])
+        self.assertEqual(helper.get_settings()["dns"], result["dns"])
+        self.assertTrue(helper.CONFIG.read_text().endswith(vhost))
+        self.assertNotIn("192.168.1.1", helper.CONFIG.read_text())
+
+    def test_dns_repair_keeps_configuration_when_all_probes_fail(self):
+        original = helper.CONFIG.read_text()
+        with patch.object(helper, "responds_to_dns", return_value=False):
+            with self.assertRaisesRegex(RuntimeError, "No fallback"):
+                helper.action({"op": "repair_dns"})
+        self.assertEqual(helper.CONFIG.read_text(), original)
+
     def test_profile_url_uses_vpn_certificate_hostname(self):
-        self.assertEqual(helper.action({"op": "profile"}), {"host": "vpn.example.com", "port": "443"})
+        self.assertEqual(helper.action({"op": "profile"})["endpoints"][0], {"name": "UserrTM Primary", "host": "vpn.example.com", "port": 443})
 
     def test_profile_hostname_handles_quoted_certificate_path(self):
         helper.CONFIG.write_text(
@@ -113,7 +145,7 @@ class HelperTests(unittest.TestCase):
         )
         helper.VPN_DOMAIN.parent.mkdir(parents=True, exist_ok=True)
         helper.VPN_DOMAIN.write_text("vpn.example.com\n", encoding="utf-8")
-        self.assertEqual(helper.action({"op": "profile"}), {"host": "vpn.example.com", "port": "443"})
+        self.assertEqual(helper.action({"op": "profile"})["endpoints"][0], {"name": "UserrTM Primary", "host": "vpn.example.com", "port": 443})
 
     def test_reports_actual_password_file_from_auth_config(self):
         helper.CONFIG.write_text(
@@ -140,10 +172,9 @@ class HelperTests(unittest.TestCase):
         helper.action({"op": "add_user", "username": "bob", "password": "long-password-b"})
         rows = {row["username"]: row for row in helper.snapshot(helper.load_meta())}
         self.assertNotEqual(rows["alice"]["profile_token"], rows["bob"]["profile_token"])
-        self.assertEqual(
-            helper.action({"op": "customer_profile", "token": rows["alice"]["profile_token"]}),
-            {"username": "alice", "host": "vpn.example.com", "port": "443"},
-        )
+        profile = helper.action({"op": "customer_profile", "token": rows["alice"]["profile_token"]})
+        self.assertEqual(profile["username"], "alice")
+        self.assertEqual(profile["endpoints"][0]["host"], "vpn.example.com")
         helper.action({"op": "disable_user", "username": "alice"})
         with self.assertRaises(ValueError):
             helper.action({"op": "customer_profile", "token": rows["alice"]["profile_token"]})

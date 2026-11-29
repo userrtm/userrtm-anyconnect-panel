@@ -28,7 +28,7 @@ try:
     print('Birincil VPN:    %s:%s' % (d.get('primary_host',''), d.get('primary_port',443)))
     print('Yedek VPN:       %s' % ((d.get('backup_host','') + ':' + str(d.get('backup_port',443))) if d.get('backup_host') else 'ayarlı değil'))
     print('Aktif profil:    %s' % d.get('active_endpoint','primary'))
-    print('Abonelik URL:    %s' % (d.get('subscription_base_url') or 'panel adresinden üretiliyor'))
+    print('Ana abonelik URL: %s' % (d.get('subscription_base_url') or 'ayarlı değil'))
 except Exception:
     print('Profil ayarları okunamadı.')
 PY
@@ -143,7 +143,8 @@ save_network() {
   read -rp "Yedek VPN domain/IP (boş bırakılabilir): " backup_host
   read -rp "Yedek VPN portu [443]: " backup_port; backup_port=${backup_port:-443}
   read -rp "Profilde önce gösterilecek uç (primary/backup) [primary]: " active; active=${active:-primary}
-  read -rp "Sabit HTTPS abonelik taban adresi (boş=bu panel adresi): " base
+  read -rp "Ana HTTPS abonelik adresi: " base
+  [[ -n $base ]] || { echo "Ana abonelik adresini gir."; return 1; }
   ensure_subscription_cert "$base" || return 1
   payload="$(python3 - "$primary_host" "$primary_port" "$backup_host" "$backup_port" "$active" "$base" <<'PY'
 import json, sys
@@ -195,6 +196,7 @@ uninstall_panel() {
   echo "Bu işlem AnyConnect panelini, ocserv VPN servisini ve bu sunucudaki VPN kullanıcı/veri dosyalarını kaldırır."
   read -rp "Devam etmek için DELETE ANYCONNECT PANEL yaz: " confirm
   [[ $confirm == 'DELETE ANYCONNECT PANEL' ]] || { echo "İptal edildi."; return; }
+  /usr/local/sbin/ocserv-nat --remove 2>/dev/null || true
   if [[ -f /etc/ocserv/ocserv.conf ]]; then
     local wan subnet
     wan="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
@@ -217,9 +219,9 @@ PY
     fi
   fi
   local old_port; old_port="$(panel_port)"
-  systemctl disable --now ocserv-panel-expire.timer ocserv-panel.service ocserv-nat.service ocserv.service 2>/dev/null || true
-  rm -f /etc/systemd/system/ocserv-panel.service /etc/systemd/system/ocserv-panel-expire.service /etc/systemd/system/ocserv-panel-expire.timer /etc/systemd/system/ocserv-nat.service
-  rm -f /usr/local/sbin/ocserv-panel-helper /usr/local/sbin/ocserv-nat /usr/local/sbin/ocserv-panel-sync-cert /usr/local/bin/any /etc/sudoers.d/ocserv-panel
+  systemctl disable --now ocserv-panel-update.service ocserv-panel-expire.timer ocserv-panel.service ocserv-nat.service ocserv.service 2>/dev/null || true
+  rm -f /etc/systemd/system/ocserv-panel-update.service /etc/systemd/system/ocserv-panel.service /etc/systemd/system/ocserv-panel-expire.service /etc/systemd/system/ocserv-panel-expire.timer /etc/systemd/system/ocserv-nat.service
+  rm -f /usr/local/sbin/ocserv-panel-traffic /usr/local/sbin/ocserv-panel-helper /usr/local/sbin/ocserv-nat /usr/local/sbin/ocserv-panel-sync-cert /usr/local/bin/any /etc/sudoers.d/ocserv-panel
   rm -rf /opt/ocserv-panel /etc/ocserv-panel /var/lib/ocserv-panel /etc/ocserv/config-per-user
   rm -f /etc/ocserv/ocserv.conf /etc/ocserv/ocpasswd /etc/ocserv/passwd
   rm -f /etc/sysctl.d/99-ocserv.conf /etc/letsencrypt/renewal-hooks/deploy/restart-ocserv-services
