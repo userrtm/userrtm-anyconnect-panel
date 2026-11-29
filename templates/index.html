@@ -8,7 +8,7 @@
   <title>UserrTM Servers Panel</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=panel_version) }}">
 </head>
-<body data-theme="dark" data-view="overview">
+<body class="admin-dashboard" data-theme="dark" data-view="customers">
 <div class="shell">
   <aside class="sidebar">
     <a class="brand" href="/"><span class="brand-mark">U</span><span><b>UserrTM Servers</b><small data-i18n="panelName">ANYCONNECT PANELİ</small></span></a>
@@ -30,6 +30,35 @@
         <button id="theme-toggle" class="button ghost" type="button">☼ <span>Açık tema</span></button>
       </div>
     </header>
+    <section class="dashboard-metrics" aria-label="VPN">
+      <article class="dashboard-metric dashboard-metric-primary">
+        <span data-i18n="activeUsers">Aktif kullanıcılar</span>
+        <strong id="metric-active">—</strong>
+        <small data-i18n="activeMetricHint">Süresi geçmemiş açık hesaplar</small>
+      </article>
+      <article class="dashboard-metric">
+        <span data-i18n="onlineNow">Şu an çevrimiçi</span>
+        <strong id="metric-online">—</strong>
+        <small id="metric-sessions">—</small>
+      </article>
+      <article class="dashboard-metric">
+        <span data-i18n="totalKeys">Toplam anahtar</span>
+        <strong id="metric-keys">—</strong>
+        <small data-i18n="keyMetricHint">Kayıtlı müşteri profilleri</small>
+      </article>
+      <article class="dashboard-metric">
+        <span data-i18n="dataUsage">Veri kullanımı</span>
+        <strong id="metric-traffic">—</strong>
+        <small id="metric-live-traffic">—</small>
+      </article>
+      <article class="dashboard-metric">
+        <span data-i18n="memoryUsage">VPS bellek kullanımı</span>
+        <strong id="metric-memory">—</strong>
+        <progress id="memory-meter" max="100" value="0" aria-label="VPS memory" hidden></progress>
+        <small id="metric-memory-total">—</small>
+      </article>
+    </section>
+
     <section id="overview" class="stats-grid">
       <article class="stat-card"><span class="stat-label" data-i18n="serverStatus">SUNUCU DURUMU</span><div class="stat-row"><span id="service-dot" class="status-dot"></span><strong id="service-status" data-i18n="loading">Yükleniyor</strong></div><small id="service-since" class="muted" data-i18n="checkingService">Servis kontrol ediliyor</small></article>
       <article class="stat-card"><span class="stat-label" data-i18n="customerAccounts">MÜŞTERİ HESAPLARI</span><div class="stat-row"><strong id="user-count">—</strong></div><small class="muted" data-i18n="activeAndDisabled">Aktif ve devre dışı hesaplar</small></article>
@@ -39,7 +68,13 @@
     <div id="auth-warning" class="overview-notice notice error hidden" role="alert"><span data-i18n="authWarning">VPN kullanıcı dosyası</span> <code id="auth-path"></code> <span data-i18n="authWarningEnd">bulunamadı. Panelde oluşturulan hesaplar bağlanamayabilir.</span></div>
 
     <section id="customers" class="panel">
-      <div class="panel-head"><div><p class="eyebrow" data-i18n="accessManagement">ERİŞİM YÖNETİMİ</p><h2 data-i18n="customers">Müşteriler</h2><p class="muted" data-i18n="profilesDescription">Her aktif müşteri için ayrı AnyConnect profil URL’si oluşturulur.</p></div><button class="button primary" id="show-add" type="button"><span data-i18n="addCustomer">＋ Müşteri ekle</span></button></div>
+      <div class="panel-head customer-heading">
+        <h2 data-i18n="customerList">Müşteri listesi</h2>
+        <div class="customer-heading-actions">
+          <button type="button" class="button ghost" id="bulk-toggle" aria-expanded="false" aria-controls="bulk-toolbar" data-i18n="bulkKeys">Toplu anahtar</button>
+          <button type="button" class="button primary" id="show-add"><span data-i18n="addCustomer">＋ Müşteri ekle</span></button>
+        </div>
+      </div>
       <p id="subscription-warning" class="notice warning hidden" role="status" data-i18n="subscriptionRequired">Müşteri oluşturmadan önce Ayarlar bölümünde ana abonelik adresini kaydet.</p>
       <div id="add-form-wrap" class="add-form-wrap hidden"><form id="add-form" class="add-form">
         <label><span data-i18n="username">Kullanıcı adı</span><input name="username" placeholder="musteri01" required maxlength="32" autocomplete="off"></label>
@@ -53,13 +88,14 @@
       <div class="customer-toolbar">
         <label><span data-i18n="searchCustomers">Müşteri ara</span><input id="customer-search" type="search" autocomplete="off"></label>
         <label><span data-i18n="connection">Bağlantı</span><select id="customer-filter"><option value="all" data-i18n="allCustomers">Tüm müşteriler</option><option value="online" data-i18n="online">Çevrimiçi</option><option value="offline" data-i18n="offline">Çevrimdışı</option></select></label>
-        <small id="live-summary" class="muted"></small>
       </div>
-      <div class="table-wrap">
-        <table class="customer-table">
-          <thead><tr><th data-i18n="username">Kullanıcı adı</th><th data-i18n="status">Durum</th><th data-i18n="remaining">Kalan süre</th><th data-i18n="traffic">Trafik</th><th data-i18n="deviceLimitShort">Cihaz sınırı</th><th data-i18n="profile">AnyConnect profili</th><th data-i18n="actions">İşlemler</th></tr></thead>
-          <tbody id="users-body"><tr><td colspan="7" class="muted" data-i18n="customersLoading">Müşteriler yükleniyor…</td></tr></tbody>
-        </table>
+      <div id="bulk-toolbar" class="bulk-toolbar hidden">
+        <label><input type="checkbox" id="bulk-visible"><span data-i18n="selectVisibleKeys">Görünen anahtarları seç</span></label>
+        <button type="button" class="button primary" id="bulk-copy" disabled></button>
+      </div>
+      <div class="customer-register">
+        <div class="customer-register-head" aria-hidden="true"><span data-i18n="username">Kullanıcı adı</span><span data-i18n="connection">Bağlantı</span><span data-i18n="dataUsage">Veri kullanımı</span><span></span></div>
+        <div id="users-body"><p class="customer-empty muted" data-i18n="customersLoading">Müşteriler yükleniyor…</p></div>
       </div>
     </section>
 
