@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 
 HELPER_PATH = Path(__file__).resolve().parents[1] / "helper" / "ocserv-panel-helper"
@@ -19,6 +20,7 @@ class HelperTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         root = Path(self.temp.name)
         helper.CONFIG = root / "ocserv.conf"
+        helper.CONFIG_LOCK = root / "configuration.lock"
         helper.PASSWD = root / "ocpasswd"
         helper.USER_CONFIG_DIR = root / "config-per-user"
         helper.NETWORK = root / "panel" / "network.json"
@@ -102,6 +104,34 @@ class HelperTests(unittest.TestCase):
         self.assertIn("dns = 1.1.1.1\n", contents)
         self.assertIn("dns = 2001:4860:4860::8888\n", contents)
         self.assertEqual(contents.count("dns ="), 2)
+
+    def test_dns_repair_keeps_working_custom_dns(self):
+        original = helper.CONFIG.read_text().replace("1.1.1.1", "192.168.1.1")
+        helper.CONFIG.write_text(original)
+        with patch.object(helper, "responds_to_dns", return_value=True) as probe:
+            result = helper.action({"op": "repair_dns"})
+        probe.assert_called_once_with("192.168.1.1")
+        self.assertFalse(result["changed"])
+        self.assertEqual(helper.CONFIG.read_text(), original)
+
+    def test_dns_repair_uses_only_responding_fallbacks_and_preserves_vhosts(self):
+        base = helper.CONFIG.read_text().replace("dns = 1.1.1.1", "dns = 192.168.1.1 # old")
+        vhost = "[vhost:private.example.com]\ndns = 10.0.0.53\n"
+        helper.CONFIG.write_text(base + vhost)
+        with patch.object(helper, "responds_to_dns", side_effect=lambda address: address in ("1.0.0.1", "8.8.8.8")):
+            result = helper.action({"op": "repair_dns"})
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["dns"], ["1.0.0.1", "8.8.8.8"])
+        self.assertEqual(helper.get_settings()["dns"], result["dns"])
+        self.assertTrue(helper.CONFIG.read_text().endswith(vhost))
+        self.assertNotIn("192.168.1.1", helper.CONFIG.read_text())
+
+    def test_dns_repair_keeps_configuration_when_all_probes_fail(self):
+        original = helper.CONFIG.read_text()
+        with patch.object(helper, "responds_to_dns", return_value=False):
+            with self.assertRaisesRegex(RuntimeError, "No fallback"):
+                helper.action({"op": "repair_dns"})
+        self.assertEqual(helper.CONFIG.read_text(), original)
 
     def test_profile_url_uses_vpn_certificate_hostname(self):
         self.assertEqual(helper.action({"op": "profile"})["endpoints"][0], {"name": "UserrTM Primary", "host": "vpn.example.com", "port": 443})

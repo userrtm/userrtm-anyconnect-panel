@@ -50,6 +50,29 @@ class PanelRouteTests(unittest.TestCase):
         self.assertIn(b"M\xc3\xbc\xc5\x9fteriler", response.data)
         self.assertTrue(csrf)
 
+    def test_manual_update_check_bypasses_the_cached_github_version(self):
+        self.sign_in()
+        panel.available_release.cache_clear()
+        self.addCleanup(panel.available_release.cache_clear)
+        with patch.object(panel, "latest_release", side_effect=["1.5.0", "1.5.2"]) as lookup:
+            old = self.client.get("/api/update", base_url=self.base).get_json()
+            cached = self.client.get("/api/update", base_url=self.base).get_json()
+            fresh = self.client.get("/api/update?refresh=1", base_url=self.base).get_json()
+        self.assertEqual(old["latest"], "1.5.0")
+        self.assertEqual(cached["checked_at"], old["checked_at"])
+        self.assertEqual(fresh["latest"], "1.5.2")
+        self.assertTrue(fresh["available"])
+        self.assertEqual(lookup.call_count, 2)
+
+    def test_dns_repair_requires_csrf_and_uses_the_fixed_helper_operation(self):
+        csrf = self.sign_in()
+        path = "/api/diagnostics/repair-dns"
+        with patch.object(panel, "helper", return_value={"changed": True, "dns": ["1.1.1.1"]}) as helper:
+            self.assertEqual(self.client.post(path, base_url=self.base).status_code, 400)
+            result = self.client.post(path, base_url=self.base, headers={"X-CSRF-Token": csrf})
+        self.assertEqual(result.status_code, 200)
+        helper.assert_called_once_with({"op": "repair_dns"})
+
     def test_csrf_rejects_mutation(self):
         self.sign_in()
         response = self.client.post("/api/users", base_url=self.base, json={"username": "valid", "password": "long-password"})
