@@ -6,6 +6,7 @@ import os
 import tarfile
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -78,6 +79,59 @@ class TrafficTests(unittest.TestCase):
     def test_generic_client_info_does_not_invent_a_phone_model(self):
         self.assertEqual(traffic.client_details("iPhone", "", "Cisco AnyConnect on iOS 27.3"),
                          {"model": "", "platform": "iOS 27.3", "agent": "Cisco AnyConnect on iOS 27.3"})
+
+    def test_anyconnect_application_version_is_not_treated_as_android_version(self):
+        name = "AnyConnect Android 5.1.19.1915"
+        self.assertEqual(traffic.client_details("", "", name),
+                         {"model": "", "platform": "Android", "agent": name})
+
+    def test_cpu_busy_fraction_uses_counter_deltas(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stat = Path(directory) / "stat"
+            stat.write_text("cpu 100 10 60 500 20 4 6 0 30 1\n")
+            def advance(_):
+                stat.write_text("cpu 120 10 70 565 25 4 6 0 45 1\n")
+            with patch.object(traffic, "PROC_STAT", stat), patch.object(traffic.time, "sleep", side_effect=advance), \
+                    patch.object(traffic.os, "cpu_count", return_value=2):
+                self.assertEqual(traffic.cpu_report(), {"percent": 30.0, "cores": 2})
+
+    def test_start_is_visible_without_a_connect_hook_and_saved_after_disconnect(self):
+        started = int(datetime(2026, 11, 29, 18, 4, tzinfo=timezone.utc).timestamp())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "ocserv.conf"
+            config.write_text(f"disconnect-script = {traffic.HOOK}\n")
+            client = {"ID": 42, "Username": "fold", "State": "connected", "Connected at": "2026-11-29 18:04"}
+            with patch.multiple(traffic, DB=root / "traffic.db", CONFIG=config):
+                with patch.object(traffic.time, "time", return_value=started + 50):
+                    with patch.object(traffic.subprocess, "run", return_value=SimpleNamespace(
+                            returncode=0, stdout=json.dumps([client]))) as command:
+                        audience = traffic.usage_report()
+                    self.assertEqual(command.call_args.kwargs["env"]["TZ"], "UTC")
+                self.assertEqual(audience["users"]["fold"]["connected_at"], started)
+                with patch.dict(os.environ, REASON="disconnect", USERNAME="fold", ID="42", STATS_DURATION="75"):
+                    with patch.object(traffic.time, "time", return_value=started + 75):
+                        traffic.save_session()
+                with patch.object(traffic, "live_sessions", return_value=[]):
+                    offline = traffic.usage_report()["users"]["fold"]
+                self.assertEqual((offline["connected_at"], offline["disconnected_at"]), (started, started + 75))
+
+    def test_finishing_an_older_session_does_not_replace_a_newer_start(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "ocserv.conf"
+            config.write_text(f"disconnect-script = {traffic.HOOK}\n")
+            with patch.multiple(traffic, DB=root / "traffic.db", CONFIG=config):
+                with patch.dict(os.environ, REASON="connect", USERNAME="alice", ID="20", DEVICE_TYPE="iPhone 16 Pro"):
+                    with patch.object(traffic.time, "time", return_value=110):
+                        traffic.save_session()
+                with patch.dict(os.environ, REASON="disconnect", USERNAME="alice", ID="19", STATS_DURATION="40"):
+                    with patch.object(traffic.time, "time", return_value=130):
+                        traffic.save_session()
+                with patch.object(traffic, "live_sessions", return_value=[]):
+                    report = traffic.usage_report()["users"]["alice"]
+            self.assertEqual(report["connected_at"], 110)
+            self.assertEqual(report["last_device"]["model"], "iPhone 16 Pro")
 
 
 class UpdateTests(unittest.TestCase):
