@@ -1,6 +1,6 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.4.1**
+**Sürüm: 1.5.0**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
@@ -15,6 +15,14 @@ bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-p
 Kurulum VPN domain'ini, sabit profil/abonelik hostname'ini, Let's Encrypt e-postasını ve panel yöneticisi hesabını sorar. Abonelik hostname'i müşteriye vereceğin sabit adres içindir. Bu domain'in A kaydı profil panelini çalıştıran VPS'e yönlenmeli; TLS sertifikası VPN domain'i ve abonelik domain'i için alınır. Kurulum mevcut kullanıcı verisini korur.
 
 Sağlayıcı güvenlik duvarında 80/TCP (Let's Encrypt), VPN için 443/TCP ve 443/UDP, web paneli için 8443/TCP açık olmalı. Kurulum, VPN IP havuzuna göre NAT/FORWARD kurallarını servisin her açılışında uygular.
+
+## Sürüm 1.5.0
+
+- **Müşteriler** ekranı hesap durumunu ve canlı bağlantıyı ayrı gösterir. Kalan süre, indirme ve yükleme, bağlı oturum sayısı ve kullanımda olan TLS/TCP veya DTLS/UDP taşıması görünür. Sayaç bu sürüm kurulduktan sonra ölçmeye başlar ve yalnızca bu VPS'i kapsar. Normal kapanan oturumların toplamı diske yazılır. Ocserv'de özel bir disconnect script'i varsa korunur ve bu durumda yalnızca açık oturumların trafiği görünür. Sunucu aniden kapanırsa son açık oturumun son değerleri kaybolabilir.
+- **Ayarlar → VPN bağlantı teşhisi** IPv4 yönlendirme, tünel rotası, NAT, TCP paket boyutu, VPN DNS, VPS HTTPS çıkışı ve VPN UDP dinleyicisini kontrol eder. **Yönlendirmeyi onar** tünelin IPv4 kurallarını uygular. Bu kontroller VPS üzerinden yapılır. iPhone'daki Wi-Fi/4G, sağlayıcı UDP erişimi ve uygulama performansı cihazda ayrıca denenmelidir.
+- **Ayarlar → Panel güncellemesi** kurulu sürümü ve GitHub `main` dalındaki `VERSION` değerini gösterir. `main` üzerinde sürüm arttığında üstte bir bildirim çıkar. Yeni sürümü panelden yüklemek için düğmeye bas. Güncelleme panel portuna, müşteri verilerine veya abonelik adresine dokunmaz. Kurulum sonrası panel açılmazsa önceki dosyalar geri yüklenir. Python bağımlılıkları değişen sürümler sunucudan ayrıca kurulmalıdır.
+
+Mevcut 1.4.x kurulumuna 1.5.0'ı bir kez sunucudan kurmak gerekir. Bu ilk geçiş VPN'i kısa süre yeniden başlatabilir. ZIP paketinden, dosyaları açtıktan sonra `sudo bash scripts/install-core.sh` çalıştır. Mevcut kurulum algılanırsa domainler ve yönetici bilgileri yeniden istenmez.
 
 ## Sürüm 1.4.0
 

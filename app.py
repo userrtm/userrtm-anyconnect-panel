@@ -7,11 +7,14 @@ import sqlite3
 import subprocess
 import time
 import xml.etree.ElementTree as ET
-from functools import wraps
+from functools import lru_cache, wraps
 from pathlib import Path
+from urllib.error import URLError
 
 from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
+
+from update_panel import latest_release, read_status, version_number
 
 DB_PATH = Path(os.environ.get("PANEL_DB", "/var/lib/ocserv-panel/panel.db"))
 HELPER = "/usr/local/sbin/ocserv-panel-helper"
@@ -54,6 +57,8 @@ def db():
 
 
 EVENT_LABELS = {
+    "repair_nat": "VPN yönlendirme kuralları uygulandı",
+    "start_update": "Panel güncellemesi başlatıldı",
     "add_user": "Müşteri oluşturuldu",
     "delete_user": "Müşteri silindi",
     "disable_user": "Müşteri durduruldu",
@@ -318,6 +323,57 @@ def api_state():
         return jsonify(result)
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired, sqlite3.Error) as exc:
         return jsonify(error=str(exc)), 400
+
+
+@app.get("/_local_health")
+def local_health():
+    if request.remote_addr not in ("127.0.0.1", "::1"):
+        return "", 404
+    return jsonify(version=PANEL_VERSION)
+
+
+@app.get("/api/telemetry")
+@login_required
+def api_telemetry():
+    return api_operation({"op": "telemetry"})
+
+
+@app.get("/api/diagnostics")
+@login_required
+def api_diagnostics():
+    return api_operation({"op": "diagnostics"})
+
+
+@app.post("/api/diagnostics/repair")
+@login_required
+def api_repair_diagnostics():
+    return api_operation({"op": "repair_nat"})
+
+
+@lru_cache(maxsize=2)
+def available_release(interval):
+    try:
+        return latest_release()
+    except (URLError, ValueError, OSError):
+        return None
+
+
+@app.get("/api/update")
+@login_required
+def api_update_status():
+    latest = available_release(int(time.time() // 300))
+    return jsonify(
+        current=PANEL_VERSION,
+        latest=latest,
+        available=bool(latest and VERSION_FILE.is_file() and version_number(latest) > version_number(PANEL_VERSION)),
+        status=read_status(),
+    )
+
+
+@app.post("/api/update")
+@login_required
+def api_start_update():
+    return api_operation({"op": "start_update"})
 
 
 @app.get("/api/v1/health")

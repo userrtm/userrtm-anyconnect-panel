@@ -2,7 +2,8 @@
 set -Eeuo pipefail
 
 REPO="userrtm/userrtm-anyconnect-panel"
-BRANCH="main"
+BRANCH="${USERRTM_INSTALL_REF:-main}"
+[[ "$BRANCH" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Invalid update branch."; exit 1; }
 
 if [[ $EUID -ne 0 ]]; then
   echo "Run as root, then execute: bash <(curl -fsSL https://raw.githubusercontent.com/${REPO}/${BRANCH}/install.sh)"
