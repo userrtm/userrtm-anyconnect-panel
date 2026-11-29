@@ -4,6 +4,29 @@ let expiryUser = '';
 
 const words = {
   tr: {
+    activeUsers: "Aktif kullanıcılar",
+    activeMetricHint: "Süresi geçmemiş açık hesaplar",
+    onlineNow: "Şu an çevrimiçi",
+    totalKeys: "Toplam anahtar",
+    keyMetricHint: "Kayıtlı müşteri profilleri",
+    dataUsage: "Veri kullanımı",
+    memoryUsage: "VPS bellek kullanımı",
+    sessionsCount: "{count} açık oturum",
+    liveTrafficMetric: "Açık oturumlar: {traffic}",
+    memoryMetricHint: "{total} toplam · %{percent} kullanım",
+    customerList: "Müşteri listesi",
+    bulkKeys: "Toplu anahtar",
+    selectVisibleKeys: "Görünen anahtarları seç",
+    copySelectedKeys: "{count} anahtarı kopyala",
+    selectedKeysCopied: "{count} profil bağlantısı kopyalandı.",
+    clipboardUnavailable: "Tarayıcı panoya yazamadı.",
+    accountState: "Hesap durumu",
+    lastConnect: "Son bağlantı",
+    lastDisconnect: "Son ayrılma",
+    noSessionRecord: "Henüz kayıt yok",
+    reportedDevices: "Bildirilen cihazlar",
+    modelNotReported: "Model bilgisi gelmedi",
+    sessionLimitLabel: "{count} / {limit} açık oturum",
     installedVersion: "Kurulu sürüm v{version}",
     stageQueued: "Güncelleme başlatılıyor…",
     stageChecking: "Yeni sürüm kontrol ediliyor",
@@ -68,6 +91,29 @@ const words = {
     panelName:'ANYCONNECT PANELİ',overview:'Genel bakış',customers:'Müşteriler',settings:'Ayarlar',activity:'Hareketler',panelVersion:'Panel sürümü',logout:'Çıkış yap',controlCenter:'KONTROL MERKEZİ',language:'Dil',lightTheme:'Açık tema',darkTheme:'Koyu tema',serverStatus:'SUNUCU DURUMU',loading:'Yükleniyor',checkingService:'Servis kontrol ediliyor',customerAccounts:'MÜŞTERİ HESAPLARI',activeAndDisabled:'Aktif ve devre dışı hesaplar',vpnAddress:'VPN ADRESİ',connectionPort:'Bağlantı portu:',domainWarning:'VPN alan adı sertifika ayarlarından bulunamadı. Profil URL’leri çalışmayabilir; kurulum betiğini aynı VPN alan adıyla güncelle.',authWarning:'VPN kullanıcı dosyası',authWarningEnd:'bulunamadı. Panelde oluşturulan hesaplar bağlanamayabilir.',accessManagement:'ERİŞİM YÖNETİMİ',profilesDescription:'Her aktif müşteri için ayrı AnyConnect profil URL’si oluşturulur.',addCustomer:'＋ Müşteri ekle',username:'Kullanıcı adı',vpnPassword:'VPN şifresi',passwordPlaceholder:'İstediğin parolayı yaz veya üret',generatePassword:'Güvenli şifre üret',deviceLimit:'Eşzamanlı cihaz sınırı',deviceLimitShort:'CİHAZ SINIRI',device1:'1 cihaz',device2:'2 cihaz',device3:'3 cihaz',device4:'4 cihaz',subscriptionTerm:'Abonelik süresi',byDays:'Gün sayısı',specificDate:'Bitiş tarihi',unlimited:'Sınırsız',days:'Gün',expiryDate:'Bitiş tarihi',createCustomer:'Müşteri oluştur',cancel:'Vazgeç',status:'DURUM',expiry:'BİTİŞ TARİHİ',profile:'ANYCONNECT PROFİLİ',actions:'İŞLEMLER',customersLoading:'Müşteriler yükleniyor…',serverSettings:'SUNUCU YAPILANDIRMASI',dnsNote:'DNS kaydı VPN servisini yeniden başlatır',subscriptionAndServers:'Sabit abonelik ve VPN sunucuları',subscriptionNote:'Müşterinin profil URL’si sabit kalır. XML, burada seçtiğin aktif VPN sunucusunu önce, yedeği sonra gösterir. Değişiklikten sonra müşteri profili yeniden içe aktarılmalıdır.',subscriptionBase:'Ana abonelik adresi',subscriptionRequired:'Müşteri oluşturmadan önce Ayarlar bölümünde ana abonelik adresini kaydet.',subscriptionExample:'Örnek: https://userrtm.sub.com:8443 — bu adres AnyConnect paneline yönlenmeli',primaryVpn:'Birincil VPN domain/IP',backupVpn:'Yedek VPN domain/IP',hostPlaceholder:'vpn.example.com veya IP',backupPlaceholder:'Yedek domain veya IP',port:'Port',backupPort:'Yedek port',activeServer:'Profilde ilk gösterilecek sunucu',primary:'Birincil',backup:'Yedek',saveServers:'Abonelik ve sunucuları kaydet',dnsServers:'DNS sunucuları',dnsHelp:'Her satıra bir IPv4 veya IPv6 adresi yaz',saveDns:'DNS ayarını kaydet',vpnService:'VPN servisi',serviceCheckNote:'Yeniden başlatmadan önce yapılandırmayı kontrol edebilirsin.',checkConfig:'Yapılandırmayı kontrol et',restartVpn:'VPN’i yeniden başlat',changePanelPassword:'Panel şifresini değiştir',currentPassword:'Mevcut panel şifresi',newPassword:'Yeni şifre',newPasswordPlaceholder:'İstediğin parolayı gir',updatePanelPassword:'Panel şifresini güncelle',adminActions:'YÖNETİCİ EYLEMLERİ',recentActivity:'Son hareketler',refresh:'Yenile',activityLoading:'Hareketler yükleniyor…',vpnLogs:'VPN servis günlükleri',chooseExpiry:'Süreyi nasıl belirlemek istiyorsun?',save:'Kaydet',unlimitedDate:'Sınırsız',unknown:'Bilinmiyor',serviceStartUnknown:'Başlangıç zamanı alınamadı',notConfigured:'Ayarlanmamış',noLogs:'Henüz kayıt yok.',noCustomers:'Henüz müşteri yok. İlk hesabı ekleyebilirsin.',noActivity:'Henüz yönetici hareketi yok.',done:'İşlem tamamlandı',active:'Aktif',expired:'Süresi doldu',disabled:'Devre dışı',stop:'Durdur',extend:'Süreyi uzat',enable:'Etkinleştir',copyUri:'URI’yi kopyala',unavailable:'Kullanılamıyor',term:'Süre',deviceLimitAction:'Cihaz sınırı',password:'Şifre',delete:'Sil',daysPrompt:'Aynı anda izin verilen cihaz sayısı (1-4):',limitInvalid:'Cihaz sınırı 1 ile 4 arasında olmalı.',confirmDelete:'“{user}” hesabı kalıcı olarak silinsin mi?',confirmDisable:'“{user}” hesabı devre dışı bırakılsın mı?',confirmRestart:'VPN servisi yeniden başlatılsın mı? Bağlı kullanıcıların bağlantısı kesilir.',passwordPrompt:'{user} için yeni VPN şifresi:',passwordInvalid:'Şifre boş olamaz; en fazla 128 karakter olabilir.',expiryInvalid:'Süre 1–3650 gün arasında olmalı.',dateRequired:'Bir bitiş tarihi seç.',createdCopied:'Müşteri eklendi. Giriş bilgileri ve profili panoya kopyalandı.',customerAdded:'Müşteri eklendi.',limitUpdated:'Eşzamanlı cihaz sınırı güncellendi.',profileCopied:'Müşterinin kişisel AnyConnect URL’si kopyalandı.',customerDeleted:'Müşteri silindi.',enabledToast:'Hesap etkinleştirildi.',disabledToast:'Hesap durduruldu.',expiryUpdated:'Abonelik süresi güncellendi.',passwordUpdated:'VPN şifresi güncellendi.',dnsSaved:'DNS ayarları kaydedildi.',serversSaved:'Abonelik ve sunucular kaydedildi.',configValid:'Yapılandırma geçerli.',vpnRestarted:'VPN servisi yeniden başlatıldı.',creating:'Oluşturuluyor…',unlimitedTerm:'Sınırsız',expiryTitle:'Abonelik süresi: {user}',unnamed:'Kullanıcı',copyCredentials:'Kullanıcı adı: {user}\nVPN şifresi: {password}\nEşzamanlı cihaz sınırı: {limit}\nAnyConnect profil URL: {url}',eventAdd:'Müşteri oluşturuldu',eventDelete:'Müşteri silindi',eventDisable:'Müşteri durduruldu',eventEnable:'Müşteri etkinleştirildi',eventExpiry:'Abonelik süresi güncellendi',eventPassword:'VPN parolası yenilendi',eventDns:'DNS ayarları değiştirildi',eventRestart:'VPN servisi yeniden başlatıldı',eventNetwork:'Abonelik ve VPN uçları güncellendi'
   },
   ru: {
+    activeUsers: "Активные пользователи",
+    activeMetricHint: "Действующие учётные записи",
+    onlineNow: "Сейчас в сети",
+    totalKeys: "Всего ключей",
+    keyMetricHint: "Сохранённые профили клиентов",
+    dataUsage: "Использование трафика",
+    memoryUsage: "Память VPS",
+    sessionsCount: "Активных сеансов: {count}",
+    liveTrafficMetric: "Открытые сеансы: {traffic}",
+    memoryMetricHint: "Всего {total} · занято {percent}%",
+    customerList: "Список клиентов",
+    bulkKeys: "Ключи списком",
+    selectVisibleKeys: "Выбрать видимые ключи",
+    copySelectedKeys: "Скопировать ключи ({count})",
+    selectedKeysCopied: "Скопировано ссылок: {count}.",
+    clipboardUnavailable: "Браузер не смог записать данные в буфер обмена.",
+    accountState: "Статус учётной записи",
+    lastConnect: "Последнее подключение",
+    lastDisconnect: "Последнее отключение",
+    noSessionRecord: "Сеансы не записаны",
+    reportedDevices: "Данные об устройствах",
+    modelNotReported: "Модель не сообщена",
+    sessionLimitLabel: "Активные сеансы: {count} / {limit}",
     installedVersion: "Установленная версия v{version}",
     stageQueued: "Запуск обновления…",
     stageChecking: "Проверка новой версии",
@@ -132,6 +178,29 @@ const words = {
     panelName:'ПАНЕЛЬ ANYCONNECT',overview:'Обзор',customers:'Клиенты',settings:'Настройки',activity:'События',panelVersion:'Версия панели',logout:'Выйти',controlCenter:'ЦЕНТР УПРАВЛЕНИЯ',language:'Язык',lightTheme:'Светлая тема',darkTheme:'Тёмная тема',serverStatus:'СОСТОЯНИЕ СЕРВЕРА',loading:'Загрузка',checkingService:'Проверяем службу',customerAccounts:'АККАУНТЫ КЛИЕНТОВ',activeAndDisabled:'Активные и отключённые аккаунты',vpnAddress:'АДРЕС VPN',connectionPort:'Порт подключения:',domainWarning:'Домен VPN не найден в настройках сертификата. Ссылки профилей могут не работать; обновите установщик с тем же доменом VPN.',authWarning:'Файл пользователей VPN',authWarningEnd:'не найден. Созданные в панели аккаунты могут не подключаться.',accessManagement:'УПРАВЛЕНИЕ ДОСТУПОМ',profilesDescription:'Для каждого активного клиента создаётся отдельная ссылка профиля AnyConnect.',addCustomer:'＋ Добавить клиента',username:'Имя пользователя',vpnPassword:'Пароль VPN',passwordPlaceholder:'Введите пароль или сгенерируйте его',generatePassword:'Создать надёжный пароль',deviceLimit:'Лимит одновременных устройств',deviceLimitShort:'ЛИМИТ УСТРОЙСТВ',device1:'1 устройство',device2:'2 устройства',device3:'3 устройства',device4:'4 устройства',subscriptionTerm:'Срок подписки',byDays:'Количество дней',specificDate:'Дата окончания',unlimited:'Без ограничений',days:'Дни',expiryDate:'Дата окончания',createCustomer:'Создать клиента',cancel:'Отмена',status:'СТАТУС',expiry:'ДАТА ОКОНЧАНИЯ',profile:'ПРОФИЛЬ ANYCONNECT',actions:'ДЕЙСТВИЯ',customersLoading:'Загрузка клиентов…',serverSettings:'НАСТРОЙКИ СЕРВЕРА',dnsNote:'Изменение DNS перезапустит службу VPN',subscriptionAndServers:'Постоянная подписка и серверы VPN',subscriptionNote:'Ссылка профиля клиента остаётся постоянной. XML сначала показывает выбранный активный VPN-сервер, затем резервный. После изменения клиенту нужно заново импортировать профиль.',subscriptionBase:'Основной адрес подписки',subscriptionRequired:'Перед созданием клиента сохраните основной адрес подписки в настройках',subscriptionExample:'Пример: https://userrtm.sub.com:8443 — адрес должен вести на панель AnyConnect',primaryVpn:'Основной домен/IP VPN',backupVpn:'Резервный домен/IP VPN',hostPlaceholder:'vpn.example.com или IP',backupPlaceholder:'Резервный домен или IP',port:'Порт',backupPort:'Резервный порт',activeServer:'Первый сервер в профиле',primary:'Основной',backup:'Резервный',saveServers:'Сохранить подписку и серверы',dnsServers:'DNS-серверы',dnsHelp:'Укажите по одному IPv4 или IPv6 адресу в строке',saveDns:'Сохранить DNS',vpnService:'Служба VPN',serviceCheckNote:'Перед перезапуском можно проверить конфигурацию.',checkConfig:'Проверить конфигурацию',restartVpn:'Перезапустить VPN',changePanelPassword:'Изменить пароль панели',currentPassword:'Текущий пароль панели',newPassword:'Новый пароль',newPasswordPlaceholder:'Введите новый пароль',updatePanelPassword:'Обновить пароль панели',adminActions:'ДЕЙСТВИЯ АДМИНИСТРАТОРА',recentActivity:'Последние события',refresh:'Обновить',activityLoading:'Загрузка событий…',vpnLogs:'Журнал службы VPN',chooseExpiry:'Как задать срок?',save:'Сохранить',unlimitedDate:'Без ограничений',unknown:'Неизвестно',serviceStartUnknown:'Время запуска недоступно',notConfigured:'Не настроено',noLogs:'Записей пока нет.',noCustomers:'Клиентов пока нет. Создайте первый аккаунт.',noActivity:'Действий администратора пока нет.',done:'Выполнено',active:'Активен',expired:'Срок истёк',disabled:'Отключён',stop:'Отключить',extend:'Продлить',enable:'Включить',copyUri:'Копировать URI',unavailable:'Недоступно',term:'Срок',deviceLimitAction:'Лимит устройств',password:'Пароль',delete:'Удалить',daysPrompt:'Количество одновременных устройств (1–4):',limitInvalid:'Лимит устройств должен быть от 1 до 4.',confirmDelete:'Удалить аккаунт «{user}» без возможности восстановления?',confirmDisable:'Отключить аккаунт «{user}»?',confirmRestart:'Перезапустить VPN? Подключённые клиенты отключатся.',passwordPrompt:'Новый пароль VPN для {user}:',passwordInvalid:'Пароль не может быть пустым и должен содержать не более 128 символов.',expiryInvalid:'Срок должен быть от 1 до 3650 дней.',dateRequired:'Выберите дату окончания.',createdCopied:'Клиент создан. Данные для входа и профиль скопированы.',customerAdded:'Клиент добавлен.',limitUpdated:'Лимит одновременных устройств обновлён.',profileCopied:'Личная ссылка AnyConnect скопирована.',customerDeleted:'Клиент удалён.',enabledToast:'Аккаунт включён.',disabledToast:'Аккаунт отключён.',expiryUpdated:'Срок подписки обновлён.',passwordUpdated:'Пароль VPN обновлён.',dnsSaved:'Настройки DNS сохранены.',serversSaved:'Подписка и серверы сохранены.',configValid:'Конфигурация корректна.',vpnRestarted:'Служба VPN перезапущена.',creating:'Создание…',unlimitedTerm:'Без ограничений',expiryTitle:'Срок подписки: {user}',unnamed:'Пользователь',copyCredentials:'Имя пользователя: {user}\nПароль VPN: {password}\nЛимит одновременных устройств: {limit}\nСсылка профиля AnyConnect: {url}',eventAdd:'Создан клиент',eventDelete:'Клиент удалён',eventDisable:'Клиент отключён',eventEnable:'Клиент включён',eventExpiry:'Срок подписки обновлён',eventPassword:'Пароль VPN обновлён',eventDns:'Настройки DNS изменены',eventRestart:'Служба VPN перезапущена',eventNetwork:'Обновлены подписка и VPN-серверы'
   },
   en: {
+    activeUsers: "Active users",
+    activeMetricHint: "Enabled accounts within their term",
+    onlineNow: "Online now",
+    totalKeys: "Total keys",
+    keyMetricHint: "Saved customer profiles",
+    dataUsage: "Data usage",
+    memoryUsage: "VPS memory usage",
+    sessionsCount: "{count} live sessions",
+    liveTrafficMetric: "Live sessions: {traffic}",
+    memoryMetricHint: "{total} total · {percent}% used",
+    customerList: "Customer list",
+    bulkKeys: "Bulk keys",
+    selectVisibleKeys: "Select visible keys",
+    copySelectedKeys: "Copy {count} keys",
+    selectedKeysCopied: "Copied {count} profile links.",
+    clipboardUnavailable: "The browser could not write to the clipboard.",
+    accountState: "Account status",
+    lastConnect: "Last connection",
+    lastDisconnect: "Last disconnect",
+    noSessionRecord: "No recorded session",
+    reportedDevices: "Reported devices",
+    modelNotReported: "Model not reported",
+    sessionLimitLabel: "{count} / {limit} live sessions",
     installedVersion: "Installed version v{version}",
     stageQueued: "Starting the update…",
     stageChecking: "Checking the new version",
@@ -286,64 +355,163 @@ function trafficText(value) {
   return `${new Intl.NumberFormat(locale(), { maximumFractionDigits:unit ? 2 : 0 }).format(amount)} ${units[unit]}`;
 }
 
+let bulkMode = false;
+const selectedProfiles = new Set();
+
+function telemetryFor(user) {
+  const profiles = telemetry?.users;
+  return profiles && Object.hasOwn(profiles, user.username) ? profiles[user.username] : null;
+}
+
 function connectionFor(user) {
   if (!telemetry?.available) return 'unknown';
-  return telemetry.users[user.username]?.sessions ? 'online' : 'offline';
+  return telemetryFor(user)?.sessions ? 'online' : 'offline';
+}
+
+function visibleCustomers(users) {
+  const query = $('#customer-search').value.trim().toLowerCase();
+  const filter = $('#customer-filter').value;
+  return users.filter(user => user.username.toLowerCase().includes(query)
+    && (filter === 'all' || connectionFor(user) === filter));
+}
+
+function canCopyProfile(user) {
+  return user.status === 'active' && Boolean(user.profile_url)
+    && (!user.expires_at || user.expires_at > Date.now() / 1000 + serverOffset);
+}
+
+function paintSelection(users) {
+  const available = new Set(users.filter(canCopyProfile).map(user => user.username));
+  for (const username of selectedProfiles) if (!available.has(username)) selectedProfiles.delete(username);
+  for (const input of $('#users-body').querySelectorAll('.customer-select')) {
+    input.checked = selectedProfiles.has(input.value);
+    input.disabled = !available.has(input.value);
+  }
+  const visible = visibleCustomers(users).filter(user => available.has(user.username));
+  const selected = visible.filter(user => selectedProfiles.has(user.username)).length;
+  $('#bulk-visible').checked = visible.length > 0 && visible.length === selected;
+  $('#bulk-visible').indeterminate = selected > 0 && visible.length !== selected;
+  $('#bulk-visible').disabled = !visible.length;
+  $('#bulk-copy').textContent = fill('copySelectedKeys', { count:selectedProfiles.size });
+  $('#bulk-copy').disabled = !selectedProfiles.size;
 }
 
 function renderUsers(users = []) {
   $('#user-count').textContent = users.length;
-  const tbody = $('#users-body');
-  const query = $('#customer-search').value.trim().toLowerCase();
-  const filter = $('#customer-filter').value;
-  const visible = users.filter(user => user.username.toLowerCase().includes(query)
-    && (filter === 'all' || connectionFor(user) === filter));
-  const expanded = new Set([...tbody.querySelectorAll('details[open]')].map(node => node.closest('tr').dataset.user));
+  const list = $('#users-body');
+  const visible = visibleCustomers(users);
+  const expanded = new Set([...list.querySelectorAll('details[open]')].map(node => node.dataset.user));
   if (!visible.length) {
-    tbody.innerHTML = `<tr class="empty-row"><td colspan="7" class="muted">${escapeHtml(t(users.length ? 'noMatchingCustomers' : 'noCustomers'))}</td></tr>`;
-    paintCustomers(users);
+    list.innerHTML = `<p class="customer-empty muted">${escapeHtml(t(users.length ? 'noMatchingCustomers' : 'noCustomers'))}</p>`;
+  } else {
+    const label = key => escapeHtml(t(key));
+    list.innerHTML = visible.map(user => {
+      const name = escapeHtml(user.username);
+      const status = user.status || 'active';
+      const expiry = Number(user.expires_at) || '';
+      const toggleAction = status === 'active' ? 'disable' : status === 'expired' ? 'expiry' : 'enable';
+      const toggleLabel = status === 'active' ? 'stop' : status === 'expired' ? 'extend' : 'enable';
+      const button = (action, key, attrs = '') => `<button class="button ghost ${action === 'delete' ? 'danger' : ''}" type="button" data-action="${action}" data-user="${name}" ${attrs}>${label(key)}</button>`;
+      return `<div class="customer-record">
+        ${bulkMode ? `<input class="customer-select" type="checkbox" value="${name}" aria-label="${name}">` : ''}
+        <details class="customer-detail" data-user="${name}" ${expanded.has(user.username) ? 'open' : ''}>
+          <summary class="customer-summary">
+            <span class="customer-identity"><i class="customer-dot" aria-hidden="true"></i><span><strong title="${name}">${name}</strong><small class="customer-device"></small></span></span>
+            <span class="connection-state"></span>
+            <strong class="traffic-number">—</strong>
+            <i class="customer-chevron" aria-hidden="true"></i>
+          </summary>
+          <div class="customer-expanded">
+            <dl class="customer-facts">
+              <div><dt>${label('remaining')}</dt><dd><strong class="time-left"></strong>${expiry ? `<small>${escapeHtml(dateText(expiry))}</small><progress class="expiry-meter" aria-label="${label('remaining')}" max="100"></progress>` : ''}</dd></div>
+              <div><dt>${label('traffic')}</dt><dd class="traffic-detail">—</dd></div>
+              <div><dt>${label('accountState')}</dt><dd>${label(status)} · <span class="device-count"></span><small class="session-transport" hidden></small></dd></div>
+              <div><dt>${label('lastDisconnect')}</dt><dd><time class="last-disconnect"></time></dd></div>
+              <div><dt>${label('lastConnect')}</dt><dd><time class="last-connect"></time></dd></div>
+            </dl>
+            <div class="device-info"><strong>${label('reportedDevices')}</strong><ul class="device-list"></ul></div>
+            <div class="customer-actions">
+              ${canCopyProfile(user) ? button('copy-profile', 'copyUri', `data-url="${escapeHtml(user.profile_url)}"`) : ''}
+              ${button(toggleAction, toggleLabel, `data-expires="${expiry}"`)}
+              ${toggleAction === 'expiry' ? '' : button('expiry', 'term', `data-expires="${expiry}"`)}
+              ${button('limit', 'deviceLimitAction', `data-limit="${Number(user.max_same_clients) || 1}"`)}
+              ${button('password', 'password')}${button('delete', 'delete')}
+            </div>
+          </div>
+        </details>
+      </div>`;
+    }).join('');
+  }
+  paintCustomers(users);
+}
+
+function showTimestamp(element, epoch) {
+  const date = new Date(Number(epoch) * 1000);
+  if (!epoch || Number.isNaN(date.getTime())) {
+    element.textContent = t('noSessionRecord');
+    element.removeAttribute('datetime');
     return;
   }
-  const label = (key) => escapeHtml(t(key));
-  tbody.innerHTML = visible.map((user) => {
-    const name = escapeHtml(user.username);
-    const status = user.status || 'active';
-    const toggle = status === 'active' ? 'disable' : status === 'expired' ? 'expiry' : 'enable';
-    const toggleText = status === 'active' ? 'stop' : status === 'expired' ? 'extend' : 'enable';
-    const link = status === 'active' ? user.profile_url : null;
-    const button = (action, key, attrs = '') =>
-      `<button type="button" class="text-button ${action === 'delete' ? 'delete-user' : ''}" data-action="${action}" data-user="${name}" ${attrs}>${label(key)}</button>`;
-    return `<tr class="row-enter" data-user="${name}">
-      <td><span class="customer-name"><span class="user-avatar">${escapeHtml(user.username.slice(0,1).toUpperCase())}</span><b>${name}</b></span></td>
-      <td data-label="${label('status')}"><span class="connection-state"></span><small class="muted">${label(status)}<span class="session-transport"></span></small></td>
-      <td data-label="${label('remaining')}"><strong class="time-left"></strong>${user.expires_at ? `<small class="muted">${escapeHtml(dateText(user.expires_at))}</small><progress class="expiry-meter" aria-label="${label('remaining')}" max="100"></progress>` : ''}</td>
-      <td data-label="${label('traffic')}"><strong class="traffic-number"></strong><small class="traffic-detail muted"></small></td>
-      <td data-label="${label('deviceLimitShort')}">${Number(user.max_same_clients) || 1}</td>
-      <td data-label="${label('profile')}">${link ? button('copy-profile', 'copyUri', `data-url="${escapeHtml(link)}"`) : `<span class="muted">${label('unavailable')}</span>`}</td>
-      <td><details class="customer-menu" ${expanded.has(user.username) ? 'open' : ''}><summary>${label('actions')}</summary>
-        ${button(toggle, toggleText, `data-expires="${Number(user.expires_at) || ''}"`)}
-        ${toggle === 'expiry' ? '' : button('expiry', 'term', `data-expires="${Number(user.expires_at) || ''}"`)}
-        ${button('limit', 'deviceLimitAction', `data-limit="${Number(user.max_same_clients) || 1}"`)}
-        ${button('password', 'password')}${button('delete', 'delete')}</details></td>
-    </tr>`;
-  }).join('');
-  paintCustomers(users);
+  const format = { dateStyle:'medium', timeStyle:'short' };
+  element.dateTime = date.toISOString();
+  element.textContent = date.toLocaleString(locale(), format);
+}
+
+function paintDevices(row, data) {
+  const known = device => device && (device.model || device.platform || device.agent);
+  const devices = data?.devices?.filter(known) || [];
+  if (!devices.length && known(data?.last_device)) devices.push(data.last_device);
+  const first = devices[0];
+  row.querySelector('.customer-device').textContent = first?.model || first?.platform || '';
+  const body = row.querySelector('.device-list');
+  const html = devices.length ? devices.map(device => {
+    const title = device.model || device.platform || t('modelNotReported');
+    const rest = [device.model ? device.platform : '', device.agent].filter(Boolean).join(' · ');
+    return `<li><span>${escapeHtml(title)}</span>${rest ? `<small>${escapeHtml(rest)}</small>` : ''}</li>`;
+  }).join('') : `<li class="muted">${escapeHtml(t('modelNotReported'))}</li>`;
+  if (body.dataset.rendered !== html) { body.innerHTML = html; body.dataset.rendered = html; }
+}
+
+function paintDashboard(users) {
+  const now = Date.now() / 1000 + serverOffset;
+  const options = new Intl.NumberFormat(locale());
+  const active = users.filter(user => user.status === 'active' && (!user.expires_at || user.expires_at > now)).length;
+  const online = users.filter(user => connectionFor(user) === 'online');
+  const sessions = online.reduce((sum,user) => sum + (telemetryFor(user)?.sessions || 0),0);
+  $('#metric-active').textContent = `${options.format(active)} / ${options.format(users.length)}`;
+  $('#metric-online').textContent = telemetry?.available ? options.format(online.length) : '—';
+  $('#metric-sessions').textContent = telemetry?.available ? fill('sessionsCount', { count:options.format(sessions) }) : t('telemetryUnavailable');
+  $('#metric-keys').textContent = options.format(users.filter(user => user.profile_token || user.profile_url).length);
+  const usage = Object.values(telemetry?.users || {});
+  const measured = telemetry && (telemetry.available || usage.length);
+  const total = usage.reduce((sum,item) => sum + (item.upload || 0) + (item.download || 0),0);
+  $('#metric-traffic').textContent = measured ? `${usage.some(item => item.partial) ? '≥ ' : ''}${trafficText(total)}` : '—';
+  const live = telemetry?.live_traffic;
+  $('#metric-live-traffic').textContent = telemetry?.available && live
+    ? fill('liveTrafficMetric', { traffic:`${live.partial ? '≥ ' : ''}${trafficText(live.upload + live.download)}` }) : '—';
+  const memory = telemetry?.memory;
+  const meter = $('#memory-meter');
+  meter.hidden = !memory?.total;
+  meter.value = memory?.total ? memory.used / memory.total * 100 : 0;
+  $('#metric-memory').textContent = memory?.total ? trafficText(memory.used) : '—';
+  $('#metric-memory-total').textContent = memory?.total
+    ? fill('memoryMetricHint', { total:trafficText(memory.total), percent:options.format(Math.round(meter.value)) }) : '—';
 }
 
 function paintCustomers(users) {
   const lookup = new Map(users.map(user => [user.username, user]));
-  for (const row of $('#users-body').querySelectorAll('tr[data-user]')) {
+  for (const row of $('#users-body').querySelectorAll('.customer-detail')) {
     const user = lookup.get(row.dataset.user);
     if (!user) continue;
     const state = connectionFor(user);
-    const data = telemetry && Object.hasOwn(telemetry.users, user.username) ? telemetry.users[user.username] : null;
-    const connection = row.querySelector('.connection-state');
-    connection.textContent = t(state);
-    connection.classList.toggle('online', state === 'online');
+    const data = telemetryFor(user);
+    row.dataset.connection = state;
+    row.querySelector('.connection-state').textContent = t(state);
+    const count = state === 'unknown' ? '—' : data?.sessions || 0;
+    row.querySelector('.device-count').textContent = fill('sessionLimitLabel', { count, limit:Number(user.max_same_clients) || 1 });
     const transport = row.querySelector('.session-transport');
     transport.hidden = state !== 'online';
-    transport.textContent = state === 'online'
-      ? `${data.sessions} · ${data.dtls === data.sessions ? 'DTLS/UDP' : data.dtls ? 'DTLS + TLS' : 'TLS/TCP'}` : '—';
+    transport.textContent = state === 'online' ? (data.dtls === data.sessions ? 'DTLS/UDP' : data.dtls ? 'DTLS + TLS' : 'TLS/TCP') : '';
     row.querySelector('.time-left').textContent = remainingTime(user);
     const meter = row.querySelector('progress');
     if (meter) {
@@ -351,21 +519,22 @@ function paintCustomers(users) {
       const duration = Math.max(1, user.expires_at - (user.created_at || now));
       meter.value = Math.max(0, Math.min(100, (user.expires_at - now) / duration * 100));
     }
-    const hasBytes = !!data || telemetry?.recording && telemetry.available;
-    const usage = row.querySelector('.traffic-number');
-    const detail = row.querySelector('.traffic-detail');
-    usage.textContent = hasBytes && (!data?.partial || data.upload + data.download > 0)
+    const hasBytes = Boolean(data || telemetry?.recording && telemetry.available);
+    row.querySelector('.traffic-number').textContent = hasBytes
       ? `${data?.partial ? '≥ ' : ''}${trafficText((data?.upload || 0) + (data?.download || 0))}` : '—';
-    detail.textContent = hasBytes ? `↓ ${trafficText(data?.download)} · ↑ ${trafficText(data?.upload)}` : '';
+    row.querySelector('.traffic-detail').textContent = hasBytes
+      ? `↓ ${trafficText(data?.download)} · ↑ ${trafficText(data?.upload)}` : '—';
+    showTimestamp(row.querySelector('.last-disconnect'), data?.disconnected_at);
+    showTimestamp(row.querySelector('.last-connect'), data?.connected_at);
+    paintDevices(row, data);
   }
-  const online = users.filter(user => connectionFor(user) === 'online').length;
-  const summary = telemetry?.available ? fill('connectedNow', { count:online }) : t('telemetryUnavailable');
-  $('#live-summary').textContent = `${summary}${telemetry?.available && !telemetry.recording ? ' · ' + t('liveOnly') : ''}`;
+  paintSelection(users);
+  paintDashboard(users);
 }
 
 let telemetryBusy = false;
 async function refreshTelemetry() {
-  if (telemetryBusy || document.hidden || !cachedState || document.body.dataset.view !== 'customers') return;
+  if (telemetryBusy || document.hidden || !cachedState || !['customers','overview'].includes(document.body.dataset.view)) return;
   telemetryBusy = true;
   try {
     const result = await api('/api/telemetry');
@@ -375,8 +544,10 @@ async function refreshTelemetry() {
   finally {
     telemetryBusy = false;
     const users = cachedState?.users || [];
-    if ($('#customer-filter').value === 'all') paintCustomers(users);
-    else renderUsers(users);
+    const inView = [...$('#users-body').querySelectorAll('.customer-detail')].map(row => row.dataset.user);
+    const expected = visibleCustomers(users).map(user => user.username);
+    if (inView.length !== expected.length || inView.some((name, index) => name !== expected[index])) renderUsers(users);
+    else paintCustomers(users);
   }
 }
 
@@ -462,16 +633,16 @@ themeButton.onclick = () => setTheme(document.body.dataset.theme === 'dark' ? 'l
 
 const viewTitles = { overview:'overview', customers:'customers', settings:'settings', logs:'activity' };
 function showView(name, updateHash = true) {
-  if (!Object.hasOwn(viewTitles, name)) name = 'overview';
+  if (!Object.hasOwn(viewTitles, name)) name = 'customers';
   document.body.dataset.view = name;
   $('#view-title').textContent = t(viewTitles[name]);
   document.querySelectorAll('.nav-link').forEach((link) => link.classList.toggle('active', link.hash === `#${name}`));
-  if (name === 'customers' && cachedState) void refreshTelemetry();
+  if (['customers','overview'].includes(name) && cachedState) void refreshTelemetry();
   if (updateHash && location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
 }
 document.querySelectorAll('.nav-link').forEach((link) => link.onclick = (event) => { event.preventDefault(); showView(link.hash.slice(1)); });
 window.addEventListener('hashchange', () => showView(location.hash.slice(1), false));
-showView(location.hash.slice(1) || 'overview');
+showView(location.hash.slice(1) || 'customers');
 
 $('#show-add').onclick = () => {
   $('#add-form-wrap').classList.toggle('hidden');
@@ -488,7 +659,10 @@ $('#generate-password').onclick = () => {
 async function copyText(value) {
   try { await navigator.clipboard.writeText(value); }
   catch {
-    const input = document.createElement('textarea'); input.value = value; input.style.position = 'fixed'; input.style.opacity = '0'; document.body.appendChild(input); input.select(); document.execCommand('copy'); input.remove();
+    const input = document.createElement('textarea'); input.value = value; input.style.position = 'fixed'; input.style.opacity = '0'; document.body.appendChild(input); input.select();
+    try { if (!document.execCommand('copy')) throw new Error(t('clipboardUnavailable')); }
+    catch { throw new Error(t('clipboardUnavailable')); }
+    finally { input.remove(); }
   }
 }
 
@@ -505,16 +679,19 @@ $('#add-form').onsubmit = async (event) => {
   try {
     const expiry = expiryPayload(mode, formData.get('days'), formData.get('expiry_date'));
     const result = await api('/api/users', 'POST', { username, password, ...expiry, max_same_clients });
-    await copyText(fill('copyCredentials', { user:username, password, limit:max_same_clients, url:result.profile_url }));
+    const credentials = fill('copyCredentials', { user:username, password, limit:max_same_clients, url:result.profile_url });
+    let copied = true;
+    try { await copyText(credentials); }
+    catch { copied = false; prompt(t('clipboardUnavailable'), credentials); }
     form.reset();
     $('#new-expiry-mode').value = 'days';
     $('#add-form [name="days"]').value = '30';
     setExpiryInputs($('#new-expiry-mode'), $('#new-days-wrap'), $('#new-date-wrap'), $('#add-form [name="days"]'), $('#add-form [name="expiry_date"]'));
     $('#add-form-wrap').classList.add('hidden');
     await load();
-    const row = [...$('#users-body').querySelectorAll('tr')].find((item) => item.dataset.user === username);
+    const row = [...$('#users-body').querySelectorAll('.customer-detail')].find((item) => item.dataset.user === username);
     if (row) { row.classList.add('row-new'); row.scrollIntoView({ behavior:'smooth', block:'nearest' }); }
-    toast(t('createdCopied'));
+    toast(t(copied ? 'createdCopied' : 'customerAdded'));
   } catch (error) { toast(error.message, true); }
   finally { setBusy(submit, false); }
 };
@@ -555,8 +732,10 @@ $('#users-body').onclick = async (event) => {
   const action = button.dataset.action;
   const path = `/api/users/${encodeURIComponent(user)}`;
   if (action === 'copy-profile') {
-    await copyText(button.dataset.url);
-    toast(t('profileCopied'));
+    try {
+      await copyText(button.dataset.url);
+      toast(t('profileCopied'));
+    } catch (error) { toast(error.message, true); }
     return;
   }
   if (action === 'expiry') { openExpiryDialog(user, Number(button.dataset.expires) || null); return; }
@@ -858,6 +1037,37 @@ $('#repair-network').onclick = async (event) => {
     $('#run-diagnostics').click();
   } catch (error) { toast(error.message, true); }
   finally { setBusy(button, false); }
+};
+$('#bulk-toggle').onclick = () => {
+  bulkMode = !bulkMode;
+  if (!bulkMode) selectedProfiles.clear();
+  $('#bulk-toolbar').classList.toggle('hidden', !bulkMode);
+  $('#bulk-toggle').setAttribute('aria-expanded', String(bulkMode));
+  $('#customers').classList.toggle('bulk-mode', bulkMode);
+  renderUsers(cachedState?.users || []);
+};
+$('#users-body').onchange = (event) => {
+  const input = event.target.closest('.customer-select');
+  if (!input) return;
+  if (input.checked) selectedProfiles.add(input.value);
+  else selectedProfiles.delete(input.value);
+  paintSelection(cachedState?.users || []);
+};
+$('#bulk-visible').onchange = (event) => {
+  for (const user of visibleCustomers(cachedState?.users || [])) {
+    if (!canCopyProfile(user)) continue;
+    if (event.target.checked) selectedProfiles.add(user.username);
+    else selectedProfiles.delete(user.username);
+  }
+  paintSelection(cachedState?.users || []);
+};
+$('#bulk-copy').onclick = async () => {
+  const profiles = (cachedState?.users || []).filter(user => selectedProfiles.has(user.username) && canCopyProfile(user));
+  if (!profiles.length) return;
+  try {
+    await copyText(profiles.map(user => user.profile_url).join('\n'));
+    toast(fill('selectedKeysCopied', { count:profiles.length }));
+  } catch (error) { toast(error.message, true); }
 };
 $('#customer-search').oninput = $('#customer-filter').onchange = () => renderUsers(cachedState?.users || []);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshTelemetry(); });
