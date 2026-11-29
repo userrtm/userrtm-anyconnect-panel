@@ -7,11 +7,13 @@ import sqlite3
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 CONFIG = Path("/etc/ocserv/ocserv.conf")
 DB = Path("/etc/ocserv-panel/traffic.db")
 MEMINFO = Path("/proc/meminfo")
+PROC_STAT = Path("/proc/stat")
 HOOK = "/usr/local/sbin/ocserv-panel-traffic"
 USER = re.compile(r"[A-Za-z0-9_-]{1,32}")
 MODEL = re.compile(r"\b(?:i(?:Phone|Pad)\s?\d{1,2},\d+|iPhone\s+\d{1,2}(?:\s+(?:Pro Max|Pro|Plus|mini|Air))?|SM-[A-Z0-9]{4,}|Pixel\s[0-9a-z ]{1,18})(?=[;),/]|$|\sBuild/)", re.I)
@@ -40,9 +42,10 @@ def client_details(device_type="", platform="", agent=""):
         if match:
             model = match.group().strip()
     if not platform:
-        match = re.search(r"\b(?:iOS|Android|Windows(?: NT)?|macOS|Mac OS X|Linux)(?:[ /][0-9]+(?:[._][0-9]+){0,3})?", agent, re.I)
+        match = re.search(r"\b(iOS|Android|Windows(?: NT)?|macOS|Mac OS X|Linux)(?:[ /][0-9]+(?:[._][0-9]+){0,3})?", agent, re.I)
         if match:
-            platform = match.group().replace("_", ".")
+            app_version = re.search(r"\b(?:AnyConnect|Secure Client)\s+(?:for\s+)?" + re.escape(match[1]) + r"\s+\d", agent, re.I)
+            platform = (match[1] if app_version else match[0]).replace("_", ".")
         elif re.search(r"\bi(?:Phone|Pad)\b", agent, re.I):
             platform = "iOS"
     return {"model": model, "platform": platform, "agent": agent}
@@ -85,29 +88,48 @@ def save_session():
                     connected_at=excluded.connected_at, model=excluded.model, platform=excluded.platform, agent=excluded.agent
             """, (user, session_id, now, client["model"], client["platform"], client["agent"]))
         else:
+            duration = os.environ.get("STATS_DURATION", "")
+            seconds = int(duration) if re.fullmatch(r"[0-9]{1,12}", duration) else None
+            connected_at = now - seconds if seconds is not None and seconds < now else None
             connection.execute("""
                 INSERT INTO usage VALUES (?, ?, ?)
                 ON CONFLICT(username) DO UPDATE SET up=up+excluded.up, down=down+excluded.down
             """, (user, number(os.environ.get("STATS_BYTES_IN")), number(os.environ.get("STATS_BYTES_OUT"))))
             connection.execute("""
-                INSERT INTO client_history (username, session_id, disconnected_at, model, platform, agent)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(username) DO UPDATE SET disconnected_at=excluded.disconnected_at,
-                    model=CASE WHEN session_id=excluded.session_id OR connected_at IS NULL
+                INSERT INTO client_history (username, session_id, connected_at, disconnected_at, model, platform, agent)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(username) DO UPDATE SET
+                    disconnected_at=MAX(COALESCE(disconnected_at,0), excluded.disconnected_at),
+                    session_id=CASE WHEN connected_at IS NULL OR excluded.connected_at > connected_at
+                        THEN excluded.session_id ELSE session_id END,
+                    connected_at=NULLIF(MAX(COALESCE(connected_at,0), COALESCE(excluded.connected_at,0)),0),
+                    model=CASE WHEN session_id=excluded.session_id OR connected_at IS NULL OR excluded.connected_at > connected_at
                         THEN COALESCE(NULLIF(excluded.model,''), model) ELSE model END,
-                    platform=CASE WHEN session_id=excluded.session_id OR connected_at IS NULL
+                    platform=CASE WHEN session_id=excluded.session_id OR connected_at IS NULL OR excluded.connected_at > connected_at
                         THEN COALESCE(NULLIF(excluded.platform,''), platform) ELSE platform END,
-                    agent=CASE WHEN session_id=excluded.session_id OR connected_at IS NULL
+                    agent=CASE WHEN session_id=excluded.session_id OR connected_at IS NULL OR excluded.connected_at > connected_at
                         THEN COALESCE(NULLIF(excluded.agent,''), agent) ELSE agent END
-            """, (user, session_id, now, client["model"], client["platform"], client["agent"]))
+            """, (user, session_id, connected_at, now, client["model"], client["platform"], client["agent"]))
 
 
 def live_sessions():
-    result = subprocess.run(["occtl", "--json", "show", "users"], capture_output=True, text=True, timeout=5)
+    # occtl formats the session start in its own local timezone, to the minute.
+    result = subprocess.run(["occtl", "--json", "show", "users"], capture_output=True, text=True, timeout=5,
+                            env={**os.environ, "TZ": "UTC"})
     if result.returncode:
         return None
     rows = json.loads(result.stdout)
     return rows if isinstance(rows, list) else None
+
+
+def live_connected_at(value, now):
+    if not isinstance(value, str):
+        return None
+    try:
+        stamp = int(datetime.strptime(value, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc).timestamp())
+    except (ValueError, OverflowError, OSError):
+        return None
+    return stamp if 0 < stamp <= now else None
 
 
 def memory_report():
@@ -117,6 +139,29 @@ def memory_report():
         total, available = fields["MemTotal"], fields["MemAvailable"]
         return {"used": max(0, total - available), "total": total} if total else None
     except (OSError, KeyError, ValueError):
+        return None
+
+
+def cpu_times():
+    with PROC_STAT.open(encoding="utf-8") as proc:
+        fields = proc.readline().split()
+    if len(fields) < 9 or fields[0] != "cpu":
+        raise ValueError("CPU times are unavailable.")
+    counters = list(map(int, fields[1:9]))
+    return sum(counters), counters[3] + counters[4]
+
+
+def cpu_report():
+    try:
+        total_before, idle_before = cpu_times()
+        time.sleep(0.20)
+        total_now, idle_now = cpu_times()
+        total = total_now - total_before
+        if total <= 0:
+            return None
+        busy = total - (idle_now - idle_before)
+        return {"percent": round(max(0, min(100, 100 * busy / total)), 1), "cores": os.cpu_count()}
+    except (OSError, ValueError):
         return None
 
 
@@ -141,6 +186,7 @@ def usage_report():
         rows = None
     live_upload = live_download = 0
     live_partial = False
+    now = time.time()
     for session in rows or []:
         if not isinstance(session, dict):
             continue
@@ -149,6 +195,9 @@ def usage_report():
             continue
         item = users.setdefault(user, blank_usage())
         item["sessions"] += 1
+        connected_at = live_connected_at(session.get("Connected at"), now)
+        if connected_at and connected_at > (item.get("connected_at") or 0):
+            item["connected_at"] = connected_at
         cipher = text(session.get("DTLS cipher"))
         if cipher and cipher.lower() not in ("none", "(none)", "(no dtls)"):
             item["dtls"] += 1
@@ -169,7 +218,7 @@ def usage_report():
             devices.append(client)
     return {
         "available": rows is not None, "recording": recording_enabled(), "users": users,
-        "server_time": time.time(), "memory": memory_report(),
+        "server_time": now, "memory": memory_report(), "cpu": cpu_report(),
         "live_traffic": {"upload": live_upload, "download": live_download, "partial": live_partial},
     }
 
