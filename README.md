@@ -1,6 +1,6 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.6.2**
+**Sürüm: 1.6.3**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
@@ -15,6 +15,11 @@ bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-p
 Kurulum VPN domain'ini, sabit profil/abonelik hostname'ini, Let's Encrypt e-postasını ve panel yöneticisi hesabını sorar. Abonelik hostname'i müşteriye vereceğin sabit adres içindir. Bu domain'in A kaydı profil panelini çalıştıran VPS'e yönlenmeli; TLS sertifikası VPN domain'i ve abonelik domain'i için alınır. Kurulum mevcut kullanıcı verisini korur.
 
 Sağlayıcı güvenlik duvarında 80/TCP (Let's Encrypt), VPN için 443/TCP ve 443/UDP, web paneli için 8443/TCP açık olmalı. Kurulum, VPN IP havuzuna göre NAT/FORWARD kurallarını servisin her açılışında uygular.
+
+## Sürüm 1.6.3
+
+- Çevrimiçi müşteri satırında güncel indirme hızı görünür. Satırı açınca indirme ve yükleme hızı ile ölçüm aralığı gösterilir. Sayaçlar iki ölçümde de mevcutsa hız Mbps olarak hesaplanır.
+- Panel mevcut bağlantı sorgusunu kullanır. Hesaplama tarayıcıda yapılır ve ilk değer genellikle 12 saniye sonra gelir.
 
 ## Sürüm 1.6.2
 

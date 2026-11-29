@@ -30,6 +30,11 @@ def number(value):
         return 0
 
 
+def byte_counter(value):
+    value = str(value)
+    return int(value) if re.fullmatch(r"[0-9]{1,20}", value) else None
+
+
 def text(value):
     if not isinstance(value, str):
         return ""
@@ -246,16 +251,18 @@ def usage_report():
         cipher = text(session.get("DTLS cipher"))
         if cipher and cipher.lower() not in ("none", "(none)", "(no dtls)"):
             item["dtls"] += 1
-        up, down = number(session.get("RX")), number(session.get("TX"))
-        item["upload"] += up
-        item["download"] += down
-        live_upload += up
-        live_download += down
-        if "RX" not in session or "TX" not in session:
+        up, down = byte_counter(session.get("RX")), byte_counter(session.get("TX"))
+        item["upload"] += up or 0
+        item["download"] += down or 0
+        live_upload += up or 0
+        live_download += down or 0
+        identifier = str(number(session.get("ID")))
+        if up is None or down is None:
             item["partial"] = live_partial = True
+        elif identifier != "0":
+            item.setdefault("live_counters", {})[f"{identifier}:{connected_at or 0}"] = [up, down]
         agent = session.get("User-Agent") or session.get("User Agent")
         client = client_details(session.get("Device Type"), session.get("Device Platform"), agent)
-        identifier = str(number(session.get("ID")))
         if identifier != "0" and identifier == history.get(user):
             client = {field: value or item["last_device"][field] for field, value in client.items()}
         devices = item.setdefault("devices", [])

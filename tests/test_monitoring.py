@@ -34,8 +34,8 @@ class TrafficTests(unittest.TestCase):
             config = root / "ocserv.conf"
             config.write_text(f"disconnect-script = {traffic.HOOK}\n")
             active = [
-                {"Username": "alice", "State": "connected", "RX": "25", "TX": "50", "DTLS cipher": "AES-GCM"},
-                {"Username": "alice", "State": "connected", "RX": "5", "TX": "6"},
+                {"ID": 3, "Username": "alice", "State": "connected", "RX": "25", "TX": "50", "DTLS cipher": "AES-GCM"},
+                {"ID": 4, "Username": "alice", "State": "connected", "RX": "5", "TX": "6"},
                 {"Username": "bob", "State": "auth", "RX": "10", "TX": "20"},
             ]
             with patch.multiple(traffic, DB=root / "traffic.db", CONFIG=config):
@@ -50,9 +50,26 @@ class TrafficTests(unittest.TestCase):
             self.assertEqual(list(live["users"]), ["alice"])
             self.assertEqual([live["users"]["alice"][key] for key in ("upload", "download", "sessions", "dtls")],
                              [130, 256, 2, 1])
+            self.assertEqual(live["users"]["alice"]["live_counters"], {"3:0": [25, 50], "4:0": [5, 6]})
             self.assertEqual(live["live_traffic"], {"upload": 30, "download": 56, "partial": False})
             self.assertFalse(offline_source["available"])
             self.assertEqual(offline_source["users"]["alice"]["download"], 200)
+            self.assertNotIn("live_counters", offline_source["users"]["alice"])
+
+    def test_missing_counter_is_not_a_zero_speed_sample(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "ocserv.conf"
+            config.write_text("")
+            rows = [
+                {"ID": 3, "Username": "alice", "State": "connected", "RX": "0", "TX": "0"},
+                {"ID": 4, "Username": "alice", "State": "connected", "RX": "invalid"},
+            ]
+            with patch.multiple(traffic, DB=Path(directory) / "traffic.db", CONFIG=config), \
+                    patch.object(traffic, "live_sessions", return_value=rows):
+                report = traffic.usage_report()
+        self.assertTrue(report["live_traffic"]["partial"])
+        self.assertTrue(report["users"]["alice"]["partial"])
+        self.assertEqual(report["users"]["alice"]["live_counters"], {"3:0": [0, 0]})
 
     def test_device_model_disconnect_and_memory_are_reported(self):
         with tempfile.TemporaryDirectory() as directory:

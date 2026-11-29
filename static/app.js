@@ -4,6 +4,12 @@ let expiryUser = '';
 
 const words = {
   tr: {
+    liveSpeed: "Anlık VPN hızı",
+    speedDownload: "İndirme",
+    speedUpload: "Yükleme",
+    speedSampling: "Ölçülüyor…",
+    speedUnavailable: "Sayaç verisi yok",
+    speedWindow: "Son {seconds} sn ortalaması",
     lastReportedModel: "Son bildirilen: {model}",
     cpuMetricHint: "{count} mantıksal işlemci",
     cpuUsage: "CPU kullanımı",
@@ -100,6 +106,12 @@ const words = {
     panelName:'ANYCONNECT PANELİ',overview:'Genel bakış',customers:'Müşteriler',settings:'Ayarlar',activity:'Hareketler',panelVersion:'Panel sürümü',logout:'Çıkış yap',controlCenter:'KONTROL MERKEZİ',language:'Dil',lightTheme:'Açık tema',darkTheme:'Koyu tema',serverStatus:'SUNUCU DURUMU',loading:'Yükleniyor',checkingService:'Servis kontrol ediliyor',customerAccounts:'MÜŞTERİ HESAPLARI',activeAndDisabled:'Aktif ve devre dışı hesaplar',vpnAddress:'VPN ADRESİ',connectionPort:'Bağlantı portu:',domainWarning:'VPN alan adı sertifika ayarlarından bulunamadı. Profil URL’leri çalışmayabilir; kurulum betiğini aynı VPN alan adıyla güncelle.',authWarning:'VPN kullanıcı dosyası',authWarningEnd:'bulunamadı. Panelde oluşturulan hesaplar bağlanamayabilir.',accessManagement:'ERİŞİM YÖNETİMİ',profilesDescription:'Her aktif müşteri için ayrı AnyConnect profil URL’si oluşturulur.',addCustomer:'＋ Müşteri ekle',username:'Kullanıcı adı',vpnPassword:'VPN şifresi',passwordPlaceholder:'İstediğin parolayı yaz veya üret',generatePassword:'Güvenli şifre üret',deviceLimit:'Eşzamanlı cihaz sınırı',deviceLimitShort:'CİHAZ SINIRI',device1:'1 cihaz',device2:'2 cihaz',device3:'3 cihaz',device4:'4 cihaz',subscriptionTerm:'Abonelik süresi',byDays:'Gün sayısı',specificDate:'Bitiş tarihi',unlimited:'Sınırsız',days:'Gün',expiryDate:'Bitiş tarihi',createCustomer:'Müşteri oluştur',cancel:'Vazgeç',status:'DURUM',expiry:'BİTİŞ TARİHİ',profile:'ANYCONNECT PROFİLİ',actions:'İŞLEMLER',customersLoading:'Müşteriler yükleniyor…',serverSettings:'SUNUCU YAPILANDIRMASI',dnsNote:'DNS kaydı VPN servisini yeniden başlatır',subscriptionAndServers:'Sabit abonelik ve VPN sunucuları',subscriptionNote:'Müşterinin profil URL’si sabit kalır. XML, burada seçtiğin aktif VPN sunucusunu önce, yedeği sonra gösterir. Değişiklikten sonra müşteri profili yeniden içe aktarılmalıdır.',subscriptionBase:'Ana abonelik adresi',subscriptionRequired:'Müşteri oluşturmadan önce Ayarlar bölümünde ana abonelik adresini kaydet.',subscriptionExample:'Örnek: https://userrtm.sub.com:8443 — bu adres AnyConnect paneline yönlenmeli',primaryVpn:'Birincil VPN domain/IP',backupVpn:'Yedek VPN domain/IP',hostPlaceholder:'vpn.example.com veya IP',backupPlaceholder:'Yedek domain veya IP',port:'Port',backupPort:'Yedek port',activeServer:'Profilde ilk gösterilecek sunucu',primary:'Birincil',backup:'Yedek',saveServers:'Abonelik ve sunucuları kaydet',dnsServers:'DNS sunucuları',dnsHelp:'Her satıra bir IPv4 veya IPv6 adresi yaz',saveDns:'DNS ayarını kaydet',vpnService:'VPN servisi',serviceCheckNote:'Yeniden başlatmadan önce yapılandırmayı kontrol edebilirsin.',checkConfig:'Yapılandırmayı kontrol et',restartVpn:'VPN’i yeniden başlat',changePanelPassword:'Panel şifresini değiştir',currentPassword:'Mevcut panel şifresi',newPassword:'Yeni şifre',newPasswordPlaceholder:'İstediğin parolayı gir',updatePanelPassword:'Panel şifresini güncelle',adminActions:'YÖNETİCİ EYLEMLERİ',recentActivity:'Son hareketler',refresh:'Yenile',activityLoading:'Hareketler yükleniyor…',vpnLogs:'VPN servis günlükleri',chooseExpiry:'Süreyi nasıl belirlemek istiyorsun?',save:'Kaydet',unlimitedDate:'Sınırsız',unknown:'Bilinmiyor',serviceStartUnknown:'Başlangıç zamanı alınamadı',notConfigured:'Ayarlanmamış',noLogs:'Henüz kayıt yok.',noCustomers:'Henüz müşteri yok. İlk hesabı ekleyebilirsin.',noActivity:'Henüz yönetici hareketi yok.',done:'İşlem tamamlandı',active:'Aktif',expired:'Süresi doldu',disabled:'Devre dışı',stop:'Durdur',extend:'Süreyi uzat',enable:'Etkinleştir',copyUri:'URI’yi kopyala',unavailable:'Kullanılamıyor',term:'Süre',deviceLimitAction:'Cihaz sınırı',password:'Şifre',delete:'Sil',daysPrompt:'Aynı anda izin verilen cihaz sayısı (1-4):',limitInvalid:'Cihaz sınırı 1 ile 4 arasında olmalı.',confirmDelete:'“{user}” hesabı kalıcı olarak silinsin mi?',confirmDisable:'“{user}” hesabı devre dışı bırakılsın mı?',confirmRestart:'VPN servisi yeniden başlatılsın mı? Bağlı kullanıcıların bağlantısı kesilir.',passwordPrompt:'{user} için yeni VPN şifresi:',passwordInvalid:'Şifre boş olamaz; en fazla 128 karakter olabilir.',expiryInvalid:'Süre 1–3650 gün arasında olmalı.',dateRequired:'Bir bitiş tarihi seç.',createdCopied:'Müşteri eklendi. Giriş bilgileri ve profili panoya kopyalandı.',customerAdded:'Müşteri eklendi.',limitUpdated:'Eşzamanlı cihaz sınırı güncellendi.',profileCopied:'Müşterinin kişisel AnyConnect URL’si kopyalandı.',customerDeleted:'Müşteri silindi.',enabledToast:'Hesap etkinleştirildi.',disabledToast:'Hesap durduruldu.',expiryUpdated:'Abonelik süresi güncellendi.',passwordUpdated:'VPN şifresi güncellendi.',dnsSaved:'DNS ayarları kaydedildi.',serversSaved:'Abonelik ve sunucular kaydedildi.',configValid:'Yapılandırma geçerli.',vpnRestarted:'VPN servisi yeniden başlatıldı.',creating:'Oluşturuluyor…',unlimitedTerm:'Sınırsız',expiryTitle:'Abonelik süresi: {user}',unnamed:'Kullanıcı',copyCredentials:'Kullanıcı adı: {user}\nVPN şifresi: {password}\nEşzamanlı cihaz sınırı: {limit}\nAnyConnect profil URL: {url}',eventAdd:'Müşteri oluşturuldu',eventDelete:'Müşteri silindi',eventDisable:'Müşteri durduruldu',eventEnable:'Müşteri etkinleştirildi',eventExpiry:'Abonelik süresi güncellendi',eventPassword:'VPN parolası yenilendi',eventDns:'DNS ayarları değiştirildi',eventRestart:'VPN servisi yeniden başlatıldı',eventNetwork:'Abonelik ve VPN uçları güncellendi'
   },
   ru: {
+    liveSpeed: "Текущая скорость VPN",
+    speedDownload: "Скачивание",
+    speedUpload: "Отдача",
+    speedSampling: "Измерение…",
+    speedUnavailable: "Нет данных счётчика",
+    speedWindow: "Среднее за последние {seconds} с",
     lastReportedModel: "Последняя известная модель: {model}",
     cpuMetricHint: "Логических ЦП: {count}",
     cpuUsage: "Нагрузка ЦП",
@@ -196,6 +208,12 @@ const words = {
     panelName:'ПАНЕЛЬ ANYCONNECT',overview:'Обзор',customers:'Клиенты',settings:'Настройки',activity:'События',panelVersion:'Версия панели',logout:'Выйти',controlCenter:'ЦЕНТР УПРАВЛЕНИЯ',language:'Язык',lightTheme:'Светлая тема',darkTheme:'Тёмная тема',serverStatus:'СОСТОЯНИЕ СЕРВЕРА',loading:'Загрузка',checkingService:'Проверяем службу',customerAccounts:'АККАУНТЫ КЛИЕНТОВ',activeAndDisabled:'Активные и отключённые аккаунты',vpnAddress:'АДРЕС VPN',connectionPort:'Порт подключения:',domainWarning:'Домен VPN не найден в настройках сертификата. Ссылки профилей могут не работать; обновите установщик с тем же доменом VPN.',authWarning:'Файл пользователей VPN',authWarningEnd:'не найден. Созданные в панели аккаунты могут не подключаться.',accessManagement:'УПРАВЛЕНИЕ ДОСТУПОМ',profilesDescription:'Для каждого активного клиента создаётся отдельная ссылка профиля AnyConnect.',addCustomer:'＋ Добавить клиента',username:'Имя пользователя',vpnPassword:'Пароль VPN',passwordPlaceholder:'Введите пароль или сгенерируйте его',generatePassword:'Создать надёжный пароль',deviceLimit:'Лимит одновременных устройств',deviceLimitShort:'ЛИМИТ УСТРОЙСТВ',device1:'1 устройство',device2:'2 устройства',device3:'3 устройства',device4:'4 устройства',subscriptionTerm:'Срок подписки',byDays:'Количество дней',specificDate:'Дата окончания',unlimited:'Без ограничений',days:'Дни',expiryDate:'Дата окончания',createCustomer:'Создать клиента',cancel:'Отмена',status:'СТАТУС',expiry:'ДАТА ОКОНЧАНИЯ',profile:'ПРОФИЛЬ ANYCONNECT',actions:'ДЕЙСТВИЯ',customersLoading:'Загрузка клиентов…',serverSettings:'НАСТРОЙКИ СЕРВЕРА',dnsNote:'Изменение DNS перезапустит службу VPN',subscriptionAndServers:'Постоянная подписка и серверы VPN',subscriptionNote:'Ссылка профиля клиента остаётся постоянной. XML сначала показывает выбранный активный VPN-сервер, затем резервный. После изменения клиенту нужно заново импортировать профиль.',subscriptionBase:'Основной адрес подписки',subscriptionRequired:'Перед созданием клиента сохраните основной адрес подписки в настройках',subscriptionExample:'Пример: https://userrtm.sub.com:8443 — адрес должен вести на панель AnyConnect',primaryVpn:'Основной домен/IP VPN',backupVpn:'Резервный домен/IP VPN',hostPlaceholder:'vpn.example.com или IP',backupPlaceholder:'Резервный домен или IP',port:'Порт',backupPort:'Резервный порт',activeServer:'Первый сервер в профиле',primary:'Основной',backup:'Резервный',saveServers:'Сохранить подписку и серверы',dnsServers:'DNS-серверы',dnsHelp:'Укажите по одному IPv4 или IPv6 адресу в строке',saveDns:'Сохранить DNS',vpnService:'Служба VPN',serviceCheckNote:'Перед перезапуском можно проверить конфигурацию.',checkConfig:'Проверить конфигурацию',restartVpn:'Перезапустить VPN',changePanelPassword:'Изменить пароль панели',currentPassword:'Текущий пароль панели',newPassword:'Новый пароль',newPasswordPlaceholder:'Введите новый пароль',updatePanelPassword:'Обновить пароль панели',adminActions:'ДЕЙСТВИЯ АДМИНИСТРАТОРА',recentActivity:'Последние события',refresh:'Обновить',activityLoading:'Загрузка событий…',vpnLogs:'Журнал службы VPN',chooseExpiry:'Как задать срок?',save:'Сохранить',unlimitedDate:'Без ограничений',unknown:'Неизвестно',serviceStartUnknown:'Время запуска недоступно',notConfigured:'Не настроено',noLogs:'Записей пока нет.',noCustomers:'Клиентов пока нет. Создайте первый аккаунт.',noActivity:'Действий администратора пока нет.',done:'Выполнено',active:'Активен',expired:'Срок истёк',disabled:'Отключён',stop:'Отключить',extend:'Продлить',enable:'Включить',copyUri:'Копировать URI',unavailable:'Недоступно',term:'Срок',deviceLimitAction:'Лимит устройств',password:'Пароль',delete:'Удалить',daysPrompt:'Количество одновременных устройств (1–4):',limitInvalid:'Лимит устройств должен быть от 1 до 4.',confirmDelete:'Удалить аккаунт «{user}» без возможности восстановления?',confirmDisable:'Отключить аккаунт «{user}»?',confirmRestart:'Перезапустить VPN? Подключённые клиенты отключатся.',passwordPrompt:'Новый пароль VPN для {user}:',passwordInvalid:'Пароль не может быть пустым и должен содержать не более 128 символов.',expiryInvalid:'Срок должен быть от 1 до 3650 дней.',dateRequired:'Выберите дату окончания.',createdCopied:'Клиент создан. Данные для входа и профиль скопированы.',customerAdded:'Клиент добавлен.',limitUpdated:'Лимит одновременных устройств обновлён.',profileCopied:'Личная ссылка AnyConnect скопирована.',customerDeleted:'Клиент удалён.',enabledToast:'Аккаунт включён.',disabledToast:'Аккаунт отключён.',expiryUpdated:'Срок подписки обновлён.',passwordUpdated:'Пароль VPN обновлён.',dnsSaved:'Настройки DNS сохранены.',serversSaved:'Подписка и серверы сохранены.',configValid:'Конфигурация корректна.',vpnRestarted:'Служба VPN перезапущена.',creating:'Создание…',unlimitedTerm:'Без ограничений',expiryTitle:'Срок подписки: {user}',unnamed:'Пользователь',copyCredentials:'Имя пользователя: {user}\nПароль VPN: {password}\nЛимит одновременных устройств: {limit}\nСсылка профиля AnyConnect: {url}',eventAdd:'Создан клиент',eventDelete:'Клиент удалён',eventDisable:'Клиент отключён',eventEnable:'Клиент включён',eventExpiry:'Срок подписки обновлён',eventPassword:'Пароль VPN обновлён',eventDns:'Настройки DNS изменены',eventRestart:'Служба VPN перезапущена',eventNetwork:'Обновлены подписка и VPN-серверы'
   },
   en: {
+    liveSpeed: "Current VPN speed",
+    speedDownload: "Download",
+    speedUpload: "Upload",
+    speedSampling: "Measuring…",
+    speedUnavailable: "Counters unavailable",
+    speedWindow: "Average over the last {seconds}s",
     lastReportedModel: "Last reported: {model}",
     cpuMetricHint: "{count} logical CPUs",
     cpuUsage: "CPU usage",
@@ -360,6 +378,7 @@ function renderEvents(events = []) {
 }
 
 let telemetry = null;
+let trafficRates = new Map();
 let serverOffset = 0;
 
 function remainingTime(user) {
@@ -380,6 +399,36 @@ function trafficText(value) {
   let unit = 0;
   while (amount >= 1000 && unit < units.length - 1) { amount /= 1000; unit++; }
   return `${new Intl.NumberFormat(locale(), { maximumFractionDigits:unit ? 2 : 0 }).format(amount)} ${units[unit]}`;
+}
+
+function trafficRatesBetween(previous, current) {
+  const rates = new Map();
+  const seconds = current.server_time - previous?.server_time;
+  if (!previous?.available || !current.available || !(seconds >= 1 && seconds <= 30)) return rates;
+
+  const beforeUsers = previous.users || {};
+  for (const [user, item] of Object.entries(current.users || {})) {
+    if (!item.sessions || !Object.hasOwn(beforeUsers, user)) continue;
+    const before = beforeUsers[user];
+    const sessions = Object.entries(item.live_counters || {});
+    if (sessions.length !== item.sessions || item.sessions !== before.sessions) continue;
+
+    let upload = 0;
+    let download = 0;
+    let complete = true;
+    // Only compare the same open sessions. Reconnects and resets start a new measurement.
+    for (const [id, [up, down]] of sessions) {
+      const [oldUp, oldDown] = before.live_counters?.[id] || [];
+      if (![up, down, oldUp, oldDown].every(Number.isSafeInteger) || up < oldUp || down < oldDown) {
+        complete = false;
+        break;
+      }
+      upload += up - oldUp;
+      download += down - oldDown;
+    }
+    if (complete) rates.set(user, { upload:upload * 8 / seconds / 1e6, download:download * 8 / seconds / 1e6, seconds });
+  }
+  return rates;
 }
 
 let bulkMode = false;
@@ -445,13 +494,14 @@ function renderUsers(users = []) {
           <summary class="customer-summary">
             <span class="customer-identity"><i class="customer-dot" aria-hidden="true"></i><span><strong title="${name}">${name}</strong><small class="customer-device"></small></span></span>
             <span class="connection-state"></span>
-            <strong class="traffic-number">—</strong>
+            <span class="traffic-summary"><strong class="traffic-number">—</strong><small class="traffic-rate" hidden></small></span>
             <i class="customer-chevron" aria-hidden="true"></i>
           </summary>
           <div class="customer-expanded">
             <dl class="customer-facts">
               <div><dt>${label('remaining')}</dt><dd><strong class="time-left"></strong>${expiry ? `<small>${escapeHtml(dateText(expiry))}</small><progress class="expiry-meter" aria-label="${label('remaining')}" max="100"></progress>` : ''}</dd></div>
               <div><dt>${label('traffic')}</dt><dd class="traffic-detail">—</dd></div>
+              <div class="customer-speed" hidden><dt>${label('liveSpeed')}</dt><dd><span class="speed-download"></span><span class="speed-upload" hidden></span><small class="speed-window" hidden></small></dd></div>
               <div><dt>${label('accountState')}</dt><dd>${label(status)} · <span class="device-count"></span><small class="session-transport" hidden></small></dd></div>
               <div><dt>${label('lastDisconnect')}</dt><dd><time class="last-disconnect"></time></dd></div>
               <div><dt>${label('lastConnect')}</dt><dd><time class="last-connect"></time></dd></div>
@@ -543,6 +593,8 @@ function paintDashboard(users) {
 
 function paintCustomers(users) {
   const lookup = new Map(users.map(user => [user.username, user]));
+  const speedFormat = new Intl.NumberFormat(locale(), { maximumFractionDigits:2 });
+  const formatSpeed = (rate) => `${rate > 0 && rate < .01 ? '<' + speedFormat.format(.01) : speedFormat.format(rate)} Mbps`;
   for (const row of $('#users-body').querySelectorAll('.customer-detail')) {
     const user = lookup.get(row.dataset.user);
     if (!user) continue;
@@ -567,6 +619,26 @@ function paintCustomers(users) {
       ? `${data?.partial ? '≥ ' : ''}${trafficText((data?.upload || 0) + (data?.download || 0))}` : '—';
     row.querySelector('.traffic-detail').textContent = hasBytes
       ? `↓ ${trafficText(data?.download)} · ↑ ${trafficText(data?.upload)}` : '—';
+    const rate = state === 'online' ? trafficRates.get(user.username) : null;
+    const download = rate ? formatSpeed(rate.download) : '';
+    const rateSummary = row.querySelector('.traffic-rate');
+    rateSummary.hidden = !rate;
+    rateSummary.textContent = rate ? `↓ ${download}` : '';
+    rateSummary.title = rate ? `${t('speedDownload')} ${download}` : '';
+    const speed = row.querySelector('.customer-speed');
+    speed.hidden = state !== 'online';
+    if (!speed.hidden) {
+      const hasCounters = Object.keys(data.live_counters || {}).length === data.sessions;
+      speed.querySelector('.speed-download').textContent = rate
+        ? `↓ ${t('speedDownload')} ${download}`
+        : t(hasCounters ? 'speedSampling' : 'speedUnavailable');
+      const upload = speed.querySelector('.speed-upload');
+      upload.hidden = !rate;
+      upload.textContent = rate ? `↑ ${t('speedUpload')} ${formatSpeed(rate.upload)}` : '';
+      const sampleWindow = speed.querySelector('.speed-window');
+      sampleWindow.hidden = !rate;
+      sampleWindow.textContent = rate ? fill('speedWindow', { seconds:Math.round(rate.seconds) }) : '';
+    }
     showTimestamp(row.querySelector('.last-disconnect'), data?.disconnected_at);
     showTimestamp(row.querySelector('.last-connect'), data?.connected_at);
     paintDevices(row, data);
@@ -581,9 +653,13 @@ async function refreshTelemetry() {
   telemetryBusy = true;
   try {
     const result = await api('/api/telemetry');
+    trafficRates = trafficRatesBetween(telemetry, result);
     telemetry = result;
     serverOffset = (result.server_time || Date.now() / 1000) - Date.now() / 1000;
-  } catch { telemetry = null; }
+  } catch {
+    telemetry = null;
+    trafficRates.clear();
+  }
   finally {
     telemetryBusy = false;
     const users = cachedState?.users || [];
