@@ -39,9 +39,45 @@ class TrafficTests(unittest.TestCase):
                     offline_source = traffic.usage_report()
             self.assertTrue(live["available"])
             self.assertTrue(live["recording"])
-            self.assertEqual(live["users"], {"alice": {"upload": 130, "download": 256, "sessions": 2, "dtls": 1}})
+            self.assertEqual(list(live["users"]), ["alice"])
+            self.assertEqual([live["users"]["alice"][key] for key in ("upload", "download", "sessions", "dtls")],
+                             [130, 256, 2, 1])
+            self.assertEqual(live["live_traffic"], {"upload": 30, "download": 56, "partial": False})
             self.assertFalse(offline_source["available"])
             self.assertEqual(offline_source["users"]["alice"]["download"], 200)
+
+    def test_device_model_disconnect_and_memory_are_reported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "ocserv.conf"
+            config.write_text(f"disconnect-script = {traffic.HOOK}\n")
+            memory = root / "meminfo"
+            memory.write_text("MemTotal: 4096 kB\nMemAvailable: 1024 kB\n")
+            with patch.multiple(traffic, DB=root / "traffic.db", CONFIG=config, MEMINFO=memory):
+                with patch.dict(os.environ, REASON="connect", USERNAME="alice", ID="12",
+                                DEVICE_TYPE="iPhone 16 Pro", DEVICE_PLATFORM="iOS", USER_AGENT="Cisco Secure Client"):
+                    with patch.object(traffic.time, "time", return_value=100):
+                        traffic.save_session()
+                with patch.object(traffic, "live_sessions", return_value=[
+                    {"ID": 12, "Username": "alice", "State": "connected", "RX": "0", "TX": "12"}
+                ]):
+                    live = traffic.usage_report()
+                self.assertEqual(live["users"]["alice"]["devices"][0]["model"], "iPhone 16 Pro")
+                with patch.dict(os.environ, REASON="disconnect", USERNAME="alice", ID="12",
+                                DEVICE_TYPE="", DEVICE_PLATFORM="", USER_AGENT="", STATS_BYTES_IN="8", STATS_BYTES_OUT="12"):
+                    with patch.object(traffic.time, "time", return_value=130):
+                        traffic.save_session()
+                with patch.object(traffic, "live_sessions", return_value=[]):
+                    report = traffic.usage_report()
+                self.assertEqual(report["memory"], {"used": 3145728, "total": 4194304})
+                customer = report["users"]["alice"]
+                self.assertEqual((customer["connected_at"], customer["disconnected_at"]), (100, 130))
+                self.assertEqual(customer["last_device"]["model"], "iPhone 16 Pro")
+                self.assertEqual(customer["download"], 12)
+
+    def test_generic_client_info_does_not_invent_a_phone_model(self):
+        self.assertEqual(traffic.client_details("iPhone", "", "Cisco AnyConnect on iOS 27.3"),
+                         {"model": "", "platform": "iOS 27.3", "agent": "Cisco AnyConnect on iOS 27.3"})
 
 
 class UpdateTests(unittest.TestCase):
@@ -72,11 +108,14 @@ class UpdateTests(unittest.TestCase):
                         self.assertEqual((target / "VERSION").read_text(), "1.5.0\n")
 
     def test_existing_custom_disconnect_hook_is_preserved(self):
-        source = "route = default\nuse-occtl = false\ndisconnect-script = /usr/local/sbin/custom\n"
+        vhost = "[vhost:test.example]\nconnect-script = /usr/local/sbin/vhost-connect\n"
+        source = "route = default\nuse-occtl = false\ndisconnect-script = /usr/local/sbin/custom\n" + vhost
         result = update_panel.ocserv_configuration(source)
         self.assertIn("use-occtl = true", result)
         self.assertIn("disconnect-script = /usr/local/sbin/custom", result)
-        self.assertNotIn(update_panel.HOOK, result)
+        self.assertIn(f"connect-script = {update_panel.HOOK}", result)
+        self.assertTrue(result.endswith(vhost))
+        self.assertEqual(update_panel.ocserv_configuration(result), result)
 
     def test_failed_health_check_restores_old_files(self):
         root = Path(__file__).resolve().parents[1]
