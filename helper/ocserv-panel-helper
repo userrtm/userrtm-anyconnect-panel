@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,9 @@ NETWORK = Path('/var/lib/ocserv-panel/network.json')
 VPN_DOMAIN = Path('/etc/ocserv-panel/vpn-domain')
 USERNAME_RE = re.compile(r'^[A-Za-z0-9_-]{1,32}$')
 MAX_EXPIRY = 10 * 365 * 86400
+NAT = '/usr/local/sbin/ocserv-nat'
+TRAFFIC = '/usr/local/sbin/ocserv-panel-traffic'
+UPDATER_UNIT = Path('/etc/systemd/system/ocserv-panel-update.service')
 
 
 def run(args, input_text=None, timeout=30):
@@ -428,8 +432,68 @@ def customer_profile(token):
     return {'username': username, 'endpoints': endpoints, 'network': network_settings()}
 
 
+def responds_to_dns(resolver):
+    try:
+        address = ipaddress.ip_address(resolver)
+        transaction = secrets.token_bytes(2)
+        question = b'\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01'
+        family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
+        with socket.socket(family, socket.SOCK_DGRAM) as probe:
+            probe.settimeout(2)
+            probe.connect((str(address), 53))
+            probe.sendall(transaction + question)
+            reply = probe.recv(1024)
+        return (len(reply) >= 12 and reply[:2] == transaction and bool(reply[2] & 0x80)
+                and not (reply[3] & 0x0f) and int.from_bytes(reply[6:8], 'big') > 0)
+    except (OSError, ValueError):
+        return False
+
+
+def diagnostics():
+    content = CONFIG.read_text(encoding='utf-8')
+    def setting(name):
+        return re.findall(r'^\s*' + name + r'\s*=\s*([^\s#]+)', content, re.M)
+
+    udp_port = (setting('udp-port') or ['443'])[-1]
+    udp_listener = run(['ss', '-H', '-lnup', f'sport = :{int(udp_port)}'], timeout=4) if udp_port.isdecimal() else None
+    firewall = run([NAT, '--check'], timeout=15)
+    resolver_ok = any(responds_to_dns(resolver) for resolver in setting('dns')[:4])
+    web = run(['curl', '-4sS', '--noproxy', '*', '--connect-timeout', '4', '--max-time', '7',
+               '--output', '/dev/null', 'https://example.com/'], timeout=9)
+    routes = setting('route')
+    return {
+        'forwarding': Path('/proc/sys/net/ipv4/ip_forward').read_text().strip() == '1',
+        'routing': not routes or 'default' in routes or '0.0.0.0/0' in routes,
+        'nat': firewall.returncode == 0,
+        'nat_detail': (firewall.stdout or firewall.stderr).strip()[:240],
+        'udp': bool(udp_listener and udp_listener.returncode == 0 and 'ocserv' in udp_listener.stdout),
+        'udp_port': udp_port,
+        'dns': resolver_ok,
+        'https': web.returncode == 0,
+    }
+
+
 def action(req):
     op = req.get('op')
+    if op == 'telemetry':
+        report = run([TRAFFIC, '--live'], timeout=12)
+        if report.returncode != 0:
+            raise RuntimeError('VPN connection statistics are unavailable.')
+        return json.loads(report.stdout)
+    if op == 'diagnostics':
+        return diagnostics()
+    if op == 'repair_nat':
+        repair = run(['systemctl', 'restart', 'ocserv-nat.service'], timeout=25)
+        if repair.returncode != 0:
+            raise RuntimeError('The VPN forwarding rules could not be applied. Check ocserv-nat.service.')
+        return {'message': 'VPN forwarding rules applied.'}
+    if op == 'start_update':
+        if not UPDATER_UNIT.is_file():
+            raise RuntimeError('Panel updater is not installed.')
+        result = run(['systemctl', 'start', '--no-block', 'ocserv-panel-update.service'], timeout=5)
+        if result.returncode:
+            raise RuntimeError('Could not start the panel update service.')
+        return {'started': True}
     if op == 'network':
         return network_settings()
     if op == 'state':

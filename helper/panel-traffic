@@ -1,0 +1,90 @@
+#!/usr/bin/python3 -I
+"""Collect live ocserv counters and retain completed traffic on this VPS."""
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+CONFIG = Path("/etc/ocserv/ocserv.conf")
+DB = Path("/etc/ocserv-panel/traffic.db")
+HOOK = "/usr/local/sbin/ocserv-panel-traffic"
+USER = re.compile(r"[A-Za-z0-9_-]{1,32}")
+
+
+def number(value):
+    try:
+        return max(0, int(value))
+    except (ValueError, TypeError):
+        return 0
+
+
+def recording_enabled():
+    return any(line.strip().split("#", 1)[0].strip() == f"disconnect-script = {HOOK}"
+               for line in CONFIG.read_text().splitlines())
+
+
+def save_session():
+    user = os.environ.get("USERNAME", "")
+    if os.environ.get("REASON") != "disconnect" or not USER.fullmatch(user):
+        return
+    received = number(os.environ.get("STATS_BYTES_IN"))
+    sent = number(os.environ.get("STATS_BYTES_OUT"))
+    with sqlite3.connect(DB, timeout=8) as connection:
+        connection.execute("CREATE TABLE IF NOT EXISTS usage (username TEXT PRIMARY KEY, up INTEGER, down INTEGER)")
+        connection.execute("""
+            INSERT INTO usage VALUES (?, ?, ?)
+            ON CONFLICT(username) DO UPDATE SET up=up+excluded.up, down=down+excluded.down
+        """, (user, received, sent))
+
+
+def live_sessions():
+    result = subprocess.run(["occtl", "--json", "show", "users"], capture_output=True, text=True, timeout=5)
+    if result.returncode:
+        return None
+    rows = json.loads(result.stdout)
+    if not isinstance(rows, list):
+        return None
+    return rows
+
+
+def usage_report():
+    recording = recording_enabled()
+    users = {}
+    if DB.is_file():
+        with sqlite3.connect(DB, timeout=5) as connection:
+            for user, up, down in connection.execute("SELECT username, up, down FROM usage"):
+                users[user] = {"upload": up, "download": down, "sessions": 0, "dtls": 0}
+    try:
+        rows = live_sessions()
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        rows = None
+    for session in rows or []:
+        if not isinstance(session, dict):
+            continue
+        user = session.get("Username", "")
+        if not isinstance(user, str) or not USER.fullmatch(user) or session.get("State") != "connected":
+            continue
+        item = users.setdefault(user, {"upload": 0, "download": 0, "sessions": 0, "dtls": 0})
+        item["sessions"] += 1
+        cipher = session.get("DTLS cipher")
+        if cipher and cipher.lower() not in ("none", "(none)", "(no dtls)"):
+            item["dtls"] += 1
+        item["upload"] += number(session.get("RX"))
+        item["download"] += number(session.get("TX"))
+        if "RX" not in session or "TX" not in session:
+            item["partial"] = True
+    return {"available": rows is not None, "recording": recording, "users": users, "server_time": time.time()}
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    if sys.argv[1:] == ["--live"]:
+        print(json.dumps(usage_report()))
+    elif sys.argv[1:] == []:
+        save_session()
+    else:
+        sys.exit(2)
