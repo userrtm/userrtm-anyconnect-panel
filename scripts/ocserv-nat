@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+config() {
+  python3 - <<'PY'
+from pathlib import Path
+from ipaddress import IPv4Network
+import re
+
+text = Path('/etc/ocserv/ocserv.conf').read_text(encoding='utf-8')
+def setting(name, default=''):
+    matches = re.findall(r'^\s*' + re.escape(name) + r'\s*=\s*([^#\s]+)', text, re.M)
+    return matches[-1].strip('"\'') if matches else default
+
+network = setting('ipv4-network')
+mask = setting('ipv4-netmask')
+if not network or ('/' not in network and not mask):
+    raise SystemExit('The ocserv IPv4 address pool is missing.')
+device = setting('device', 'vpns')
+if not re.fullmatch(r'[A-Za-z0-9_.-]{1,14}', device):
+    raise SystemExit('Invalid ocserv interface prefix.')
+print(IPv4Network(network if '/' in network else f'{network}/{mask}', strict=False))
+print(device)
+PY
+}
+
+CONFIG="$(config)"
+VPN_SUBNET="${CONFIG%%$'\n'*}"
+TUN_IF="${CONFIG##*$'\n'}+"
+WAN_IF="$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
+[[ -n "$WAN_IF" ]] || { echo "The VPS has no IPv4 Internet route." >&2; exit 1; }
+
+rule() {
+  local table="$1" chain="$2"
+  shift 2
+  if [[ "$MODE" == --remove ]]; then
+    if iptables -w 5 -t "$table" -C "$chain" "$@" 2>/dev/null; then
+      iptables -w 5 -t "$table" -D "$chain" "$@"
+    fi
+    return
+  fi
+  if ! iptables -w 5 -t "$table" -C "$chain" "$@" 2>/dev/null; then
+    if [[ "$MODE" != --apply ]]; then
+      printf 'Missing %s/%s rule for %s on %s.\n' "$table" "$chain" "$VPN_SUBNET" "$WAN_IF" >&2
+      return 1
+    fi
+    iptables -w 5 -t "$table" -I "$chain" 1 "$@"
+  fi
+}
+
+MODE="${1:---apply}"
+[[ "$MODE" == --check || "$MODE" == --apply || "$MODE" == --remove ]] || exit 2
+if [[ "$MODE" == --apply ]]; then
+  sysctl -q -w net.ipv4.ip_forward=1
+fi
+if [[ "$MODE" != --remove && "$(sysctl -n net.ipv4.ip_forward)" != 1 ]]; then
+  echo "IPv4 forwarding is disabled." >&2
+  exit 1
+fi
+rule filter FORWARD -i "$TUN_IF" -s "$VPN_SUBNET" -o "$WAN_IF" -m conntrack --ctstate NEW,ESTABLISHED,RELATED -j ACCEPT
+rule filter FORWARD -o "$TUN_IF" -d "$VPN_SUBNET" -i "$WAN_IF" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+rule nat POSTROUTING -s "$VPN_SUBNET" -o "$WAN_IF" -j MASQUERADE
+rule mangle FORWARD -i "$TUN_IF" -o "$WAN_IF" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+rule mangle FORWARD -i "$WAN_IF" -o "$TUN_IF" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+printf '%s → %s (%s)\n' "$TUN_IF" "$WAN_IF" "$VPN_SUBNET"
