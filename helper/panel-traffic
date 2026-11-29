@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Collect live ocserv counters and retain completed traffic on this VPS."""
+"""Collect VPN traffic, reported client information and server memory."""
 import json
 import os
 import re
@@ -11,8 +11,10 @@ from pathlib import Path
 
 CONFIG = Path("/etc/ocserv/ocserv.conf")
 DB = Path("/etc/ocserv-panel/traffic.db")
+MEMINFO = Path("/proc/meminfo")
 HOOK = "/usr/local/sbin/ocserv-panel-traffic"
 USER = re.compile(r"[A-Za-z0-9_-]{1,32}")
+MODEL = re.compile(r"\b(?:i(?:Phone|Pad)\s?\d{1,2},\d+|iPhone\s+\d{1,2}(?:\s+(?:Pro Max|Pro|Plus|mini|Air))?|SM-[A-Z0-9]{4,}|Pixel\s[0-9a-z ]{1,18})(?=[;),/]|$|\sBuild/)", re.I)
 
 
 def number(value):
@@ -22,23 +24,82 @@ def number(value):
         return 0
 
 
+def text(value):
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value[:250].split())[:120]
+
+
+def client_details(device_type="", platform="", agent=""):
+    device_type, platform, agent = map(text, (device_type, platform, agent))
+    model = ""
+    if device_type.lower() not in ("", "unknown", "none", "(none)", "iphone", "ipad", "android", "mobile", "phone", "ios", "generic", "windows", "linux", "macos", "mac os x"):
+        model = device_type
+    if not model:
+        match = MODEL.search(agent)
+        if match:
+            model = match.group().strip()
+    if not platform:
+        match = re.search(r"\b(?:iOS|Android|Windows(?: NT)?|macOS|Mac OS X|Linux)(?:[ /][0-9]+(?:[._][0-9]+){0,3})?", agent, re.I)
+        if match:
+            platform = match.group().replace("_", ".")
+        elif re.search(r"\bi(?:Phone|Pad)\b", agent, re.I):
+            platform = "iOS"
+    return {"model": model, "platform": platform, "agent": agent}
+
+
+def blank_usage():
+    return {"upload": 0, "download": 0, "sessions": 0, "dtls": 0}
+
+
 def recording_enabled():
-    return any(line.strip().split("#", 1)[0].strip() == f"disconnect-script = {HOOK}"
-               for line in CONFIG.read_text().splitlines())
+    return bool(re.search(r"(?m)^[ \t]*disconnect-script[ \t]*=[ \t]*" + re.escape(HOOK) + r"[ \t]*(?:#.*)?$",
+                          CONFIG.read_text()))
+
+
+def ensure_tables(connection):
+    connection.execute("CREATE TABLE IF NOT EXISTS usage (username TEXT PRIMARY KEY, up INTEGER, down INTEGER)")
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS client_history (
+            username TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '',
+            connected_at INTEGER, disconnected_at INTEGER,
+            model TEXT NOT NULL DEFAULT '', platform TEXT NOT NULL DEFAULT '', agent TEXT NOT NULL DEFAULT ''
+        )
+    """)
 
 
 def save_session():
-    user = os.environ.get("USERNAME", "")
-    if os.environ.get("REASON") != "disconnect" or not USER.fullmatch(user):
+    user, reason = os.environ.get("USERNAME", ""), os.environ.get("REASON")
+    if reason not in ("connect", "disconnect") or not USER.fullmatch(user):
         return
-    received = number(os.environ.get("STATS_BYTES_IN"))
-    sent = number(os.environ.get("STATS_BYTES_OUT"))
-    with sqlite3.connect(DB, timeout=8) as connection:
-        connection.execute("CREATE TABLE IF NOT EXISTS usage (username TEXT PRIMARY KEY, up INTEGER, down INTEGER)")
-        connection.execute("""
-            INSERT INTO usage VALUES (?, ?, ?)
-            ON CONFLICT(username) DO UPDATE SET up=up+excluded.up, down=down+excluded.down
-        """, (user, received, sent))
+    client = client_details(os.environ.get("DEVICE_TYPE"), os.environ.get("DEVICE_PLATFORM"), os.environ.get("USER_AGENT"))
+    session_id = str(number(os.environ.get("ID")))
+    now = int(time.time())
+    with sqlite3.connect(DB, timeout=5) as connection:
+        ensure_tables(connection)
+        if reason == "connect":
+            connection.execute("""
+                INSERT INTO client_history (username, session_id, connected_at, model, platform, agent)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(username) DO UPDATE SET session_id=excluded.session_id,
+                    connected_at=excluded.connected_at, model=excluded.model, platform=excluded.platform, agent=excluded.agent
+            """, (user, session_id, now, client["model"], client["platform"], client["agent"]))
+        else:
+            connection.execute("""
+                INSERT INTO usage VALUES (?, ?, ?)
+                ON CONFLICT(username) DO UPDATE SET up=up+excluded.up, down=down+excluded.down
+            """, (user, number(os.environ.get("STATS_BYTES_IN")), number(os.environ.get("STATS_BYTES_OUT"))))
+            connection.execute("""
+                INSERT INTO client_history (username, session_id, disconnected_at, model, platform, agent)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(username) DO UPDATE SET disconnected_at=excluded.disconnected_at,
+                    model=CASE WHEN session_id=excluded.session_id OR connected_at IS NULL
+                        THEN COALESCE(NULLIF(excluded.model,''), model) ELSE model END,
+                    platform=CASE WHEN session_id=excluded.session_id OR connected_at IS NULL
+                        THEN COALESCE(NULLIF(excluded.platform,''), platform) ELSE platform END,
+                    agent=CASE WHEN session_id=excluded.session_id OR connected_at IS NULL
+                        THEN COALESCE(NULLIF(excluded.agent,''), agent) ELSE agent END
+            """, (user, session_id, now, client["model"], client["platform"], client["agent"]))
 
 
 def live_sessions():
@@ -46,38 +107,71 @@ def live_sessions():
     if result.returncode:
         return None
     rows = json.loads(result.stdout)
-    if not isinstance(rows, list):
+    return rows if isinstance(rows, list) else None
+
+
+def memory_report():
+    try:
+        fields = {name: int(value) * 1024 for name, value in re.findall(
+            r"(?m)^(MemTotal|MemAvailable):\s+(\d+)\s+kB", MEMINFO.read_text())}
+        total, available = fields["MemTotal"], fields["MemAvailable"]
+        return {"used": max(0, total - available), "total": total} if total else None
+    except (OSError, KeyError, ValueError):
         return None
-    return rows
 
 
 def usage_report():
-    recording = recording_enabled()
     users = {}
+    history = {}
     if DB.is_file():
         with sqlite3.connect(DB, timeout=5) as connection:
+            ensure_tables(connection)
             for user, up, down in connection.execute("SELECT username, up, down FROM usage"):
-                users[user] = {"upload": up, "download": down, "sessions": 0, "dtls": 0}
+                users[user] = {**blank_usage(), "upload": up, "download": down}
+            for user, identifier, connected, disconnected, model, platform, agent in connection.execute("""
+                SELECT username, session_id, connected_at, disconnected_at, model, platform, agent FROM client_history
+            """):
+                item = users.setdefault(user, blank_usage())
+                item.update({"connected_at": connected, "disconnected_at": disconnected,
+                             "last_device": {"model": model, "platform": platform, "agent": agent}})
+                history[user] = identifier
     try:
         rows = live_sessions()
     except (OSError, ValueError, subprocess.TimeoutExpired):
         rows = None
+    live_upload = live_download = 0
+    live_partial = False
     for session in rows or []:
         if not isinstance(session, dict):
             continue
         user = session.get("Username", "")
         if not isinstance(user, str) or not USER.fullmatch(user) or session.get("State") != "connected":
             continue
-        item = users.setdefault(user, {"upload": 0, "download": 0, "sessions": 0, "dtls": 0})
+        item = users.setdefault(user, blank_usage())
         item["sessions"] += 1
-        cipher = session.get("DTLS cipher")
+        cipher = text(session.get("DTLS cipher"))
         if cipher and cipher.lower() not in ("none", "(none)", "(no dtls)"):
             item["dtls"] += 1
-        item["upload"] += number(session.get("RX"))
-        item["download"] += number(session.get("TX"))
+        up, down = number(session.get("RX")), number(session.get("TX"))
+        item["upload"] += up
+        item["download"] += down
+        live_upload += up
+        live_download += down
         if "RX" not in session or "TX" not in session:
-            item["partial"] = True
-    return {"available": rows is not None, "recording": recording, "users": users, "server_time": time.time()}
+            item["partial"] = live_partial = True
+        agent = session.get("User-Agent") or session.get("User Agent")
+        client = client_details(session.get("Device Type"), session.get("Device Platform"), agent)
+        identifier = str(number(session.get("ID")))
+        if identifier != "0" and identifier == history.get(user):
+            client = {field: value or item["last_device"][field] for field, value in client.items()}
+        devices = item.setdefault("devices", [])
+        if len(devices) < 4:
+            devices.append(client)
+    return {
+        "available": rows is not None, "recording": recording_enabled(), "users": users,
+        "server_time": time.time(), "memory": memory_report(),
+        "live_traffic": {"upload": live_upload, "download": live_download, "partial": live_partial},
+    }
 
 
 if __name__ == "__main__":
@@ -85,6 +179,10 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--live"]:
         print(json.dumps(usage_report()))
     elif sys.argv[1:] == []:
-        save_session()
+        try:
+            save_session()
+        except (OSError, sqlite3.Error) as error:
+            # Telemetry failure must not deny a customer's VPN connection.
+            print(f"ocserv-panel-traffic: {error}", file=sys.stderr)
     else:
         sys.exit(2)

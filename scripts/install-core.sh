@@ -129,6 +129,7 @@ dns = 8.8.8.8
 route = default
 tunnel-all-dns = true
 use-occtl = true
+connect-script = /usr/local/sbin/ocserv-panel-traffic
 disconnect-script = /usr/local/sbin/ocserv-panel-traffic
 CONF
 fi
