@@ -28,6 +28,7 @@ TRAFFIC = '/usr/local/sbin/ocserv-panel-traffic'
 UPDATER_UNIT = Path('/etc/systemd/system/ocserv-panel-update.service')
 CONFIG_LOCK = Path('/run/ocserv-panel-update.lock')
 FALLBACK_DNS = ('1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4')
+DEFAULT_DNS = ('1.1.1.1', '8.8.8.8')
 
 
 def run(args, input_text=None, timeout=30):
@@ -447,7 +448,7 @@ def configured_dns(text):
     return re.findall(r'(?m)^[ \t]*dns[ \t]*=[ \t]*([^\s#;]+)', ''.join(global_lines))
 
 
-def save_dns(values, repair=False):
+def save_dns(values, mode='manual'):
     with CONFIG_LOCK.open('a') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -455,7 +456,7 @@ def save_dns(values, repair=False):
             raise RuntimeError('Another panel operation is updating the VPN configuration.') from None
         original = CONFIG.read_text(encoding='utf-8')
         current = configured_dns(original)
-        if repair:
+        if mode == 'repair':
             if len(current) > 4:
                 raise RuntimeError('Review the DNS configuration manually. It contains more than four resolvers.')
             if any(responds_to_dns(address) for address in current):
@@ -468,6 +469,10 @@ def save_dns(values, repair=False):
                         break
             if not values:
                 raise RuntimeError('No fallback DNS resolver responded. The existing DNS settings were kept.')
+        elif mode == 'defaults':
+            values = [address for address in DEFAULT_DNS if responds_to_dns(address)]
+            if not values:
+                raise RuntimeError('The default DNS servers did not respond. The existing DNS settings were kept.')
         if not isinstance(values, list) or not 1 <= len(values) <= 4:
             raise ValueError('Enter between one and four DNS server IPs.')
         if not all(isinstance(value, str) for value in values):
@@ -568,7 +573,9 @@ def action(req):
             raise RuntimeError('The VPN forwarding rules could not be applied. Check ocserv-nat.service.')
         return {'message': 'VPN forwarding rules applied.'}
     if op == 'repair_dns':
-        return save_dns([], repair=True)
+        return save_dns([], mode='repair')
+    if op == 'default_dns':
+        return save_dns([], mode='defaults')
     if op == 'start_update':
         if not UPDATER_UNIT.is_file():
             raise RuntimeError('Panel updater is not installed.')
