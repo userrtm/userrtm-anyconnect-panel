@@ -133,6 +133,22 @@ class HelperTests(unittest.TestCase):
                 helper.action({"op": "repair_dns"})
         self.assertEqual(helper.CONFIG.read_text(), original)
 
+    def test_default_dns_replaces_custom_settings_only_with_responding_defaults(self):
+        old = helper.CONFIG.read_text().replace("1.1.1.1", "192.168.1.1")
+        helper.CONFIG.write_text(old)
+        with patch.object(helper, "responds_to_dns", side_effect=lambda address: address == "8.8.8.8") as probe:
+            result = helper.action({"op": "default_dns"})
+        self.assertEqual([call.args[0] for call in probe.call_args_list], ["1.1.1.1", "8.8.8.8"])
+        self.assertTrue(result["changed"])
+        self.assertEqual(helper.get_settings()["dns"], ["8.8.8.8"])
+
+    def test_default_dns_keeps_existing_when_neither_default_responds(self):
+        old = helper.CONFIG.read_text()
+        with patch.object(helper, "responds_to_dns", return_value=False):
+            with self.assertRaisesRegex(RuntimeError, "default DNS servers did not respond"):
+                helper.action({"op": "default_dns"})
+        self.assertEqual(helper.CONFIG.read_text(), old)
+
     def test_profile_url_uses_vpn_certificate_hostname(self):
         self.assertEqual(helper.action({"op": "profile"})["endpoints"][0], {"name": "UserrTM Primary", "host": "vpn.example.com", "port": 443})
 
