@@ -135,7 +135,12 @@ body:has(dialog.modal[open]){overflow:hidden}
 .customer-detail[data-connection="online"] .customer-dot{background:var(--good);opacity:1;box-shadow:0 0 0 3px color-mix(in srgb,var(--good) 18%,transparent)}
 .connection-state{justify-self:start;font-size:11px;white-space:nowrap;color:var(--muted)}
 .customer-detail[data-connection="online"] .connection-state{color:var(--good)}
-.traffic-number{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:13px}
+.traffic-summary{min-width:0}
+.traffic-number{display:block;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:13px}
+.traffic-rate{display:block;margin-top:2px;color:var(--good);font-size:10px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.traffic-rate[hidden]{display:none}
+.speed-download,.speed-upload{display:block;font-variant-numeric:tabular-nums}
+.speed-upload[hidden]{display:none}
 .customer-chevron{width:7px;height:7px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);transition:transform .18s}
 .customer-detail[open] .customer-chevron{transform:rotate(225deg)}
 .customer-expanded{padding:13px 14px;background:color-mix(in srgb,var(--surface-2) 40%,var(--surface));border-top:1px solid var(--border);animation:panel-enter .18s ease both}
