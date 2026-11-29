@@ -52,3 +52,6 @@ body[data-view="customers"] #subscription-warning:not(.hidden){display:block}
   .customer-table .empty-row,.customer-table td[colspan]{grid-column:1/-1}
   .customer-menu{min-width:0}
 }
+.last-version-check:not(:empty){margin-top:6px;font-size:11px}
+.resolver-list:not(:empty){border-top:1px solid var(--border);padding-top:8px}
+#dns-repair-hint:not(.hidden){margin-top:10px;line-height:1.5}

@@ -4,6 +4,13 @@ let expiryUser = '';
 
 const words = {
   tr: {
+    checkedAt: "Son kontrol: {time}",
+    dnsNoResponse: "Yanıt yok",
+    repairDns: "VPN DNS’ini onar",
+    dnsRepairHint: "VPN DNS’leri yanıt vermiyor. Onarım, VPS’ten yanıt veren genel DNS adreslerini kaydeder ve VPN’i yeniden başlatır.",
+    dnsRepaired: "Çalışan DNS kaydedildi: {servers}. VPN’e yeniden bağlan.",
+    dnsAlreadyWorks: "Mevcut DNS yanıt veriyor: {servers}.",
+    dnsUnchanged: "DNS adresleri zaten kayıtlı.",
     searchCustomers: "Müşteri ara",
     connection: "Bağlantı",
     allCustomers: "Tüm müşteriler",
@@ -45,6 +52,13 @@ const words = {
     panelName:'ANYCONNECT PANELİ',overview:'Genel bakış',customers:'Müşteriler',settings:'Ayarlar',activity:'Hareketler',panelVersion:'Panel sürümü',logout:'Çıkış yap',controlCenter:'KONTROL MERKEZİ',language:'Dil',lightTheme:'Açık tema',darkTheme:'Koyu tema',serverStatus:'SUNUCU DURUMU',loading:'Yükleniyor',checkingService:'Servis kontrol ediliyor',customerAccounts:'MÜŞTERİ HESAPLARI',activeAndDisabled:'Aktif ve devre dışı hesaplar',vpnAddress:'VPN ADRESİ',connectionPort:'Bağlantı portu:',domainWarning:'VPN alan adı sertifika ayarlarından bulunamadı. Profil URL’leri çalışmayabilir; kurulum betiğini aynı VPN alan adıyla güncelle.',authWarning:'VPN kullanıcı dosyası',authWarningEnd:'bulunamadı. Panelde oluşturulan hesaplar bağlanamayabilir.',accessManagement:'ERİŞİM YÖNETİMİ',profilesDescription:'Her aktif müşteri için ayrı AnyConnect profil URL’si oluşturulur.',addCustomer:'＋ Müşteri ekle',username:'Kullanıcı adı',vpnPassword:'VPN şifresi',passwordPlaceholder:'İstediğin parolayı yaz veya üret',generatePassword:'Güvenli şifre üret',deviceLimit:'Eşzamanlı cihaz sınırı',deviceLimitShort:'CİHAZ SINIRI',device1:'1 cihaz',device2:'2 cihaz',device3:'3 cihaz',device4:'4 cihaz',subscriptionTerm:'Abonelik süresi',byDays:'Gün sayısı',specificDate:'Bitiş tarihi',unlimited:'Sınırsız',days:'Gün',expiryDate:'Bitiş tarihi',createCustomer:'Müşteri oluştur',cancel:'Vazgeç',status:'DURUM',expiry:'BİTİŞ TARİHİ',profile:'ANYCONNECT PROFİLİ',actions:'İŞLEMLER',customersLoading:'Müşteriler yükleniyor…',serverSettings:'SUNUCU YAPILANDIRMASI',dnsNote:'DNS kaydı VPN servisini yeniden başlatır',subscriptionAndServers:'Sabit abonelik ve VPN sunucuları',subscriptionNote:'Müşterinin profil URL’si sabit kalır. XML, burada seçtiğin aktif VPN sunucusunu önce, yedeği sonra gösterir. Değişiklikten sonra müşteri profili yeniden içe aktarılmalıdır.',subscriptionBase:'Ana abonelik adresi',subscriptionRequired:'Müşteri oluşturmadan önce Ayarlar bölümünde ana abonelik adresini kaydet.',subscriptionExample:'Örnek: https://userrtm.sub.com:8443 — bu adres AnyConnect paneline yönlenmeli',primaryVpn:'Birincil VPN domain/IP',backupVpn:'Yedek VPN domain/IP',hostPlaceholder:'vpn.example.com veya IP',backupPlaceholder:'Yedek domain veya IP',port:'Port',backupPort:'Yedek port',activeServer:'Profilde ilk gösterilecek sunucu',primary:'Birincil',backup:'Yedek',saveServers:'Abonelik ve sunucuları kaydet',dnsServers:'DNS sunucuları',dnsHelp:'Her satıra bir IPv4 veya IPv6 adresi yaz',saveDns:'DNS ayarını kaydet',vpnService:'VPN servisi',serviceCheckNote:'Yeniden başlatmadan önce yapılandırmayı kontrol edebilirsin.',checkConfig:'Yapılandırmayı kontrol et',restartVpn:'VPN’i yeniden başlat',changePanelPassword:'Panel şifresini değiştir',currentPassword:'Mevcut panel şifresi',newPassword:'Yeni şifre',newPasswordPlaceholder:'İstediğin parolayı gir',updatePanelPassword:'Panel şifresini güncelle',adminActions:'YÖNETİCİ EYLEMLERİ',recentActivity:'Son hareketler',refresh:'Yenile',activityLoading:'Hareketler yükleniyor…',vpnLogs:'VPN servis günlükleri',chooseExpiry:'Süreyi nasıl belirlemek istiyorsun?',save:'Kaydet',unlimitedDate:'Sınırsız',unknown:'Bilinmiyor',serviceStartUnknown:'Başlangıç zamanı alınamadı',notConfigured:'Ayarlanmamış',noLogs:'Henüz kayıt yok.',noCustomers:'Henüz müşteri yok. İlk hesabı ekleyebilirsin.',noActivity:'Henüz yönetici hareketi yok.',done:'İşlem tamamlandı',active:'Aktif',expired:'Süresi doldu',disabled:'Devre dışı',stop:'Durdur',extend:'Süreyi uzat',enable:'Etkinleştir',copyUri:'URI’yi kopyala',unavailable:'Kullanılamıyor',term:'Süre',deviceLimitAction:'Cihaz sınırı',password:'Şifre',delete:'Sil',daysPrompt:'Aynı anda izin verilen cihaz sayısı (1-4):',limitInvalid:'Cihaz sınırı 1 ile 4 arasında olmalı.',confirmDelete:'“{user}” hesabı kalıcı olarak silinsin mi?',confirmDisable:'“{user}” hesabı devre dışı bırakılsın mı?',confirmRestart:'VPN servisi yeniden başlatılsın mı? Bağlı kullanıcıların bağlantısı kesilir.',passwordPrompt:'{user} için yeni VPN şifresi:',passwordInvalid:'Şifre boş olamaz; en fazla 128 karakter olabilir.',expiryInvalid:'Süre 1–3650 gün arasında olmalı.',dateRequired:'Bir bitiş tarihi seç.',createdCopied:'Müşteri eklendi. Giriş bilgileri ve profili panoya kopyalandı.',customerAdded:'Müşteri eklendi.',limitUpdated:'Eşzamanlı cihaz sınırı güncellendi.',profileCopied:'Müşterinin kişisel AnyConnect URL’si kopyalandı.',customerDeleted:'Müşteri silindi.',enabledToast:'Hesap etkinleştirildi.',disabledToast:'Hesap durduruldu.',expiryUpdated:'Abonelik süresi güncellendi.',passwordUpdated:'VPN şifresi güncellendi.',dnsSaved:'DNS ayarları kaydedildi.',serversSaved:'Abonelik ve sunucular kaydedildi.',configValid:'Yapılandırma geçerli.',vpnRestarted:'VPN servisi yeniden başlatıldı.',creating:'Oluşturuluyor…',unlimitedTerm:'Sınırsız',expiryTitle:'Abonelik süresi: {user}',unnamed:'Kullanıcı',copyCredentials:'Kullanıcı adı: {user}\nVPN şifresi: {password}\nEşzamanlı cihaz sınırı: {limit}\nAnyConnect profil URL: {url}',eventAdd:'Müşteri oluşturuldu',eventDelete:'Müşteri silindi',eventDisable:'Müşteri durduruldu',eventEnable:'Müşteri etkinleştirildi',eventExpiry:'Abonelik süresi güncellendi',eventPassword:'VPN parolası yenilendi',eventDns:'DNS ayarları değiştirildi',eventRestart:'VPN servisi yeniden başlatıldı',eventNetwork:'Abonelik ve VPN uçları güncellendi'
   },
   ru: {
+    checkedAt: "Последняя проверка: {time}",
+    dnsNoResponse: "Нет ответа",
+    repairDns: "Исправить DNS VPN",
+    dnsRepairHint: "DNS-серверы VPN не ответили. При исправлении сохраняются публичные DNS-серверы, доступные с VPS, а VPN перезапускается.",
+    dnsRepaired: "Рабочие DNS сохранены: {servers}. Переподключитесь к VPN.",
+    dnsAlreadyWorks: "Текущий DNS отвечает: {servers}.",
+    dnsUnchanged: "Эти DNS-адреса уже сохранены.",
     searchCustomers: "Поиск клиентов",
     connection: "Подключение",
     allCustomers: "Все клиенты",
@@ -86,6 +100,13 @@ const words = {
     panelName:'ПАНЕЛЬ ANYCONNECT',overview:'Обзор',customers:'Клиенты',settings:'Настройки',activity:'События',panelVersion:'Версия панели',logout:'Выйти',controlCenter:'ЦЕНТР УПРАВЛЕНИЯ',language:'Язык',lightTheme:'Светлая тема',darkTheme:'Тёмная тема',serverStatus:'СОСТОЯНИЕ СЕРВЕРА',loading:'Загрузка',checkingService:'Проверяем службу',customerAccounts:'АККАУНТЫ КЛИЕНТОВ',activeAndDisabled:'Активные и отключённые аккаунты',vpnAddress:'АДРЕС VPN',connectionPort:'Порт подключения:',domainWarning:'Домен VPN не найден в настройках сертификата. Ссылки профилей могут не работать; обновите установщик с тем же доменом VPN.',authWarning:'Файл пользователей VPN',authWarningEnd:'не найден. Созданные в панели аккаунты могут не подключаться.',accessManagement:'УПРАВЛЕНИЕ ДОСТУПОМ',profilesDescription:'Для каждого активного клиента создаётся отдельная ссылка профиля AnyConnect.',addCustomer:'＋ Добавить клиента',username:'Имя пользователя',vpnPassword:'Пароль VPN',passwordPlaceholder:'Введите пароль или сгенерируйте его',generatePassword:'Создать надёжный пароль',deviceLimit:'Лимит одновременных устройств',deviceLimitShort:'ЛИМИТ УСТРОЙСТВ',device1:'1 устройство',device2:'2 устройства',device3:'3 устройства',device4:'4 устройства',subscriptionTerm:'Срок подписки',byDays:'Количество дней',specificDate:'Дата окончания',unlimited:'Без ограничений',days:'Дни',expiryDate:'Дата окончания',createCustomer:'Создать клиента',cancel:'Отмена',status:'СТАТУС',expiry:'ДАТА ОКОНЧАНИЯ',profile:'ПРОФИЛЬ ANYCONNECT',actions:'ДЕЙСТВИЯ',customersLoading:'Загрузка клиентов…',serverSettings:'НАСТРОЙКИ СЕРВЕРА',dnsNote:'Изменение DNS перезапустит службу VPN',subscriptionAndServers:'Постоянная подписка и серверы VPN',subscriptionNote:'Ссылка профиля клиента остаётся постоянной. XML сначала показывает выбранный активный VPN-сервер, затем резервный. После изменения клиенту нужно заново импортировать профиль.',subscriptionBase:'Основной адрес подписки',subscriptionRequired:'Перед созданием клиента сохраните основной адрес подписки в настройках',subscriptionExample:'Пример: https://userrtm.sub.com:8443 — адрес должен вести на панель AnyConnect',primaryVpn:'Основной домен/IP VPN',backupVpn:'Резервный домен/IP VPN',hostPlaceholder:'vpn.example.com или IP',backupPlaceholder:'Резервный домен или IP',port:'Порт',backupPort:'Резервный порт',activeServer:'Первый сервер в профиле',primary:'Основной',backup:'Резервный',saveServers:'Сохранить подписку и серверы',dnsServers:'DNS-серверы',dnsHelp:'Укажите по одному IPv4 или IPv6 адресу в строке',saveDns:'Сохранить DNS',vpnService:'Служба VPN',serviceCheckNote:'Перед перезапуском можно проверить конфигурацию.',checkConfig:'Проверить конфигурацию',restartVpn:'Перезапустить VPN',changePanelPassword:'Изменить пароль панели',currentPassword:'Текущий пароль панели',newPassword:'Новый пароль',newPasswordPlaceholder:'Введите новый пароль',updatePanelPassword:'Обновить пароль панели',adminActions:'ДЕЙСТВИЯ АДМИНИСТРАТОРА',recentActivity:'Последние события',refresh:'Обновить',activityLoading:'Загрузка событий…',vpnLogs:'Журнал службы VPN',chooseExpiry:'Как задать срок?',save:'Сохранить',unlimitedDate:'Без ограничений',unknown:'Неизвестно',serviceStartUnknown:'Время запуска недоступно',notConfigured:'Не настроено',noLogs:'Записей пока нет.',noCustomers:'Клиентов пока нет. Создайте первый аккаунт.',noActivity:'Действий администратора пока нет.',done:'Выполнено',active:'Активен',expired:'Срок истёк',disabled:'Отключён',stop:'Отключить',extend:'Продлить',enable:'Включить',copyUri:'Копировать URI',unavailable:'Недоступно',term:'Срок',deviceLimitAction:'Лимит устройств',password:'Пароль',delete:'Удалить',daysPrompt:'Количество одновременных устройств (1–4):',limitInvalid:'Лимит устройств должен быть от 1 до 4.',confirmDelete:'Удалить аккаунт «{user}» без возможности восстановления?',confirmDisable:'Отключить аккаунт «{user}»?',confirmRestart:'Перезапустить VPN? Подключённые клиенты отключатся.',passwordPrompt:'Новый пароль VPN для {user}:',passwordInvalid:'Пароль не может быть пустым и должен содержать не более 128 символов.',expiryInvalid:'Срок должен быть от 1 до 3650 дней.',dateRequired:'Выберите дату окончания.',createdCopied:'Клиент создан. Данные для входа и профиль скопированы.',customerAdded:'Клиент добавлен.',limitUpdated:'Лимит одновременных устройств обновлён.',profileCopied:'Личная ссылка AnyConnect скопирована.',customerDeleted:'Клиент удалён.',enabledToast:'Аккаунт включён.',disabledToast:'Аккаунт отключён.',expiryUpdated:'Срок подписки обновлён.',passwordUpdated:'Пароль VPN обновлён.',dnsSaved:'Настройки DNS сохранены.',serversSaved:'Подписка и серверы сохранены.',configValid:'Конфигурация корректна.',vpnRestarted:'Служба VPN перезапущена.',creating:'Создание…',unlimitedTerm:'Без ограничений',expiryTitle:'Срок подписки: {user}',unnamed:'Пользователь',copyCredentials:'Имя пользователя: {user}\nПароль VPN: {password}\nЛимит одновременных устройств: {limit}\nСсылка профиля AnyConnect: {url}',eventAdd:'Создан клиент',eventDelete:'Клиент удалён',eventDisable:'Клиент отключён',eventEnable:'Клиент включён',eventExpiry:'Срок подписки обновлён',eventPassword:'Пароль VPN обновлён',eventDns:'Настройки DNS изменены',eventRestart:'Служба VPN перезапущена',eventNetwork:'Обновлены подписка и VPN-серверы'
   },
   en: {
+    checkedAt: "Last checked: {time}",
+    dnsNoResponse: "No response",
+    repairDns: "Repair VPN DNS",
+    dnsRepairHint: "The VPN resolvers did not respond. Repair saves public DNS addresses that respond from the VPS and restarts the VPN.",
+    dnsRepaired: "Working DNS saved: {servers}. Reconnect to the VPN.",
+    dnsAlreadyWorks: "The configured DNS responds: {servers}.",
+    dnsUnchanged: "These DNS addresses are already saved.",
     searchCustomers: "Search customers",
     connection: "Connection",
     allCustomers: "All customers",
@@ -181,6 +202,7 @@ const eventLabels = {
   'Müşteri oluşturuldu':'eventAdd','Müşteri silindi':'eventDelete','Müşteri durduruldu':'eventDisable',
   'Müşteri etkinleştirildi':'eventEnable','Abonelik süresi güncellendi':'eventExpiry',
   'VPN parolası yenilendi':'eventPassword','DNS ayarları değiştirildi':'eventDns',
+  'VPN DNS ayarları düzeltildi':'eventDns',
   'VPN servisi yeniden başlatıldı':'eventRestart','Abonelik ve VPN uçları güncellendi':'eventNetwork'
 };
 
@@ -521,7 +543,12 @@ $('#save-dns').onclick = async (event) => {
   const button = event.currentTarget;
   setBusy(button, true);
   const dns = $('#dns-input').value.split(/\s+/).filter(Boolean);
-  try { await api('/api/dns', 'POST', { dns }); toast(t('dnsSaved')); await load(); }
+  try {
+    const saved = await api('/api/dns', 'POST', { dns });
+    toast(t(saved.changed === false ? 'dnsUnchanged' : 'dnsSaved'));
+    await load();
+    if (diagnosticsReport) await testConnection();
+  }
   catch (error) { toast(error.message, true); }
   finally { setBusy(button, false); }
 };
@@ -588,31 +615,46 @@ function renderUpdate() {
   banner.classList.toggle('hidden', !available);
   banner.textContent = available ? fill('updateBanner', { version:updateInfo.latest }) : '';
   install.classList.toggle('hidden', !available);
-  $('#check-update').disabled = running;
+  setBusy($('#check-update'), checkingRelease);
+  $('#check-update').disabled = running || checkingRelease;
   let message = t('checkingUpdate');
   if (running) message = t('updateRunning');
-  else if (status.phase === 'failed') message = fill('updateFailed', { version:status.version || '—' });
+  else if (checkingRelease) message = t('checkingUpdate');
   else if (available) message = fill('releaseInfo', { current:updateInfo.current, latest:updateInfo.latest });
   else if (updateInfo?.latest) message = fill('upToDate', { version:updateInfo.current });
   else if (updateInfo) message = fill('releaseUnavailable', { version:updateInfo.current || '—' });
   $('#update-details').textContent = message;
   $('#update-details').title = status.phase === 'failed' ? status.error || '' : '';
+  $('#update-checked-at').textContent = updateInfo?.checked_at
+    ? fill('checkedAt', { time:new Date(updateInfo.checked_at * 1000).toLocaleTimeString(locale()) }) : '';
 }
 
-async function refreshUpdate() {
+async function refreshUpdate(manual = false) {
   if (checkingRelease) return;
   checkingRelease = true;
-  try { updateInfo = await api('/api/update'); }
-  catch (error) { if (!installingUpdate) $('#update-details').textContent = error.message; }
-  finally { checkingRelease = false; }
-  if (updateInfo) renderUpdate();
+  if (manual || !updateInfo) renderUpdate();
+  let error = '';
+  try {
+    const result = await api(manual ? '/api/update?refresh=1' : '/api/update');
+    if (manual || !updateInfo || result.checked_at >= (updateInfo.checked_at || 0)
+        || result.status?.updated_at > (updateInfo.status?.updated_at || 0)) updateInfo = result;
+    if (manual) {
+      const key = result.available ? 'releaseInfo' : result.latest ? 'upToDate' : 'releaseUnavailable';
+      toast(fill(key, { current:result.current, latest:result.latest, version:result.current }), !result.latest);
+    }
+  } catch (failure) { error = failure.message; if (manual) toast(error, true); }
+  finally {
+    checkingRelease = false;
+    renderUpdate();
+    if (error && !installingUpdate && (manual || !updateInfo)) $('#update-details').textContent = error;
+  }
 }
 
 $('#update-banner').onclick = () => {
   showView('settings');
   $('#update-details').scrollIntoView({ block:'center', behavior:'smooth' });
 };
-$('#check-update').onclick = refreshUpdate;
+$('#check-update').onclick = () => refreshUpdate(true);
 $('#install-update').onclick = async () => {
   if (!updateInfo?.available || installingUpdate) return;
   const previous = updateInfo.current;
@@ -625,7 +667,10 @@ $('#install-update').onclick = async () => {
       await new Promise(resolve => setTimeout(resolve, 3000));
       await refreshUpdate();
       const status = updateInfo?.status;
-      if (status?.phase === 'failed' && status.updated_at > previousStatus) return;
+      if (status?.phase === 'failed' && status.updated_at > previousStatus) {
+        toast(fill('updateFailed', { version:status.version || '—' }), true);
+        return;
+      }
       if (updateInfo?.current !== previous && status?.phase === 'installed') {
         location.reload();
         return;
@@ -646,13 +691,31 @@ function renderDiagnostics() {
   ).join('');
   $('#diagnostic-list').title = result.nat_detail || '';
   $('#repair-network').classList.toggle('hidden', result.forwarding && result.nat);
+  $('#resolver-list').innerHTML = (result.dns_resolvers || []).map(({address, ok}) =>
+    `<li><span>${escapeHtml(address)}</span><b data-result="${ok === true}">${escapeHtml(t(ok ? 'testOk' : 'dnsNoResponse'))}</b></li>`
+  ).join('');
+  $('#repair-dns').classList.toggle('hidden', result.dns !== false);
+  $('#dns-repair-hint').classList.toggle('hidden', result.dns !== false);
 }
 
-$('#run-diagnostics').onclick = async (event) => {
-  const button = event.currentTarget;
+async function testConnection() {
+  const button = $('#run-diagnostics');
+  if (button.disabled) return;
   setBusy(button, true);
   try { diagnosticsReport = await api('/api/diagnostics'); renderDiagnostics(); }
   catch (error) { toast(error.message, true); }
+  finally { setBusy(button, false); }
+}
+$('#run-diagnostics').onclick = testConnection;
+$('#repair-dns').onclick = async (event) => {
+  const button = event.currentTarget;
+  setBusy(button, true);
+  try {
+    const result = await api('/api/diagnostics/repair-dns', 'POST', {});
+    $('#dns-input').value = result.dns.join('\n');
+    toast(fill(result.changed ? 'dnsRepaired' : 'dnsAlreadyWorks', { servers:result.dns.join(', ') }));
+    await testConnection();
+  } catch (error) { toast(error.message, true); }
   finally { setBusy(button, false); }
 };
 $('#repair-network').onclick = async (event) => {
