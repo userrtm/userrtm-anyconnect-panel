@@ -67,6 +67,7 @@ EVENT_LABELS = {
     "reset_password": "VPN parolası yenilendi",
     "save_dns": "DNS ayarları değiştirildi",
     "repair_dns": "VPN DNS ayarları düzeltildi",
+    "default_dns": "Varsayılan VPN DNS adresleri uygulandı",
     "restart": "VPN servisi yeniden başlatıldı",
     "save_network": "Abonelik ve VPN uçları güncellendi",
 }
@@ -355,6 +356,18 @@ def api_repair_diagnostics():
 @login_required
 def api_repair_dns():
     return api_operation({"op": "repair_dns"})
+
+
+@app.post("/api/dns/defaults")
+@login_required
+def api_default_dns():
+    return api_operation({"op": "default_dns"})
+
+
+@app.get("/api/update/status")
+@login_required
+def api_update_progress():
+    return jsonify(current=PANEL_VERSION, status=read_status())
 
 
 @lru_cache(maxsize=2)
