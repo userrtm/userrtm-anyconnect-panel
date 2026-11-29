@@ -18,7 +18,10 @@ const words = {
     activeMetricHint: "Süresi geçmemiş açık hesaplar",
     onlineNow: "Şu an çevrimiçi",
     totalKeys: "Toplam anahtar",
-    keyMetricHint: "Kayıtlı müşteri profilleri",
+    totalLiveSpeed: "Toplam VPN hızı",
+    partialSpeed: "Kısmi ölçüm",
+    refreshCustomers: "Müşteri listesini yenile",
+    customersRefreshed: "Müşteri listesi yenilendi.",
     dataUsage: "Veri kullanımı",
     memoryUsage: "RAM kullanımı",
     sessionsCount: "{count} açık oturum",
@@ -120,7 +123,10 @@ const words = {
     activeMetricHint: "Действующие учётные записи",
     onlineNow: "Сейчас в сети",
     totalKeys: "Всего ключей",
-    keyMetricHint: "Сохранённые профили клиентов",
+    totalLiveSpeed: "Общая скорость VPN",
+    partialSpeed: "Частичное измерение",
+    refreshCustomers: "Обновить список клиентов",
+    customersRefreshed: "Список клиентов обновлён.",
     dataUsage: "Использование трафика",
     memoryUsage: "Использование ОЗУ",
     sessionsCount: "Активных сеансов: {count}",
@@ -222,7 +228,10 @@ const words = {
     activeMetricHint: "Enabled accounts within their term",
     onlineNow: "Online now",
     totalKeys: "Total keys",
-    keyMetricHint: "Saved customer profiles",
+    totalLiveSpeed: "Total VPN speed",
+    partialSpeed: "Partial measurement",
+    refreshCustomers: "Refresh customer list",
+    customersRefreshed: "Customer list refreshed.",
     dataUsage: "Data usage",
     memoryUsage: "RAM usage",
     sessionsCount: "{count} live sessions",
@@ -321,6 +330,8 @@ function applyLanguage() {
   document.querySelectorAll('[data-i18n]').forEach((node) => { node.textContent = t(node.dataset.i18n); });
   document.querySelectorAll('[data-i18n-placeholder]').forEach((node) => { node.placeholder = t(node.dataset.i18nPlaceholder); });
   $('#language-select').value = language;
+  $('#refresh-customers').title = t('refreshCustomers');
+  $('#refresh-customers').setAttribute('aria-label', t('refreshCustomers'));
   $('#view-title').textContent = t(viewTitles[document.body.dataset.view] || 'overview');
   const theme = document.body.dataset.theme;
   $('#theme-toggle').querySelector('span').textContent = theme === 'dark' ? t('lightTheme') : t('darkTheme');
@@ -378,7 +389,7 @@ function renderEvents(events = []) {
 }
 
 let telemetry = null;
-let trafficRates = new Map();
+let trafficMeasurement = null;
 let serverOffset = 0;
 
 function remainingTime(user) {
@@ -401,34 +412,59 @@ function trafficText(value) {
   return `${new Intl.NumberFormat(locale(), { maximumFractionDigits:unit ? 2 : 0 }).format(amount)} ${units[unit]}`;
 }
 
+function speedText(rate, formatter) {
+  if (rate >= 1000) return `${formatter.format(rate / 1000)} Gbps`;
+  if (rate >= 1 || rate === 0) return `${formatter.format(rate)} Mbps`;
+  if (rate >= .001) return `${formatter.format(rate * 1000)} Kbps`;
+  return `${formatter.format(rate * 1e6)} bps`;
+}
+
 function trafficRatesBetween(previous, current) {
-  const rates = new Map();
+  const users = new Map();
+  if (!current.available) return { users, total:null, status:'telemetryUnavailable' };
+
   const seconds = current.server_time - previous?.server_time;
-  if (!previous?.available || !current.available || !(seconds >= 1 && seconds <= 30)) return rates;
+  const canCompare = previous?.available && seconds >= 1 && seconds <= 30;
+  const beforeUsers = canCompare ? previous.users || {} : {};
+  const mbps = canCompare ? 8 / seconds / 1e6 : 0;
+  let activeSessions = 0;
+  let measuredSessions = 0;
+  let totalUpload = 0;
+  let totalDownload = 0;
+  let missingCounters = false;
 
-  const beforeUsers = previous.users || {};
   for (const [user, item] of Object.entries(current.users || {})) {
-    if (!item.sessions || !Object.hasOwn(beforeUsers, user)) continue;
+    if (!item.sessions) continue;
+    activeSessions += item.sessions;
+    const counters = Object.entries(item.live_counters || {});
+    missingCounters ||= counters.length !== item.sessions;
+    if (!Object.hasOwn(beforeUsers, user)) continue;
     const before = beforeUsers[user];
-    const sessions = Object.entries(item.live_counters || {});
-    if (sessions.length !== item.sessions || item.sessions !== before.sessions) continue;
-
+    let measured = 0;
     let upload = 0;
     let download = 0;
-    let complete = true;
-    // Only compare the same open sessions. Reconnects and resets start a new measurement.
-    for (const [id, [up, down]] of sessions) {
+    // A newly connected session or reset counter needs a second sample.
+    for (const [id, [up, down]] of counters) {
       const [oldUp, oldDown] = before.live_counters?.[id] || [];
-      if (![up, down, oldUp, oldDown].every(Number.isSafeInteger) || up < oldUp || down < oldDown) {
-        complete = false;
-        break;
-      }
+      if (![up, down, oldUp, oldDown].every(Number.isSafeInteger) || up < oldUp || down < oldDown) continue;
       upload += up - oldUp;
       download += down - oldDown;
+      measured++;
     }
-    if (complete) rates.set(user, { upload:upload * 8 / seconds / 1e6, download:download * 8 / seconds / 1e6, seconds });
+    measuredSessions += measured;
+    totalUpload += upload;
+    totalDownload += download;
+    if (measured === item.sessions && item.sessions === before.sessions) {
+      users.set(user, { upload:upload * mbps, download:download * mbps, seconds });
+    }
   }
-  return rates;
+  if (!measuredSessions && activeSessions) {
+    return { users, total:null, status:missingCounters ? 'speedUnavailable' : 'speedSampling' };
+  }
+  return { users, total:{
+    upload:totalUpload * mbps, download:totalDownload * mbps,
+    partial:measuredSessions < activeSessions, seconds:measuredSessions ? seconds : 0,
+  } };
 }
 
 let bulkMode = false;
@@ -554,7 +590,7 @@ function paintDevices(row, data) {
   if (body.dataset.rendered !== html) { body.innerHTML = html; body.dataset.rendered = html; }
 }
 
-function paintDashboard(users) {
+function paintDashboard(users, speedFormat) {
   const now = Date.now() / 1000 + serverOffset;
   const options = new Intl.NumberFormat(locale());
   const active = users.filter(user => user.status === 'active' && (!user.expires_at || user.expires_at > now)).length;
@@ -564,6 +600,23 @@ function paintDashboard(users) {
   $('#metric-online').textContent = telemetry?.available ? options.format(online.length) : '—';
   $('#metric-sessions').textContent = telemetry?.available ? fill('sessionsCount', { count:options.format(sessions) }) : t('telemetryUnavailable');
   $('#metric-keys').textContent = options.format(users.filter(user => user.profile_token || user.profile_url).length);
+  const totalRate = trafficMeasurement?.total;
+  $('#metric-key-rates').hidden = !totalRate;
+  let rateStatus = trafficMeasurement?.status ? t(trafficMeasurement.status) : '—';
+  if (totalRate) {
+    const prefix = totalRate.partial ? '≥ ' : '';
+    for (const [direction, arrow, label] of [['download', '↓', 'speedDownload'], ['upload', '↑', 'speedUpload']]) {
+      const value = `${prefix}${speedText(totalRate[direction], speedFormat)}`;
+      const node = $(`#metric-key-${direction}`);
+      node.textContent = `${arrow} ${value}`;
+      node.title = `${t(label)} ${value}`;
+    }
+    rateStatus = totalRate.seconds ? fill('speedWindow', { seconds:Math.round(totalRate.seconds) }) : '';
+    if (totalRate.partial) rateStatus = t('partialSpeed');
+  }
+  const status = $('#metric-key-rate-status');
+  status.textContent = rateStatus;
+  status.hidden = !rateStatus;
   const usage = Object.values(telemetry?.users || {});
   const measured = telemetry && (telemetry.available || usage.length);
   const total = usage.reduce((sum,item) => sum + (item.upload || 0) + (item.download || 0),0);
@@ -594,7 +647,6 @@ function paintDashboard(users) {
 function paintCustomers(users) {
   const lookup = new Map(users.map(user => [user.username, user]));
   const speedFormat = new Intl.NumberFormat(locale(), { maximumFractionDigits:2 });
-  const formatSpeed = (rate) => `${rate > 0 && rate < .01 ? '<' + speedFormat.format(.01) : speedFormat.format(rate)} Mbps`;
   for (const row of $('#users-body').querySelectorAll('.customer-detail')) {
     const user = lookup.get(row.dataset.user);
     if (!user) continue;
@@ -619,8 +671,8 @@ function paintCustomers(users) {
       ? `${data?.partial ? '≥ ' : ''}${trafficText((data?.upload || 0) + (data?.download || 0))}` : '—';
     row.querySelector('.traffic-detail').textContent = hasBytes
       ? `↓ ${trafficText(data?.download)} · ↑ ${trafficText(data?.upload)}` : '—';
-    const rate = state === 'online' ? trafficRates.get(user.username) : null;
-    const download = rate ? formatSpeed(rate.download) : '';
+    const rate = state === 'online' ? trafficMeasurement?.users.get(user.username) : null;
+    const download = rate ? speedText(rate.download, speedFormat) : '';
     const rateSummary = row.querySelector('.traffic-rate');
     rateSummary.hidden = !rate;
     rateSummary.textContent = rate ? `↓ ${download}` : '';
@@ -634,7 +686,7 @@ function paintCustomers(users) {
         : t(hasCounters ? 'speedSampling' : 'speedUnavailable');
       const upload = speed.querySelector('.speed-upload');
       upload.hidden = !rate;
-      upload.textContent = rate ? `↑ ${t('speedUpload')} ${formatSpeed(rate.upload)}` : '';
+      upload.textContent = rate ? `↑ ${t('speedUpload')} ${speedText(rate.upload, speedFormat)}` : '';
       const sampleWindow = speed.querySelector('.speed-window');
       sampleWindow.hidden = !rate;
       sampleWindow.textContent = rate ? fill('speedWindow', { seconds:Math.round(rate.seconds) }) : '';
@@ -644,30 +696,35 @@ function paintCustomers(users) {
     paintDevices(row, data);
   }
   paintSelection(users);
-  paintDashboard(users);
+  paintDashboard(users, speedFormat);
 }
 
-let telemetryBusy = false;
-async function refreshTelemetry() {
-  if (telemetryBusy || document.hidden || !cachedState || !['customers','overview'].includes(document.body.dataset.view)) return;
-  telemetryBusy = true;
+let telemetryRequest = null;
+function refreshTelemetry() {
+  if (telemetryRequest) return telemetryRequest;
+  if (document.hidden || !cachedState || !['customers','overview'].includes(document.body.dataset.view)) return;
+  telemetryRequest = loadTelemetry().finally(() => { telemetryRequest = null; });
+  return telemetryRequest;
+}
+
+async function loadTelemetry() {
   try {
     const result = await api('/api/telemetry');
-    trafficRates = trafficRatesBetween(telemetry, result);
+    trafficMeasurement = trafficRatesBetween(telemetry, result);
     telemetry = result;
     serverOffset = (result.server_time || Date.now() / 1000) - Date.now() / 1000;
   } catch {
     telemetry = null;
-    trafficRates.clear();
+    trafficMeasurement = null;
   }
   finally {
-    telemetryBusy = false;
     const users = cachedState?.users || [];
     const inView = [...$('#users-body').querySelectorAll('.customer-detail')].map(row => row.dataset.user);
     const expected = visibleCustomers(users).map(user => user.username);
     if (inView.length !== expected.length || inView.some((name, index) => name !== expected[index])) renderUsers(users);
     else paintCustomers(users);
   }
+  return Boolean(telemetry?.available);
 }
 
 let cachedState = null;
@@ -697,11 +754,17 @@ function renderState(data) {
   $('#logs-output').textContent = data.logs || t('noLogs');
 }
 
-async function load() {
+async function load({ waitForTelemetry = false } = {}) {
   const refreshButton = $('#refresh');
   refreshButton?.classList.add('is-loading');
-  try { renderState(await api('/api/state')); void refreshTelemetry(); }
-  catch (error) { toast(error.message, true); }
+  try {
+    renderState(await api('/api/state'));
+    const request = refreshTelemetry();
+    if (waitForTelemetry) return Boolean(await request);
+  } catch (error) {
+    toast(error.message, true);
+    return null;
+  }
   finally { refreshButton?.classList.remove('is-loading'); }
 }
 
@@ -1025,7 +1088,22 @@ $('#admin-password-form').onsubmit = async (event) => {
   } catch (error) { toast(error.message, true); setBusy(button, false); }
 };
 
-$('#refresh').onclick = load;
+$('#refresh').onclick = () => load();
+$('#refresh-customers').onclick = async (event) => {
+  const button = event.currentTarget;
+  setBusy(button, true);
+  button.setAttribute('aria-busy', 'true');
+  try {
+    const live = await load({ waitForTelemetry:true });
+    if (live !== null) {
+      const message = t('customersRefreshed');
+      toast(live ? message : `${message} ${t('telemetryUnavailable')}.`, !live);
+    }
+  } finally {
+    button.removeAttribute('aria-busy');
+    setBusy(button, false);
+  }
+};
 
 let updateInfo = null;
 let updateJob = null;
