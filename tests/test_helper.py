@@ -20,6 +20,8 @@ class HelperTests(unittest.TestCase):
         root = Path(self.temp.name)
         helper.CONFIG = root / "ocserv.conf"
         helper.PASSWD = root / "ocpasswd"
+        helper.USER_CONFIG_DIR = root / "config-per-user"
+        helper.NETWORK = root / "panel" / "network.json"
         helper.META = root / "panel" / "users.json"
         helper.VPN_DOMAIN = root / "panel" / "vpn-domain"
         helper.CONFIG.write_text(
@@ -102,7 +104,7 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(contents.count("dns ="), 2)
 
     def test_profile_url_uses_vpn_certificate_hostname(self):
-        self.assertEqual(helper.action({"op": "profile"}), {"host": "vpn.example.com", "port": "443"})
+        self.assertEqual(helper.action({"op": "profile"})["endpoints"][0], {"name": "UserrTM Primary", "host": "vpn.example.com", "port": 443})
 
     def test_profile_hostname_handles_quoted_certificate_path(self):
         helper.CONFIG.write_text(
@@ -113,7 +115,7 @@ class HelperTests(unittest.TestCase):
         )
         helper.VPN_DOMAIN.parent.mkdir(parents=True, exist_ok=True)
         helper.VPN_DOMAIN.write_text("vpn.example.com\n", encoding="utf-8")
-        self.assertEqual(helper.action({"op": "profile"}), {"host": "vpn.example.com", "port": "443"})
+        self.assertEqual(helper.action({"op": "profile"})["endpoints"][0], {"name": "UserrTM Primary", "host": "vpn.example.com", "port": 443})
 
     def test_reports_actual_password_file_from_auth_config(self):
         helper.CONFIG.write_text(
@@ -140,10 +142,9 @@ class HelperTests(unittest.TestCase):
         helper.action({"op": "add_user", "username": "bob", "password": "long-password-b"})
         rows = {row["username"]: row for row in helper.snapshot(helper.load_meta())}
         self.assertNotEqual(rows["alice"]["profile_token"], rows["bob"]["profile_token"])
-        self.assertEqual(
-            helper.action({"op": "customer_profile", "token": rows["alice"]["profile_token"]}),
-            {"username": "alice", "host": "vpn.example.com", "port": "443"},
-        )
+        profile = helper.action({"op": "customer_profile", "token": rows["alice"]["profile_token"]})
+        self.assertEqual(profile["username"], "alice")
+        self.assertEqual(profile["endpoints"][0]["host"], "vpn.example.com")
         helper.action({"op": "disable_user", "username": "alice"})
         with self.assertRaises(ValueError):
             helper.action({"op": "customer_profile", "token": rows["alice"]["profile_token"]})
