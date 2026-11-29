@@ -104,6 +104,34 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(traffic.client_details("iPhone", "", "Cisco AnyConnect on iOS 27.3"),
                          {"model": "", "platform": "iOS 27.3", "agent": "Cisco AnyConnect on iOS 27.3"})
 
+    def test_iphone_model_names_are_resolved_for_live_sessions_and_saved_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "ocserv.conf"
+            config.write_text(f"disconnect-script = {traffic.HOOK}\n")
+            agent = "AnyConnect AppleSSLVPN_Darwin_ARM (iPhone) 5.1.16.264"
+            sessions = [
+                {"ID": 12, "Username": "alice", "State": "connected", "Device Type": "iPhone19,2",
+                 "User-Agent": agent},
+                {"ID": 13, "Username": "bob", "State": "connected",
+                 "User-Agent": "AnyConnect iPhone18,2 iOS/27.2.1"},
+                {"ID": 14, "Username": "carol", "State": "connected", "Device Type": "iPhone99,1"},
+                {"ID": 15, "Username": "dana", "State": "connected", "User-Agent": agent},
+            ]
+            with patch.multiple(traffic, DB=root / "traffic.db", CONFIG=config):
+                with patch.dict(os.environ, REASON="connect", USERNAME="alice", ID="12",
+                                DEVICE_TYPE="iPhone19,2", DEVICE_PLATFORM="iOS", USER_AGENT=agent):
+                    traffic.save_session()
+                with patch.object(traffic, "live_sessions", return_value=sessions):
+                    live = traffic.usage_report()["users"]
+                with patch.object(traffic, "live_sessions", return_value=[]):
+                    offline = traffic.usage_report()["users"]["alice"]
+            self.assertEqual(live["alice"]["devices"][0], {"model": "iPhone 18 Pro", "platform": "iOS", "agent": agent})
+            self.assertEqual(live["bob"]["devices"][0]["model"], "iPhone 17 Pro Max")
+            self.assertEqual(live["carol"]["devices"][0]["model"], "iPhone99,1")
+            self.assertEqual(live["dana"]["devices"][0]["model"], "")
+            self.assertEqual(offline["last_device"]["model"], "iPhone 18 Pro")
+
     def test_anyconnect_application_version_is_not_treated_as_android_version(self):
         name = "AnyConnect Android 5.1.19.1915"
         self.assertEqual(traffic.client_details("", "", name),
