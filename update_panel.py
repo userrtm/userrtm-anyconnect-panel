@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 import re
+import secrets
 import shutil
 import ssl
 import subprocess
@@ -78,8 +79,13 @@ def latest_release():
 
 def read_status():
     try:
-        return json.loads(STATUS.read_text())
-    except (OSError, ValueError):
+        status = json.loads(STATUS.read_text())
+        if not isinstance(status, dict):
+            return {"phase": "idle"}
+        if status.get("phase") == "running" and time.time() - status.get("updated_at", 0) > 300:
+            status["phase"] = "interrupted"
+        return status
+    except (OSError, ValueError, TypeError):
         return {"phase": "idle"}
 
 
@@ -97,12 +103,17 @@ def replace_file(destination, contents, mode, owner=(0, 0)):
             path.unlink(missing_ok=True)
 
 
-def update_status(phase, version="", error=""):
+def update_status(phase, version="", error="", *, stage="", run_id=""):
     replace_file(STATUS, json.dumps({"phase": phase, "version": version, "error": error,
+                                     "stage": stage, "run_id": run_id,
                                      "updated_at": int(time.time())}).encode(), 0o644)
 
 
-def fetch_release(version, revision, destination):
+def ignore_progress(stage):
+    pass
+
+
+def fetch_release(version, revision, destination, *, report=ignore_progress):
     url = f"https://codeload.github.com/{REPO}/tar.gz/{revision}"
     with urlopen(url, timeout=12) as response:
         if response.geturl() != url:
@@ -110,6 +121,7 @@ def fetch_release(version, revision, destination):
         archive = response.read(8 * 1024 * 1024 + 1)
     if len(archive) > 8 * 1024 * 1024:
         raise ValueError("Release archive is too large.")
+    report("validating")
     bundle = destination / "release.tar.gz"
     bundle.write_bytes(archive)
     expected = set(FILES) | {"requirements.txt"}
@@ -173,7 +185,7 @@ def wait_for_panel(version):
     raise RuntimeError("The panel did not start with the new version.")
 
 
-def upgrade(source):
+def upgrade(source, *, report=ignore_progress):
     version = (source / "VERSION").read_text().strip()
     version_number(version)
     if version_number(version) < version_number((APP / "VERSION").read_text().strip()):
@@ -198,6 +210,7 @@ def upgrade(source):
             backup[target] = (target.read_bytes(), stat.st_mode & 0o777, (stat.st_uid, stat.st_gid))
     network_attempted = False
     try:
+        report("installing")
         for target, (contents, mode) in changed.items():
             owner = backup[target][2] if target in backup else (0, 0)
             replace_file(target, contents, mode, owner)
@@ -206,9 +219,15 @@ def upgrade(source):
         command("systemctl", "restart", "ocserv-nat.service")
         if CONFIG in changed:
             command("systemctl", "restart", "ocserv.service")
+        report("restarting")
         command("systemctl", "restart", "ocserv-panel.service")
+        report("health")
         wait_for_panel(version)
     except Exception:
+        try:
+            report("rollback")
+        except OSError:
+            pass
         try:
             if network_attempted:
                 command(str(FILES["scripts/ocserv-nat"]), "--remove", check=False, timeout=30)
@@ -242,23 +261,32 @@ def main():
     with open("/run/ocserv-panel-update.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         version = ""
-        update_status("running")
+        run_id = secrets.token_hex(12)
+
+        def report(stage):
+            update_status("running", version, stage=stage, run_id=run_id)
+
+        report("checking")
         try:
             current = (APP / "VERSION").read_text().strip()
             if options.online:
                 version, revision = update_candidate()
                 if version_number(version) <= version_number(current):
-                    update_status("current", current)
+                    update_status("current", current, run_id=run_id)
                     return
+                report("downloading")
                 with tempfile.TemporaryDirectory(prefix="ocserv-update-") as directory:
-                    fetch_release(version, revision, Path(directory))
-                    upgrade(Path(directory))
+                    fetch_release(version, revision, Path(directory), report=report)
+                    upgrade(Path(directory), report=report)
             else:
-                version = upgrade(options.local.resolve())
+                local = options.local.resolve()
+                version = (local / "VERSION").read_text().strip()
+                report("validating")
+                version = upgrade(local, report=report)
             setup_unit()
-            update_status("installed", version)
+            update_status("installed", version, run_id=run_id)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, tarfile.TarError) as exc:
-            update_status("failed", version, str(exc)[:400])
+            update_status("failed", version, str(exc)[:400], run_id=run_id)
             raise
 
 

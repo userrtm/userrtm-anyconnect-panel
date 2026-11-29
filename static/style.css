@@ -55,3 +55,9 @@ body[data-view="customers"] #subscription-warning:not(.hidden){display:block}
 .last-version-check:not(:empty){margin-top:6px;font-size:11px}
 .resolver-list:not(:empty){border-top:1px solid var(--border);padding-top:8px}
 #dns-repair-hint:not(.hidden){margin-top:10px;line-height:1.5}
+.update-job:not(.hidden){display:grid;gap:7px;margin-top:12px;padding:10px;border:1px solid var(--border);border-radius:9px;font-size:12px}
+#update-progress{width:100%;height:7px;accent-color:var(--accent)}
+.update-job[data-phase="installed"]{color:var(--good)}
+.update-job[data-phase="failed"],.update-job[data-phase="interrupted"]{color:var(--danger)}
+.update-job p:empty{display:none}
+.dns-default-help{margin:9px 0 0;line-height:1.45}

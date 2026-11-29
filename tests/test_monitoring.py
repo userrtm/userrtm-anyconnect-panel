@@ -93,6 +93,7 @@ class UpdateTests(unittest.TestCase):
             original_config = "route = default\n"
             config.write_text(original_config)
             blocked = RuntimeError("health failed")
+            stages = []
             def replace(destination, content, *_):
                 destination.write_bytes(content)
             with patch.multiple(update_panel, APP=mock_app, CONFIG=config, FILES=installed), \
@@ -100,10 +101,18 @@ class UpdateTests(unittest.TestCase):
                     patch.object(update_panel, "command"), \
                     patch.object(update_panel, "wait_for_panel", side_effect=blocked):
                 with self.assertRaisesRegex(RuntimeError, "health failed"):
-                    update_panel.upgrade(root)
+                    update_panel.upgrade(root, report=stages.append)
             self.assertEqual(installed["VERSION"].read_text(), "1.4.0\n")
             self.assertEqual(installed["app.py"].read_bytes(), b"old")
             self.assertEqual(config.read_text(), original_config)
+            self.assertEqual(stages, ["installing", "restarting", "health", "rollback"])
+
+    def test_status_marks_a_stale_running_job_interrupted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            status = Path(directory) / "status.json"
+            status.write_text(json.dumps({"phase": "running", "stage": "health", "updated_at": 1}))
+            with patch.object(update_panel, "STATUS", status):
+                self.assertEqual(update_panel.read_status()["phase"], "interrupted")
 
 
 if __name__ == "__main__":

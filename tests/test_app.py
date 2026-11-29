@@ -54,7 +54,8 @@ class PanelRouteTests(unittest.TestCase):
         self.sign_in()
         panel.available_release.cache_clear()
         self.addCleanup(panel.available_release.cache_clear)
-        with patch.object(panel, "latest_release", side_effect=["1.5.0", "1.5.2"]) as lookup:
+        with patch.object(panel, "PANEL_VERSION", "1.5.1"), \
+                patch.object(panel, "latest_release", side_effect=["1.5.0", "1.5.2"]) as lookup:
             old = self.client.get("/api/update", base_url=self.base).get_json()
             cached = self.client.get("/api/update", base_url=self.base).get_json()
             fresh = self.client.get("/api/update?refresh=1", base_url=self.base).get_json()
@@ -72,6 +73,16 @@ class PanelRouteTests(unittest.TestCase):
             result = self.client.post(path, base_url=self.base, headers={"X-CSRF-Token": csrf})
         self.assertEqual(result.status_code, 200)
         helper.assert_called_once_with({"op": "repair_dns"})
+
+    def test_update_progress_does_not_query_github(self):
+        path = "/api/update/status"
+        self.assertEqual(self.client.get(path, base_url=self.base).status_code, 401)
+        self.sign_in()
+        status = {"phase": "running", "stage": "downloading", "run_id": "sample"}
+        with patch.object(panel, "read_status", return_value=status), patch.object(panel, "latest_release") as lookup:
+            result = self.client.get(path, base_url=self.base)
+        self.assertEqual(result.get_json()["status"], status)
+        lookup.assert_not_called()
 
     def test_csrf_rejects_mutation(self):
         self.sign_in()
