@@ -66,6 +66,7 @@ EVENT_LABELS = {
     "set_expiry": "Abonelik süresi güncellendi",
     "reset_password": "VPN parolası yenilendi",
     "save_dns": "DNS ayarları değiştirildi",
+    "repair_dns": "VPN DNS ayarları düzeltildi",
     "restart": "VPN servisi yeniden başlatıldı",
     "save_network": "Abonelik ve VPN uçları güncellendi",
 }
@@ -350,23 +351,33 @@ def api_repair_diagnostics():
     return api_operation({"op": "repair_nat"})
 
 
+@app.post("/api/diagnostics/repair-dns")
+@login_required
+def api_repair_dns():
+    return api_operation({"op": "repair_dns"})
+
+
 @lru_cache(maxsize=2)
 def available_release(interval):
     try:
-        return latest_release()
+        latest = latest_release()
     except (URLError, ValueError, OSError):
-        return None
+        latest = None
+    return latest, int(time.time())
 
 
 @app.get("/api/update")
 @login_required
 def api_update_status():
-    latest = available_release(int(time.time() // 300))
+    if request.args.get("refresh") == "1":
+        available_release.cache_clear()
+    latest, checked_at = available_release(int(time.time() // 300))
     return jsonify(
         current=PANEL_VERSION,
         latest=latest,
         available=bool(latest and VERSION_FILE.is_file() and version_number(latest) > version_number(PANEL_VERSION)),
         status=read_status(),
+        checked_at=checked_at,
     )
 
 
