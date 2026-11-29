@@ -49,7 +49,7 @@ body[data-view="customers"] #subscription-warning:not(.hidden){display:block}
 .admin-dashboard .settings-grid>*{min-width:0}
 .admin-dashboard .setting-block input,.admin-dashboard .setting-block select{min-width:0}
 
-.dashboard-metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:11px;margin-bottom:18px}
+.dashboard-metrics{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:11px;margin-bottom:18px}
 body[data-view="settings"] .dashboard-metrics,body[data-view="logs"] .dashboard-metrics{display:none}
 .dashboard-metric{display:grid;grid-template-rows:auto 1fr auto;gap:6px;padding:14px 15px;border:1px solid var(--border);border-radius:13px;min-width:0;background:var(--surface)}
 .dashboard-metric-primary{background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 13%,var(--surface)),var(--surface) 85%)}
@@ -57,7 +57,9 @@ body[data-view="settings"] .dashboard-metrics,body[data-view="logs"] .dashboard-
 .dashboard-metric>strong{font-size:clamp(19px,2.2vw,28px);letter-spacing:-.04em;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .dashboard-metric>small{font-size:11px;color:var(--muted);line-height:1.3;overflow-wrap:anywhere}
 #metric-online{color:var(--good)}
-#memory-meter{width:100%;height:4px;accent-color:var(--accent)}
+#memory-meter,#cpu-meter{width:100%;height:4px;accent-color:var(--accent)}
+#cpu-meter{accent-color:var(--good)}
+@media(min-width:651px) and (max-width:1200px){.dashboard-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .customer-heading{margin:0 0 14px;flex-wrap:wrap}
 .customer-heading-actions{display:flex;flex-wrap:wrap;gap:7px}
 .customer-toolbar{display:grid;grid-template-columns:minmax(130px,1fr) minmax(120px,185px);gap:10px;max-width:680px;margin:0 0 13px}
@@ -116,9 +118,6 @@ body[data-view="settings"] .dashboard-metrics,body[data-view="logs"] .dashboard-
   .dashboard-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-bottom:13px}
   .dashboard-metric{padding:9px 10px;gap:3px}
   .dashboard-metric>span{font-size:11px}.dashboard-metric>small{font-size:10px}
-  .dashboard-metric:last-child{grid-column:span 2;grid-template-columns:minmax(0,1fr) auto;align-items:center;grid-template-rows:auto auto}
-  #memory-meter{grid-column:1}
-  #metric-memory-total{grid-column:2;justify-self:end}
   .admin-dashboard .topbar{align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:13px}
   .admin-dashboard .topbar-tools{flex-direction:row;align-items:center;gap:5px}
   .admin-dashboard .language-picker>span{display:none}
