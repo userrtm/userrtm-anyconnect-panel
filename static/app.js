@@ -6,14 +6,15 @@ const words = {
   tr: {
     lastReportedModel: "Son bildirilen: {model}",
     cpuMetricHint: "{count} mantıksal işlemci",
-    cpuUsage: "VPS CPU kullanımı",
+    cpuUsage: "CPU kullanımı",
+    cpuAverage: "{seconds} sn ortalaması",
     activeUsers: "Aktif kullanıcılar",
     activeMetricHint: "Süresi geçmemiş açık hesaplar",
     onlineNow: "Şu an çevrimiçi",
     totalKeys: "Toplam anahtar",
     keyMetricHint: "Kayıtlı müşteri profilleri",
     dataUsage: "Veri kullanımı",
-    memoryUsage: "VPS RAM kullanımı",
+    memoryUsage: "RAM kullanımı",
     sessionsCount: "{count} açık oturum",
     liveTrafficMetric: "Açık oturumlar: {traffic}",
     memoryMetricHint: "{total} toplam · %{percent} kullanım",
@@ -23,6 +24,11 @@ const words = {
     copySelectedKeys: "{count} anahtarı kopyala",
     selectedKeysCopied: "{count} profil bağlantısı kopyalandı.",
     clipboardUnavailable: "Tarayıcı panoya yazamadı.",
+    deleteAccount: "Hesabı sil",
+    disableAccount: "Hesabı durdur",
+    editVpnPassword: "VPN şifresini değiştir",
+    credentialsTitle: "Müşteri giriş bilgileri",
+    closeModal: "Kapat",
     accountState: "Hesap durumu",
     lastConnect: "Son bağlantı",
     lastDisconnect: "Son ayrılma",
@@ -96,14 +102,15 @@ const words = {
   ru: {
     lastReportedModel: "Последняя известная модель: {model}",
     cpuMetricHint: "Логических ЦП: {count}",
-    cpuUsage: "Нагрузка ЦП VPS",
+    cpuUsage: "Нагрузка ЦП",
+    cpuAverage: "В среднем за {seconds} с",
     activeUsers: "Активные пользователи",
     activeMetricHint: "Действующие учётные записи",
     onlineNow: "Сейчас в сети",
     totalKeys: "Всего ключей",
     keyMetricHint: "Сохранённые профили клиентов",
     dataUsage: "Использование трафика",
-    memoryUsage: "ОЗУ VPS",
+    memoryUsage: "Использование ОЗУ",
     sessionsCount: "Активных сеансов: {count}",
     liveTrafficMetric: "Открытые сеансы: {traffic}",
     memoryMetricHint: "Всего {total} · занято {percent}%",
@@ -113,6 +120,11 @@ const words = {
     copySelectedKeys: "Скопировать ключи ({count})",
     selectedKeysCopied: "Скопировано ссылок: {count}.",
     clipboardUnavailable: "Браузер не смог записать данные в буфер обмена.",
+    deleteAccount: "Удалить аккаунт",
+    disableAccount: "Отключить аккаунт",
+    editVpnPassword: "Изменить пароль VPN",
+    credentialsTitle: "Данные для входа клиента",
+    closeModal: "Закрыть",
     accountState: "Статус учётной записи",
     lastConnect: "Последнее подключение",
     lastDisconnect: "Последнее отключение",
@@ -186,14 +198,15 @@ const words = {
   en: {
     lastReportedModel: "Last reported: {model}",
     cpuMetricHint: "{count} logical CPUs",
-    cpuUsage: "VPS CPU usage",
+    cpuUsage: "CPU usage",
+    cpuAverage: "{seconds}s average",
     activeUsers: "Active users",
     activeMetricHint: "Enabled accounts within their term",
     onlineNow: "Online now",
     totalKeys: "Total keys",
     keyMetricHint: "Saved customer profiles",
     dataUsage: "Data usage",
-    memoryUsage: "VPS RAM usage",
+    memoryUsage: "RAM usage",
     sessionsCount: "{count} live sessions",
     liveTrafficMetric: "Live sessions: {traffic}",
     memoryMetricHint: "{total} total · {percent}% used",
@@ -203,6 +216,11 @@ const words = {
     copySelectedKeys: "Copy {count} keys",
     selectedKeysCopied: "Copied {count} profile links.",
     clipboardUnavailable: "The browser could not write to the clipboard.",
+    deleteAccount: "Delete account",
+    disableAccount: "Disable account",
+    editVpnPassword: "Change VPN password",
+    credentialsTitle: "Customer login details",
+    closeModal: "Close",
     accountState: "Account status",
     lastConnect: "Last connection",
     lastDisconnect: "Last disconnect",
@@ -517,7 +535,10 @@ function paintDashboard(users) {
   $('#metric-cpu').textContent = cpuMeter.hidden ? '—' : new Intl.NumberFormat(locale(), {
     style:'percent', maximumFractionDigits:1
   }).format(cpu.percent / 100);
-  $('#metric-cpu-cores').textContent = cpu?.cores ? fill('cpuMetricHint', { count:options.format(cpu.cores) }) : '—';
+  const cpuDetails = [];
+  if (cpu?.cores) cpuDetails.push(fill('cpuMetricHint', { count:options.format(cpu.cores) }));
+  if (cpu?.window_seconds) cpuDetails.push(fill('cpuAverage', { seconds:options.format(cpu.window_seconds) }));
+  $('#metric-cpu-cores').textContent = cpuDetails.join(' · ') || '—';
 }
 
 function paintCustomers(users) {
@@ -688,6 +709,70 @@ async function copyText(value) {
   }
 }
 
+async function closeModal(dialog) {
+  if (!dialog.open || dialog.classList.contains('is-closing')) return;
+  dialog.classList.add('is-closing');
+  await Promise.allSettled(dialog.getAnimations().map(animation => animation.finished));
+  dialog.close();
+  dialog.classList.remove('is-closing');
+}
+
+for (const dialog of document.querySelectorAll('dialog.modal')) {
+  dialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    if (!dialog.querySelector('[type="submit"]').disabled) void closeModal(dialog);
+  });
+}
+
+function askAction({ title, message, confirmLabel = 'save', danger = false, field, copy }) {
+  const dialog = $('#action-dialog');
+  const form = $('#action-form');
+  if (dialog.open || form.onsubmit) return Promise.resolve(null);
+  const input = $('#action-input');
+  const copyBox = $('#action-copy');
+  const submit = $('#submit-action');
+  const cancel = $('#cancel-action');
+  const isLimit = field?.type === 'number';
+  const isCopy = copy !== undefined;
+
+  $('#action-title').textContent = t(title);
+  $('#action-message').textContent = message;
+  submit.textContent = t(confirmLabel);
+  submit.classList.toggle('danger', danger);
+  submit.classList.toggle('primary', !danger);
+  cancel.hidden = isCopy;
+  input.hidden = input.disabled = !field;
+  input.required = Boolean(field);
+  input.type = field?.type || 'text';
+  input.autocomplete = isLimit ? 'off' : 'new-password';
+  input.inputMode = isLimit ? 'numeric' : 'text';
+  input.min = isLimit ? '1' : '';
+  input.max = isLimit ? '4' : '';
+  input.maxLength = 128;
+  input.value = field?.value || '';
+  copyBox.hidden = !isCopy;
+  copyBox.value = copy ?? '';
+
+  return new Promise(resolve => {
+    let result = null;
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      if (dialog.classList.contains('is-closing')) return;
+      result = field ? input.value : true;
+      void closeModal(dialog);
+    };
+    dialog.addEventListener('close', () => {
+      input.value = copyBox.value = '';
+      form.onsubmit = null;
+      resolve(result);
+    }, { once:true });
+    dialog.showModal();
+    if (isCopy) copyBox.select();
+  });
+}
+
+$('#cancel-action').onclick = () => closeModal($('#action-dialog'));
+
 $('#add-form').onsubmit = async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -704,7 +789,7 @@ $('#add-form').onsubmit = async (event) => {
     const credentials = fill('copyCredentials', { user:username, password, limit:max_same_clients, url:result.profile_url });
     let copied = true;
     try { await copyText(credentials); }
-    catch { copied = false; prompt(t('clipboardUnavailable'), credentials); }
+    catch { copied = false; }
     form.reset();
     $('#new-expiry-mode').value = 'days';
     $('#add-form [name="days"]').value = '30';
@@ -714,12 +799,15 @@ $('#add-form').onsubmit = async (event) => {
     const row = [...$('#users-body').querySelectorAll('.customer-detail')].find((item) => item.dataset.user === username);
     if (row) { row.classList.add('row-new'); row.scrollIntoView({ behavior:'smooth', block:'nearest' }); }
     toast(t(copied ? 'createdCopied' : 'customerAdded'));
+    if (!copied) await askAction({ title:'credentialsTitle', message:t('clipboardUnavailable'), confirmLabel:'closeModal', copy:credentials });
   } catch (error) { toast(error.message, true); }
   finally { setBusy(submit, false); }
 };
 
 function openExpiryDialog(user, expiresAt) {
+  if ($('#expiry-dialog').open) return;
   expiryUser = user;
+  $('#expiry-error').hidden = true;
   $('#expiry-title').textContent = fill('expiryTitle', { user });
   $('#expiry-mode').value = expiresAt ? 'date' : 'unlimited';
   $('#expiry-days').value = '';
@@ -732,19 +820,31 @@ function openExpiryDialog(user, expiresAt) {
   $('#expiry-dialog').showModal();
 }
 $('#expiry-mode').onchange = () => setExpiryInputs($('#expiry-mode'), $('#expiry-days-wrap'), $('#expiry-date-wrap'), $('#expiry-days'), $('#expiry-date'));
-$('#close-expiry').onclick = $('#cancel-expiry').onclick = () => $('#expiry-dialog').close();
+$('#cancel-expiry').onclick = () => {
+  if (!$('#expiry-form [type="submit"]').disabled) void closeModal($('#expiry-dialog'));
+};
 $('#expiry-form').onsubmit = async (event) => {
   event.preventDefault();
+  const dialog = $('#expiry-dialog');
   const submit = $('#expiry-form [type="submit"]');
+  if (submit.disabled || dialog.classList.contains('is-closing')) return;
+  const feedback = $('#expiry-error');
+  feedback.hidden = true;
+  $('#cancel-expiry').disabled = true;
   setBusy(submit, true);
   try {
     const payload = expiryPayload($('#expiry-mode').value, $('#expiry-days').value, $('#expiry-date').value);
     await api(`/api/users/${encodeURIComponent(expiryUser)}/expiry`, 'POST', payload);
-    $('#expiry-dialog').close();
+    await closeModal(dialog);
     await load();
     toast(t('expiryUpdated'));
-  } catch (error) { toast(error.message, true); }
-  finally { setBusy(submit, false); }
+  } catch (error) {
+    feedback.textContent = error.message;
+    feedback.hidden = false;
+  } finally {
+    $('#cancel-expiry').disabled = false;
+    setBusy(submit, false);
+  }
 };
 
 $('#users-body').onclick = async (event) => {
@@ -763,22 +863,23 @@ $('#users-body').onclick = async (event) => {
   if (action === 'expiry') { openExpiryDialog(user, Number(button.dataset.expires) || null); return; }
   try {
     if (action === 'limit') {
-      const value = prompt(t('daysPrompt'), button.dataset.limit || '1');
+      const value = await askAction({ title:'deviceLimitAction', message:t('daysPrompt'),
+        field:{ type:'number', value:button.dataset.limit || '1' } });
       if (value === null) return;
       const limit = Number(value);
       if (!Number.isInteger(limit) || limit < 1 || limit > 4) throw new Error(t('limitInvalid'));
       await api(`${path}/limit`, 'POST', { max_same_clients:limit });
       toast(t('limitUpdated'));
     } else if (action === 'delete') {
-      if (!confirm(fill('confirmDelete', { user }))) return;
+      if (!await askAction({ title:'deleteAccount', message:fill('confirmDelete', { user }), confirmLabel:'delete', danger:true })) return;
       await api(path, 'DELETE');
       toast(t('customerDeleted'));
     } else if (action === 'disable' || action === 'enable') {
-      if (action === 'disable' && !confirm(fill('confirmDisable', { user }))) return;
+      if (action === 'disable' && !await askAction({ title:'disableAccount', message:fill('confirmDisable', { user }), confirmLabel:'stop', danger:true })) return;
       await api(`${path}/status`, 'POST', { active:action === 'enable' });
       toast(action === 'enable' ? t('enabledToast') : t('disabledToast'));
     } else if (action === 'password') {
-      const password = prompt(fill('passwordPrompt', { user }));
+      const password = await askAction({ title:'editVpnPassword', message:fill('passwordPrompt', { user }), field:{ type:'password' } });
       if (password === null) return;
       if (!password || password.length > 128) throw new Error(t('passwordInvalid'));
       await api(`${path}/password`, 'POST', { password });
@@ -827,8 +928,8 @@ $('#check-config').onclick = async (event) => {
 };
 
 $('#restart-service').onclick = async (event) => {
-  if (!confirm(t('confirmRestart'))) return;
   const button = event.currentTarget;
+  if (!await askAction({ title:'restartVpn', message:t('confirmRestart'), confirmLabel:'restartVpn', danger:true })) return;
   setBusy(button, true);
   try { await api('/api/restart', 'POST', {}); toast(t('vpnRestarted')); setTimeout(load, 1000); }
   catch (error) { toast(error.message, true); }

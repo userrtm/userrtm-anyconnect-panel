@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
-"""Collect VPN traffic, reported client information and server memory."""
+"""Collect VPN traffic, reported client information and server utilization."""
+import fcntl
 import json
 import os
 import re
@@ -14,6 +15,9 @@ CONFIG = Path("/etc/ocserv/ocserv.conf")
 DB = Path("/etc/ocserv-panel/traffic.db")
 MEMINFO = Path("/proc/meminfo")
 PROC_STAT = Path("/proc/stat")
+CPU_SAMPLE = Path("/run/ocserv-panel-cpu-sample.json")
+CPU_MIN_WINDOW = 3
+CPU_MAX_WINDOW = 90
 HOOK = "/usr/local/sbin/ocserv-panel-traffic"
 USER = re.compile(r"[A-Za-z0-9_-]{1,32}")
 MODEL = re.compile(r"\b(?:i(?:Phone|Pad)\s?\d{1,2},\d+|iPhone\s+\d{1,2}(?:\s+(?:Pro Max|Pro|Plus|mini|Air))?|SM-[A-Z0-9]{4,}|Pixel\s[0-9a-z ]{1,18})(?=[;),/]|$|\sBuild/)", re.I)
@@ -151,18 +155,59 @@ def cpu_times():
     return sum(counters), counters[3] + counters[4]
 
 
+def measure_cpu(previous):
+    sampled_at = time.monotonic()
+    total, idle = cpu_times()
+    if previous:
+        age = sampled_at - previous["at"]
+        if 0 <= age < CPU_MIN_WINDOW and total >= previous["total"] and idle >= previous["idle"]:
+            return previous
+        if 0 < age <= CPU_MAX_WINDOW and total > previous["total"] and idle >= previous["idle"]:
+            return cpu_sample(sampled_at, total, idle, previous["at"], previous["total"], previous["idle"])
+    time.sleep(1)
+    total_now, idle_now = cpu_times()
+    return cpu_sample(time.monotonic(), total_now, idle_now, sampled_at, total, idle)
+
+
+def cpu_sample(at, total, idle, before, total_before, idle_before):
+    elapsed_ticks = total - total_before
+    if elapsed_ticks <= 0 or idle < idle_before:
+        raise ValueError("CPU counters did not advance.")
+    busy = elapsed_ticks - (idle - idle_before)
+    return {
+        "at": at,
+        "total": total,
+        "idle": idle,
+        "percent": round(max(0, min(100, 100 * busy / elapsed_ticks)), 1),
+        "window_seconds": max(1, round(at - before)),
+    }
+
+
 def cpu_report():
     try:
-        total_before, idle_before = cpu_times()
-        time.sleep(0.20)
-        total_now, idle_now = cpu_times()
-        total = total_now - total_before
-        if total <= 0:
+        with CPU_SAMPLE.open("a+", encoding="utf-8") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX)
+            stream.seek(0)
+            try:
+                previous = json.load(stream)
+                if not all(isinstance(previous[key], (int, float))
+                           for key in ("at", "total", "idle", "percent", "window_seconds")):
+                    previous = None
+            except (KeyError, TypeError, ValueError):
+                previous = None
+            sample = measure_cpu(previous)
+            if sample is not previous:
+                stream.seek(0)
+                stream.truncate()
+                json.dump(sample, stream)
+    except OSError:
+        try:
+            sample = measure_cpu(None)
+        except (OSError, ValueError):
             return None
-        busy = total - (idle_now - idle_before)
-        return {"percent": round(max(0, min(100, 100 * busy / total)), 1), "cores": os.cpu_count()}
-    except (OSError, ValueError):
+    except ValueError:
         return None
+    return {"percent": sample["percent"], "cores": os.cpu_count(), "window_seconds": sample["window_seconds"]}
 
 
 def usage_report():

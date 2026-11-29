@@ -21,6 +21,13 @@ loader.exec_module(traffic)
 
 
 class TrafficTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        sample = patch.object(traffic, "CPU_SAMPLE", Path(directory.name) / "cpu.json")
+        sample.start()
+        self.addCleanup(sample.stop)
+
     def test_counts_completed_and_active_traffic_and_distinguishes_unavailable(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -89,11 +96,21 @@ class TrafficTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             stat = Path(directory) / "stat"
             stat.write_text("cpu 100 10 60 500 20 4 6 0 30 1\n")
+
             def advance(_):
                 stat.write_text("cpu 120 10 70 565 25 4 6 0 45 1\n")
-            with patch.object(traffic, "PROC_STAT", stat), patch.object(traffic.time, "sleep", side_effect=advance), \
+
+            with patch.object(traffic, "PROC_STAT", stat), patch.object(traffic.time, "sleep", side_effect=advance) as sleep, \
+                    patch.object(traffic.time, "monotonic", side_effect=[10, 11, 12, 23, 35]), \
                     patch.object(traffic.os, "cpu_count", return_value=2):
-                self.assertEqual(traffic.cpu_report(), {"percent": 30.0, "cores": 2})
+                initial = {"percent": 30.0, "cores": 2, "window_seconds": 1}
+                self.assertEqual(traffic.cpu_report(), initial)
+                self.assertEqual(traffic.cpu_report(), initial)
+                stat.write_text("cpu 185 10 85 1485 45 4 6 0 120 1\n")
+                self.assertEqual(traffic.cpu_report(), {"percent": 7.8, "cores": 2, "window_seconds": 12})
+                stat.write_text("cpu 185 10 85 2685 45 4 6 0 120 1\n")
+                self.assertEqual(traffic.cpu_report(), {"percent": 0.0, "cores": 2, "window_seconds": 12})
+                sleep.assert_called_once_with(1)
 
     def test_start_is_visible_without_a_connect_hook_and_saved_after_disconnect(self):
         started = int(datetime(2026, 11, 29, 18, 4, tzinfo=timezone.utc).timestamp())

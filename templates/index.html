@@ -52,15 +52,15 @@
         <small id="metric-live-traffic">—</small>
       </article>
       <article class="dashboard-metric">
-        <span data-i18n="memoryUsage">VPS RAM kullanımı</span>
+        <span id="memory-heading" data-i18n="memoryUsage">RAM kullanımı</span>
         <strong id="metric-memory">—</strong>
-        <progress id="memory-meter" max="100" value="0" aria-label="VPS memory" hidden></progress>
+        <progress id="memory-meter" max="100" value="0" aria-labelledby="memory-heading" hidden></progress>
         <small id="metric-memory-total">—</small>
       </article>
       <article class="dashboard-metric">
-        <span data-i18n="cpuUsage">VPS CPU kullanımı</span>
+        <span id="cpu-heading" data-i18n="cpuUsage">CPU kullanımı</span>
         <strong id="metric-cpu">—</strong>
-        <progress id="cpu-meter" max="100" value="0" aria-label="VPS CPU" hidden></progress>
+        <progress id="cpu-meter" max="100" value="0" aria-labelledby="cpu-heading" hidden></progress>
         <small id="metric-cpu-cores">—</small>
       </article>
     </section>
@@ -142,7 +142,31 @@
       </div>
     </section>
     <section id="logs" class="panel"><div class="panel-head"><div><p class="eyebrow" data-i18n="adminActions">YÖNETİCİ EYLEMLERİ</p><h2 data-i18n="recentActivity">Son hareketler</h2></div><button id="refresh" class="button ghost" type="button" data-i18n="refresh">Yenile</button></div><div id="activity-list" class="activity-list"><p class="muted" data-i18n="activityLoading">Hareketler yükleniyor…</p></div><details class="server-logs"><summary data-i18n="vpnLogs">VPN servis günlükleri</summary><pre id="logs-output" class="logs">Kayıtlar yükleniyor…</pre></details></section>
-    <dialog id="expiry-dialog" class="modal"><form id="expiry-form" method="dialog"><div class="modal-head"><div><p class="eyebrow" data-i18n="subscriptionTerm">Abonelik süresi</p><h2 id="expiry-title"></h2></div><button class="icon-button" type="button" id="close-expiry" aria-label="Close">×</button></div><label><span data-i18n="chooseExpiry">Süreyi nasıl belirlemek istiyorsun?</span><select id="expiry-mode"><option value="days" data-i18n="byDays">Gün sayısı</option><option value="date" data-i18n="specificDate">Bitiş tarihi</option><option value="unlimited" data-i18n="unlimited">Sınırsız</option></select></label><label id="expiry-days-wrap"><span data-i18n="days">Gün</span><input id="expiry-days" type="number" min="1" max="3650" inputmode="numeric"></label><label id="expiry-date-wrap" class="hidden"><span data-i18n="expiryDate">Bitiş tarihi</span><input id="expiry-date" type="date"></label><div class="modal-actions"><button type="button" class="button ghost" id="cancel-expiry" data-i18n="cancel">Vazgeç</button><button type="submit" class="button primary" data-i18n="save">Kaydet</button></div></form></dialog>
+    <dialog id="expiry-dialog" class="modal" aria-labelledby="expiry-title">
+      <form id="expiry-form" method="dialog">
+        <div class="modal-head"><h2 id="expiry-title"></h2></div>
+        <label><span data-i18n="chooseExpiry">Süreyi nasıl belirlemek istiyorsun?</span><select id="expiry-mode" autofocus><option value="days" data-i18n="byDays">Gün sayısı</option><option value="date" data-i18n="specificDate">Bitiş tarihi</option><option value="unlimited" data-i18n="unlimited">Sınırsız</option></select></label>
+        <label id="expiry-days-wrap"><span data-i18n="days">Gün</span><input id="expiry-days" type="number" min="1" max="3650" inputmode="numeric"></label>
+        <label id="expiry-date-wrap" class="hidden"><span data-i18n="expiryDate">Bitiş tarihi</span><input id="expiry-date" type="date"></label>
+        <p id="expiry-error" class="modal-error" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="button ghost" id="cancel-expiry" data-i18n="cancel">Vazgeç</button>
+          <button type="submit" class="button primary" data-i18n="save">Kaydet</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="action-dialog" class="modal" aria-labelledby="action-title" aria-describedby="action-message">
+      <form id="action-form" method="dialog">
+        <div class="modal-head"><h2 id="action-title"></h2></div>
+        <p id="action-message" class="muted"></p>
+        <input id="action-input" aria-labelledby="action-message" disabled hidden>
+        <textarea id="action-copy" aria-labelledby="action-title" rows="5" readonly hidden></textarea>
+        <div class="modal-actions">
+          <button type="button" class="button ghost" id="cancel-action" data-i18n="cancel" autofocus>Vazgeç</button>
+          <button type="submit" class="button primary" id="submit-action"></button>
+        </div>
+      </form>
+    </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div><footer>UserrTM Servers · <span data-i18n="panelVersion">Panel sürümü</span> v{{ panel_version }}</footer>
   </main>
 </div>
