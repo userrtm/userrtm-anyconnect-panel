@@ -21,6 +21,79 @@ CPU_MAX_WINDOW = 90
 HOOK = "/usr/local/sbin/ocserv-panel-traffic"
 USER = re.compile(r"[A-Za-z0-9_-]{1,32}")
 MODEL = re.compile(r"\b(?:i(?:Phone|Pad)\s?\d{1,2},\d+|iPhone\s+\d{1,2}(?:\s+(?:Pro Max|Pro|Plus|mini|Air))?|SM-[A-Z0-9]{4,}|Pixel\s[0-9a-z ]{1,18})(?=[;),/]|$|\sBuild/)", re.I)
+IPHONE_IDENTIFIER = re.compile(r"\biphone\s*(\d{1,2},\d+)\b", re.I)
+
+# iPhone product identifiers from https://api.ipsw.me/v4/devices.
+IPHONE_MODELS = {
+    "1,1": "iPhone",
+    "1,2": "iPhone 3G",
+    "2,1": "iPhone 3GS",
+    "3,1": "iPhone 4",
+    "3,2": "iPhone 4",
+    "3,3": "iPhone 4",
+    "4,1": "iPhone 4s",
+    "5,1": "iPhone 5",
+    "5,2": "iPhone 5",
+    "5,3": "iPhone 5c",
+    "5,4": "iPhone 5c",
+    "6,1": "iPhone 5s",
+    "6,2": "iPhone 5s",
+    "7,1": "iPhone 6 Plus",
+    "7,2": "iPhone 6",
+    "8,1": "iPhone 6s",
+    "8,2": "iPhone 6s Plus",
+    "8,4": "iPhone SE (1st generation)",
+    "9,1": "iPhone 7",
+    "9,2": "iPhone 7 Plus",
+    "9,3": "iPhone 7",
+    "9,4": "iPhone 7 Plus",
+    "10,1": "iPhone 8",
+    "10,2": "iPhone 8 Plus",
+    "10,3": "iPhone X",
+    "10,4": "iPhone 8",
+    "10,5": "iPhone 8 Plus",
+    "10,6": "iPhone X",
+    "11,2": "iPhone XS",
+    "11,4": "iPhone XS Max",
+    "11,6": "iPhone XS Max",
+    "11,8": "iPhone XR",
+    "12,1": "iPhone 11",
+    "12,3": "iPhone 11 Pro",
+    "12,5": "iPhone 11 Pro Max",
+    "12,8": "iPhone SE (2nd generation)",
+    "13,1": "iPhone 12 mini",
+    "13,2": "iPhone 12",
+    "13,3": "iPhone 12 Pro",
+    "13,4": "iPhone 12 Pro Max",
+    "14,2": "iPhone 13 Pro",
+    "14,3": "iPhone 13 Pro Max",
+    "14,4": "iPhone 13 mini",
+    "14,5": "iPhone 13",
+    "14,6": "iPhone SE (3rd generation)",
+    "14,7": "iPhone 14",
+    "14,8": "iPhone 14 Plus",
+    "15,2": "iPhone 14 Pro",
+    "15,3": "iPhone 14 Pro Max",
+    "15,4": "iPhone 15",
+    "15,5": "iPhone 15 Plus",
+    "16,1": "iPhone 15 Pro",
+    "16,2": "iPhone 15 Pro Max",
+    "17,1": "iPhone 16 Pro",
+    "17,2": "iPhone 16 Pro Max",
+    "17,3": "iPhone 16",
+    "17,4": "iPhone 16 Plus",
+    "17,5": "iPhone 16e",
+    "18,1": "iPhone 17 Pro",
+    "18,2": "iPhone 17 Pro Max",
+    "18,3": "iPhone 17",
+    "18,4": "iPhone Air",
+    "18,5": "iPhone 17e",
+    "19,2": "iPhone 18 Pro",
+    "19,3": "iPhone 18 Pro Max",
+    "19,4": "iPhone Duo",
+    "19,7": "iPhone 18 Pro Max",
+}
+
 
 
 def number(value):
@@ -41,13 +114,18 @@ def text(value):
     return " ".join(value[:250].split())[:120]
 
 
+def iphone_model_name(model):
+    identifier = IPHONE_IDENTIFIER.fullmatch(model)
+    return IPHONE_MODELS.get(identifier[1], model) if identifier else model
+
+
 def client_details(device_type="", platform="", agent=""):
     device_type, platform, agent = map(text, (device_type, platform, agent))
     model = ""
     if device_type.lower() not in ("", "unknown", "none", "(none)", "iphone", "ipad", "android", "mobile", "phone", "ios", "generic", "windows", "linux", "macos", "mac os x"):
         model = device_type
     if not model:
-        match = MODEL.search(agent)
+        match = MODEL.search(agent) or IPHONE_IDENTIFIER.search(agent)
         if match:
             model = match.group().strip()
     if not platform:
@@ -228,7 +306,7 @@ def usage_report():
             """):
                 item = users.setdefault(user, blank_usage())
                 item.update({"connected_at": connected, "disconnected_at": disconnected,
-                             "last_device": {"model": model, "platform": platform, "agent": agent}})
+                             "last_device": {"model": iphone_model_name(model), "platform": platform, "agent": agent}})
                 history[user] = identifier
     try:
         rows = live_sessions()
@@ -263,6 +341,7 @@ def usage_report():
             item.setdefault("live_counters", {})[f"{identifier}:{connected_at or 0}"] = [up, down]
         agent = session.get("User-Agent") or session.get("User Agent")
         client = client_details(session.get("Device Type"), session.get("Device Platform"), agent)
+        client["model"] = iphone_model_name(client["model"])
         if identifier != "0" and identifier == history.get(user):
             client = {field: value or item["last_device"][field] for field, value in client.items()}
         devices = item.setdefault("devices", [])
