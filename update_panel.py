@@ -154,12 +154,16 @@ def setup_unit():
 
 
 def ocserv_configuration(text):
-    text, count = re.subn(r"(?m)^[ \t]*use-occtl[ \t]*=[^\n]*$", "use-occtl = true", text)
+    section = re.search(r"(?m)^[ \t]*\[", text)
+    end = section.start() if section else len(text)
+    global_config, vhosts = text[:end], text[end:]
+    global_config, count = re.subn(r"(?m)^[ \t]*use-occtl[ \t]*=[^\n]*$", "use-occtl = true", global_config)
     if not count:
-        text = text.rstrip() + "\nuse-occtl = true\n"
-    if not re.search(r"(?m)^[ \t]*disconnect-script[ \t]*=", text):
-        text = text.rstrip() + f"\ndisconnect-script = {HOOK}\n"
-    return text
+        global_config = global_config.rstrip() + "\nuse-occtl = true\n"
+    for name in ("connect-script", "disconnect-script"):
+        if not re.search(rf"(?m)^[ \t]*{name}[ \t]*=", global_config):
+            global_config = global_config.rstrip() + f"\n{name} = {HOOK}\n"
+    return global_config + vhosts
 
 
 def wait_for_panel(version):
