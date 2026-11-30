@@ -31,15 +31,16 @@
     <section class="setup-account" aria-labelledby="setup-account-title">
       <h2 id="setup-account-title">{{ setup_copy.account }}</h2>
       <label>{{ setup_copy.username }} <input value="{{ setup.username }}" readonly autocomplete="off" spellcheck="false"></label>
-      {% if setup.password is not none %}
+      {% set has_password = setup.password is not none %}
       <label for="setup-password">{{ setup_copy.password }}</label>
       <div class="setup-password-row">
-        <input id="setup-password" value="{{ setup.password }}" readonly autocomplete="off" spellcheck="false">
-        <button type="button" class="button ghost" id="setup-copy-password">{{ setup_copy.copy_password }}</button>
+        <input id="setup-password" value="{{ setup.password if has_password else '' }}" readonly autocomplete="off" spellcheck="false"{% if not has_password %} placeholder="{{ setup_copy.password_not_saved }}" aria-describedby="setup-missing-password"{% endif %}>
+        <button type="button" class="button ghost" id="setup-copy-password"{% if not has_password %} disabled aria-describedby="setup-missing-password"{% endif %}>{{ setup_copy.copy_password }}</button>
       </div>
+      {% if has_password %}
       <p id="setup-copy-status" class="muted" role="status"></p>
       {% else %}
-      <p class="muted">{{ setup_copy.missing_password }}</p>
+      <p id="setup-missing-password" class="muted">{{ setup_copy.missing_password }}</p>
       {% endif %}
     </section>
     {% endif %}
