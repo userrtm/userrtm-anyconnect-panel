@@ -192,8 +192,11 @@ class PanelRouteTests(unittest.TestCase):
         setup_token = "S" * 43
         profile_token = "P" * 43
         password = 'private<&"secret'
-        details = {"network": network, "username": "alice", "password": password, "profile_token": profile_token}
-        with patch.object(panel, "helper", side_effect=[{"network": network}, details]) as helper:
+        configuration = {"network": network, "endpoints": [
+            {"host": "2001:db8::10", "port": 4443}, {"host": "backup.example.test", "port": 443},
+        ]}
+        details = {**configuration, "username": "alice", "password": password, "profile_token": profile_token}
+        with patch.object(panel, "helper", side_effect=[configuration, details]) as helper:
             shared = self.client.get("/setup", base_url=self.base)
             personal = self.client.get("/setup/" + setup_token, base_url=self.base)
         self.assertEqual(helper.call_args_list[0].args[0], {"op": "profile"})
@@ -205,6 +208,8 @@ class PanelRouteTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             uri = "anyconnect:import?" + urlencode({"type": "profile", "uri": network["subscription_base_url"] + path})
             self.assertEqual(response.get_data(as_text=True).count(f'href="{escape(uri)}"'), 2)
+            connect = "anyconnect:connect?" + urlencode({"host": "[2001:db8::10]:4443"})
+            self.assertIn(f'href="{connect}"', response.get_data(as_text=True))
             self.assertEqual(response.headers["Cache-Control"], "no-store, private")
             self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
 
@@ -213,6 +218,36 @@ class PanelRouteTests(unittest.TestCase):
             response = self.client.get("/setup/expired-link", base_url=self.base)
         self.assertEqual(response.status_code, 404)
         self.assertNotIn(b"anyconnect:import", response.data)
+
+    def test_setup_language_follows_browser_preferences_and_remembers_menu_choice(self):
+        configuration = {
+            "network": {"subscription_base_url": self.base},
+            "endpoints": [{"host": "vpn.example.test", "port": 443}],
+        }
+        with patch.object(panel, "helper", return_value=configuration) as helper:
+            for header, code, label in (
+                ("ru-RU,en;q=0.8", "ru", "Подключиться через AnyConnect"),
+                ("en-US", "en", "Connect with AnyConnect"),
+                ("tr-TR", "tr", "AnyConnect’e bağlan"),
+                ("de-DE,tk-TM;q=0.9,ru;q=0.4", "tk", "AnyConnect-e birik"),
+                ("ru;q=0,es-ES", "tr", "AnyConnect’e bağlan"),
+            ):
+                response = self.client.get("/setup", base_url=self.base, headers={"Accept-Language": header})
+                self.assertEqual(response.headers["Content-Language"], code)
+                text = response.get_data(as_text=True)
+                self.assertIn(f'<html lang="{code}">', text)
+                self.assertIn(label, text)
+                self.assertIn('href="anyconnect:connect?host=vpn.example.test"', text)
+            previous_calls = helper.call_count
+            personal_path = "/setup/" + "S" * 43
+            redirect = self.client.get(personal_path + "?lang=tk", base_url=self.base)
+            self.assertEqual(redirect.status_code, 303)
+            self.assertEqual(redirect.headers["Location"], personal_path)
+            self.assertIn("Path=/setup", redirect.headers["Set-Cookie"])
+            self.assertEqual(redirect.headers["Referrer-Policy"], "no-referrer")
+            self.assertEqual(helper.call_count, previous_calls)
+            response = self.client.get("/setup?lang=invalid", base_url=self.base, headers={"Accept-Language": "en-US"})
+            self.assertEqual(response.headers["Content-Language"], "tk")
 
     def test_missing_primary_subscription_is_reported_before_creating_customer(self):
         csrf = self.sign_in()

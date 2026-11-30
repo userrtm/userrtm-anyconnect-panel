@@ -89,7 +89,9 @@ class HelperTests(unittest.TestCase):
         self.assertNotIn("initial-secret", helper.META.read_text())
         self.assertEqual(helper.META.stat().st_mode & 0o777, 0o600)
         request = {"op": "customer_setup", "token": token}
-        self.assertEqual(helper.locked_action(request)["password"], "initial-secret")
+        details = helper.locked_action(request)
+        self.assertEqual(details["password"], "initial-secret")
+        self.assertEqual(details["endpoints"], helper.action({"op": "profile"})["endpoints"])
         with self.assertRaisesRegex(ValueError, "Profile not found"):
             helper.locked_action({"op": "customer_setup", "token": profile_token})
 
