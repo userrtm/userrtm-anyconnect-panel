@@ -14,13 +14,18 @@
         </ul>
       </details>
     </div>
+    {% if setup.connect_uri %}
+    <a class="setup-connect" href="{{ setup.connect_uri }}" aria-label="{{ setup_copy.connect }}">
+      <span class="setup-connect-icon" aria-hidden="true"></span>
+      <span>{{ setup_copy.connect_label }}</span>
+    </a>
+    {% endif %}
     <p class="setup-brand">UserrTM Servers</p>
     <h1>{{ setup_copy.title }}</h1>
     {% if setup.import_uri %}
     <p class="setup-steps muted">{{ setup_copy.steps }}</p>
     <div class="setup-actions">
       <a class="button primary" href="{{ setup.import_uri }}">{{ setup_copy.add }}</a>
-      <a class="button setup-connect" href="{{ setup.connect_uri }}">{{ setup_copy.connect }}</a>
       <a class="button ghost" href="{{ setup.import_uri }}">{{ setup_copy.renew }}</a>
     </div>
     {% if setup.username is not none %}
@@ -28,7 +33,12 @@
       <h2 id="setup-account-title">{{ setup_copy.account }}</h2>
       <label>{{ setup_copy.username }} <input value="{{ setup.username }}" readonly autocomplete="off" spellcheck="false"></label>
       {% if setup.password is not none %}
-      <label>{{ setup_copy.password }} <input value="{{ setup.password }}" readonly autocomplete="off" spellcheck="false"></label>
+      <label for="setup-password">{{ setup_copy.password }}</label>
+      <div class="setup-password-row">
+        <input id="setup-password" value="{{ setup.password }}" readonly autocomplete="off" spellcheck="false">
+        <button type="button" class="button ghost" id="setup-copy-password">{{ setup_copy.copy_password }}</button>
+      </div>
+      <p id="setup-copy-status" class="muted" role="status"></p>
       {% else %}
       <p class="muted">{{ setup_copy.missing_password }}</p>
       {% endif %}
@@ -40,6 +50,22 @@
     <p class="muted">{{ setup_copy.unavailable }}</p>
     {% endif %}
   </main>
+  {% if setup_copy_nonce %}
+  <script nonce="{{ setup_copy_nonce }}">
+    const setupPassword = document.getElementById('setup-password');
+    const copyStatus = document.getElementById('setup-copy-status');
+    document.getElementById('setup-copy-password').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(setupPassword.value);
+        copyStatus.textContent = {{ setup_copy.copied|tojson }};
+      } catch {
+        setupPassword.focus();
+        setupPassword.select();
+        copyStatus.textContent = {{ setup_copy.copy_manually|tojson }};
+      }
+    });
+  </script>
+  {% endif %}
 </body>
 {% else %}
 <body class="login-page" data-theme="dark"><main class="login-card"><div class="brand-mark">U</div><p class="eyebrow">USER RTM SERVERS</p><h1>Giriş yap</h1><p class="muted">VPN yönetici paneli</p>{% if error %}<div class="alert error">{{ error }}</div>{% endif %}<form method="post" action="/login"><input type="hidden" name="csrf" value="{{ csrf }}"><label>Kullanıcı adı<input name="username" autocomplete="username" required maxlength="32"></label><label>Şifre<input type="password" name="password" autocomplete="current-password" required></label><button class="button primary full" type="submit">Giriş yap</button></form><p class="muted login-help">Panel giriş bilgisi AnyConnect müşteri kullanıcı adı/şifresinden ayrıdır.</p></main></body>
