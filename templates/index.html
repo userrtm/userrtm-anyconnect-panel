@@ -10,25 +10,28 @@
 </head>
 <body class="admin-dashboard" data-theme="dark" data-view="customers">
 <div class="shell">
-  <aside class="sidebar">
-    <a class="brand" href="/"><span class="brand-mark">U</span><span><b>UserrTM Servers</b><small data-i18n="panelName">ANYCONNECT PANELİ</small></span></a>
-    <nav>
-      <a class="nav-link active" href="#overview" data-i18n="overview">Genel bakış</a>
-      <a class="nav-link" href="#customers" data-i18n="customers">Müşteriler</a>
-      <a class="nav-link" href="#nodes" data-i18n="nodesTitle">VPN sunucuları</a>
-      <a class="nav-link" href="#settings" data-i18n="settings">Ayarlar</a>
-      <a class="nav-link" href="#logs" data-i18n="activity">Hareketler</a>
-    </nav>
-    <div class="side-version"><span data-i18n="panelVersion">Panel sürümü</span> <b>v{{ panel_version }}</b></div>
-    <div class="side-bottom"><span class="admin-dot"></span><span>{{ username }}</span><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button" type="submit" data-i18n="logout">Çıkış yap</button></form></div>
-  </aside>
   <main class="main">
     <header class="topbar">
-      <div><p class="eyebrow" data-i18n="controlCenter">KONTROL MERKEZİ</p><h1 id="view-title">Genel bakış</h1></div>
+      <h1 id="view-title">Genel bakış</h1>
       <div class="topbar-tools">
-        <label class="language-picker"><span data-i18n="language">Dil</span><select id="language-select" aria-label="Language"><option value="tr">Türkçe</option><option value="ru">Русский</option><option value="en">English</option></select></label>
         <button id="update-banner" class="button update-chip hidden" type="button"></button>
-        <button id="theme-toggle" class="button ghost" type="button">☼ <span>Açık tema</span></button>
+        <details id="panel-menu" class="panel-menu">
+          <summary class="button menu-toggle"><span class="menu-icon" aria-hidden="true"></span><span data-i18n="panelMenu">Menü</span></summary>
+          <div class="panel-menu-body">
+            <nav aria-label="Panel">
+              <a class="nav-link active" href="#overview" data-i18n="overview">Genel bakış</a>
+              <a class="nav-link" href="#customers" data-i18n="customers">Müşteriler</a>
+              <a class="nav-link" href="#nodes" data-i18n="nodesTitle">VPN sunucuları</a>
+              <a class="nav-link" href="#settings" data-i18n="settings">Ayarlar</a>
+              <a class="nav-link" href="#logs" data-i18n="activity">Hareketler</a>
+            </nav>
+            <div class="menu-preferences">
+              <label class="language-picker"><span data-i18n="language">Dil</span><select id="language-select"><option value="tr">Türkçe</option><option value="ru">Русский</option><option value="en">English</option></select></label>
+              <button id="theme-toggle" class="button ghost" type="button">☼ <span>Açık tema</span></button>
+            </div>
+            <form class="menu-logout" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button danger" type="submit" data-i18n="logout">Çıkış yap</button></form>
+          </div>
+        </details>
       </div>
     </header>
     <section class="dashboard-metrics" aria-label="VPN">
@@ -76,7 +79,6 @@
     <section id="overview" class="stats-grid">
       <article class="stat-card"><span class="stat-label" data-i18n="serverStatus">SUNUCU DURUMU</span><div class="stat-row"><span id="service-dot" class="status-dot"></span><strong id="service-status" data-i18n="loading">Yükleniyor</strong></div><small id="service-since" class="muted" data-i18n="checkingService">Servis kontrol ediliyor</small></article>
       <article class="stat-card"><span class="stat-label" data-i18n="customerAccounts">MÜŞTERİ HESAPLARI</span><div class="stat-row"><strong id="user-count">—</strong></div><small class="muted" data-i18n="activeAndDisabled">Aktif ve devre dışı hesaplar</small></article>
-      <article class="stat-card"><span class="stat-label" data-i18n="vpnAddress">VPN ADRESİ</span><div class="stat-row"><strong id="vpn-domain" class="domain-value">—</strong></div><small class="muted"><span data-i18n="connectionPort">Bağlantı portu:</span> <span id="vpn-port">—</span></small></article>
     </section>
     <div id="domain-warning" class="overview-notice notice warning hidden" role="status" data-i18n="domainWarning">VPN alan adı sertifika ayarlarından bulunamadı. Profil URL’leri çalışmayabilir; kurulum betiğini aynı VPN alan adıyla güncelle.</div>
     <div id="auth-warning" class="overview-notice notice error hidden" role="alert"><span data-i18n="authWarning">VPN kullanıcı dosyası</span> <code id="auth-path"></code> <span data-i18n="authWarningEnd">bulunamadı. Panelde oluşturulan hesaplar bağlanamayabilir.</span></div>
@@ -94,13 +96,8 @@
         </div>
       </div>
       <p id="subscription-warning" class="notice warning hidden" role="status" data-i18n="subscriptionRequired">Müşteri oluşturmadan önce Ayarlar bölümünde ana abonelik adresini kaydet.</p>
-      <div id="shared-profile" class="shared-profile" hidden>
-        <label for="shared-profile-url" data-i18n="sharedProfile">Ortak kurulum linki</label>
-        <div class="shared-profile-link">
-          <input id="shared-profile-url" type="url" readonly spellcheck="false" aria-describedby="shared-profile-note">
-          <button id="copy-shared-profile" type="button" class="button ghost" data-i18n="copySharedProfile">Linki kopyala</button>
-        </div>
-        <p id="shared-profile-note" class="muted" data-i18n="sharedProfileNote">Müşteriler bu sayfadan profili AnyConnect’e ekleyip kendi VPN hesabıyla bağlanır.</p>
+      <div id="shared-profile" class="copy-setup-link" hidden>
+        <button id="copy-shared-profile" type="button" class="button ghost" data-i18n="copySharedSetup">Ortak kurulum linkini kopyala</button>
       </div>
       <div id="add-form-wrap" class="add-form-wrap hidden"><form id="add-form" class="add-form">
         <label><span data-i18n="username">Kullanıcı adı</span><input name="username" placeholder="musteri01" required maxlength="32" autocomplete="off"></label>
@@ -139,6 +136,8 @@
         <article class="setting-block panel-tool">
           <h3 data-i18n="diagnostics">VPN bağlantı teşhisi</h3>
           <p class="muted" data-i18n="diagnosticsHint">Kontroller VPS üzerinde çalışır. Telefonda uygulama hızını ölçmez.</p>
+          <label><span data-i18n="testServer">Test edilecek VPN sunucusu</span><select id="diagnostic-target"><option value="local" data-i18n="testLocal">Ana panel sunucusu</option></select></label>
+          <p id="diagnostic-note" class="muted" hidden></p>
           <ul id="diagnostic-list" class="diagnostic-list" aria-live="polite"></ul>
           <ul id="resolver-list" class="diagnostic-list resolver-list"></ul>
           <p id="dns-repair-hint" class="muted hidden" data-i18n="dnsRepairHint">VPN DNS’leri yanıt vermiyor. Onarım, VPS’ten yanıt veren genel DNS adreslerini kaydeder ve VPN’i yeniden başlatır.</p>
@@ -183,17 +182,20 @@
             <label><span data-i18n="port">Port</span><input name="port" type="number" min="1" max="65535" value="443" required></label>
           </div>
           <button type="submit" class="button primary" data-i18n="nodeMakeKey">Kayıt anahtarı oluştur</button>
-          <div id="node-key-box" class="node-key-box" hidden>
-            <p class="muted" data-i18n="nodeKeyHint">Yeni VPS’te kurulum betiğini çalıştır. Node’u seç, panel adresini ve bu anahtarı gir. Sertifika için node’da sudo any-node certificate komutunu kullan.</p>
-            <input id="node-key" readonly autocomplete="off" spellcheck="false">
-            <div class="node-actions">
-              <button id="copy-node-key" type="button" class="button ghost" data-i18n="nodeCopyKey">Anahtarı kopyala</button>
-              <button id="close-node-key" type="button" class="button ghost" data-i18n="done">Tamam</button>
-            </div>
-          </div>
         </form>
       </details>
     </section>
+    <dialog id="node-key-dialog" class="modal" aria-labelledby="node-key-title">
+      <form method="dialog">
+        <div class="modal-head"><h2 id="node-key-title" data-i18n="nodeReveal">Kayıt anahtarı</h2></div>
+        <p class="muted" data-i18n="nodeKeyHint">Node kurulumu isterse bu anahtarı terminale yapıştır.</p>
+        <input id="node-key" aria-labelledby="node-key-title" readonly autocomplete="off" spellcheck="false">
+        <div class="modal-actions">
+          <button id="copy-node-key" type="button" class="button ghost" data-i18n="nodeCopyKey">Anahtarı kopyala</button>
+          <button type="submit" class="button primary" data-i18n="done">Tamam</button>
+        </div>
+      </form>
+    </dialog>
     <section id="logs" class="panel"><div class="panel-head"><div><p class="eyebrow" data-i18n="adminActions">YÖNETİCİ EYLEMLERİ</p><h2 data-i18n="recentActivity">Son hareketler</h2></div><button id="refresh" class="button ghost" type="button" data-i18n="refresh">Yenile</button></div><div id="activity-list" class="activity-list"><p class="muted" data-i18n="activityLoading">Hareketler yükleniyor…</p></div><details class="server-logs"><summary data-i18n="vpnLogs">VPN servis günlükleri</summary><pre id="logs-output" class="logs">Kayıtlar yükleniyor…</pre></details></section>
     <dialog id="expiry-dialog" class="modal" aria-labelledby="expiry-title">
       <form id="expiry-form" method="dialog">

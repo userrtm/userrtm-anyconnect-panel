@@ -376,10 +376,36 @@ const nodeWords = {
     nodeRemoved:'Узел удалён.',
   },
 };
-for (const [code, entries] of Object.entries(nodeWords)) Object.assign(words[code], entries);
+const dashboardWords = {
+  tr: { panelMenu:'Menü', copySharedSetup:'Ortak kurulum linkini kopyala', nodeReveal:'Kayıt anahtarı',
+    nodeRecover:'Yeni kayıt anahtarı oluştur', nodeKeyWaiting:'Anahtar, node yeniden iletişim kurunca görünecek.',
+    nodeSaved:'Node kaydedildi. Kayıt anahtarı göz düğmesinde.', testServer:'Test edilecek VPN sunucusu',
+    testLocal:'Ana panel sunucusu', testEndpointDns:'Alan adı çözümleme', testEndpointTcp:'VPN TCP erişimi',
+    testEndpointTls:'TLS sertifikası doğrulama', testExternal:'TCP ve TLS ölçümleri ana panelden yapılır. İç kontroller için node raporu gerekir.',
+    nodeMetricsWait:'Ölçüm bekleniyor. Bu VPS’te güncel node kurulumunu çalıştır.',
+    nodeTest:'Teşhis', nodeRam:'RAM', nodeCpu:'CPU', nodeTraffic:'VPN trafiği', nodeSessions:'Açık oturumlar' },
+  en: { panelMenu:'Menu', copySharedSetup:'Copy shared setup link', nodeReveal:'Enrollment key',
+    nodeRecover:'Create replacement enrollment key', nodeKeyWaiting:'The key will appear after the node contacts the panel.',
+    nodeSaved:'Node saved. Use the eye button for its key.', testServer:'VPN server to test',
+    testLocal:'Main panel server', testEndpointDns:'DNS resolution', testEndpointTcp:'VPN TCP reachability',
+    testEndpointTls:'TLS certificate validation', testExternal:'TCP and TLS are tested from the main panel. Internal checks require a node report.',
+    nodeMetricsWait:'Waiting for metrics. Run the current node installer on this VPS.',
+    nodeTest:'Diagnostics', nodeRam:'RAM', nodeCpu:'CPU', nodeTraffic:'VPN traffic', nodeSessions:'Open sessions' },
+  ru: { panelMenu:'Меню', copySharedSetup:'Скопировать общую ссылку', nodeReveal:'Ключ регистрации',
+    nodeRecover:'Создать новый ключ регистрации', nodeKeyWaiting:'Ключ появится после подключения узла к панели.',
+    nodeSaved:'Узел сохранён. Нажмите значок глаза, чтобы увидеть ключ.', testServer:'Сервер VPN для проверки',
+    testLocal:'Сервер основной панели', testEndpointDns:'Разрешение домена', testEndpointTcp:'Доступность VPN по TCP',
+    testEndpointTls:'Проверка сертификата TLS', testExternal:'TCP и TLS проверяются с основной панели. Для внутренних проверок нужен отчёт узла.',
+    nodeMetricsWait:'Ожидание данных. Запустите актуальный установщик узла на этом VPS.',
+    nodeTest:'Диагностика', nodeRam:'ОЗУ', nodeCpu:'ЦП', nodeTraffic:'Трафик VPN', nodeSessions:'Открытые сессии' },
+};
+for (const [code, entries] of Object.entries(nodeWords)) Object.assign(words[code], entries, dashboardWords[code]);
 let nodeRouting = null;
 let nodeRequest = null;
 let nodeMutation = false;
+let diagnosticTargets = null;
+let selectedDiagnosticTarget = 'local';
+let diagnosticTargetRequest = null;
 let language = localStorage.getItem('oc-language') || 'tr';
 const t = (key) => (words[language] && words[language][key]) || words.tr[key] || key;
 const fill = (key, values = {}) => Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, value), t(key));
@@ -398,6 +424,7 @@ function applyLanguage() {
   if (cachedState) renderState(cachedState);
   renderUpdate();
   renderDiagnostics();
+  renderDiagnosticTargets();
   renderNodes();
 }
 
@@ -548,7 +575,8 @@ function visibleCustomers(users) {
 function renderUsers(users = []) {
   $('#user-count').textContent = users.length;
   const list = $('#users-body');
-  const visible = visibleCustomers(users);
+  const visible = visibleCustomers(users).sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0)
+    || a.username.localeCompare(b.username, locale()));
   const expanded = new Set([...list.querySelectorAll('details[open]')].map(node => node.dataset.user));
   if (!visible.length) {
     list.innerHTML = `<p class="customer-empty muted">${escapeHtml(t(users.length ? 'noMatchingCustomers' : 'noCustomers'))}</p>`;
@@ -770,8 +798,6 @@ function renderState(data) {
   $('#service-status').textContent = data.service.active === 'active' ? t('active') : data.service.active;
   $('#service-dot').classList.toggle('online', data.service.active === 'active');
   $('#service-since').textContent = data.service.since || t('serviceStartUnknown');
-  $('#vpn-domain').textContent = settings.primary_host || settings.domain || t('notConfigured');
-  $('#vpn-port').textContent = settings.primary_port || settings.port || '443';
   $('#domain-warning').classList.toggle('hidden', Boolean(settings.domain));
   const authMissing = !settings.auth_file_exists;
   $('#auth-warning').classList.toggle('hidden', !authMissing);
@@ -779,7 +805,6 @@ function renderState(data) {
   $('#dns-input').value = (settings.dns || []).join('\n');
   $('#subscription-base').value = settings.subscription_base_url || '';
   $('#subscription-warning').classList.toggle('hidden', Boolean(settings.subscription_base_url));
-  $('#shared-profile-url').value = data.shared_setup_url || '';
   $('#shared-profile').hidden = !data.shared_setup_url;
   $('#primary-host').value = settings.primary_host || settings.domain || '';
   $('#primary-port').value = settings.primary_port || settings.port || 443;
@@ -857,11 +882,20 @@ function showView(name, updateHash = true) {
   document.querySelectorAll('.nav-link').forEach((link) => link.classList.toggle('active', link.hash === `#${name}`));
   if (['customers','overview'].includes(name) && cachedState) void refreshTelemetry();
   if (name === 'nodes') void loadNodes();
-  else clearNodeKey();
+  if (name === 'settings') void loadDiagnosticTargets();
+  $('#panel-menu').open = false;
   if (updateHash && location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
 }
 document.querySelectorAll('.nav-link').forEach((link) => link.onclick = (event) => { event.preventDefault(); showView(link.hash.slice(1)); });
 window.addEventListener('hashchange', () => showView(location.hash.slice(1), false));
+const panelMenu = $('#panel-menu');
+document.addEventListener('pointerdown', event => { if (!panelMenu.contains(event.target)) panelMenu.open = false; });
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && panelMenu.open) {
+    panelMenu.open = false;
+    panelMenu.querySelector('summary').focus();
+  }
+});
 showView(location.hash.slice(1) || 'customers');
 
 $('#show-add').onclick = () => {
@@ -887,13 +921,12 @@ async function copyText(value) {
 }
 
 $('#copy-shared-profile').onclick = async () => {
-  const input = $('#shared-profile-url');
+  const url = cachedState?.shared_setup_url;
+  if (!url) return;
   try {
-    await copyText(input.value);
+    await copyText(url);
     toast(t('sharedProfileCopied'));
   } catch (error) {
-    input.focus();
-    input.select();
     toast(error.message, true);
   }
 };
@@ -962,11 +995,6 @@ function askAction({ title, message, confirmLabel = 'save', danger = false, fiel
 
 $('#cancel-action').onclick = () => closeModal($('#action-dialog'));
 
-function clearNodeKey() {
-  $('#node-key').value = '';
-  $('#node-key-box').hidden = true;
-}
-
 function renderNodes(reset = false) {
   if (!nodeRouting) return;
   const form = $('#node-route-form');
@@ -977,8 +1005,7 @@ function renderNodes(reset = false) {
     const selected = reset || !select.options.length ? nodeRouting[slot] : select.value;
     const options = [new Option(t(placeholder), '')];
     for (const node of nodeRouting.nodes) {
-      const address = `${node.host}:${node.port}`;
-      const option = new Option(`${node.name} · ${address}`, node.id);
+      const option = new Option(node.name, node.id);
       option.disabled = node.status !== 'ready' && nodeRouting[slot] !== node.id;
       options.push(option);
     }
@@ -992,18 +1019,39 @@ function renderNodes(reset = false) {
     const role = nodeRouting.active === node.id ? t('active') : nodeRouting.standby === node.id ? t('backup') : '';
     const certificate = node.certificate_expires ? dateText(node.certificate_expires, { dateStyle:'medium' }) : '—';
     const lastSeen = node.last_seen ? dateText(node.last_seen, { dateStyle:'medium', timeStyle:'short' }) : '—';
+    const stats = node.telemetry;
+    const ramPercent = stats?.memory_used != null && stats.memory_total > 0 ? 100 * stats.memory_used / stats.memory_total : null;
+    const percent = value => new Intl.NumberFormat(locale(), { style:'percent', maximumFractionDigits:1 }).format(value / 100);
+    const keyLabel = node.can_recover_key ? 'nodeRecover' : node.has_key ? 'nodeReveal' : 'nodeKeyWaiting';
     return `<article class="node-card">
-      <div class="node-identity">
-        <span class="status-dot ${node.status === 'ready' ? 'online' : ''}"></span>
-        <div><strong>${e(node.name)}</strong><p class="muted">${e(node.host)}:${e(node.port)}</p></div>
+      <header class="node-card-head">
+        <div class="node-identity">
+          <span class="status-dot ${node.status === 'ready' ? 'online' : ''}"></span>
+          <div><strong>${e(node.name)}</strong><p class="muted">${e(node.host)}:${e(node.port)}</p></div>
+        </div>
+        <div class="node-state">
+          ${role ? `<span class="node-role">${e(role)}</span>` : ''}
+          <strong class="node-status">${e(t(statusKeys[node.status] || 'unknown'))}</strong>
+        </div>
+      </header>
+      ${stats ? `<dl class="node-metrics">
+        <div><dt>${e(t('nodeTraffic'))}</dt><dd>${stats.traffic == null ? '—' : e(trafficText(stats.traffic))}</dd></div>
+        <div><dt>${e(t('nodeRam'))}</dt><dd>${ramPercent == null ? '—' : e(percent(ramPercent))}</dd>
+          ${ramPercent == null ? '' : `<small>${e(trafficText(stats.memory_used))} / ${e(trafficText(stats.memory_total))}</small>`}</div>
+        <div><dt>${e(t('nodeCpu'))}</dt><dd>${stats.cpu == null ? '—' : e(percent(stats.cpu))}</dd></div>
+        <div><dt>${e(t('nodeSessions'))}</dt><dd>${stats.sessions == null ? '—' : e(stats.sessions)}</dd></div>
+      </dl>` : `<p class="muted node-metrics-note">${e(t(node.status === 'offline' ? 'nodeOffline' : node.status === 'pending' ? 'nodePending' : 'nodeMetricsWait'))}</p>`}
+      <div class="node-card-foot">
+        <dl><div><dt>${e(t('nodeLastSeen'))}</dt><dd>${e(lastSeen)}</dd></div>
+          <div><dt>${e(t('nodeCertExpiry'))}</dt><dd>${e(certificate)}</dd></div></dl>
+        <div class="node-actions">
+          <button type="button" class="button ghost node-eye" data-node-key="${e(node.id)}" title="${e(t(keyLabel))}" aria-label="${e(t(keyLabel))}" ${node.has_key || node.can_recover_key ? '' : 'disabled'}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>
+          </button>
+          <button type="button" class="button ghost" data-node-test="${e(node.id)}">${e(t('nodeTest'))}</button>
+          ${nodeRouting.active === node.id ? '' : `<button type="button" class="button danger" data-remove-node="${e(node.id)}">${e(t('delete'))}</button>`}
+        </div>
       </div>
-      <div class="node-state">
-        ${role ? `<span class="node-role">${e(role)}</span>` : ''}
-        <strong class="node-status">${e(t(statusKeys[node.status] || 'unknown'))}</strong>
-      </div>
-      <dl><div><dt>${e(t('nodeLastSeen'))}</dt><dd>${e(lastSeen)}</dd></div>
-        <div><dt>${e(t('nodeCertExpiry'))}</dt><dd>${e(certificate)}</dd></div></dl>
-      ${nodeRouting.active === node.id ? '' : `<button type="button" class="button danger" data-remove-node="${e(node.id)}">${e(t('delete'))}</button>`}
     </article>`;
   }).join('') || `<p class="muted node-empty">${escapeHtml(t('nodeEmpty'))}</p>`;
 }
@@ -1056,11 +1104,10 @@ $('#node-add-form').onsubmit = async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   await updateNodes(event.submitter, async () => {
-    const node = await api('/api/nodes', 'POST', Object.fromEntries(new FormData(form)));
+    await api('/api/nodes', 'POST', Object.fromEntries(new FormData(form)));
     form.reset();
-    $('#node-key').value = node.key;
-    $('#node-key-box').hidden = false;
-    $('#node-key').select();
+    form.closest('details').open = false;
+    toast(t('nodeSaved'));
   });
 };
 $('#copy-node-key').onclick = async () => {
@@ -1068,8 +1115,38 @@ $('#copy-node-key').onclick = async () => {
   try { await copyText(field.value); toast(t('nodeCopied')); }
   catch (error) { field.select(); toast(error.message, true); }
 };
-$('#close-node-key').onclick = clearNodeKey;
+$('#node-key-dialog').addEventListener('close', () => { $('#node-key').value = ''; });
+$('#node-key-dialog form').onsubmit = (event) => {
+  event.preventDefault();
+  void closeModal($('#node-key-dialog'));
+};
 $('#node-list').onclick = async (event) => {
+  const test = event.target.closest('[data-node-test]');
+  if (test) {
+    selectedDiagnosticTarget = test.dataset.nodeTest;
+    diagnosticsReport = null;
+    renderDiagnostics();
+    showView('settings');
+    await loadDiagnosticTargets(selectedDiagnosticTarget);
+    $('#diagnostic-target').scrollIntoView({ block:'center' });
+    await testConnection();
+    return;
+  }
+  const keyButton = event.target.closest('[data-node-key]');
+  if (keyButton) {
+    const id = keyButton.dataset.nodeKey;
+    const node = nodeRouting?.nodes.find(item => item.id === id);
+    if (!node || $('#node-key-dialog').open) return;
+    setBusy(keyButton, true);
+    try {
+      const result = await api(`/api/nodes/${encodeURIComponent(id)}/key${node.can_recover_key ? '/recover' : ''}`, 'POST', {});
+      $('#node-key').value = result.key;
+      $('#node-key-dialog').showModal();
+      if (node.can_recover_key) void loadNodes();
+    } catch (error) { toast(error.message, true); }
+    finally { setBusy(keyButton, false); }
+    return;
+  }
   const button = event.target.closest('[data-remove-node]');
   if (!button) return;
   const node = nodeRouting?.nodes.find(item => item.id === button.dataset.removeNode);
@@ -1079,7 +1156,7 @@ $('#node-list').onclick = async (event) => {
     toast(t('nodeRemoved'));
   });
 };
-setInterval(() => { if (!document.hidden && document.body.dataset.view === 'nodes') void loadNodes(); }, 20000);
+setInterval(() => { if (!document.hidden && document.body.dataset.view === 'nodes') void loadNodes(); }, 12000);
 
 $('#add-form').onsubmit = async (event) => {
   event.preventDefault();
@@ -1103,6 +1180,8 @@ $('#add-form').onsubmit = async (event) => {
     $('#add-form [name="days"]').value = '30';
     setExpiryInputs($('#new-expiry-mode'), $('#new-days-wrap'), $('#new-date-wrap'), $('#add-form [name="days"]'), $('#add-form [name="expiry_date"]'));
     $('#add-form-wrap').classList.add('hidden');
+    $('#customer-search').value = '';
+    $('#customer-filter').value = 'all';
     await load();
     const row = [...$('#users-body').querySelectorAll('.customer-detail')].find((item) => item.dataset.user === username);
     if (row) { row.classList.add('row-new'); row.scrollIntoView({ behavior:'smooth', block:'nearest' }); }
@@ -1224,7 +1303,7 @@ $('#save-profile-settings').onclick = async (event) => {
     backup_host:$('#backup-host').value.trim(), backup_port:Number($('#backup-port').value),
     active_endpoint:$('#active-endpoint').value
   };
-  try { await api('/api/profile-settings', 'POST', body); toast(t('serversSaved')); await load(); }
+  try { await api('/api/profile-settings', 'POST', body); toast(t('serversSaved')); await load(); await loadDiagnosticTargets(); }
   catch (error) { toast(error.message, true); }
   finally { setBusy(button, false); }
 };
@@ -1432,28 +1511,69 @@ $('#install-update').onclick = async () => {
   }
 };
 
+function renderDiagnosticTargets() {
+  const control = $('#diagnostic-target');
+  if (!diagnosticTargets) return;
+  const fallback = new Option(t('testLocal'), 'local');
+  control.replaceChildren(...Object.entries(diagnosticTargets).map(([id, server]) => {
+    const role = id === 'local' ? t('testLocal') : id === 'backup' ? t('backup') : id === 'primary' ? t('primary') : server.name;
+    return new Option(server.host ? `${role} · ${server.host}:${server.port}` : role, id);
+  }));
+  if (!control.options.length) control.add(fallback);
+  if (!Object.hasOwn(diagnosticTargets, selectedDiagnosticTarget)) selectedDiagnosticTarget = 'local';
+  control.value = selectedDiagnosticTarget;
+}
+
+async function loadDiagnosticTargets(target = selectedDiagnosticTarget) {
+  selectedDiagnosticTarget = target;
+  diagnosticTargetRequest ||= api('/api/diagnostics/targets');
+  try { diagnosticTargets = await diagnosticTargetRequest; renderDiagnosticTargets(); }
+  catch (error) { toast(error.message, true); }
+  finally { diagnosticTargetRequest = null; }
+}
+
+$('#diagnostic-target').onchange = (event) => {
+  selectedDiagnosticTarget = event.target.value;
+  diagnosticsReport = null;
+  renderDiagnostics();
+};
+
 function renderDiagnostics() {
-  if (!diagnosticsReport) return;
+  const note = $('#diagnostic-note');
+  note.hidden = !diagnosticsReport || selectedDiagnosticTarget === 'local';
+  note.textContent = t('testExternal');
+  if (!diagnosticsReport) {
+    $('#diagnostic-list').replaceChildren();
+    $('#resolver-list').replaceChildren();
+    for (const selector of ['#repair-network', '#repair-dns', '#dns-repair-hint']) $(selector).classList.add('hidden');
+    return;
+  }
   const result = diagnosticsReport;
   const fields = [['forwarding', 'testForwarding'], ['routing', 'testRoute'], ['nat', 'testNat'],
-    ['dns', 'testDns'], ['https', 'testHttps'], ['udp', 'testUdp']];
+    ['dns', 'testDns'], ['https', 'testHttps'], ['udp', 'testUdp'], ['endpoint_dns', 'testEndpointDns'],
+    ['endpoint_tcp', 'testEndpointTcp'], ['endpoint_tls', 'testEndpointTls']];
   $('#diagnostic-list').innerHTML = fields.map(([key, title]) =>
-    `<li><span>${escapeHtml(t(title))}${key === 'udp' ? ' · ' + escapeHtml(result.udp_port) : ''}</span><b data-result="${result[key]}">${escapeHtml(t(result[key] === true ? 'testOk' : result[key] === false ? 'testFail' : 'unknown'))}</b></li>`
+    `<li><span>${escapeHtml(t(title))}${key === 'udp' && result.udp_port ? ' · ' + escapeHtml(result.udp_port) : ''}</span><b data-result="${result[key]}">${escapeHtml(t(result[key] === true ? 'testOk' : result[key] === false ? 'testFail' : 'unknown'))}</b></li>`
   ).join('');
   $('#diagnostic-list').title = result.nat_detail || '';
-  $('#repair-network').classList.toggle('hidden', result.forwarding && result.nat);
+  const local = selectedDiagnosticTarget === 'local';
+  $('#repair-network').classList.toggle('hidden', !local || (result.forwarding !== false && result.nat !== false));
   $('#resolver-list').innerHTML = (result.dns_resolvers || []).map(({address, ok}) =>
     `<li><span>${escapeHtml(address)}</span><b data-result="${ok === true}">${escapeHtml(t(ok ? 'testOk' : 'dnsNoResponse'))}</b></li>`
   ).join('');
-  $('#repair-dns').classList.toggle('hidden', result.dns !== false);
-  $('#dns-repair-hint').classList.toggle('hidden', result.dns !== false);
+  $('#repair-dns').classList.toggle('hidden', !local || result.dns !== false);
+  $('#dns-repair-hint').classList.toggle('hidden', !local || result.dns !== false);
 }
 
 async function testConnection() {
   const button = $('#run-diagnostics');
   if (button.disabled) return;
+  const target = selectedDiagnosticTarget;
   setBusy(button, true);
-  try { diagnosticsReport = await api('/api/diagnostics'); renderDiagnostics(); }
+  try {
+    const report = await api(`/api/diagnostics?target=${encodeURIComponent(target)}`);
+    if (selectedDiagnosticTarget === target) { diagnosticsReport = report; renderDiagnostics(); }
+  }
   catch (error) { toast(error.message, true); }
   finally { setBusy(button, false); }
 }

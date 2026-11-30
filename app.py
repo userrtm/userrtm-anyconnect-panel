@@ -583,7 +583,14 @@ def api_telemetry():
 @app.get("/api/diagnostics")
 @login_required
 def api_diagnostics():
-    return api_operation({"op": "diagnostics"})
+    target = request.args.get("target")
+    return api_operation({"op": "diagnostics", "target": target} if target else {"op": "diagnostics"})
+
+
+@app.get("/api/diagnostics/targets")
+@login_required
+def api_diagnostic_targets():
+    return api_operation({"op": "diagnostic_targets"})
 
 
 @app.post("/api/diagnostics/repair")
@@ -946,6 +953,22 @@ def api_remove_node(node_id):
     return api_operation({"op": "remove_node", "id": node_id})
 
 
+@app.post("/api/nodes/<node_id>/key")
+@login_required
+def api_node_key(node_id):
+    if not request.is_secure:
+        return jsonify(error="Node keys require HTTPS."), 403
+    return api_operation({"op": "reveal_node_key", "id": node_id})
+
+
+@app.post("/api/nodes/<node_id>/key/recover")
+@login_required
+def api_recover_node_key(node_id):
+    if not request.is_secure:
+        return jsonify(error="Node keys require HTTPS."), 403
+    return api_operation({"op": "recover_node_key", "id": node_id})
+
+
 @app.post("/api/nodes/routing")
 @login_required
 def api_route_nodes():
@@ -967,7 +990,8 @@ def api_sync_node():
     try:
         body = json_body()
         result = helper({"op": "sync_node", "key": match[1], "revision": body.get("revision"),
-                         "certificate_expires": body.get("certificate_expires"), "vpn_ready": body.get("vpn_ready")})
+                         "certificate_expires": body.get("certificate_expires"), "vpn_ready": body.get("vpn_ready"),
+                         "telemetry": body.get("telemetry"), "checks": body.get("checks")})
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired):
         return jsonify(error="Node synchronization is temporarily unavailable."), 503
     if result is None:

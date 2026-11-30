@@ -1,6 +1,6 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.7.0**
+**Sürüm: 1.7.1**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
@@ -30,6 +30,13 @@ Ana panel, birincil VPN VPS’i erişilemez olduğunda da kullanılacaksa paneli
 Node yaklaşık 15 saniye arayla müşteri adı, parola özeti, hesap süresi ve bağlantı sınırını eşitler. Panelde **Hazır**, node’un son bildirdiği TLS kontrolünü, NAT kurallarını ve hesap eşitlemesini ifade eder. Hedef ağdan erişimi bir müşteri cihazında dene. Bir node panele 10 dakika ulaşamazsa eşitleme yeniden kurulana kadar VPN hesaplarını devre dışı bırakır. Node’lar cihaz sınırını kendi VPN oturumlarına uygular. Müşteriler ekranındaki trafik ve oturum istatistikleri panel VPS’inden ölçülür.
 
 Node’da eşitleme günlüğünü `sudo journalctl -u userrtm-node-sync.service -n 40` ile kontrol edebilirsin.
+
+## Sürüm 1.7.1
+
+- **Ayarlar → VPN bağlantı teşhisi** menüsünde ana paneli, birincil veya yedek VPN adresini ya da kayıtlı bir node’u seçebilirsin. Alan adı, TCP erişimi ve TLS sertifikası ana panelden kontrol edilir. Yönetilen node’ların iç kontrolleri son güncel node raporundan gelir.
+- Kayıt anahtarı şifreli saklanır. Node kartındaki göz düğmesiyle tekrar açıp kopyalayabilirsin. Daha önce bağlanmış bir node’un mevcut anahtarı, ilk eşitlemesinde panele kaydedilir. 1.7.0’da açılmış ve hiç bağlanmamış bir kayıt için göz düğmesi yeni bir anahtar üretir.
+- Node kartlarında toplam VPN trafiği, CPU, RAM ve açık oturumlar görünür. Mevcut node’da ölçümleri açmak için aynı kurulum betiğini **VPN node** olarak yeniden çalıştır. Trafik birikimi ölçüm etkinleşince başlar.
+- Sayfalar, dil, tema ve çıkış üst menüye taşındı. Ortak kurulum linki düğmeyle kopyalanır ve yeni müşteriler listenin başında görünür.
 
 ## Sürüm 1.6.16
 

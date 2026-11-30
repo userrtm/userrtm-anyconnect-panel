@@ -26,6 +26,8 @@ SNAPSHOT = RUNTIME / 'snapshot.json'
 PASSWD = RUNTIME / 'ocpasswd'
 LIMITS = RUNTIME / 'limits'
 REVOCATIONS = RUNTIME / 'revocations.json'
+TRAFFIC = '/usr/local/sbin/ocserv-panel-traffic'
+CONNECTIVITY = '/usr/local/sbin/ocserv-node-connectivity'
 LEASE_SECONDS = 600
 MAX_REPLY = 8 * 1024 * 1024
 KEY = re.compile(r'[a-f0-9]{24}\.[A-Za-z0-9_-]{43}')
@@ -71,7 +73,7 @@ def panel_origin(value):
     parsed = urlsplit(value)
     host = parsed.hostname or ''
     if (parsed.scheme != 'https' or not host or parsed.username or parsed.password
-            or parsed.path not in ('', '/') or parsed.query or parsed.fragment):
+            or parsed.path not in ('', '/', '/login') or parsed.query):
         raise ValueError('Enter the panel HTTPS address without a path.')
     if ':' in host:
         host = f'[{ipaddress.IPv6Address(host)}]'
@@ -129,12 +131,64 @@ def local_health(config):
             with context.wrap_socket(conn, server_hostname=config['host']) as tls:
                 expires = int(ssl.cert_time_to_seconds(tls.getpeercert()['notAfter']))
     except (OSError, ValueError):
-        return {'certificate_expires': 0, 'vpn_ready': False}
+        expires = 0
     nat = command('/usr/local/sbin/ocserv-nat', '--check', check=False, timeout=6)
     service = command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False)
     udp = command('ss', '-Hlun', f"sport = :{config['port']}", check=False)
+    routes = re.findall(r'(?m)^\s*route\s*=\s*([^#\s]+)', OCSERV.read_text())
+    checks = {'forwarding': Path('/proc/sys/net/ipv4/ip_forward').read_text().strip() == '1',
+              'routing': not routes or 'default' in routes or '0.0.0.0/0' in routes,
+              'nat': nat.returncode == 0, 'udp': bool(udp.stdout)}
     return {'certificate_expires': expires,
-            'vpn_ready': nat.returncode == 0 and service.returncode == 0 and bool(udp.stdout)}
+            'vpn_ready': bool(expires) and service.returncode == 0 and all(checks.values()), 'checks': checks}
+
+
+def collect_node_metrics():
+    try:
+        return json.loads(command(TRAFFIC, '--node-summary', timeout=9).stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def collect_connectivity():
+    path = RUNTIME / 'connectivity.json'
+    try:
+        cached = read_json(path, {})
+        now = boot_seconds()
+        if 0 <= now - cached.get('at', -100) < 60:
+            return cached['checks']
+        data = json.loads(command(CONNECTIVITY, '--vpn-connectivity', timeout=10).stdout)
+        checks = {key: data[key] for key in ('dns', 'https')}
+        write_json(path, {'at': now, 'checks': checks})
+        return checks
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return {}
+
+
+def enable_telemetry():
+    if not OCSERV.is_file():
+        return
+    with CONFIG.with_suffix('.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        original = OCSERV.read_bytes()
+        config = original.decode()
+        if f'auth = "plain[passwd={PASSWD}]"' not in config:
+            return
+        pattern = r'(?m)^\s*disconnect-script\s*='
+        if re.search(pattern, config):
+            return
+        config = config.rstrip() + f'\ndisconnect-script = {TRAFFIC}\n'
+        with tempfile.NamedTemporaryFile(dir=OCSERV.parent) as staged:
+            staged.write(config.encode())
+            staged.flush()
+            command('ocserv', '-t', '-c', staged.name)
+        atomic_write(OCSERV, config.encode())
+        try:
+            if command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode == 0:
+                command('systemctl', 'reload', 'ocserv.service')
+        except (OSError, subprocess.SubprocessError):
+            atomic_write(OCSERV, original)
+            raise
 
 
 def validate_accounts(accounts, revision):
@@ -193,7 +247,12 @@ def synchronize():
             SNAPSHOT.unlink(missing_ok=True)
             snapshot = {}
         apply_accounts(snapshot.get('accounts', {}))
-        report = {'revision': snapshot.get('revision', ''), **local_health(config)}
+        try:
+            health = local_health(config)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            health = {'certificate_expires': 0, 'vpn_ready': False}
+        report = {'revision': snapshot.get('revision', ''), **health, 'telemetry': collect_node_metrics(),
+                  'checks': {**health.get('checks', {}), **collect_connectivity()}}
         started = boot_seconds()
         try:
             reply = fetch(config, report)
@@ -249,6 +308,7 @@ dns = 8.8.8.8
 route = default
 tunnel-all-dns = true
 use-occtl = true
+disconnect-script = {TRAFFIC}
 """
     prepare_runtime()
     with tempfile.NamedTemporaryFile(dir=OCSERV.parent) as stream:
@@ -279,7 +339,7 @@ use-occtl = true
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='action', required=True)
-    for action in ('enroll', 'prepare', 'sync'):
+    for action in ('enroll', 'prepare', 'sync', 'enable-telemetry'):
         sub.add_parser(action)
     sub.add_parser('certificate').add_argument('--files', nargs=2, metavar=('FULLCHAIN', 'KEY'))
     args = parser.parse_args()
@@ -292,6 +352,8 @@ def main():
     elif args.action == 'sync':
         prepare_runtime()
         synchronize()
+    elif args.action == 'enable-telemetry':
+        enable_telemetry()
     else:
         with CONFIG.with_suffix('.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)

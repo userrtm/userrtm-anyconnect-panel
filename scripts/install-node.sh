@@ -34,6 +34,8 @@ if [[ ! -x "$AGENT" ]]; then
 fi
 install -m 0755 "$SCRIPTS/node-agent.py" "$AGENT"
 install -m 0755 "$SCRIPTS/ocserv-nat" /usr/local/sbin/ocserv-nat
+install -m 0755 "$SCRIPTS/../helper/panel-traffic" /usr/local/sbin/ocserv-panel-traffic
+install -m 0755 "$SCRIPTS/../helper/ocserv-panel-helper" /usr/local/sbin/ocserv-node-connectivity
 install -d -m 0755 /etc/systemd/system/ocserv.service.d
 cat > /etc/systemd/system/ocserv.service.d/userrtm-node.conf <<'UNIT'
 [Unit]
@@ -87,6 +89,7 @@ if command -v ufw >/dev/null 2>&1 && LC_ALL=C ufw status | grep -q '^Status: act
   ufw allow "$PORT/udp"
 fi
 systemctl daemon-reload
+"$AGENT" enable-telemetry
 systemctl enable --now userrtm-node-sync.timer
 systemctl start --no-block userrtm-node-sync.service
 
