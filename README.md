@@ -1,6 +1,6 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.6.16**
+**Sürüm: 1.7.0**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
@@ -12,9 +12,24 @@ Ubuntu VPS'e root olarak SSH ile bağlan:
 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/main/install.sh)
 ```
 
-Kurulum VPN domain'ini, sabit profil/abonelik hostname'ini, Let's Encrypt e-postasını ve panel yöneticisi hesabını sorar. Abonelik hostname'i müşteriye vereceğin sabit adres içindir. Bu domain'in A kaydı profil panelini çalıştıran VPS'e yönlenmeli; TLS sertifikası VPN domain'i ve abonelik domain'i için alınır. Kurulum mevcut kullanıcı verisini korur.
+Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.
+
+Ana panel kurulumu VPN alan adını, sabit abonelik alan adını, Let's Encrypt e-postasını ve yönetici hesabını sorar. Abonelik alan adının A kaydı panel VPS’ine yönlenmelidir. Kurulum, VPN ve abonelik alan adları için TLS sertifikası alır ve mevcut müşteri verisini korur.
 
 Sağlayıcı güvenlik duvarında 80/TCP (Let's Encrypt), VPN için 443/TCP ve 443/UDP, web paneli için 8443/TCP açık olmalı. Kurulum, VPN IP havuzuna göre NAT/FORWARD kurallarını servisin her açılışında uygular.
+
+## Yönetilen VPN sunucuları ve yedek
+
+1. Ana panelde **VPN sunucuları → Node ekle** bölümüne node adını, VPN alan adını ve portunu gir. Panel, o VPS’e özel bir kayıt anahtarı verir.
+2. Node alan adının A kaydını yeni Ubuntu VPS’e yönlendir. Bir AAAA kaydı kullanıyorsan IPv6 ile aynı VPS’e erişilebildiğini kontrol et. VPS’te aynı kurulum betiğini çalıştırıp **VPN node** seç. Ana panelin HTTPS adresini ve kayıt anahtarını gir. Node, ana panele HTTPS üzerinden bağlanır.
+3. Node’da **`sudo any-node certificate`** komutunu çalıştır. Let's Encrypt doğrulaması için alan adı bu VPS’e yönlenmeli ve 80/TCP dışarıdan erişilebilir olmalı. VPN portunu sağlayıcı güvenlik duvarında hem TCP hem UDP için aç. Mevcut bir sertifikan varsa `sudo any-node certificate --files /tam/yol/fullchain.pem /tam/yol/privkey.pem` ile bağlayabilirsin. Sertifika anahtarı node’da kalır.
+4. Panelde node **Hazır** olduğunda aktif ya da yedek olarak kaydet. Birincil VPN çalışmadığında **Yedeğe geç** ile yedek node’u etkinleştir. Müşteri aynı kurulum linkini yeniden açıp **Bağlan**’a dokunur ve kendi VPN parolasıyla bağlanır. Önceden içe aktarılan XML profiline yeni adresi eklemek için profili yeniden içe aktar.
+
+Ana panel, birincil VPN VPS’i erişilemez olduğunda da kullanılacaksa paneli ve sabit abonelik alan adını ayrı, erişilebilir bir VPS’te tut. Birincil ve yedek VPN’leri farklı VPS’lerde çalıştır.
+
+Node yaklaşık 15 saniye arayla müşteri adı, parola özeti, hesap süresi ve bağlantı sınırını eşitler. Panelde **Hazır**, node’un son bildirdiği TLS kontrolünü, NAT kurallarını ve hesap eşitlemesini ifade eder. Hedef ağdan erişimi bir müşteri cihazında dene. Bir node panele 10 dakika ulaşamazsa eşitleme yeniden kurulana kadar VPN hesaplarını devre dışı bırakır. Node’lar cihaz sınırını kendi VPN oturumlarına uygular. Müşteriler ekranındaki trafik ve oturum istatistikleri panel VPS’inden ölçülür.
+
+Node’da eşitleme günlüğünü `sudo journalctl -u userrtm-node-sync.service -n 40` ile kontrol edebilirsin.
 
 ## Sürüm 1.6.16
 
@@ -150,7 +165,7 @@ Panel **Ortak kurulum linki** alanında kayıtlı ana abonelik adresine `/setup`
 
 VPN ucu değiştiğinde ortak link sabit kalır. Link açıldığında XML en son kayıtlı aktif VPN ucunu ve varsa yedek ucu gösterir. Aktif ucu panelden değiştirdikten sonra müşteri aynı URL'yi yeniden içe aktarmalıdır. Profilde iki sunucu da önceden varsa müşteri AnyConnect sunucu listesinden yedeği seçebilir.
 
-Yeni VPS'te aynı müşterinin bağlanabilmesi için o kullanıcı adı ve VPN şifresi yeni VPS'teki AnyConnect sunucusunda da bulunmalıdır. Bu API her paneldeki yerel `ocserv` hesaplarını yönetir; sunucular arasında parola veritabanını kendiliğinden çoğaltmaz. Bayi paneli aynı müşteri hesabını primary ve backup VPS'lerde ayrı ayrı oluşturup yönetmelidir.
+Bu bölümde IP veya alan adıyla elle verilen uçlar kendi müşteri hesaplarını kullanır. Hesapların ana panelden otomatik eşitlenmesi için VPS’i **VPN sunucuları** bölümünde yönetilen node olarak kaydet.
 
 ## Satıcı/bayi API'si
 
