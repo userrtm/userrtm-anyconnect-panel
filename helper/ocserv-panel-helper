@@ -300,14 +300,23 @@ def network_settings():
     return default
 
 
-def profile_endpoints():
-    config = network_settings()
+def profile_endpoints(config=None):
+    if config is None:
+        config = network_settings()
     candidates = {
         'primary': {'name': 'UserrTM Primary', 'host': config['primary_host'], 'port': config['primary_port']},
         'backup': {'name': 'UserrTM Backup', 'host': config['backup_host'], 'port': config['backup_port']},
     }
     order = [config['active_endpoint'], 'backup' if config['active_endpoint'] == 'primary' else 'primary']
     return [candidates[key] for key in order if candidates[key]['host']]
+
+
+def profile_details():
+    network = network_settings()
+    endpoints = profile_endpoints(network)
+    if not endpoints:
+        raise RuntimeError('No active VPN endpoint is configured.')
+    return {'endpoints': endpoints, 'network': network}
 
 
 def save_network_settings(req):
@@ -474,10 +483,7 @@ def active_customer(token, field):
 
 def customer_profile(token):
     username, _, _ = active_customer(token, 'profile_token')
-    endpoints = profile_endpoints()
-    if not endpoints:
-        raise RuntimeError('No active VPN endpoint is configured.')
-    return {'username': username, 'endpoints': endpoints, 'network': network_settings()}
+    return {'username': username, **profile_details()}
 
 
 def customer_setup(token):
@@ -489,7 +495,7 @@ def customer_setup(token):
         password = setup_cipher().decrypt(record['setup_password'].encode()).decode()
     return {
         'username': username, 'password': password, 'profile_token': record['profile_token'],
-        'network': network_settings(),
+        **profile_details(),
     }
 
 
@@ -652,10 +658,7 @@ def action(req):
             'logs': run(['journalctl', '-u', 'ocserv', '-n', '40', '--no-pager', '-o', 'cat']).stdout,
         }
     if op == 'profile':
-        endpoints = profile_endpoints()
-        if not endpoints:
-            raise RuntimeError('No active VPN endpoint is configured.')
-        return {'endpoints': endpoints, 'network': network_settings()}
+        return profile_details()
     if op == 'customer_profile':
         return customer_profile(req.get('token'))
     if op == 'customer_setup':
