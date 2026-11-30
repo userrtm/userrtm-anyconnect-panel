@@ -249,9 +249,11 @@ class PanelRouteTests(unittest.TestCase):
             self.assertNotIn("prefill_password", page)
         self.assertNotIn(b'id="setup-password"', shared.data)
         self.assertIn(b'id="setup-password" value="test-password"', personal.data)
-        self.assertIn(b'id="setup-copy-password"', personal.data)
-        self.assertNotIn(b'id="setup-password"', missing_password.data)
-        self.assertIn("VPN parolanı hizmet sağlayıcından alabilirsin.", missing_password.get_data(as_text=True))
+        self.assertIn(b'id="setup-copy-password">', personal.data)
+        self.assertIn(b'id="setup-password" value=""', missing_password.data)
+        self.assertIn(b'id="setup-copy-password" disabled', missing_password.data)
+        self.assertIn('placeholder="Parola kaydı yok"', missing_password.get_data(as_text=True))
+        self.assertNotIn("'nonce-", missing_password.headers["Content-Security-Policy"])
 
     def test_invalid_personal_setup_link_shows_no_credentials(self):
         with patch.object(panel, "helper", side_effect=panel.CustomerProfileNotFound()):
