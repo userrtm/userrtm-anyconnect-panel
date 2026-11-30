@@ -24,7 +24,7 @@
     {% if setup.import_uri %}
     <p class="setup-steps muted">{{ setup_copy.steps }}</p>
     <div class="setup-actions">
-      <a class="button primary" href="{{ setup.import_uri }}">{{ setup_copy.add }}</a>
+      <a class="button primary" href="{{ setup.create_uri if setup_platform == 'ios' else setup.import_uri }}">{{ setup_copy.add }}</a>
       <a class="button ghost" href="{{ setup.import_uri }}">{{ setup_copy.renew }}</a>
     </div>
     {% if setup.username is not none %}
@@ -52,8 +52,17 @@
         <ol>
           <li>{{ setup_copy[platform ~ '_settings'] }}</li>
           <li>{{ setup_copy.external_control }}</li>
-          <li>{{ setup_copy.retry }}</li>
+          <li>{{ setup_copy.ios_retry if platform == 'ios' else setup_copy.retry }}</li>
         </ol>
+        {% if platform == 'ios' %}
+        <div class="setup-guide-manual">
+          {% if setup_platform != 'ios' %}
+          <a class="button ghost" href="{{ setup.create_uri }}">{{ setup_copy.add }}</a>
+          {% endif %}
+          <p>{{ setup_copy.ios_manual }}</p>
+          <p>{{ setup_copy.server_address }} <code dir="ltr">{{ setup.server }}</code></p>
+        </div>
+        {% endif %}
       </details>
       {% endfor %}
       <p class="muted setup-manual">{{ setup_copy.manual_profile }}</p>
