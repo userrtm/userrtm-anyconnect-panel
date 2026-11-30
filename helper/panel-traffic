@@ -316,6 +316,7 @@ def usage_report():
     live_upload = live_download = 0
     live_partial = False
     now = time.time()
+    sample_time = time.monotonic()
     for session in rows or []:
         if not isinstance(session, dict):
             continue
@@ -351,24 +352,33 @@ def usage_report():
     return {
         "available": rows is not None, "recording": recording_enabled(), "users": users,
         "server_time": now, "memory": memory_report(), "cpu": cpu_report(),
+        "sample_time": sample_time,
         "live_traffic": {"upload": live_upload, "download": live_download, "partial": live_partial},
     }
+
+
+def node_report(include_users=False):
+    report = usage_report()
+    users = report["users"].values()
+    summary = {
+        "traffic": sum(user["upload"] + user["download"] for user in users) if report["recording"] else None,
+        "sessions": sum(user["sessions"] for user in users) if report["available"] else None,
+        "memory_used": (report["memory"] or {}).get("used"),
+        "memory_total": (report["memory"] or {}).get("total"),
+        "cpu": (report["cpu"] or {}).get("percent"),
+    }
+    if not include_users:
+        return summary
+    usage = {key: report[key] for key in ("available", "recording", "sample_time", "users", "live_traffic")}
+    return {"summary": summary, "usage": usage}
 
 
 if __name__ == "__main__":
     os.umask(0o077)
     if sys.argv[1:] == ["--live"]:
         print(json.dumps(usage_report()))
-    elif sys.argv[1:] == ["--node-summary"]:
-        report = usage_report()
-        users = report["users"].values()
-        print(json.dumps({
-            "traffic": sum(user["upload"] + user["download"] for user in users) if report["recording"] else None,
-            "sessions": sum(user["sessions"] for user in users) if report["available"] else None,
-            "memory_used": (report["memory"] or {}).get("used"),
-            "memory_total": (report["memory"] or {}).get("total"),
-            "cpu": (report["cpu"] or {}).get("percent"),
-        }))
+    elif sys.argv[1:] in (["--node-summary"], ["--node-report"]):
+        print(json.dumps(node_report(include_users=sys.argv[1:] == ["--node-report"])))
     elif sys.argv[1:] == []:
         try:
             save_session()

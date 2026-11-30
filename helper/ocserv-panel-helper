@@ -49,7 +49,7 @@ PROFILE_TOKEN_RE = re.compile(r'[A-Za-z0-9_-]{40,}')
 CUSTOMER_OPERATIONS = {
     'state', 'add_user', 'delete_user', 'disable_user', 'enable_user', 'set_expiry',
     'reset_password', 'set_limit', 'expire', 'customer_profile', 'customer_setup',
-    'nodes', 'add_node', 'remove_node', 'route_nodes', 'sync_node', 'reveal_node_key', 'recover_node_key',
+    'nodes', 'add_node', 'remove_node', 'route_nodes', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key',
 }
 MAX_EXPIRY = 10 * 365 * 86400
 NAT = '/usr/local/sbin/ocserv-nat'
@@ -469,6 +469,73 @@ def node_report(req):
     }
 
 
+def authenticated_node(nodes, key):
+    node_id, _, token = key.partition('.')
+    node = nodes.get(node_id)
+    if node and NODE_ID.fullmatch(node_id) and NODE_KEY.fullmatch(token):
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        if secrets.compare_digest(node['token_digest'], digest):
+            return node_id, token
+    return None
+
+
+def node_usage_path(node_id):
+    return NODES.parent / 'node-usage' / f'{node_id}.json'
+
+
+def read_node_usage(node_id):
+    try:
+        return json.loads(node_usage_path(node_id).read_bytes())
+    except (OSError, ValueError):
+        return {}
+
+
+def usage_integer(value, maximum=2**53 - 1):
+    return value if type(value) is int and 0 <= value <= maximum else 0
+
+
+def usage_device(value):
+    if not isinstance(value, dict):
+        return {}
+    return {key: value[key][:160] for key in ('model', 'platform', 'agent') if isinstance(value.get(key), str)}
+
+
+def normalize_usage(report, now):
+    if not isinstance(report, dict) or not isinstance(report.get('users'), dict):
+        raise ValueError('Invalid node customer usage report.')
+    sample_time = bounded_number(report.get('sample_time'), 2**53 - 1)
+    if sample_time is None:
+        raise ValueError('Invalid node sample time.')
+    users = {}
+    for name, row in report['users'].items():
+        if not USERNAME_RE.fullmatch(name) or not isinstance(row, dict):
+            continue
+        sessions = usage_integer(row.get('sessions'), 1024)
+        counters = row.get('live_counters')
+        counters = {ident: pair for ident, pair in counters.items()
+                    if re.fullmatch(r'[0-9]{1,20}:[0-9]{1,15}', ident) and isinstance(pair, list)
+                    and len(pair) == 2 and all(type(value) is int and 0 <= value <= 2**53 - 1 for value in pair)
+                    } if isinstance(counters, dict) else {}
+        entry = {
+            'upload': usage_integer(row.get('upload')), 'download': usage_integer(row.get('download')),
+            'sessions': sessions, 'dtls': min(sessions, usage_integer(row.get('dtls'), 1024)),
+            'live_counters': dict(list(counters.items())[:sessions]), 'partial': row.get('partial') is True,
+            'connected_at': usage_integer(row.get('connected_at'), now + 300),
+            'disconnected_at': usage_integer(row.get('disconnected_at'), now + 300),
+            'last_device': usage_device(row.get('last_device')),
+        }
+        if isinstance(row.get('devices'), list):
+            entry['devices'] = list(filter(None, (usage_device(device) for device in row['devices'][:4])))
+        users[name] = entry
+    live = report.get('live_traffic') or {}
+    if not isinstance(live, dict):
+        live = {}
+    return {'available': report.get('available') is True, 'recording': report.get('recording') is True,
+            'sample_time': sample_time, 'received_at': now, 'users': users,
+            'live_traffic': {'upload': usage_integer(live.get('upload')), 'download': usage_integer(live.get('download')),
+                             'partial': live.get('partial') is True}}
+
+
 def node_action(req):
     op = req['op']
     registry = load_nodes()
@@ -491,12 +558,18 @@ def node_action(req):
         save_node_token(nodes[node_id], token)
         save_nodes(registry)
         return {'id': node_id, 'key': f'{node_id}.{token}'}
-    if op == 'sync_node':
-        node_id, _, token = req.get('key', '').partition('.')
-        node = nodes.get(node_id)
-        if (not node or not NODE_ID.fullmatch(node_id) or not NODE_KEY.fullmatch(token)
-                or not secrets.compare_digest(node['token_digest'], hashlib.sha256(token.encode()).hexdigest())):
+    if op in ('sync_node', 'node_usage'):
+        identity = authenticated_node(nodes, req.get('key', ''))
+        if identity is None:
             return None
+        node_id, token = identity
+        node = nodes[node_id]
+        if op == 'node_usage':
+            usage = normalize_usage(req.get('usage'), now)
+            path = node_usage_path(node_id)
+            path.parent.mkdir(mode=0o700, exist_ok=True)
+            write_config_file(path, json.dumps(usage, separators=(',', ':')).encode(), 0o600)
+            return {'received': True}
         if not node.get('encrypted_token'):
             save_node_token(node, token)
         accounts, revision = node_accounts()
@@ -507,7 +580,7 @@ def node_action(req):
                     certificate_expires=cert if type(cert) is int and now < cert < now + 10 * 365 * 86400 else 0,
                     vpn_ready=req.get('vpn_ready') is True, telemetry=telemetry, checks=checks)
         save_nodes(registry)
-        return {'host': node['host'], 'port': node['port'], 'revision': revision,
+        return {'host': node['host'], 'port': node['port'], 'revision': revision, 'customer_usage': True,
                 'accounts': None if reported == revision else accounts}
     if op in ('reveal_node_key', 'recover_node_key'):
         node_id = req.get('id')
@@ -533,6 +606,7 @@ def node_action(req):
             registry['standby'] = ''
         del nodes[node_id]
         save_nodes(registry)
+        node_usage_path(node_id).unlink(missing_ok=True)
         return {'removed': True}
     _, revision = node_accounts() if nodes else ({}, '')
     if op == 'route_nodes':
@@ -1106,15 +1180,66 @@ def diagnose_target(identifier):
             'target': identifier, 'host': target['host'], 'port': target['port']}
 
 
+def merge_usage(local, nodes, now):
+    sources = {}
+    users = {}
+    live = {'upload': 0, 'download': 0, 'partial': False}
+    complete = True
+    for source, report in [('local', local), *nodes.items()]:
+        fresh = source == 'local' or 0 <= now - report.get('received_at', 0) <= NODE_HEARTBEAT_MAX_AGE
+        available = fresh and report.get('available', False)
+        complete = complete and available
+        active = {}
+        for username, item in report.get('users', {}).items():
+            row = users.setdefault(username, {'upload': 0, 'download': 0, 'sessions': 0, 'dtls': 0,
+                                              'counter_count': 0, 'devices': []})
+            for key in ('upload', 'download'):
+                row[key] += item.get(key, 0)
+            row['partial'] = row.get('partial', False) or item.get('partial', False) or not fresh
+            last_seen = max(item.get('connected_at') or 0, item.get('disconnected_at') or 0)
+            previous = max(row.get('connected_at', 0), row.get('disconnected_at', 0))
+            if item.get('last_device') and (last_seen >= previous or not row.get('last_device')):
+                row['last_device'] = item['last_device']
+            for key in ('connected_at', 'disconnected_at'):
+                row[key] = max(row.get(key, 0), item.get(key) or 0)
+            if available and item.get('sessions'):
+                counters = item.get('live_counters') or {}
+                active[username] = {'sessions': item['sessions'], 'live_counters': counters}
+                row['sessions'] += item['sessions']
+                row['dtls'] += item.get('dtls', 0)
+                row['counter_count'] += len(counters)
+                row['devices'] = (row['devices'] + item.get('devices', []))[:4]
+        if available:
+            sample = report.get('sample_time', report.get('server_time', now))
+            sources[source] = {'available': True, 'server_time': sample, 'users': active}
+            totals = report.get('live_traffic') or {}
+            for key in ('upload', 'download'):
+                live[key] += totals.get(key, 0)
+            live['partial'] = live['partial'] or totals.get('partial', False)
+    if not complete:
+        live['partial'] = True
+    return {**local, 'users': users, 'sources': sources, 'available': bool(sources),
+            'coverage_complete': complete, 'live_traffic': live}
+
+
+def fleet_usage():
+    try:
+        report = run([TRAFFIC, '--live'], timeout=12)
+        local = json.loads(report.stdout) if report.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        local = None
+    nodes = {node_id: read_node_usage(node_id) for node_id, node in load_nodes()['nodes'].items()
+             if node.get('last_seen')}
+    now = time.time()
+    return merge_usage(local or {'server_time': now, 'available': False}, nodes, now)
+
+
 def action(req):
     op = req.get('op')
-    if op in ('nodes', 'add_node', 'remove_node', 'route_nodes', 'sync_node', 'reveal_node_key', 'recover_node_key'):
+    if op in ('nodes', 'add_node', 'remove_node', 'route_nodes', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key'):
         return node_action(req)
     if op == 'telemetry':
-        report = run([TRAFFIC, '--live'], timeout=12)
-        if report.returncode != 0:
-            raise RuntimeError('VPN connection statistics are unavailable.')
-        return json.loads(report.stdout)
+        return fleet_usage()
     if op == 'diagnostics':
         return diagnose_target(req['target']) if 'target' in req else diagnostics()
     if op == 'diagnostic_targets':
