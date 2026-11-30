@@ -23,6 +23,69 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 VERSION_FILE = Path(__file__).with_name("VERSION")
 PANEL_VERSION = VERSION_FILE.read_text(encoding="utf-8").strip() if VERSION_FILE.is_file() else "dev"
 API_TOKEN_FILE = Path("/etc/ocserv-panel/api-token")
+SETUP_LANGUAGE_COOKIE = "oc_setup_language"
+SETUP_LANGUAGES = {
+    "ru": {
+        "name": "Русский",
+        "language": "Язык",
+        "title": "Настройка AnyConnect",
+        "add": "Добавить в AnyConnect",
+        "connect": "Подключиться через AnyConnect",
+        "renew": "Обновить подписку",
+        "steps": "Сначала добавьте профиль, затем подключитесь.",
+        "account": "Данные для входа в VPN",
+        "username": "Имя пользователя",
+        "password": "Пароль VPN",
+        "missing_password": "Пароль VPN можно получить у поставщика услуги.",
+        "help": "Если приложение не открывается, выберите в AnyConnect «Внешнее управление → Запрашивать». Для ручного импорта используйте XML-адрес ниже.",
+        "unavailable": "Страница настройки сейчас недоступна. Обратитесь к поставщику услуги.",
+    },
+    "en": {
+        "name": "English",
+        "language": "Language",
+        "title": "AnyConnect setup",
+        "add": "Add to AnyConnect",
+        "connect": "Connect with AnyConnect",
+        "renew": "Refresh subscription",
+        "steps": "Add the profile first, then connect.",
+        "account": "VPN login details",
+        "username": "Username",
+        "password": "VPN password",
+        "missing_password": "Ask your service provider for your VPN password.",
+        "help": "If the app does not open, choose External Control → Prompt in AnyConnect. To import manually, use the XML URL below.",
+        "unavailable": "The setup page is currently unavailable. Contact your service provider.",
+    },
+    "tr": {
+        "name": "Türkçe",
+        "language": "Dil",
+        "title": "AnyConnect kurulumu",
+        "add": "AnyConnect’e ekle",
+        "connect": "AnyConnect’e bağlan",
+        "renew": "Aboneliği yenile",
+        "steps": "Önce profili ekle, ardından bağlan.",
+        "account": "VPN giriş bilgileri",
+        "username": "Kullanıcı adı",
+        "password": "VPN parolası",
+        "missing_password": "VPN parolanı hizmet sağlayıcından alabilirsin.",
+        "help": "Uygulama açılmazsa AnyConnect ayarlarında Dış Denetim → Sor seçeneğini kullan. Profili elle eklemek için aşağıdaki XML adresini kullan.",
+        "unavailable": "Kurulum sayfası şu anda kullanılamıyor. Hizmet sağlayıcınla iletişime geç.",
+    },
+    "tk": {
+        "name": "Türkmençe",
+        "language": "Dil",
+        "title": "AnyConnect gurnamasy",
+        "add": "AnyConnect-e goş",
+        "connect": "AnyConnect-e birik",
+        "renew": "Abunalygy täzele",
+        "steps": "Ilki profili goş, soňra birik.",
+        "account": "VPN-e giriş maglumatlary",
+        "username": "Ulanyjy ady",
+        "password": "VPN paroly",
+        "missing_password": "VPN parolyňy hyzmat üpjün edijiňden alyp bilersiň.",
+        "help": "Programma açylmasa, AnyConnect sazlamalarynda «Daşarky dolandyryş → Sora» saýla. Profili el bilen goşmak üçin aşakdaky XML salgysyny ulan.",
+        "unavailable": "Gurnama sahypasy häzir elýeterli däl. Hyzmat üpjün edijiň bilen habarlaş.",
+    },
+}
 
 app = Flask(__name__)
 secret_path = Path("/etc/ocserv-panel/secret_key")
@@ -160,6 +223,10 @@ def security_headers(response):
     if request.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store, private"
         response.headers["Pragma"] = "no-cache"
+    if request.endpoint == "setup_page":
+        response.headers["Cache-Control"] = "no-store, private"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
     return response
 
 
@@ -257,18 +324,22 @@ def client_profile():
         return Response("Profile temporarily unavailable.", status=503, mimetype="text/plain", headers={"Cache-Control": "no-store"})
 
 
+def vpn_server_address(endpoint):
+    host = endpoint["host"]
+    port = int(endpoint.get("port", 443))
+    address = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    return address if port == 443 else f"{address}:{port}"
+
+
 def build_profile(endpoints):
     namespace = "http://schemas.xmlsoap.org/encoding/"
     ET.register_namespace("", namespace)
     root = ET.Element(f"{{{namespace}}}AnyConnectProfile")
     servers = ET.SubElement(root, f"{{{namespace}}}ServerList")
     for endpoint in endpoints:
-        host = endpoint["host"]
-        port = int(endpoint.get("port", 443))
         entry = ET.SubElement(servers, f"{{{namespace}}}HostEntry")
-        ET.SubElement(entry, f"{{{namespace}}}HostName").text = endpoint.get("name") or host
-        address = f"[{host}]" if ":" in host and not host.startswith("[") else host
-        ET.SubElement(entry, f"{{{namespace}}}HostAddress").text = address if port == 443 else f"{address}:{port}"
+        ET.SubElement(entry, f"{{{namespace}}}HostName").text = endpoint.get("name") or endpoint["host"]
+        ET.SubElement(entry, f"{{{namespace}}}HostAddress").text = vpn_server_address(endpoint)
     return b'<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="utf-8")
 
 
@@ -289,9 +360,27 @@ def customer_profile(token):
         return Response("Profile temporarily unavailable.", status=503, mimetype="text/plain", headers={"Cache-Control": "no-store"})
 
 
+def setup_language():
+    choice = request.cookies.get(SETUP_LANGUAGE_COOKIE)
+    if choice in SETUP_LANGUAGES:
+        return choice
+    for tag, priority in request.accept_languages:
+        code = tag.lower().split("-", 1)[0]
+        if priority > 0 and code in SETUP_LANGUAGES:
+            return code
+    return "tr"
+
+
 @app.get("/setup", defaults={"token": None})
 @app.get("/setup/<token>")
 def setup_page(token):
+    choice = request.args.get("lang")
+    if choice in SETUP_LANGUAGES:
+        response = redirect(url_for("setup_page", token=token), code=303)
+        response.set_cookie(SETUP_LANGUAGE_COOKIE, choice, max_age=31536000, path="/setup",
+                            secure=True, httponly=True, samesite="Lax")
+        return response
+    language = setup_language()
     status = 200
     content = {}
     try:
@@ -300,23 +389,23 @@ def setup_page(token):
         if not base:
             raise SubscriptionNotConfigured()
         profile = customer_profile_url(details["profile_token"], base) if token else shared_profile_url(base)
+        server = vpn_server_address(details["endpoints"][0])
         content = {
             "username": details.get("username"),
             "password": details.get("password"),
             "profile": profile,
             "import_uri": "anyconnect:import?" + urlencode({"type": "profile", "uri": profile}),
+            "connect_uri": "anyconnect:connect?" + urlencode({"host": server}),
         }
     except CustomerProfileNotFound:
         status = 404
-    except (RuntimeError, KeyError, TypeError, ValueError, OSError, subprocess.TimeoutExpired):
+    except (RuntimeError, IndexError, KeyError, TypeError, ValueError, OSError, subprocess.TimeoutExpired):
         app.logger.exception("Unable to serve the VPN setup page")
         status = 503
-    return Response(render_template("login.html", setup=content, panel_version=PANEL_VERSION), status=status,
-                    mimetype="text/html", headers={
-                        "Cache-Control": "no-store, private",
-                        "Referrer-Policy": "no-referrer",
-                        "X-Robots-Tag": "noindex, nofollow, noarchive",
-                    })
+    return Response(render_template("login.html", setup=content, panel_version=PANEL_VERSION,
+                                    setup_language=language, setup_copy=SETUP_LANGUAGES[language],
+                                    setup_languages=SETUP_LANGUAGES),
+                    status=status, mimetype="text/html", headers={"Content-Language": language})
 
 
 @app.post("/login")
