@@ -262,3 +262,47 @@ body:has(dialog.modal[open]){overflow:hidden}
 .setup-guide-xml{padding:0 12px 10px}
 .setup-guide-xml .button{display:inline-block;margin-bottom:8px;text-decoration:none}
 .setup-xml{font-size:11px;color:var(--muted);line-height:1.4;overflow-wrap:anywhere;margin:0;user-select:all}
+/* Managed servers */
+#nodes { display:none; }
+body[data-view="nodes"] #nodes { display:block; }
+body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metrics,.notice) { display:none; }
+.node-heading { align-items:center; }
+.node-fields { display:grid; gap:12px; }
+.node-route-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.node-add-fields { grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(85px,.45fr); }
+.node-fields :is(input,select) { min-width:0; width:100%; }
+.node-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.node-routing .button,.node-key-box .button { margin-top:0; }
+.node-list { display:grid; gap:10px; margin:16px 0; }
+.node-card {
+  display:grid;
+  grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr) minmax(0,1.1fr) auto;
+  align-items:center;
+  gap:14px;
+  padding:14px;
+  background:var(--surface-2);
+  border:1px solid var(--border);
+  border-radius:12px;
+}
+.node-identity { display:flex; align-items:center; gap:10px; min-width:0; overflow-wrap:anywhere; }
+.node-identity .status-dot { flex:none; background:var(--muted); }
+.node-identity .status-dot.online { background:var(--good); }
+.node-identity p { margin:3px 0 0; }
+.node-state { display:grid; justify-items:start; gap:5px; font-size:12px; }
+.node-role { padding:3px 7px; color:var(--accent); border:1px solid var(--border); border-radius:6px; }
+.node-card dl { display:grid; gap:6px; margin:0; font-size:12px; }
+.node-card dt { color:var(--muted); }
+.node-card dd { margin:2px 0 0; }
+.node-card .button { justify-self:end; }
+.node-empty { margin:0; padding:10px 0; }
+.node-add summary { font-weight:700; cursor:pointer; }
+.node-add form { padding-top:12px; }
+.node-key-box { margin-top:14px; }
+.node-key-box input { margin-bottom:10px; font-family:ui-monospace,monospace; }
+@media(max-width:650px) {
+  .node-add-fields,.node-route-fields { grid-template-columns:minmax(0,1fr); }
+  .node-card { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .node-state { justify-items:end; text-align:right; }
+  .node-card dl { grid-column:1/-1; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .node-card .button { grid-column:2; }
+}
