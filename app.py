@@ -9,7 +9,7 @@ import time
 import xml.etree.ElementTree as ET
 from functools import lru_cache, wraps
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.error import URLError
 
 from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
@@ -24,6 +24,7 @@ VERSION_FILE = Path(__file__).with_name("VERSION")
 PANEL_VERSION = VERSION_FILE.read_text(encoding="utf-8").strip() if VERSION_FILE.is_file() else "dev"
 API_TOKEN_FILE = Path("/etc/ocserv-panel/api-token")
 SETUP_LANGUAGE_COOKIE = "oc_setup_language"
+SETUP_CONNECTION_NAME = "UserrTM Servers"
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; "
     "img-src 'self' data:; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
@@ -36,8 +37,7 @@ SETUP_LANGUAGES = {
         "add": "Добавить в AnyConnect",
         "connect": "Подключиться через AnyConnect",
         "connect_label": "Подключиться",
-        "renew": "Обновить подписку",
-        "steps": "Сначала добавьте профиль, затем подключитесь.",
+        "steps": "Добавьте подключение, затем нажмите «Подключиться».",
         "account": "Данные для входа в VPN",
         "username": "Имя пользователя",
         "password": "Пароль VPN",
@@ -50,11 +50,15 @@ SETUP_LANGUAGES = {
         "android_settings": "Откройте Cisco Secure Client, нажмите меню ⋮ и выберите «Настройки».",
         "ios_settings": "Откройте Cisco Secure Client и нажмите «Настройки» внизу экрана.",
         "external_control": "В разделе «Внешнее управление» выберите «Подсказка».",
-        "retry": "Вернитесь на эту страницу, нажмите «Добавить в AnyConnect» и подтвердите импорт. Затем нажмите «Подключиться».",
-        "ios_retry": "Вернитесь на эту страницу, нажмите «Добавить в AnyConnect» и подтвердите добавление подключения. Затем нажмите «Подключиться».",
-        "ios_manual": "Чтобы добавить подключение вручную, откройте «Подключения» в Cisco Secure Client, выберите добавление VPN-подключения, вставьте адрес сервера и сохраните.",
+        "retry": "Вернитесь на эту страницу, нажмите «Добавить в AnyConnect» и подтвердите добавление подключения. Затем нажмите «Подключиться».",
+        "change_server": "Если изменился адрес сервера",
+        "edit_server": "В Cisco Secure Client откройте «Подключения», отредактируйте прежнее подключение и вставьте адрес выше в поле «Адрес сервера». В описании укажите UserrTM Servers и сохраните.",
         "server_address": "Адрес VPN-сервера",
-        "manual_profile": "Для ручного импорта скопируйте XML-адрес профиля.",
+        "copy_server": "Скопировать адрес",
+        "server_copied": "Адрес сервера скопирован.",
+        "server_selected": "Адрес сервера выделен. Скопируйте его вручную.",
+        "xml_options": "Профиль XML",
+        "import_xml": "Импортировать XML",
         "unavailable": "Страница настройки сейчас недоступна. Обратитесь к поставщику услуги.",
     },
     "en": {
@@ -64,8 +68,7 @@ SETUP_LANGUAGES = {
         "add": "Add to AnyConnect",
         "connect": "Connect with AnyConnect",
         "connect_label": "Connect",
-        "renew": "Refresh subscription",
-        "steps": "Add the profile first, then connect.",
+        "steps": "Add the connection, then tap Connect.",
         "account": "VPN login details",
         "username": "Username",
         "password": "VPN password",
@@ -78,11 +81,15 @@ SETUP_LANGUAGES = {
         "android_settings": "Open Cisco Secure Client, tap the ⋮ menu and choose Settings.",
         "ios_settings": "Open Cisco Secure Client and tap Settings at the bottom of the screen.",
         "external_control": "Under External Control, choose Prompt.",
-        "retry": "Return to this page, tap Add to AnyConnect and confirm the import. Then tap Connect.",
-        "ios_retry": "Return to this page, tap Add to AnyConnect and confirm the new connection. Then tap Connect.",
-        "ios_manual": "To add it manually, open Connections in Cisco Secure Client, tap Add VPN Connection, paste the server address and tap Save.",
+        "retry": "Return to this page, tap Add to AnyConnect and confirm the new connection. Then tap Connect.",
+        "change_server": "If the server address changes",
+        "edit_server": "In Cisco Secure Client, open Connections and edit your existing connection. Paste the address above into Server Address, set Description to UserrTM Servers and save.",
         "server_address": "VPN server address",
-        "manual_profile": "To import manually, copy the profile’s XML address.",
+        "copy_server": "Copy address",
+        "server_copied": "Server address copied.",
+        "server_selected": "Server address selected. Copy it manually.",
+        "xml_options": "XML profile",
+        "import_xml": "Import XML",
         "unavailable": "The setup page is currently unavailable. Contact your service provider.",
     },
     "tr": {
@@ -92,8 +99,7 @@ SETUP_LANGUAGES = {
         "add": "AnyConnect’e ekle",
         "connect": "AnyConnect’e bağlan",
         "connect_label": "Bağlan",
-        "renew": "Aboneliği yenile",
-        "steps": "Önce profili ekle, ardından bağlan.",
+        "steps": "Bağlantıyı ekle, ardından Bağlan’a dokun.",
         "account": "VPN giriş bilgileri",
         "username": "Kullanıcı adı",
         "password": "VPN parolası",
@@ -106,11 +112,15 @@ SETUP_LANGUAGES = {
         "android_settings": "Cisco Secure Client’ı aç, ⋮ menüsüne dokun ve Ayarlar’ı seç.",
         "ios_settings": "Cisco Secure Client’ı aç ve ekranın altındaki Ayarlar sekmesine dokun.",
         "external_control": "Dış Denetim (External Control) altında Sor (Prompt) seçeneğini seç.",
-        "retry": "Bu sayfaya dön, AnyConnect’e ekle düğmesine dokun ve içe aktarmayı onayla. Ardından Bağlan’a dokun.",
-        "ios_retry": "Bu sayfaya dön, AnyConnect’e ekle düğmesine dokun ve bağlantının eklenmesini onayla. Ardından Bağlan’a dokun.",
-        "ios_manual": "Elle eklemek için Cisco Secure Client’ta Bağlantılar → VPN bağlantısı ekle yolunu izle. Sunucu adresini yapıştır ve kaydet.",
+        "retry": "Bu sayfaya dön, AnyConnect’e ekle düğmesine dokun ve bağlantının eklenmesini onayla. Ardından Bağlan’a dokun.",
+        "change_server": "Sunucu adresi değiştiyse",
+        "edit_server": "Cisco Secure Client’ta Bağlantılar bölümünden mevcut bağlantını düzenle. Yukarıdaki adresi Sunucu Adresi alanına yapıştır, Açıklama alanına UserrTM Servers yaz ve kaydet.",
         "server_address": "VPN sunucu adresi",
-        "manual_profile": "Profili elle içe aktarmak için XML adresini kopyala.",
+        "copy_server": "Adresi kopyala",
+        "server_copied": "Sunucu adresi kopyalandı.",
+        "server_selected": "Sunucu adresi seçildi. Elle kopyalayabilirsin.",
+        "xml_options": "XML profili",
+        "import_xml": "XML’yi içe aktar",
         "unavailable": "Kurulum sayfası şu anda kullanılamıyor. Hizmet sağlayıcınla iletişime geç.",
     },
     "tk": {
@@ -120,8 +130,7 @@ SETUP_LANGUAGES = {
         "add": "AnyConnect-e goş",
         "connect": "AnyConnect-e birik",
         "connect_label": "Birik",
-        "renew": "Abunalygy täzele",
-        "steps": "Ilki profili goş, soňra birik.",
+        "steps": "Birikmäni goş, soňra «Birik» düwmesine bas.",
         "account": "VPN-e giriş maglumatlary",
         "username": "Ulanyjy ady",
         "password": "VPN paroly",
@@ -134,11 +143,15 @@ SETUP_LANGUAGES = {
         "android_settings": "Cisco Secure Client-i aç, ⋮ menýusyna bas we Sazlamalary (Settings) saýla.",
         "ios_settings": "Cisco Secure Client-i aç we ekranyň aşagyndaky Sazlamalar (Settings) bölümine bas.",
         "external_control": "Daşarky dolandyryş (External Control) bölüminde Sora (Prompt) saýla.",
-        "retry": "Şu sahypa dolan, «AnyConnect-e goş» düwmesine bas we profili goşmagy tassykla. Soňra «Birik» düwmesine bas.",
-        "ios_retry": "Şu sahypa dolan, «AnyConnect-e goş» düwmesine bas we birikmäni goşmagy tassykla. Soňra «Birik» düwmesine bas.",
-        "ios_manual": "El bilen goşmak üçin Cisco Secure Client-de Birikmeler (Connections) → VPN birikmesini goş (Add VPN Connection) bölümine gir. Serwer salgysyny goý we ýazdyr (Save).",
+        "retry": "Şu sahypa dolan, «AnyConnect-e goş» düwmesine bas we birikmäni goşmagy tassykla. Soňra «Birik» düwmesine bas.",
+        "change_server": "Serwer salgysy üýtgese",
+        "edit_server": "Cisco Secure Client-de Birikmeler (Connections) bölümine gir we öňki birikmäni üýtget. Ýokardaky salgyny Serwer salgysy (Server Address) meýdanyna goý, Düşündiriş (Description) meýdanyna UserrTM Servers ýaz we ýazdyr.",
         "server_address": "VPN serweriniň salgysy",
-        "manual_profile": "Profili el bilen goşmak üçin XML salgysyny göçür.",
+        "copy_server": "Salgyny göçür",
+        "server_copied": "Serwer salgysy göçürildi.",
+        "server_selected": "Serwer salgysy saýlandy. Ony el bilen göçür.",
+        "xml_options": "XML profili",
+        "import_xml": "XML profilini goş",
         "unavailable": "Gurnama sahypasy häzir elýeterli däl. Hyzmat üpjün edijiň bilen habarlaş.",
     },
 }
@@ -466,7 +479,8 @@ def setup_page(token):
             "server": server,
             "profile": profile,
             "import_uri": "anyconnect:import?" + urlencode({"type": "profile", "uri": profile}),
-            "create_uri": "anyconnect://create/?" + urlencode({"name": server, "host": server}),
+            "create_uri": "anyconnect://create/?" + urlencode(
+                {"name": SETUP_CONNECTION_NAME, "host": server}, quote_via=quote),
             "connect_uri": "anyconnect:connect?" + urlencode(connect),
         }
     except CustomerProfileNotFound:
@@ -474,7 +488,7 @@ def setup_page(token):
     except (RuntimeError, IndexError, KeyError, TypeError, ValueError, OSError, subprocess.TimeoutExpired):
         app.logger.exception("Unable to serve the VPN setup page")
         status = 503
-    nonce = secrets.token_urlsafe(24) if content.get("password") is not None else None
+    nonce = secrets.token_urlsafe(24) if content else None
     response = Response(render_template("login.html", setup=content, panel_version=PANEL_VERSION,
                                         setup_language=language, setup_copy=SETUP_LANGUAGES[language],
                                         setup_languages=SETUP_LANGUAGES, setup_copy_nonce=nonce,

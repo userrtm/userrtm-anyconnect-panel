@@ -1,6 +1,6 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.6.12**
+**Sürüm: 1.6.13**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
@@ -15,6 +15,11 @@ bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-p
 Kurulum VPN domain'ini, sabit profil/abonelik hostname'ini, Let's Encrypt e-postasını ve panel yöneticisi hesabını sorar. Abonelik hostname'i müşteriye vereceğin sabit adres içindir. Bu domain'in A kaydı profil panelini çalıştıran VPS'e yönlenmeli; TLS sertifikası VPN domain'i ve abonelik domain'i için alınır. Kurulum mevcut kullanıcı verisini korur.
 
 Sağlayıcı güvenlik duvarında 80/TCP (Let's Encrypt), VPN için 443/TCP ve 443/UDP, web paneli için 8443/TCP açık olmalı. Kurulum, VPN IP havuzuna göre NAT/FORWARD kurallarını servisin her açılışında uygular.
+
+## Sürüm 1.6.13
+
+- Android ve iPhone/iPad’de **AnyConnect’e ekle**, paneldeki etkin VPN adresini **UserrTM Servers** adıyla doğrudan ekler. XML profili isteğe bağlıdır.
+- VPN adresi değiştiğinde aynı kurulum bağlantısını yeniden aç. Sayfadaki güncel adresi kopyalayıp Cisco Secure Client’ta mevcut bağlantının **Sunucu Adresi** alanına yapıştır. Cisco aynı adlı bağlantının üzerine yazmayı ve web sayfasından bağlantı silmeyi desteklemez.
 
 ## Sürüm 1.6.12
 
