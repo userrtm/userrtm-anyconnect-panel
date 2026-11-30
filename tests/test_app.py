@@ -118,23 +118,26 @@ class PanelRouteTests(unittest.TestCase):
 
     def test_create_and_copy_use_the_primary_subscription_url_even_after_switching_vpn(self):
         csrf = self.sign_in()
-        token = "A" * 43
+        tokens = {"alice": "A" * 43, "bob": "B" * 43}
         sub_base = "https://sub.example.test:8443"
-        profile_path = f"/customer-profile/{token}.xml"
+        profile_path = f"/customer-profile/{tokens['alice']}.xml"
+        shared_path = "/profile.xml"
         vpn_host = "vpn-primary.example.test"
 
         def helper(payload):
             if payload["op"] == "network":
                 return {"subscription_base_url": sub_base}
             if payload["op"] == "add_user":
-                return {"profile_token": token}
+                return {"profile_token": tokens[payload["username"]]}
             if payload["op"] == "state":
                 return {
                     "settings": {"subscription_base_url": sub_base, "primary_host": vpn_host},
-                    "users": [{"username": "alice", "profile_token": token}],
+                    "users": [{"username": name, "profile_token": token} for name, token in tokens.items()],
                 }
             if payload["op"] == "customer_profile":
                 return {"username": "alice", "endpoints": [{"host": vpn_host, "port": 443}]}
+            if payload["op"] == "profile":
+                return {"endpoints": [{"host": vpn_host, "port": 443}, {"host": "vpn-spare.example.test", "port": 4443}]}
             self.fail(f"Unexpected helper operation: {payload['op']}")
 
         credentials = {"username": "alice", "password": "test-password"}
@@ -145,12 +148,32 @@ class PanelRouteTests(unittest.TestCase):
                 response = self.client.post(path, base_url=self.base, json=credentials, headers=headers)
                 self.assertEqual(response.status_code, 201)
                 self.assertEqual(response.get_json()["profile_url"], sub_base + profile_path)
+                if path == "/api/users":
+                    self.assertEqual(response.get_json()["shared_profile_url"], sub_base + shared_path)
+            second = self.client.post("/api/users", base_url=self.base, json={**credentials, "username": "bob"},
+                                      headers={"X-CSRF-Token": csrf})
+            self.assertEqual(second.status_code, 201)
+            self.assertEqual(second.get_json()["shared_profile_url"], sub_base + shared_path)
+
+            anonymous = panel.app.test_client()
+            result = anonymous.get(shared_path, base_url=sub_base)
+            self.assertEqual(result.status_code, 200)
+            self.assertIn(b"vpn-primary.example.test", result.data)
+            self.assertIn(b"vpn-spare.example.test:4443", result.data)
+            self.assertNotIn(b"test-password", result.data)
+            self.assertNotIn(b"alice", result.data)
+            self.assertEqual(result.headers["Cache-Control"], "no-store")
 
             vpn_host = "vpn-backup.example.test"
             for path, key, headers in [("/api/state", "users", {}), ("/api/v1/customers", "customers", sellers)]:
                 response = self.client.get(path, base_url=self.base, headers=headers)
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.get_json()[key][0]["profile_url"], sub_base + profile_path)
+                if path == "/api/state":
+                    self.assertEqual(response.get_json()["shared_profile_url"], sub_base + shared_path)
+            shared = anonymous.get(shared_path, base_url=sub_base)
+            self.assertIn(b"vpn-backup.example.test", shared.data)
+            self.assertNotIn(b"vpn-primary.example.test", shared.data)
             result = self.client.get(profile_path, base_url=sub_base)
             self.assertEqual(result.status_code, 200)
             self.assertIn(b"vpn-backup.example.test", result.data)
@@ -177,9 +200,10 @@ class PanelRouteTests(unittest.TestCase):
 
     def test_customer_profile_hides_internal_errors(self):
         with patch.object(panel, "helper", side_effect=RuntimeError("/etc/private/path")):
-            response = self.client.get("/customer-profile/" + "A" * 43 + ".xml", base_url=self.base)
-        self.assertEqual(response.status_code, 503)
-        self.assertNotIn(b"/etc/private/path", response.data)
+            for path in ("/profile.xml", "/customer-profile/" + "A" * 43 + ".xml"):
+                response = self.client.get(path, base_url=self.base)
+                self.assertEqual(response.status_code, 503)
+                self.assertNotIn(b"/etc/private/path", response.data)
 
 
 if __name__ == "__main__":
