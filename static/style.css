@@ -119,16 +119,16 @@ body:has(dialog.modal[open]){overflow:hidden}
 .customer-toolbar{display:grid;grid-template-columns:minmax(130px,1fr) minmax(120px,185px);gap:10px;max-width:680px;margin:0 0 13px}
 .customer-toolbar label{min-width:0}
 .customer-toolbar input,.customer-toolbar select{min-width:0}
-.bulk-toolbar:not(.hidden){display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;padding:8px 10px;border-radius:8px;background:var(--surface-2)}
-.bulk-toolbar label{display:flex;align-items:center;gap:8px}
-.bulk-toolbar input,.customer-select{width:16px;height:16px;min-width:16px;margin:0;accent-color:var(--accent)}
+.shared-profile{display:grid;gap:7px;margin:0 0 14px;padding:11px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2)}
+.shared-profile[hidden]{display:none}
+.shared-profile-link{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px}
+.shared-profile-link input{min-width:0}
+.shared-profile-link .button{min-height:38px}
+.shared-profile p{margin:0;font-size:12px}
 .customer-register{border:1px solid var(--border);border-radius:12px;overflow:hidden}
 .customer-register-head,.customer-summary{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(87px,.8fr) minmax(74px,.6fr) 12px;align-items:center;gap:10px;padding:10px 14px}
 .customer-register-head{background:var(--surface-2);font-size:11px;font-weight:700;color:var(--muted)}
-.bulk-mode .customer-register-head{padding-inline-start:39px}
-.customer-record{display:flex;align-items:flex-start;border-top:1px solid var(--border);min-width:0}
-.customer-select{margin:17px 0 0 10px}
-.customer-detail{flex:1;min-width:0}
+.customer-detail{border-top:1px solid var(--border);min-width:0}
 .customer-summary{cursor:pointer;list-style:none;min-height:51px}
 .customer-summary::-webkit-details-marker{display:none}
 .customer-summary::marker{content:""}
@@ -191,8 +191,7 @@ body:has(dialog.modal[open]){overflow:hidden}
   .customer-register-head,.customer-summary{grid-template-columns:minmax(0,1.35fr) minmax(60px,.75fr) minmax(52px,.68fr) 9px;gap:6px;padding:8px}
   .customer-summary{min-height:47px}
   .customer-register-head{font-size:9px}
-  .bulk-mode .customer-register-head{padding-inline-start:31px}
-  .customer-select{margin-left:6px;margin-top:15px}
+  .shared-profile-link .button{padding:7px;font-size:11px}
   .customer-identity{gap:5px}
   .customer-identity strong,.traffic-number{font-size:12px}
   .connection-state,.customer-device{font-size:10px}
