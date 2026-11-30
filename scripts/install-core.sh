@@ -20,7 +20,7 @@ if [[ ! "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ || ! "$SUBSCRIPTION_HOST" =~ ^[A-Za-z0-9.-
 echo "Installing packages..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=3 -o Acquire::ForceIPv4=true update
-apt-get install -y ocserv certbot iptables python3 python3-venv python3-pip sudo curl
+apt-get install -y ocserv certbot iptables python3 python3-venv python3-pip python3-cryptography sudo curl
 
 systemctl stop ocserv-panel.service 2>/dev/null || true
 if ss -H -lntup "sport = :${VPN_PORT}" 2>/dev/null | grep -q .; then
