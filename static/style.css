@@ -202,7 +202,7 @@ body:has(dialog.modal[open]){overflow:hidden}
 
 .setup-page{padding:16px}
 .setup-card{padding:clamp(20px,6vw,34px);width:min(100%,456px)}
-.setup-card-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.setup-card-header{display:flex;justify-content:flex-end}
 .setup-language{position:relative;text-align:left}
 .setup-language summary{display:flex;align-items:center;gap:9px;min-height:38px;padding:7px 11px;border:1px solid var(--border);border-radius:9px;list-style:none;font-size:13px;cursor:pointer}
 .setup-language summary::-webkit-details-marker{display:none}
@@ -248,5 +248,13 @@ body:has(dialog.modal[open]){overflow:hidden}
 .setup-password-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
 .setup-password-row button{max-width:10em;padding:7px 9px;font-size:12px}
 #setup-copy-status:empty{position:absolute}
-.setup-help{font-size:12px;line-height:1.5;margin:16px 0 4px}
+.setup-help{display:grid;gap:7px;margin:18px 0 5px}
+.setup-help h2{font-size:14px;margin:0 0 2px}
+.setup-guide{border:1px solid var(--border);border-radius:9px;background:var(--surface-2)}
+.setup-guide summary{min-height:40px;padding:10px 12px;font-size:13px;font-weight:650;cursor:pointer}
+.setup-guide summary::marker{color:var(--accent)}
+.setup-guide summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:9px}
+.setup-guide ol{margin:0;padding:0 13px 12px 34px;color:var(--muted);font-size:13px;line-height:1.5}
+.setup-guide li+li{margin-top:5px}
+.setup-card .setup-manual{margin:4px 0 0;line-height:1.5}
 .setup-xml{font-size:11px;color:var(--muted);line-height:1.4;overflow-wrap:anywhere;margin:0;user-select:all}

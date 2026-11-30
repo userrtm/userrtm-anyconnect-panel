@@ -4,7 +4,6 @@
 <body class="login-page setup-page" data-theme="dark">
   <main class="login-card setup-card">
     <div class="setup-card-header">
-      <div class="brand-mark" aria-hidden="true">U</div>
       <details class="setup-language">
         <summary aria-label="{{ setup_copy.language }}: {{ setup_copy.name }}">{{ setup_copy.name }}</summary>
         <ul aria-label="{{ setup_copy.language }}">
@@ -44,7 +43,21 @@
       {% endif %}
     </section>
     {% endif %}
-    <p class="setup-help muted">{{ setup_copy.help }}</p>
+    <section class="setup-help" aria-labelledby="setup-help-title">
+      <h2 id="setup-help-title">{{ setup_copy.help_title }}</h2>
+      {% set platforms = [('ios', 'iPhone / iPad'), ('android', 'Android')] if setup_platform == 'ios' else [('android', 'Android'), ('ios', 'iPhone / iPad')] %}
+      {% for platform, name in platforms %}
+      <details class="setup-guide" data-platform="{{ platform }}"{% if setup_platform == platform %} open{% endif %}>
+        <summary>{{ name }}</summary>
+        <ol>
+          <li>{{ setup_copy[platform ~ '_settings'] }}</li>
+          <li>{{ setup_copy.external_control }}</li>
+          <li>{{ setup_copy.retry }}</li>
+        </ol>
+      </details>
+      {% endfor %}
+      <p class="muted setup-manual">{{ setup_copy.manual_profile }}</p>
+    </section>
     <p class="setup-xml"><code>{{ setup.profile }}</code></p>
     {% else %}
     <p class="muted">{{ setup_copy.unavailable }}</p>

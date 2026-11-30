@@ -261,6 +261,43 @@ class PanelRouteTests(unittest.TestCase):
             response = self.client.get("/setup?lang=invalid", base_url=self.base, headers={"Accept-Language": "en-US"})
             self.assertEqual(response.headers["Content-Language"], "tk")
 
+    def test_setup_opens_the_guide_for_the_detected_phone_and_hides_the_setup_logo(self):
+        configuration = {
+            "network": {"subscription_base_url": self.base},
+            "endpoints": [{"host": "vpn.example.test", "port": 443}],
+        }
+        guide = '<details class="setup-guide" data-platform="{}"'
+        iphone = guide.format("ios")
+        android = guide.format("android")
+        with patch.object(panel, "helper", return_value=configuration):
+            response = self.client.get("/setup", base_url=self.base, headers={
+                "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)",
+                "Accept-Language": "ru-RU",
+            })
+            text = response.get_data(as_text=True)
+            self.assertIn(iphone + " open>", text)
+            self.assertIn(android + ">", text)
+            self.assertLess(text.index(iphone), text.index(android))
+            self.assertIn("нажмите «Настройки» внизу экрана", text)
+            self.assertIn("«Внешнее управление» выберите «Подсказка»", text)
+            self.assertNotIn('class="brand-mark"', text)
+
+            response = self.client.get("/setup", base_url=self.base, headers={
+                "User-Agent": "Mozilla/5.0 (Linux; Android 16; Pixel)",
+                "Accept-Language": "en",
+            })
+            text = response.get_data(as_text=True)
+            self.assertIn(android + " open>", text)
+            self.assertIn(iphone + ">", text)
+            self.assertLess(text.index(android), text.index(iphone))
+            self.assertIn("tap the ⋮ menu and choose Settings", text)
+
+            text = self.client.get("/setup", base_url=self.base).get_data(as_text=True)
+            self.assertIn(android + ">", text)
+            self.assertIn(iphone + ">", text)
+        login = self.client.get("/login", base_url=self.base)
+        self.assertIn(b'class="brand-mark"', login.data)
+
     def test_missing_primary_subscription_is_reported_before_creating_customer(self):
         csrf = self.sign_in()
         with patch.object(panel, "helper", return_value={"subscription_base_url": ""}) as helper:
