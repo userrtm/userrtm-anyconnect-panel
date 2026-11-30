@@ -82,9 +82,9 @@ def panel_origin(value):
     return f'https://{host}' + (f':{parsed.port}' if parsed.port else '')
 
 
-def fetch(config, report):
-    url = config['panel'] + '/api/nodes/sync'
-    request = Request(url, json.dumps(report).encode(), {
+def fetch(config, report, *, action='sync'):
+    url = config['panel'] + '/api/nodes/' + action
+    request = Request(url, json.dumps(report, separators=(',', ':')).encode(), {
         'Authorization': f"Bearer {config['key']}", 'Content-Type': 'application/json',
     })
     with build_opener(ProxyHandler({}), NoRedirects()).open(request, timeout=6) as response:
@@ -143,11 +143,11 @@ def local_health(config):
             'vpn_ready': bool(expires) and service.returncode == 0 and all(checks.values()), 'checks': checks}
 
 
-def collect_node_metrics():
+def collect_node_report():
     try:
-        return json.loads(command(TRAFFIC, '--node-summary', timeout=9).stdout)
+        return json.loads(command(TRAFFIC, '--node-report', timeout=9).stdout) or {}
     except (OSError, ValueError, subprocess.SubprocessError):
-        return None
+        return {}
 
 
 def collect_connectivity():
@@ -251,7 +251,8 @@ def synchronize():
             health = local_health(config)
         except (OSError, ValueError, subprocess.SubprocessError):
             health = {'certificate_expires': 0, 'vpn_ready': False}
-        report = {'revision': snapshot.get('revision', ''), **health, 'telemetry': collect_node_metrics(),
+        sample = collect_node_report()
+        report = {'revision': snapshot.get('revision', ''), **health, 'telemetry': sample.get('summary'),
                   'checks': {**health.get('checks', {}), **collect_connectivity()}}
         started = boot_seconds()
         try:
@@ -274,6 +275,11 @@ def synchronize():
             validate_accounts(accounts, revision)
         write_json(SNAPSHOT, {'revision': revision, 'accounts': accounts, 'deadline': started + LEASE_SECONDS})
         apply_accounts(accounts)
+        if reply.get('customer_usage') and sample.get('usage'):
+            try:
+                fetch(config, sample['usage'], action='usage')
+            except (OSError, ValueError) as error:
+                print(f'Customer usage report failed: {error}', file=sys.stderr)
 
 
 def certificate(config, files):
