@@ -215,10 +215,38 @@ body:has(dialog.modal[open]){overflow:hidden}
 .setup-steps{margin:7px 0 0;font-size:13px}
 .setup-actions{display:grid;gap:8px;margin:14px 0 0}
 .setup-actions a{display:block;padding:12px 14px;text-align:center;text-decoration:none}
-.setup-actions .setup-connect{border-color:var(--accent);color:var(--accent)}
+.setup-connect{
+  position:relative;display:grid;align-content:center;justify-items:center;gap:10px;
+  width:clamp(112px,34vw,132px);aspect-ratio:1;margin:12px auto 22px;padding:8px;
+  border:1px solid var(--accent);border-radius:50%;color:var(--text);
+  background:radial-gradient(circle at 50% 18%,#392956,#201b32 73%);
+  box-shadow:0 0 25px #b394ff26,inset 0 0 0 5px #b394ff0e;
+  font-size:13px;font-weight:750;text-align:center;text-decoration:none;
+  transition:transform .18s ease,box-shadow .18s ease;
+}
+.setup-connect::before{
+  content:"";position:absolute;inset:-6px;border:1px solid var(--accent);border-radius:inherit;
+  pointer-events:none;animation:setup-connect-halo 2.1s ease-out 2 both;
+}
+.setup-connect:hover{transform:translateY(-2px);box-shadow:0 0 32px #b394ff44}
+.setup-connect:focus-visible{outline:2px solid var(--accent);outline-offset:5px}
+.setup-connect:active{transform:scale(.95)}
+.setup-connect-icon{position:relative;width:28px;height:28px;border:2px solid var(--accent);border-top-color:transparent;border-radius:50%}
+.setup-connect-icon::before{content:"";position:absolute;left:50%;top:-4px;width:2px;height:13px;border-radius:2px;background:var(--accent);transform:translateX(-50%)}
+@keyframes setup-connect-halo{
+  0%{opacity:.72;transform:scale(1)}
+  85%,100%{opacity:0;transform:scale(1.14)}
+}
+@media(prefers-reduced-motion:reduce){
+  .setup-connect,.setup-connect:hover,.setup-connect:active{transition:none;transform:none}
+  .setup-connect::before{animation:none;opacity:.4}
+}
 .setup-account{display:grid;gap:9px;margin-top:16px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2)}
 .setup-account h2{font-size:14px;margin:0}
 .setup-account input{font-size:16px;min-width:0}
 .setup-account p{margin:0;font-size:13px}
+.setup-password-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.setup-password-row button{max-width:10em;padding:7px 9px;font-size:12px}
+#setup-copy-status:empty{position:absolute}
 .setup-help{font-size:12px;line-height:1.5;margin:16px 0 4px}
 .setup-xml{font-size:11px;color:var(--muted);line-height:1.4;overflow-wrap:anywhere;margin:0;user-select:all}

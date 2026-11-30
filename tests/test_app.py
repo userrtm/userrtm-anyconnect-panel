@@ -1,6 +1,7 @@
 import importlib
 import json
 import os
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -204,12 +205,23 @@ class PanelRouteTests(unittest.TestCase):
         self.assertNotIn("VPN giriş bilgileri", shared.get_data(as_text=True))
         self.assertIn('value="alice"', personal.get_data(as_text=True))
         self.assertIn("private&lt;&amp;&#34;secret", personal.get_data(as_text=True))
+        self.assertNotIn("setup-copy-password", shared.get_data(as_text=True))
+        self.assertNotIn("'nonce-", shared.headers["Content-Security-Policy"])
+        nonce = re.search(r"'nonce-([^']+)'", personal.headers["Content-Security-Policy"])
+        self.assertIsNotNone(nonce)
+        self.assertIn(f'<script nonce="{nonce[1]}">', personal.get_data(as_text=True))
         for response, path in ((shared, "/profile.xml"), (personal, f"/customer-profile/{profile_token}.xml")):
             self.assertEqual(response.status_code, 200)
             uri = "anyconnect:import?" + urlencode({"type": "profile", "uri": network["subscription_base_url"] + path})
             self.assertEqual(response.get_data(as_text=True).count(f'href="{escape(uri)}"'), 2)
-            connect = "anyconnect:connect?" + urlencode({"host": "[2001:db8::10]:4443"})
-            self.assertIn(f'href="{connect}"', response.get_data(as_text=True))
+            params = {"host": "[2001:db8::10]:4443"}
+            if response is personal:
+                params["prefill_username"] = "alice"
+            connect = "anyconnect:connect?" + urlencode(params)
+            text = response.get_data(as_text=True)
+            self.assertIn(f'class="setup-connect" href="{escape(connect)}"', text)
+            self.assertNotIn("prefill_password", text)
+            self.assertLess(text.index('class="setup-connect"'), text.index('class="setup-actions"'))
             self.assertEqual(response.headers["Cache-Control"], "no-store, private")
             self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
 
