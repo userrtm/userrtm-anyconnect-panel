@@ -1,6 +1,6 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.6.5**
+**Sürüm: 1.6.6**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
@@ -15,6 +15,10 @@ bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-p
 Kurulum VPN domain'ini, sabit profil/abonelik hostname'ini, Let's Encrypt e-postasını ve panel yöneticisi hesabını sorar. Abonelik hostname'i müşteriye vereceğin sabit adres içindir. Bu domain'in A kaydı profil panelini çalıştıran VPS'e yönlenmeli; TLS sertifikası VPN domain'i ve abonelik domain'i için alınır. Kurulum mevcut kullanıcı verisini korur.
 
 Sağlayıcı güvenlik duvarında 80/TCP (Let's Encrypt), VPN için 443/TCP ve 443/UDP, web paneli için 8443/TCP açık olmalı. Kurulum, VPN IP havuzuna göre NAT/FORWARD kurallarını servisin her açılışında uygular.
+
+## Sürüm 1.6.6
+
+- **Müşteriler → Ortak profil linki** bütün müşteriler için aynı `/profile.xml` adresini gösterir. Yeni müşteri oluşturulduğunda da bu link, kişiye ait VPN giriş bilgileriyle birlikte kopyalanır.
 
 ## Sürüm 1.6.5
 
@@ -93,9 +97,9 @@ Web panelinde **Ayarlar → Sabit abonelik ve VPN sunucuları** bölümünde şu
 
 Sabit abonelik domain'i profil XML'ini sunan bu panele gitmeli. Alan adının TLS sertifikasında yoksa `sudo any` menüsünde **Birincil/yedek VPN ve abonelik URL ayarla** seçeneği sertifikayı Let's Encrypt ile genişletir; DNS kaydı önce bu VPS'e yönlenmeli ve doğrulama sırasında TCP 80 boş olmalı.
 
-Panel ve bayi API'si, yeni müşterinin profil linkini kayıtlı ana abonelik adresiyle oluşturur. Müşteri listesinden kopyalanan link de aynı adresi kullanır. Adres kaydedilene kadar yeni müşteri oluşturulamaz.
+Panel **Ortak profil linki** alanında kayıtlı ana abonelik adresine `/profile.xml` ekler. Örneğin `https://userrtm.sub.com:8443/profile.xml` bütün müşterilere verilir. Adres kaydedilene kadar yeni müşteri oluşturulamaz.
 
-VPN ucu değiştiğinde müşteri linki sabit kalır. Link açıldığında XML en son kayıtlı aktif VPN ucunu ve varsa yedek ucu gösterir. Aktif ucu panelden değiştirdikten sonra müşteri aynı URL'yi yeniden içe aktarmalıdır. Profilde iki sunucu da önceden varsa müşteri AnyConnect sunucu listesinden yedeği seçebilir.
+VPN ucu değiştiğinde ortak link sabit kalır. Link açıldığında XML en son kayıtlı aktif VPN ucunu ve varsa yedek ucu gösterir. Aktif ucu panelden değiştirdikten sonra müşteri aynı URL'yi yeniden içe aktarmalıdır. Profilde iki sunucu da önceden varsa müşteri AnyConnect sunucu listesinden yedeği seçebilir.
 
 Yeni VPS'te aynı müşterinin bağlanabilmesi için o kullanıcı adı ve VPN şifresi yeni VPS'teki AnyConnect sunucusunda da bulunmalıdır. Bu API her paneldeki yerel `ocserv` hesaplarını yönetir; sunucular arasında parola veritabanını kendiliğinden çoğaltmaz. Bayi paneli aynı müşteri hesabını primary ve backup VPS'lerde ayrı ayrı oluşturup yönetmelidir.
 
@@ -140,9 +144,9 @@ Müşteri ekleme veya süre güncelleme isteğinde gün yerine `expires_at` alan
 
 ## Profil ve oturum limiti
 
-Müşteri oluşturulduğunda panel kişiye özel, iptal edilebilir XML profil URL'sini üretir. Cisco Secure Client'ta **Profile Management → Import Profile → Network Location (URI)** yoluyla eklenir. Cisco Android uygulaması kullanıcı adı ve şifreyi bu XML profilinden almaz ve parolayı kalıcı kaydetmez; müşteri VPN giriş bilgilerini bağlantı sırasında girer. Profil URL'si bağlantı bilgisi içermeyen, erişim anahtarı niteliğinde özel bir linktir.
+Müşteri ortak XML linkini Cisco Secure Client'ta **Profile Management → Import Profile → Network Location (URI)** yoluyla ekleyebilir. XML, VPN sunucularını listeler. Kullanıcı adı ve VPN şifresi müşteri tarafından bağlantı sırasında girilir.
 
-1–4 eşzamanlı oturum sınırı müşteri başına uygulanır. Bu fiziksel cihaz/HWID kilidi değildir. Hesap devre dışı bırakılır, süresi dolar veya silinirse kişisel profil linki geçersizleşir.
+1–4 eşzamanlı oturum sınırı müşteri başına uygulanır. Hesabın sona ermesi, durdurulması veya silinmesi ilgili kullanıcının VPN erişimini iptal eder. Bayi API’sinde kullanılan veya önceden paylaşılmış kişisel profil linkleri de hesap etkin olduğu sürece çalışır.
 
 ## Güvenlik
 

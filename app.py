@@ -200,6 +200,10 @@ def customer_profile_url(token, base):
     return f"{base}/customer-profile/{token}.xml"
 
 
+def shared_profile_url(base):
+    return f"{base}/profile.xml" if base else ""
+
+
 def add_customer_profile_urls(state):
     base = state.get("settings", {}).get("subscription_base_url")
     for user in state.get("users", []):
@@ -243,8 +247,9 @@ def client_profile():
         details = helper({"op": "profile"})
         body = build_profile(details["endpoints"])
         return Response(body, mimetype="application/xml", headers={"Cache-Control": "no-store", "Content-Disposition": 'inline; filename="UserrTM-AnyConnect.xml"'})
-    except (RuntimeError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
-        return Response(str(exc), status=503, mimetype="text/plain", headers={"Cache-Control": "no-store"})
+    except (RuntimeError, KeyError, TypeError, ValueError, OSError, subprocess.TimeoutExpired):
+        app.logger.exception("Unable to serve shared profile")
+        return Response("Profile temporarily unavailable.", status=503, mimetype="text/plain", headers={"Cache-Control": "no-store"})
 
 
 def build_profile(endpoints):
@@ -321,6 +326,7 @@ def api_state():
     try:
         result = helper({"op": "state"})
         add_customer_profile_urls(result)
+        result["shared_profile_url"] = shared_profile_url(result.get("settings", {}).get("subscription_base_url"))
         result["events"] = recent_events()
         return jsonify(result)
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired, sqlite3.Error) as exc:
@@ -566,6 +572,7 @@ def api_add_user():
             "max_same_clients": body.get("max_same_clients", 1),
         })
         created["profile_url"] = customer_profile_url(created["profile_token"], base)
+        created["shared_profile_url"] = shared_profile_url(base)
         return jsonify(created), 201
     except SubscriptionNotConfigured:
         return jsonify(error="Müşteri oluşturmadan önce ana abonelik adresini kaydet.", code="subscription_not_configured"), 409
