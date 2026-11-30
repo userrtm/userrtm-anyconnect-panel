@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+if [[ $EUID -ne 0 ]] || ! grep -qi ubuntu /etc/os-release; then
+  echo "Run this installer as root on Ubuntu."
+  exit 1
+fi
+if [[ -f /opt/ocserv-panel/VERSION || -f /etc/systemd/system/ocserv-panel.service ]]; then
+  echo "This VPS already hosts the main panel. Use another VPS for the node."
+  exit 1
+fi
+exec 9>/run/userrtm-node-install.lock
+flock -n 9 || { echo "A VPN node installation is already running."; exit 1; }
+
+SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+NODE_CONFIG=/etc/ocserv-node/node.json
+AGENT=/usr/local/sbin/any-node
+if [[ ! -f "$NODE_CONFIG" && -f /etc/ocserv/ocserv.conf ]]; then
+  echo "An unmanaged ocserv configuration already exists. Use a new VPS for the node."
+  exit 1
+fi
+
+/usr/bin/python3 -I "$SCRIPTS/node-agent.py" enroll
+if [[ ! -x "$AGENT" ]]; then
+  export DEBIAN_FRONTEND=noninteractive
+  systemctl mask ocserv.service ocserv.socket
+  apt-get -o Acquire::Retries=3 -o Acquire::ForceIPv4=true update
+  apt-get install -y ocserv certbot iptables iproute2 ca-certificates openssl
+  systemctl unmask ocserv.service ocserv.socket
+  systemctl disable ocserv.service
+  if systemctl cat ocserv.socket >/dev/null 2>&1; then
+    systemctl disable ocserv.socket
+  fi
+fi
+install -m 0755 "$SCRIPTS/node-agent.py" "$AGENT"
+install -m 0755 "$SCRIPTS/ocserv-nat" /usr/local/sbin/ocserv-nat
+install -d -m 0755 /etc/systemd/system/ocserv.service.d
+cat > /etc/systemd/system/ocserv.service.d/userrtm-node.conf <<'UNIT'
+[Unit]
+Requires=ocserv-nat.service
+After=ocserv-nat.service
+[Service]
+ExecStartPre=/usr/local/sbin/any-node prepare
+UNIT
+install -d -m 0755 /etc/sysctl.d
+echo 'net.ipv4.ip_forward=1' > /etc/sysctl.d/99-ocserv-node.conf
+sysctl -q -p /etc/sysctl.d/99-ocserv-node.conf
+
+cat > /etc/systemd/system/ocserv-nat.service <<'UNIT'
+[Unit]
+Description=Network rules for the managed ocserv node
+Wants=network-online.target
+After=network-online.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/ocserv-nat
+UNIT
+
+cat > /etc/systemd/system/userrtm-node-sync.service <<'UNIT'
+[Unit]
+Description=Synchronize managed VPN accounts with the main panel
+Wants=network-online.target
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/any-node sync
+TimeoutStartSec=40
+UMask=0077
+UNIT
+
+cat > /etc/systemd/system/userrtm-node-sync.timer <<'UNIT'
+[Unit]
+Description=Refresh managed VPN accounts
+[Timer]
+OnBootSec=5s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+[Install]
+WantedBy=timers.target
+UNIT
+
+PORT="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["port"])' "$NODE_CONFIG")"
+if command -v ufw >/dev/null 2>&1 && LC_ALL=C ufw status | grep -q '^Status: active'; then
+  ufw allow 80/tcp
+  ufw allow "$PORT/tcp"
+  ufw allow "$PORT/udp"
+fi
+systemctl daemon-reload
+systemctl enable --now userrtm-node-sync.timer
+systemctl start --no-block userrtm-node-sync.service
+
+echo "Point the registered node hostname to this VPS. Open 80/TCP for Let's Encrypt and $PORT/TCP+UDP for VPN at the provider firewall."
+echo "Set up TLS now or later with sudo any-node certificate."
+if [[ -t 0 ]] && ! grep -q 'passwd=/run/ocserv-node/ocpasswd' /etc/ocserv/ocserv.conf &&
+   read -rp "Request a Let's Encrypt certificate now? [y/N]: " CERT_NOW &&
+   [[ "$CERT_NOW" =~ ^[yYeE]$ ]]; then
+  "$AGENT" certificate
+fi
