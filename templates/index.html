@@ -15,6 +15,7 @@
     <nav>
       <a class="nav-link active" href="#overview" data-i18n="overview">Genel bakış</a>
       <a class="nav-link" href="#customers" data-i18n="customers">Müşteriler</a>
+      <a class="nav-link" href="#nodes" data-i18n="nodesTitle">VPN sunucuları</a>
       <a class="nav-link" href="#settings" data-i18n="settings">Ayarlar</a>
       <a class="nav-link" href="#logs" data-i18n="activity">Hareketler</a>
     </nav>
@@ -155,6 +156,43 @@
         <div class="setting-block"><label data-i18n="vpnService">VPN servisi</label><p class="muted" data-i18n="serviceCheckNote">Yeniden başlatmadan önce yapılandırmayı kontrol edebilirsin.</p><div class="button-row"><button id="check-config" class="button ghost" type="button" data-i18n="checkConfig">Yapılandırmayı kontrol et</button><button id="restart-service" class="button danger" type="button" data-i18n="restartVpn">VPN’i yeniden başlat</button></div></div>
         <form id="admin-password-form" class="setting-block"><label><span data-i18n="changePanelPassword">Panel şifresini değiştir</span><input name="current" type="password" placeholder="Mevcut panel şifresi" data-i18n-placeholder="currentPassword" required autocomplete="current-password"></label><label><span data-i18n="newPassword">Yeni şifre</span><input name="new" type="password" placeholder="İstediğin parolayı gir" data-i18n-placeholder="newPasswordPlaceholder" required autocomplete="new-password"></label><button class="button primary" type="submit" data-i18n="updatePanelPassword">Panel şifresini güncelle</button></form>
       </div>
+    </section>
+    <section id="nodes" class="panel" aria-labelledby="nodes-heading">
+      <header class="panel-head node-heading">
+        <h2 id="nodes-heading" data-i18n="nodesTitle">VPN sunucuları</h2>
+        <button id="refresh-nodes" class="button ghost" type="button" data-i18n="refresh">Yenile</button>
+      </header>
+      <form id="node-route-form" class="setting-block node-routing">
+        <div class="node-fields node-route-fields">
+          <label><span data-i18n="nodeActive">Aktif VPN sunucusu</span><select name="active"></select></label>
+          <label><span data-i18n="nodeStandby">Yedek VPN sunucusu</span><select name="standby"></select></label>
+        </div>
+        <p class="muted" data-i18n="nodeRouteHint">Kurulum linki, kaydettiğin aktif sunucuyu açar. XML profili aktif sunucuyu ve varsa yedeği listeler.</p>
+        <div class="node-actions">
+          <button type="submit" class="button primary" data-i18n="save">Kaydet</button>
+          <button id="promote-node" type="button" class="button ghost" data-i18n="nodeFailover">Yedeğe geç</button>
+        </div>
+      </form>
+      <div id="node-list" class="node-list" aria-live="polite"><p class="muted" data-i18n="loading">Yükleniyor</p></div>
+      <details class="setting-block node-add">
+        <summary data-i18n="nodeAdd">Node ekle</summary>
+        <form id="node-add-form">
+          <div class="node-fields node-add-fields">
+            <label><span data-i18n="nodeName">Sunucu adı</span><input name="name" maxlength="64" required></label>
+            <label><span data-i18n="nodeHost">VPN ve sertifika alan adı</span><input name="host" inputmode="url" placeholder="vpn2.example.com" maxlength="253" required></label>
+            <label><span data-i18n="port">Port</span><input name="port" type="number" min="1" max="65535" value="443" required></label>
+          </div>
+          <button type="submit" class="button primary" data-i18n="nodeMakeKey">Kayıt anahtarı oluştur</button>
+          <div id="node-key-box" class="node-key-box" hidden>
+            <p class="muted" data-i18n="nodeKeyHint">Yeni VPS’te kurulum betiğini çalıştır. Node’u seç, panel adresini ve bu anahtarı gir. Sertifika için node’da sudo any-node certificate komutunu kullan.</p>
+            <input id="node-key" readonly autocomplete="off" spellcheck="false">
+            <div class="node-actions">
+              <button id="copy-node-key" type="button" class="button ghost" data-i18n="nodeCopyKey">Anahtarı kopyala</button>
+              <button id="close-node-key" type="button" class="button ghost" data-i18n="done">Tamam</button>
+            </div>
+          </div>
+        </form>
+      </details>
     </section>
     <section id="logs" class="panel"><div class="panel-head"><div><p class="eyebrow" data-i18n="adminActions">YÖNETİCİ EYLEMLERİ</p><h2 data-i18n="recentActivity">Son hareketler</h2></div><button id="refresh" class="button ghost" type="button" data-i18n="refresh">Yenile</button></div><div id="activity-list" class="activity-list"><p class="muted" data-i18n="activityLoading">Hareketler yükleniyor…</p></div><details class="server-logs"><summary data-i18n="vpnLogs">VPN servis günlükleri</summary><pre id="logs-output" class="logs">Kayıtlar yükleniyor…</pre></details></section>
     <dialog id="expiry-dialog" class="modal" aria-labelledby="expiry-title">
