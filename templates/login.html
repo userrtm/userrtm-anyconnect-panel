@@ -1,3 +1,35 @@
 <!doctype html>
-<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Giriş · Sunucu Paneli</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
-<body class="login-page" data-theme="dark"><main class="login-card"><div class="brand-mark">U</div><p class="eyebrow">USER RTM SERVERS</p><h1>Giriş yap</h1><p class="muted">VPN yönetici paneli</p>{% if error %}<div class="alert error">{{ error }}</div>{% endif %}<form method="post" action="/login"><input type="hidden" name="csrf" value="{{ csrf }}"><label>Kullanıcı adı<input name="username" autocomplete="username" required maxlength="32"></label><label>Şifre<input type="password" name="password" autocomplete="current-password" required></label><button class="button primary full" type="submit">Giriş yap</button></form><p class="muted login-help">Panel giriş bilgisi AnyConnect müşteri kullanıcı adı/şifresinden ayrıdır.</p></main></body></html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% if setup is defined %}VPN kurulumu · UserrTM{% else %}Giriş · Sunucu Paneli{% endif %}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=panel_version|default(None)) }}"></head>
+{% if setup is defined %}
+<body class="login-page setup-page" data-theme="dark">
+  <main class="login-card setup-card">
+    <div class="brand-mark" aria-hidden="true">U</div>
+    <p class="setup-brand">UserrTM Servers</p>
+    <h1>AnyConnect kurulumu</h1>
+    {% if setup.import_uri %}
+    <div class="setup-actions">
+      <a class="button primary" href="{{ setup.import_uri }}">AnyConnect’e ekle</a>
+      <a class="button ghost" href="{{ setup.import_uri }}">Aboneliği yenile</a>
+    </div>
+    {% if setup.username is not none %}
+    <section class="setup-account" aria-labelledby="setup-account-title">
+      <h2 id="setup-account-title">VPN giriş bilgileri</h2>
+      <label>Kullanıcı adı <input value="{{ setup.username }}" readonly autocomplete="off" spellcheck="false"></label>
+      {% if setup.password is not none %}
+      <label>VPN parolası <input value="{{ setup.password }}" readonly autocomplete="off" spellcheck="false"></label>
+      {% else %}
+      <p class="muted">VPN parolanı hizmet sağlayıcından alabilirsin.</p>
+      {% endif %}
+    </section>
+    {% endif %}
+    <p class="setup-help muted">Uygulama açılmazsa AnyConnect ayarlarında <strong>Dış Denetim → Sor</strong> seçeneğini kullan. Profili elle eklemek için XML adresi aşağıda.</p>
+    <p class="setup-xml"><code>{{ setup.profile }}</code></p>
+    {% else %}
+    <p class="muted">Kurulum sayfası şu anda kullanılamıyor. Hizmet sağlayıcınla iletişime geç.</p>
+    {% endif %}
+  </main>
+</body>
+{% else %}
+<body class="login-page" data-theme="dark"><main class="login-card"><div class="brand-mark">U</div><p class="eyebrow">USER RTM SERVERS</p><h1>Giriş yap</h1><p class="muted">VPN yönetici paneli</p>{% if error %}<div class="alert error">{{ error }}</div>{% endif %}<form method="post" action="/login"><input type="hidden" name="csrf" value="{{ csrf }}"><label>Kullanıcı adı<input name="username" autocomplete="username" required maxlength="32"></label><label>Şifre<input type="password" name="password" autocomplete="current-password" required></label><button class="button primary full" type="submit">Giriş yap</button></form><p class="muted login-help">Panel giriş bilgisi AnyConnect müşteri kullanıcı adı/şifresinden ayrıdır.</p></main></body>
+{% endif %}
+</html>
