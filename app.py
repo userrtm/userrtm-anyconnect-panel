@@ -8,6 +8,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 from functools import lru_cache, wraps
+from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote, urlencode
 from urllib.error import URLError
@@ -34,10 +35,10 @@ SETUP_LANGUAGES = {
         "name": "Русский",
         "language": "Язык",
         "title": "Настройка AnyConnect",
-        "add": "Добавить в AnyConnect",
         "connect": "Подключиться через AnyConnect",
         "connect_label": "Подключиться",
-        "steps": "Добавьте подключение, затем нажмите «Подключиться».",
+        "steps": "Нажмите «Подключиться» и войдите со своими данными VPN.",
+        "steps_personal": "Скопируйте пароль, нажмите «Подключиться» и вставьте пароль в AnyConnect.",
         "account": "Данные для входа в VPN",
         "username": "Имя пользователя",
         "password": "Пароль VPN",
@@ -46,13 +47,13 @@ SETUP_LANGUAGES = {
         "copy_manually": "Пароль выделен. Скопируйте его вручную.",
         "password_not_saved": "Пароль не сохранён",
         "missing_password": "Попросите поставщика услуги выдать новую личную ссылку с паролем VPN.",
-        "help_title": "Если подключение не добавляется",
+        "help_title": "Помощь с подключением",
         "android_settings": "Откройте Cisco Secure Client, нажмите меню ⋮ и выберите «Настройки».",
         "ios_settings": "Откройте Cisco Secure Client и нажмите «Настройки» внизу экрана.",
         "external_control": "В разделе «Внешнее управление» выберите «Подсказка».",
-        "retry": "Вернитесь на эту страницу, нажмите «Добавить в AnyConnect» и подтвердите добавление подключения. Затем нажмите «Подключиться».",
-        "change_server": "Если изменился адрес сервера",
-        "edit_server": "В Cisco Secure Client откройте «Подключения», отредактируйте прежнее подключение и вставьте адрес выше в поле «Адрес сервера». В описании укажите UserrTM Servers и сохраните.",
+        "retry": "Вернитесь на эту страницу, нажмите «Подключиться» и подтвердите запрос AnyConnect.",
+        "manual_connection": "Ручная настройка",
+        "edit_server": "В Cisco Secure Client откройте «Подключения», добавьте или измените подключение и вставьте адрес выше в поле «Адрес сервера».",
         "server_address": "Адрес VPN-сервера",
         "copy_server": "Скопировать адрес",
         "server_copied": "Адрес сервера скопирован.",
@@ -65,10 +66,10 @@ SETUP_LANGUAGES = {
         "name": "English",
         "language": "Language",
         "title": "AnyConnect setup",
-        "add": "Add to AnyConnect",
         "connect": "Connect with AnyConnect",
         "connect_label": "Connect",
-        "steps": "Add the connection, then tap Connect.",
+        "steps": "Tap Connect and sign in with your VPN credentials.",
+        "steps_personal": "Copy your password, tap Connect, then paste it into AnyConnect.",
         "account": "VPN login details",
         "username": "Username",
         "password": "VPN password",
@@ -77,13 +78,13 @@ SETUP_LANGUAGES = {
         "copy_manually": "Password selected. Copy it manually.",
         "password_not_saved": "Password not saved",
         "missing_password": "Ask your service provider for a new personal link with your VPN password.",
-        "help_title": "If the connection isn’t added",
+        "help_title": "Connection help",
         "android_settings": "Open Cisco Secure Client, tap the ⋮ menu and choose Settings.",
         "ios_settings": "Open Cisco Secure Client and tap Settings at the bottom of the screen.",
         "external_control": "Under External Control, choose Prompt.",
-        "retry": "Return to this page, tap Add to AnyConnect and confirm the new connection. Then tap Connect.",
-        "change_server": "If the server address changes",
-        "edit_server": "In Cisco Secure Client, open Connections and edit your existing connection. Paste the address above into Server Address, set Description to UserrTM Servers and save.",
+        "retry": "Return to this page, tap Connect and approve the AnyConnect prompt.",
+        "manual_connection": "Manual setup",
+        "edit_server": "In Cisco Secure Client, open Connections, add or edit a connection and paste the address above into Server Address.",
         "server_address": "VPN server address",
         "copy_server": "Copy address",
         "server_copied": "Server address copied.",
@@ -96,10 +97,10 @@ SETUP_LANGUAGES = {
         "name": "Türkçe",
         "language": "Dil",
         "title": "AnyConnect kurulumu",
-        "add": "AnyConnect’e ekle",
         "connect": "AnyConnect’e bağlan",
         "connect_label": "Bağlan",
-        "steps": "Bağlantıyı ekle, ardından Bağlan’a dokun.",
+        "steps": "Bağlan’a dokun ve VPN bilgilerinle giriş yap.",
+        "steps_personal": "Parolayı kopyala, Bağlan’a dokun ve parolanı AnyConnect’te yapıştır.",
         "account": "VPN giriş bilgileri",
         "username": "Kullanıcı adı",
         "password": "VPN parolası",
@@ -108,13 +109,13 @@ SETUP_LANGUAGES = {
         "copy_manually": "Parola seçildi. Elle kopyalayabilirsin.",
         "password_not_saved": "Parola kaydı yok",
         "missing_password": "Hizmet sağlayıcından VPN parolanı içeren yeni bir kişisel link iste.",
-        "help_title": "Bağlantı eklenmiyorsa",
+        "help_title": "Bağlantı yardımı",
         "android_settings": "Cisco Secure Client’ı aç, ⋮ menüsüne dokun ve Ayarlar’ı seç.",
         "ios_settings": "Cisco Secure Client’ı aç ve ekranın altındaki Ayarlar sekmesine dokun.",
         "external_control": "Dış Denetim (External Control) altında Sor (Prompt) seçeneğini seç.",
-        "retry": "Bu sayfaya dön, AnyConnect’e ekle düğmesine dokun ve bağlantının eklenmesini onayla. Ardından Bağlan’a dokun.",
-        "change_server": "Sunucu adresi değiştiyse",
-        "edit_server": "Cisco Secure Client’ta Bağlantılar bölümünden mevcut bağlantını düzenle. Yukarıdaki adresi Sunucu Adresi alanına yapıştır, Açıklama alanına UserrTM Servers yaz ve kaydet.",
+        "retry": "Bu sayfaya dön, Bağlan’a dokun ve AnyConnect’in uyarısını onayla.",
+        "manual_connection": "Elle bağlantı ayarları",
+        "edit_server": "Cisco Secure Client’ta Bağlantılar bölümünden bağlantı ekle veya düzenle. Yukarıdaki adresi Sunucu Adresi alanına yapıştır.",
         "server_address": "VPN sunucu adresi",
         "copy_server": "Adresi kopyala",
         "server_copied": "Sunucu adresi kopyalandı.",
@@ -127,10 +128,10 @@ SETUP_LANGUAGES = {
         "name": "Türkmençe",
         "language": "Dil",
         "title": "AnyConnect gurnamasy",
-        "add": "AnyConnect-e goş",
         "connect": "AnyConnect-e birik",
         "connect_label": "Birik",
-        "steps": "Birikmäni goş, soňra «Birik» düwmesine bas.",
+        "steps": "«Birik» düwmesine bas we VPN maglumatlaryň bilen gir.",
+        "steps_personal": "Paroly göçür, «Birik» düwmesine bas we paroly AnyConnect-e goý.",
         "account": "VPN-e giriş maglumatlary",
         "username": "Ulanyjy ady",
         "password": "VPN paroly",
@@ -139,13 +140,13 @@ SETUP_LANGUAGES = {
         "copy_manually": "Parol saýlandy. Ony el bilen göçürip bilersiň.",
         "password_not_saved": "Parol ýazylmandyr",
         "missing_password": "Hyzmat üpjün edijiňden VPN parolyň görkezilýän täze şahsy salgy sora.",
-        "help_title": "Birikme goşulmasa",
+        "help_title": "Birikmek boýunça kömek",
         "android_settings": "Cisco Secure Client-i aç, ⋮ menýusyna bas we Sazlamalary (Settings) saýla.",
         "ios_settings": "Cisco Secure Client-i aç we ekranyň aşagyndaky Sazlamalar (Settings) bölümine bas.",
         "external_control": "Daşarky dolandyryş (External Control) bölüminde Sora (Prompt) saýla.",
-        "retry": "Şu sahypa dolan, «AnyConnect-e goş» düwmesine bas we birikmäni goşmagy tassykla. Soňra «Birik» düwmesine bas.",
-        "change_server": "Serwer salgysy üýtgese",
-        "edit_server": "Cisco Secure Client-de Birikmeler (Connections) bölümine gir we öňki birikmäni üýtget. Ýokardaky salgyny Serwer salgysy (Server Address) meýdanyna goý, Düşündiriş (Description) meýdanyna UserrTM Servers ýaz we ýazdyr.",
+        "retry": "Şu sahypa dolan, «Birik» düwmesine bas we AnyConnect-iň haýyşyny tassykla.",
+        "manual_connection": "El bilen sazlamak",
+        "edit_server": "Cisco Secure Client-de Birikmeler (Connections) bölümine gir, birikme goş ýa-da üýtget. Ýokardaky salgyny Serwer salgysy (Server Address) meýdanyna goý.",
         "server_address": "VPN serweriniň salgysy",
         "copy_server": "Salgyny göçür",
         "server_copied": "Serwer salgysy göçürildi.",
@@ -470,7 +471,9 @@ def setup_page(token):
         profile = customer_profile_url(details["profile_token"], base) if token else shared_profile_url(base)
         server = vpn_server_address(details["endpoints"][0])
         username = details.get("username") if token else None
-        connect = {"host": server}
+        # Cisco only creates a connection when its name is unique.
+        server_code = sha256(server.encode()).hexdigest()[:8].upper()
+        connect = {"name": f"{SETUP_CONNECTION_NAME} {server_code}", "host": server}
         if username:
             connect["prefill_username"] = username
         content = {
@@ -479,9 +482,7 @@ def setup_page(token):
             "server": server,
             "profile": profile,
             "import_uri": "anyconnect:import?" + urlencode({"type": "profile", "uri": profile}),
-            "create_uri": "anyconnect://create/?" + urlencode(
-                {"name": SETUP_CONNECTION_NAME, "host": server}, quote_via=quote),
-            "connect_uri": "anyconnect:connect?" + urlencode(connect),
+            "connect_uri": "anyconnect:connect?" + urlencode(connect, quote_via=quote),
         }
     except CustomerProfileNotFound:
         status = 404

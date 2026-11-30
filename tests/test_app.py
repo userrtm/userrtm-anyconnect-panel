@@ -5,10 +5,10 @@ import re
 import tempfile
 import unittest
 from unittest.mock import patch
-from html import escape
+from html import escape, unescape
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qs, urlencode, urlparse
 
 TEMP = tempfile.TemporaryDirectory()
 os.environ["PANEL_DB"] = str(Path(TEMP.name) / "panel.db")
@@ -212,18 +212,22 @@ class PanelRouteTests(unittest.TestCase):
             params = {"host": "[2001:db8::10]:4443"}
             if response is personal:
                 params["prefill_username"] = "alice"
-            connect = "anyconnect:connect?" + urlencode(params)
             text = response.get_data(as_text=True)
             nonce = re.search(r"'nonce-([^']+)'", response.headers["Content-Security-Policy"])
             self.assertIsNotNone(nonce)
             self.assertIn(f'<script nonce="{nonce[1]}">', text)
-            self.assertIn(f'class="setup-connect" href="{escape(connect)}"', text)
+            connect = re.search(r'class="setup-connect" href="([^"]+)"', text)
+            self.assertIsNotNone(connect)
+            parsed = urlparse(unescape(connect[1]))
+            self.assertEqual((parsed.scheme, parsed.path), ("anyconnect", "connect"))
+            query = parse_qs(parsed.query)
+            self.assertRegex(query.pop("name")[0], r"^UserrTM Servers [A-F0-9]{8}$")
+            self.assertEqual(query, {key: [value] for key, value in params.items()})
             self.assertNotIn("prefill_password", text)
-            self.assertLess(text.index('class="setup-connect"'), text.index('class="setup-actions"'))
             self.assertEqual(response.headers["Cache-Control"], "no-store, private")
             self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
 
-    def test_direct_setup_uses_latest_vpn_server_under_the_same_name_and_link(self):
+    def test_one_tap_connection_uses_latest_vpn_server_from_the_same_setup_link(self):
         configuration = {
             "network": {"subscription_base_url": self.base},
             "endpoints": [{"host": "active.example.test", "port": 4443},
@@ -241,15 +245,24 @@ class PanelRouteTests(unittest.TestCase):
             personal = self.client.get(setup_path, base_url=self.base, headers=iphone_headers)
             after_switch = self.client.get(setup_path, base_url=self.base, headers=iphone_headers)
             missing_password = self.client.get(setup_path, base_url=self.base, headers=android_headers)
+        names = []
         for response, server in ((shared, "active.example.test:4443"), (personal, "active.example.test:4443"),
                                  (after_switch, "backup.example.test"), (missing_password, "active.example.test:4443")):
             page = response.get_data(as_text=True)
-            create = f"anyconnect://create/?name=UserrTM%20Servers&host={quote(server, safe='')}"
-            self.assertIn(f'class="button primary" href="{escape(create)}"', page)
+            connect_links = re.findall(r'href="(anyconnect:connect\?[^"]+)"', page)
+            self.assertEqual(len(connect_links), 1)
+            params = parse_qs(urlparse(unescape(connect_links[0])).query)
+            self.assertEqual(params["host"], [server])
+            names.append(params["name"][0])
             self.assertIn(f'id="setup-server-address" value="{server}"', page)
-            self.assertIn(f'href="anyconnect:connect?{urlencode({"host": server})}', page)
+            self.assertNotIn("AnyConnect’e ekle", page)
+            self.assertNotIn("Sunucu adresi değiştiyse", page)
+            self.assertNotIn("anyconnect://create", page)
             self.assertEqual(page.count('href="anyconnect:import?'), 1)
             self.assertNotIn("prefill_password", page)
+        self.assertEqual(names[0], names[1])
+        self.assertEqual(names[0], names[3])
+        self.assertNotEqual(names[1], names[2])
         self.assertNotIn(b'id="setup-password"', shared.data)
         self.assertNotIn(b'id="setup-copy-password"', shared.data)
         self.assertNotIn(b"active.example.test", after_switch.data)
@@ -264,7 +277,7 @@ class PanelRouteTests(unittest.TestCase):
             response = self.client.get("/setup/expired-link", base_url=self.base)
         self.assertEqual(response.status_code, 404)
         self.assertNotIn(b"anyconnect:import", response.data)
-        self.assertNotIn(b"anyconnect://create", response.data)
+        self.assertNotIn(b"anyconnect:connect", response.data)
 
     def test_setup_language_follows_browser_preferences_and_remembers_menu_choice(self):
         configuration = {
@@ -284,7 +297,7 @@ class PanelRouteTests(unittest.TestCase):
                 text = response.get_data(as_text=True)
                 self.assertIn(f'<html lang="{code}">', text)
                 self.assertIn(label, text)
-                self.assertIn('href="anyconnect:connect?host=vpn.example.test"', text)
+                self.assertRegex(text, r'href="anyconnect:connect\?name=UserrTM%20Servers%20[A-F0-9]{8}&amp;host=vpn\.example\.test"')
             previous_calls = helper.call_count
             personal_path = "/setup/" + "S" * 43
             redirect = self.client.get(personal_path + "?lang=tk", base_url=self.base)

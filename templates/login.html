@@ -21,17 +21,13 @@
     {% endif %}
     <p class="setup-brand">UserrTM Servers</p>
     <h1>{{ setup_copy.title }}</h1>
-    {% if setup.create_uri %}
-    <p class="setup-steps muted">{{ setup_copy.steps }}</p>
-    <div class="setup-actions">
-      <a class="button primary" href="{{ setup.create_uri }}">{{ setup_copy.add }}</a>
-      <a class="button ghost" href="#setup-server">{{ setup_copy.change_server }}</a>
-    </div>
+    {% if setup.connect_uri %}
+    {% set has_password = setup.password is not none %}
+    <p class="setup-steps muted">{{ setup_copy.steps_personal if has_password else setup_copy.steps }}</p>
     {% if setup.username is not none %}
     <section class="setup-account" aria-labelledby="setup-account-title">
       <h2 id="setup-account-title">{{ setup_copy.account }}</h2>
       <label>{{ setup_copy.username }} <input value="{{ setup.username }}" readonly autocomplete="off" spellcheck="false"></label>
-      {% set has_password = setup.password is not none %}
       <label for="setup-password">{{ setup_copy.password }}</label>
       <div class="setup-copy-row">
         <input id="setup-password" value="{{ setup.password if has_password else '' }}" readonly autocomplete="off" spellcheck="false"{% if not has_password %} placeholder="{{ setup_copy.password_not_saved }}" aria-describedby="setup-missing-password"{% endif %}>
@@ -44,15 +40,6 @@
       {% endif %}
     </section>
     {% endif %}
-    <section class="setup-account" id="setup-server" aria-labelledby="setup-server-label">
-      <label for="setup-server-address" id="setup-server-label">{{ setup_copy.server_address }}</label>
-      <div class="setup-copy-row">
-        <input id="setup-server-address" value="{{ setup.server }}" readonly dir="ltr" autocomplete="off" spellcheck="false">
-        <button type="button" class="button ghost" data-copy="setup-server-address" data-copied="{{ setup_copy.server_copied }}" data-selected="{{ setup_copy.server_selected }}">{{ setup_copy.copy_server }}</button>
-      </div>
-      <p class="muted">{{ setup_copy.edit_server }}</p>
-      <p class="setup-copy-status muted" role="status"></p>
-    </section>
     <section class="setup-help" aria-labelledby="setup-help-title">
       <h2 id="setup-help-title">{{ setup_copy.help_title }}</h2>
       {% set platforms = [('ios', 'iPhone / iPad'), ('android', 'Android')] if setup_platform == 'ios' else [('android', 'Android'), ('ios', 'iPhone / iPad')] %}
@@ -67,6 +54,18 @@
       </details>
       {% endfor %}
       <details class="setup-guide">
+        <summary>{{ setup_copy.manual_connection }}</summary>
+        <section class="setup-manual-fields">
+          <label for="setup-server-address">{{ setup_copy.server_address }}</label>
+          <div class="setup-copy-row">
+            <input id="setup-server-address" value="{{ setup.server }}" readonly dir="ltr" autocomplete="off" spellcheck="false">
+            <button type="button" class="button ghost" data-copy="setup-server-address" data-copied="{{ setup_copy.server_copied }}" data-selected="{{ setup_copy.server_selected }}">{{ setup_copy.copy_server }}</button>
+          </div>
+          <p class="muted">{{ setup_copy.edit_server }}</p>
+          <p class="setup-copy-status muted" role="status"></p>
+        </section>
+      </details>
+      <details class="setup-guide">
         <summary>{{ setup_copy.xml_options }}</summary>
         <div class="setup-guide-xml">
           <a class="button ghost" href="{{ setup.import_uri }}">{{ setup_copy.import_xml }}</a>
@@ -80,6 +79,12 @@
   </main>
   {% if setup_copy_nonce %}
   <script nonce="{{ setup_copy_nonce }}">
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) window.location.reload();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') window.location.reload();
+    });
     document.querySelectorAll('[data-copy]').forEach(button => {
       button.addEventListener('click', async () => {
         const field = document.getElementById(button.dataset.copy);
