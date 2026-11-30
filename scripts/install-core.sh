@@ -89,7 +89,8 @@ for index, line in enumerate(lines):
             # Existing split routes bypass ordinary Internet traffic.
             lines[index] = ''
         elif key not in found:
-            lines[index] = settings[key]
+            if key != 'auth' or line.strip() != 'auth = "pam[service=ocserv-panel-web-login]"':
+                lines[index] = settings[key]
             found.add(key)
         else:
             lines[index] = ''

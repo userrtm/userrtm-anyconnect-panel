@@ -279,6 +279,28 @@ class PanelRouteTests(unittest.TestCase):
         self.assertNotIn(b"anyconnect:import", response.data)
         self.assertNotIn(b"anyconnect:connect", response.data)
 
+    def test_web_login_prefills_the_one_time_code_only_on_a_personal_page(self):
+        data = {
+            "network": {"subscription_base_url": self.base},
+            "endpoints": [{"host": "vpn.example.test", "port": 443}],
+            "username": "alice", "password": "test-manual-password", "profile_token": "P" * 43,
+            "web_login_code": "test-one-time-code", "web_login_refresh_seconds": 90,
+        }
+        with patch.object(panel, "helper", return_value=data):
+            personal = self.client.get("/setup/" + "S" * 43, base_url=self.base)
+            shared = self.client.get("/setup", base_url=self.base)
+        text = personal.get_data(as_text=True)
+        link = re.search(r'class="setup-connect" href="([^"]+)"', text)
+        params = parse_qs(urlparse(unescape(link[1])).query)
+        self.assertEqual(params["prefill_username"], ["alice"])
+        self.assertEqual(params["prefill_password"], ["test-one-time-code"])
+        self.assertNotIn("test-manual-password", link[1])
+        self.assertIn('value="test-manual-password"', text)
+        self.assertIn("Giriş kodu otomatik doldurulur.", text)
+        self.assertEqual(personal.headers["Cache-Control"], "no-store, private")
+        self.assertNotIn(b"test-one-time-code", shared.data)
+        self.assertNotIn(b"test-manual-password", shared.data)
+
     def test_setup_language_follows_browser_preferences_and_remembers_menu_choice(self):
         configuration = {
             "network": {"subscription_base_url": self.base},

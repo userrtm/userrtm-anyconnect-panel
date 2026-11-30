@@ -39,6 +39,7 @@ SETUP_LANGUAGES = {
         "connect_label": "Подключиться",
         "steps": "Нажмите «Подключиться» и войдите со своими данными VPN.",
         "steps_personal": "Скопируйте пароль, нажмите «Подключиться» и вставьте пароль в AnyConnect.",
+        "steps_web_login": "Нажмите «Подключиться» и подтвердите вход в AnyConnect. Код будет заполнен автоматически.",
         "account": "Данные для входа в VPN",
         "username": "Имя пользователя",
         "password": "Пароль VPN",
@@ -70,6 +71,7 @@ SETUP_LANGUAGES = {
         "connect_label": "Connect",
         "steps": "Tap Connect and sign in with your VPN credentials.",
         "steps_personal": "Copy your password, tap Connect, then paste it into AnyConnect.",
+        "steps_web_login": "Tap Connect, then confirm in AnyConnect. The one-time code is filled in automatically.",
         "account": "VPN login details",
         "username": "Username",
         "password": "VPN password",
@@ -101,6 +103,7 @@ SETUP_LANGUAGES = {
         "connect_label": "Bağlan",
         "steps": "Bağlan’a dokun ve VPN bilgilerinle giriş yap.",
         "steps_personal": "Parolayı kopyala, Bağlan’a dokun ve parolanı AnyConnect’te yapıştır.",
+        "steps_web_login": "Bağlan’a dokun ve AnyConnect’te onayla. Giriş kodu otomatik doldurulur.",
         "account": "VPN giriş bilgileri",
         "username": "Kullanıcı adı",
         "password": "VPN parolası",
@@ -132,6 +135,7 @@ SETUP_LANGUAGES = {
         "connect_label": "Birik",
         "steps": "«Birik» düwmesine bas we VPN maglumatlaryň bilen gir.",
         "steps_personal": "Paroly göçür, «Birik» düwmesine bas we paroly AnyConnect-e goý.",
+        "steps_web_login": "«Birik» düwmesine bas we AnyConnect-de tassykla. Giriş kody awtomatik doldurylýar.",
         "account": "VPN-e giriş maglumatlary",
         "username": "Ulanyjy ady",
         "password": "VPN paroly",
@@ -476,6 +480,9 @@ def setup_page(token):
         connect = {"name": f"{SETUP_CONNECTION_NAME} {server_code}", "host": server}
         if username:
             connect["prefill_username"] = username
+        web_login_code = details.get("web_login_code") if username else None
+        if web_login_code:
+            connect["prefill_password"] = web_login_code
         content = {
             "username": username,
             "password": details.get("password") if username else None,
@@ -483,6 +490,7 @@ def setup_page(token):
             "profile": profile,
             "import_uri": "anyconnect:import?" + urlencode({"type": "profile", "uri": profile}),
             "connect_uri": "anyconnect:connect?" + urlencode(connect, quote_via=quote),
+            "web_login_refresh_seconds": details.get("web_login_refresh_seconds") if web_login_code else None,
         }
     except CustomerProfileNotFound:
         status = 404

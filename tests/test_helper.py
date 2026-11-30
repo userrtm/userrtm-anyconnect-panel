@@ -29,6 +29,7 @@ class HelperTests(unittest.TestCase):
         helper.SECRET_KEY.write_text("test-panel-secret")
         helper.CUSTOMER_LOCK = root / "customers.lock"
         helper.VPN_DOMAIN = root / "panel" / "vpn-domain"
+        helper.WEB_PAM_FILE = root / "pam-ocserv"
         helper.CONFIG.write_text(
             "server-cert = /etc/letsencrypt/live/vpn.example.com/fullchain.pem\n"
             "server-key = /etc/letsencrypt/live/vpn.example.com/privkey.pem\n"
@@ -128,6 +129,66 @@ class HelperTests(unittest.TestCase):
     def test_empty_password_is_rejected(self):
         with self.assertRaises(ValueError):
             helper.action({"op": "add_user", "username": "simple", "password": "", "days": None})
+
+    def test_web_login_codes_are_local_single_use_and_do_not_replace_the_vpn_password(self):
+        password = "manual-test-password"
+        encoded = "$6$testsalt$zEkb.WTPw/2IHCnD0KZ66yNKKKC7kWHex0BxDONxkZL8aTzx1KBYTxemYh1nD.VrXcUlsHM7E2QMj6OWjsxjt0"
+        helper.PASSWD.write_text(f"customer:*:{encoded}\nother:*:{encoded}\n")
+        meta = {"users": {"customer": {
+            "profile_token": "P" * 43, "setup_token": "S" * 43, "status": "active",
+            "setup_password": helper.setup_cipher().encrypt(password.encode()).decode(),
+            "setup_password_revision": helper.password_revision(helper.users_list()["customer"]),
+        }}}
+        helper.save_meta(meta)
+        request = {"op": "customer_setup", "token": "S" * 43}
+        self.assertIsNone(helper.locked_action(request)["web_login_code"])
+        with helper.CONFIG.open("a") as config:
+            config.write(f'auth = "plain[passwd={helper.PASSWD}]"\n')
+        with patch.object(helper.os, "fchown"):
+            helper.configure_web_login(True)
+        self.assertTrue(helper.uses_web_auth(helper.CONFIG.read_text()))
+        self.assertEqual(helper.WEB_PAM_FILE.read_text(), helper.WEB_PAM_RULES)
+        result = helper.locked_action(request)
+        code = result["web_login_code"]
+        self.assertEqual(result["password"], password)
+        self.assertTrue(code)
+        self.assertNotIn(code, helper.META.read_text())
+        self.assertFalse(helper.verify_web_auth("other", code.encode()))
+        self.assertTrue(helper.verify_web_auth("customer", code.encode()))
+        self.assertFalse(helper.verify_web_auth("customer", code.encode()))
+        self.assertTrue(helper.verify_web_auth("customer", password.encode()))
+        self.assertFalse(helper.verify_web_auth("customer", b"incorrect"))
+        self.assertFalse(helper.web_login_available({"host": "backup.example.com", "port": 443}))
+
+        issued = helper.locked_action(request)["web_login_code"].encode()
+        with patch.object(helper.time, "time", return_value=helper.time.time() + helper.WEB_CODE_TTL + 1):
+            self.assertFalse(helper.verify_web_auth("customer", issued))
+        helper.locked_action({"op": "disable_user", "username": "customer"})
+        self.assertFalse(helper.verify_web_auth("customer", issued))
+        self.assertFalse(helper.verify_web_auth("customer", password.encode()))
+        with patch.object(helper.os, "fchown"):
+            helper.configure_web_login(False)
+        self.assertFalse(helper.uses_web_auth(helper.CONFIG.read_text()))
+        self.assertEqual(helper.get_auth_passwd_path(), helper.PASSWD)
+
+    def test_web_login_reverts_to_plain_auth_if_the_restart_fails(self):
+        original = helper.CONFIG.read_text() + f'auth = "plain[passwd={helper.PASSWD}]"\n'
+        helper.CONFIG.write_text(original)
+        helper.PASSWD.touch()
+        restarts = []
+
+        def fail_first_restart(args, input_text=None, timeout=30):
+            if args == ["systemctl", "restart", "ocserv"]:
+                restarts.append(args)
+                return SimpleNamespace(returncode=int(len(restarts) == 1))
+            return self.fake_run(args, input_text, timeout)
+
+        with patch.object(helper, "run", side_effect=fail_first_restart), patch.object(helper.os, "fchown"):
+            with self.assertRaisesRegex(RuntimeError, "could not start"):
+                helper.configure_web_login(True)
+        self.assertEqual(len(restarts), 2)
+        self.assertEqual(helper.CONFIG.read_text(), original)
+        self.assertFalse(helper.WEB_PAM_FILE.exists())
 
     def test_expiration_locks_account(self):
         helper.action({"op": "add_user", "username": "monthly", "password": "long-password", "days": 30})
