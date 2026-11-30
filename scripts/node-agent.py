@@ -1,0 +1,309 @@
+#!/usr/bin/python3 -I
+"""Synchronize one managed ocserv VPN server with its administration panel."""
+import argparse
+import fcntl
+import getpass
+import hashlib
+import ipaddress
+import json
+import os
+import re
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+CONFIG = Path('/etc/ocserv-node/node.json')
+OCSERV = Path('/etc/ocserv/ocserv.conf')
+RUNTIME = Path('/run/ocserv-node')
+SNAPSHOT = RUNTIME / 'snapshot.json'
+PASSWD = RUNTIME / 'ocpasswd'
+LIMITS = RUNTIME / 'limits'
+REVOCATIONS = RUNTIME / 'revocations.json'
+LEASE_SECONDS = 600
+MAX_REPLY = 8 * 1024 * 1024
+KEY = re.compile(r'[a-f0-9]{24}\.[A-Za-z0-9_-]{43}')
+USER = re.compile(r'[A-Za-z0-9_-]{1,32}')
+NAME = re.compile(r'[A-Za-z0-9.-]{1,253}')
+REVISION = re.compile(r'[a-f0-9]{64}')
+
+
+class NoRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def command(*args, check=True, timeout=15):
+    return subprocess.run(args, check=check, timeout=timeout, capture_output=True, text=True)
+
+
+def atomic_write(path, data, mode=0o600):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temp = Path(stream.name)
+        try:
+            os.fchmod(stream.fileno(), mode)
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def write_json(path, value):
+    atomic_write(path, json.dumps(value).encode())
+
+
+def read_json(path, fallback):
+    try:
+        return json.loads(path.read_bytes())
+    except FileNotFoundError:
+        return fallback
+
+
+def panel_origin(value):
+    parsed = urlsplit(value)
+    host = parsed.hostname or ''
+    if (parsed.scheme != 'https' or not host or parsed.username or parsed.password
+            or parsed.path not in ('', '/') or parsed.query or parsed.fragment):
+        raise ValueError('Enter the panel HTTPS address without a path.')
+    if ':' in host:
+        host = f'[{ipaddress.IPv6Address(host)}]'
+    elif not NAME.fullmatch(host):
+        raise ValueError('Invalid panel hostname.')
+    return f'https://{host}' + (f':{parsed.port}' if parsed.port else '')
+
+
+def fetch(config, report):
+    url = config['panel'] + '/api/nodes/sync'
+    request = Request(url, json.dumps(report).encode(), {
+        'Authorization': f"Bearer {config['key']}", 'Content-Type': 'application/json',
+    })
+    with build_opener(ProxyHandler({}), NoRedirects()).open(request, timeout=6) as response:
+        data = response.read(MAX_REPLY + 1)
+    if len(data) > MAX_REPLY:
+        raise ValueError('Node sync response is too large.')
+    return json.loads(data)
+
+
+def enrollment():
+    if CONFIG.is_file():
+        current = read_json(CONFIG, {})
+        print(f"Registered node: {current['host']}:{current['port']}")
+        return
+    config = {'panel': panel_origin(input('Main panel HTTPS address: ').strip()),
+              'key': getpass.getpass('Node enrollment key from the panel: ').strip()}
+    if not KEY.fullmatch(config['key']):
+        raise ValueError('Invalid node enrollment key.')
+    reply = fetch(config, {})
+    host, port = reply['host'], reply['port']
+    if not isinstance(host, str) or not NAME.fullmatch(host) or '.' not in host:
+        raise ValueError('Invalid VPN hostname in the enrollment response.')
+    if type(port) is not int or not 1 <= port <= 65535 or port == 80:
+        raise ValueError('Invalid VPN port in the enrollment response.')
+    config.update(host=host, port=port)
+    CONFIG.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    write_json(CONFIG, config)
+    print(f'Registered node: {host}:{port}.')
+
+
+def prepare_runtime():
+    RUNTIME.mkdir(parents=True, exist_ok=True, mode=0o700)
+    LIMITS.mkdir(exist_ok=True, mode=0o700)
+    try:
+        os.close(os.open(PASSWD, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    except FileExistsError:
+        pass
+
+
+def local_health(config):
+    try:
+        context = ssl.create_default_context()
+        with socket.create_connection(('127.0.0.1', config['port']), timeout=2) as conn:
+            with context.wrap_socket(conn, server_hostname=config['host']) as tls:
+                expires = int(ssl.cert_time_to_seconds(tls.getpeercert()['notAfter']))
+    except (OSError, ValueError):
+        return {'certificate_expires': 0, 'vpn_ready': False}
+    nat = command('/usr/local/sbin/ocserv-nat', '--check', check=False, timeout=6)
+    service = command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False)
+    udp = command('ss', '-Hlun', f"sport = :{config['port']}", check=False)
+    return {'certificate_expires': expires,
+            'vpn_ready': nat.returncode == 0 and service.returncode == 0 and bool(udp.stdout)}
+
+
+def validate_accounts(accounts, revision):
+    if not isinstance(accounts, dict):
+        raise ValueError('Invalid VPN account snapshot.')
+    for user, record in accounts.items():
+        if not USER.fullmatch(user) or not isinstance(record, list) or len(record) != 3:
+            raise ValueError('Invalid VPN account record.')
+        line, expires, limit = record
+        fields = line.split(':') if isinstance(line, str) else []
+        if (len(fields) != 3 or fields[0] != user
+                or not re.fullmatch(r'[A-Za-z0-9_.,* @/-]{0,256}', fields[1])
+                or not re.fullmatch(r'[A-Za-z0-9./$+_=,-]{13,512}', fields[2])
+                or type(expires) is not int or expires < 0 or type(limit) is not int or not 1 <= limit <= 4):
+            raise ValueError('Invalid VPN account credentials or limits.')
+    if hashlib.sha256(json.dumps(accounts, sort_keys=True).encode()).hexdigest() != revision:
+        raise ValueError('VPN account snapshot revision does not match its contents.')
+
+
+def apply_accounts(accounts):
+    now = int(time.time())
+    current = {name: line for name, (line, expires, limit) in accounts.items() if not expires or expires > now}
+    previous = {line.split(':', 1)[0]: line for line in PASSWD.read_text().splitlines()}
+    revoked = set(read_json(REVOCATIONS, []))
+    revoked.update(name for name, line in previous.items() if current.get(name) != line)
+    if revoked:
+        write_json(REVOCATIONS, sorted(revoked))
+    for name in current:
+        path = LIMITS / name
+        value = f'max-same-clients = {accounts[name][2]}\n'.encode()
+        if not path.exists() or path.read_bytes() != value:
+            atomic_write(path, value)
+    if previous != current:
+        atomic_write(PASSWD, ''.join(line + '\n' for line in current.values()).encode())
+    for path in LIMITS.iterdir():
+        if path.name not in current:
+            path.unlink()
+    if revoked and command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode == 0:
+        sessions = json.loads(command('occtl', '--json', 'show', 'users', timeout=5).stdout)
+        online = {item['Username'] for item in sessions}
+        for name in sorted(online & revoked):
+            command('occtl', '--', 'disconnect', 'user', name, timeout=5)
+    REVOCATIONS.unlink(missing_ok=True)
+
+
+def boot_seconds():
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def synchronize():
+    config = read_json(CONFIG, {})
+    with (RUNTIME / 'sync.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        snapshot = read_json(SNAPSHOT, {})
+        if snapshot.get('deadline', 0) <= boot_seconds():
+            SNAPSHOT.unlink(missing_ok=True)
+            snapshot = {}
+        apply_accounts(snapshot.get('accounts', {}))
+        report = {'revision': snapshot.get('revision', ''), **local_health(config)}
+        started = boot_seconds()
+        try:
+            reply = fetch(config, report)
+        except HTTPError as exc:
+            if exc.code == 401:
+                SNAPSHOT.unlink(missing_ok=True)
+                apply_accounts({})
+            raise
+        if (reply['host'], reply['port']) != (config['host'], config['port']):
+            raise ValueError('The panel node address changed. Re-enroll this server.')
+        revision, accounts = reply['revision'], reply['accounts']
+        if not isinstance(revision, str) or not REVISION.fullmatch(revision):
+            raise ValueError('Invalid VPN account snapshot revision.')
+        if accounts is None:
+            if revision != snapshot.get('revision'):
+                raise ValueError('The panel did not send the requested VPN account snapshot.')
+            accounts = snapshot['accounts']
+        else:
+            validate_accounts(accounts, revision)
+        write_json(SNAPSHOT, {'revision': revision, 'accounts': accounts, 'deadline': started + LEASE_SECONDS})
+        apply_accounts(accounts)
+
+
+def certificate(config, files):
+    host, port = config['host'], config['port']
+    if files is None:
+        email = input("Let's Encrypt email: ").strip()
+        command('certbot', 'certonly', '--standalone', '--non-interactive', '--agree-tos', '--keep-until-expiring',
+                '--email', email, '--cert-name', host, '-d', host, timeout=180)
+        lineage = Path('/etc/letsencrypt/live') / host
+        files = [lineage / 'fullchain.pem', lineage / 'privkey.pem']
+    cert, key = map(lambda path: str(Path(path).absolute()), files)
+    if any(not re.fullmatch(r'/[A-Za-z0-9_./-]+', path) for path in (cert, key)):
+        raise ValueError('Use certificate and key paths without spaces or special characters.')
+    validator = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    validator.load_cert_chain(cert, key, password=lambda: '')
+    command('openssl', 'verify', '-purpose', 'sslserver', '-verify_hostname', host, '-untrusted', cert, cert)
+    text = f"""auth = "plain[passwd={PASSWD}]"
+tcp-port = {port}
+udp-port = {port}
+run-as-user = nobody
+run-as-group = nogroup
+socket-file = /run/ocserv-socket
+server-cert = {cert}
+server-key = {key}
+device = vpns
+max-clients = 1024
+max-same-clients = 1
+config-per-user = {LIMITS}/
+ipv4-network = 10.20.30.0/24
+dns = 1.1.1.1
+dns = 8.8.8.8
+route = default
+tunnel-all-dns = true
+use-occtl = true
+"""
+    prepare_runtime()
+    with tempfile.NamedTemporaryFile(dir=OCSERV.parent) as stream:
+        stream.write(text.encode())
+        stream.flush()
+        command('ocserv', '-t', '-c', stream.name)
+    original = OCSERV.read_bytes() if OCSERV.exists() else b''
+    active = command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode == 0
+    atomic_write(OCSERV, text.encode())
+    try:
+        command('systemctl', 'enable', 'ocserv.service')
+        command('systemctl', 'restart', 'ocserv.service', timeout=35)
+        deadline = time.monotonic() + 12
+        while not local_health(config)['vpn_ready']:
+            if time.monotonic() >= deadline:
+                raise RuntimeError('VPN health check failed after applying the certificate. Check DNS, ports and ocserv logs.')
+            time.sleep(1)
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        atomic_write(OCSERV, original)
+        if active:
+            command('systemctl', 'restart', 'ocserv.service', check=False)
+        else:
+            command('systemctl', 'disable', '--now', 'ocserv.service', check=False)
+        raise
+    print(f'SSL certificate configured for {host}. Check the node status in the main panel.')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest='action', required=True)
+    for action in ('enroll', 'prepare', 'sync'):
+        sub.add_parser(action)
+    sub.add_parser('certificate').add_argument('--files', nargs=2, metavar=('FULLCHAIN', 'KEY'))
+    args = parser.parse_args()
+    if os.geteuid() != 0:
+        raise ValueError('Run this command as root.')
+    if args.action == 'enroll':
+        enrollment()
+    elif args.action == 'prepare':
+        prepare_runtime()
+    elif args.action == 'sync':
+        prepare_runtime()
+        synchronize()
+    else:
+        with CONFIG.with_suffix('.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            certificate(read_json(CONFIG, {}), args.files)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        print(error.stderr.strip() or f'{error.cmd[0]} failed.', file=sys.stderr)
+        sys.exit(1)
+    except (HTTPError, OSError, RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+        print(f'Node operation failed: {error}', file=sys.stderr)
+        sys.exit(1)

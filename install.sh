@@ -25,4 +25,4 @@ if [[ ! -f "$TMP_DIR/scripts/install-core.sh" ]]; then
   echo "Installer files are missing from the downloaded repository."
   exit 1
 fi
-bash "$TMP_DIR/scripts/install-core.sh"
+bash "$TMP_DIR/scripts/install-core.sh" "$@"

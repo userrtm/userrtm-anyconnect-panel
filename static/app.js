@@ -332,6 +332,54 @@ const words = {
   }
 };
 
+const nodeWords = {
+  tr: {
+    nodesTitle:'VPN sunucuları', nodeActive:'Aktif VPN sunucusu', nodeStandby:'Yedek VPN sunucusu',
+    nodeRouteHint:'Kurulum linki, kaydettiğin aktif sunucuyu açar. XML profili aktif sunucuyu ve varsa yedeği listeler.',
+    nodeLocal:'Ayarlardaki VPN sunucusu', nodeNoStandby:'Ayarlardaki yedek', nodeFailover:'Yedeğe geç',
+    nodeAdd:'Node ekle', nodeName:'Sunucu adı', nodeHost:'VPN ve sertifika alan adı',
+    nodeMakeKey:'Kayıt anahtarı oluştur', nodeCopyKey:'Anahtarı kopyala', nodeCopied:'Node anahtarı kopyalandı.',
+    nodeKeyHint:'Yeni VPS’te kurulum betiğini çalıştır. Node’u seç, panel adresini ve bu anahtarı gir. Sertifika için node’da sudo any-node certificate komutunu kullan.',
+    nodeEmpty:'Henüz bağlı VPN node yok.', nodeReady:'Hazır', nodePending:'Kayıt bekleniyor', nodeOffline:'Panel bağlantısı kesildi',
+    nodeCertificate:'SSL bekleniyor', nodeVpn:'VPN kontrolü gerekli', nodeSyncing:'Hesaplar eşitleniyor',
+    nodeLastSeen:'Son iletişim', nodeCertExpiry:'SSL bitişi', nodeRoutingSaved:'VPN sunucusu seçimi güncellendi.',
+    nodeConfirmFailover:'Etkin VPN adresi {name} olarak değişsin mi? Müşteriler aynı linkten yeniden bağlanabilir.',
+    nodeConfirmRemove:'{name} node’u panelden kaldırılsın mı? Bu node’un hesap eşitleme erişimi iptal edilir.',
+    nodeRemoved:'Node kaldırıldı.',
+  },
+  en: {
+    nodesTitle:'VPN servers', nodeActive:'Active VPN server', nodeStandby:'Standby VPN server',
+    nodeRouteHint:'The setup link opens the saved active server. The XML profile lists the active server and its standby, when configured.',
+    nodeLocal:'VPN server from Settings', nodeNoStandby:'Standby from Settings', nodeFailover:'Switch to standby',
+    nodeAdd:'Add node', nodeName:'Server name', nodeHost:'VPN and certificate hostname',
+    nodeMakeKey:'Create enrollment key', nodeCopyKey:'Copy key', nodeCopied:'Node key copied.',
+    nodeKeyHint:'Run the installer on the new VPS. Select Node and enter the panel address and this key. Run sudo any-node certificate on the node to set up TLS.',
+    nodeEmpty:'No managed VPN nodes yet.', nodeReady:'Ready', nodePending:'Awaiting enrollment', nodeOffline:'Disconnected from panel',
+    nodeCertificate:'Awaiting SSL', nodeVpn:'Check VPN service', nodeSyncing:'Synchronizing accounts',
+    nodeLastSeen:'Last contact', nodeCertExpiry:'Certificate expiry', nodeRoutingSaved:'VPN server selection updated.',
+    nodeConfirmFailover:'Switch the active VPN server to {name}? Customers can reconnect using the same link.',
+    nodeConfirmRemove:'Remove {name} from the panel? Its account sync access will be revoked.',
+    nodeRemoved:'Node removed.',
+  },
+  ru: {
+    nodesTitle:'Серверы VPN', nodeActive:'Активный VPN-сервер', nodeStandby:'Резервный VPN-сервер',
+    nodeRouteHint:'Ссылка настройки открывает активный сервер. В профиле XML указаны активный сервер и резервный, если он настроен.',
+    nodeLocal:'Сервер VPN из настроек', nodeNoStandby:'Резервный из настроек', nodeFailover:'Перейти на резервный',
+    nodeAdd:'Добавить узел', nodeName:'Имя сервера', nodeHost:'Домен VPN и сертификата',
+    nodeMakeKey:'Создать ключ регистрации', nodeCopyKey:'Копировать ключ', nodeCopied:'Ключ узла скопирован.',
+    nodeKeyHint:'Запустите установщик на новом VPS. Выберите узел и введите адрес панели и этот ключ. Для настройки TLS выполните sudo any-node certificate на узле.',
+    nodeEmpty:'Управляемых узлов VPN пока нет.', nodeReady:'Готов', nodePending:'Ожидает регистрации', nodeOffline:'Нет связи с панелью',
+    nodeCertificate:'Ожидает SSL', nodeVpn:'Проверьте службу VPN', nodeSyncing:'Синхронизация аккаунтов',
+    nodeLastSeen:'Последняя связь', nodeCertExpiry:'Срок действия сертификата', nodeRoutingSaved:'Выбор серверов VPN обновлён.',
+    nodeConfirmFailover:'Сделать {name} активным сервером VPN? Клиенты могут подключиться по прежней ссылке.',
+    nodeConfirmRemove:'Удалить {name} из панели? Доступ к синхронизации аккаунтов будет отозван.',
+    nodeRemoved:'Узел удалён.',
+  },
+};
+for (const [code, entries] of Object.entries(nodeWords)) Object.assign(words[code], entries);
+let nodeRouting = null;
+let nodeRequest = null;
+let nodeMutation = false;
 let language = localStorage.getItem('oc-language') || 'tr';
 const t = (key) => (words[language] && words[language][key]) || words.tr[key] || key;
 const fill = (key, values = {}) => Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, value), t(key));
@@ -350,6 +398,7 @@ function applyLanguage() {
   if (cachedState) renderState(cachedState);
   renderUpdate();
   renderDiagnostics();
+  renderNodes();
 }
 
 const toast = (message, error = false) => {
@@ -800,13 +849,15 @@ function setTheme(theme) {
 setTheme(localStorage.getItem('oc-theme') || 'dark');
 themeButton.onclick = () => setTheme(document.body.dataset.theme === 'dark' ? 'light' : 'dark');
 
-const viewTitles = { overview:'overview', customers:'customers', settings:'settings', logs:'activity' };
+const viewTitles = { overview:'overview', customers:'customers', nodes:'nodesTitle', settings:'settings', logs:'activity' };
 function showView(name, updateHash = true) {
   if (!Object.hasOwn(viewTitles, name)) name = 'customers';
   document.body.dataset.view = name;
   $('#view-title').textContent = t(viewTitles[name]);
   document.querySelectorAll('.nav-link').forEach((link) => link.classList.toggle('active', link.hash === `#${name}`));
   if (['customers','overview'].includes(name) && cachedState) void refreshTelemetry();
+  if (name === 'nodes') void loadNodes();
+  else clearNodeKey();
   if (updateHash && location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
 }
 document.querySelectorAll('.nav-link').forEach((link) => link.onclick = (event) => { event.preventDefault(); showView(link.hash.slice(1)); });
@@ -910,6 +961,125 @@ function askAction({ title, message, confirmLabel = 'save', danger = false, fiel
 }
 
 $('#cancel-action').onclick = () => closeModal($('#action-dialog'));
+
+function clearNodeKey() {
+  $('#node-key').value = '';
+  $('#node-key-box').hidden = true;
+}
+
+function renderNodes(reset = false) {
+  if (!nodeRouting) return;
+  const form = $('#node-route-form');
+  const statusKeys = { ready:'nodeReady', pending:'nodePending', offline:'nodeOffline',
+    certificate:'nodeCertificate', vpn:'nodeVpn', syncing:'nodeSyncing' };
+  for (const [slot, placeholder] of [['active', 'nodeLocal'], ['standby', 'nodeNoStandby']]) {
+    const select = form.elements[slot];
+    const selected = reset || !select.options.length ? nodeRouting[slot] : select.value;
+    const options = [new Option(t(placeholder), '')];
+    for (const node of nodeRouting.nodes) {
+      const address = `${node.host}:${node.port}`;
+      const option = new Option(`${node.name} · ${address}`, node.id);
+      option.disabled = node.status !== 'ready' && nodeRouting[slot] !== node.id;
+      options.push(option);
+    }
+    select.replaceChildren(...options);
+    select.value = options.some(option => option.value === selected && !option.disabled) ? selected : nodeRouting[slot];
+  }
+  $('#promote-node').disabled = !nodeRouting.nodes.some(node => node.id === nodeRouting.standby && node.status === 'ready');
+  const list = $('#node-list');
+  list.innerHTML = nodeRouting.nodes.map(node => {
+    const e = escapeHtml;
+    const role = nodeRouting.active === node.id ? t('active') : nodeRouting.standby === node.id ? t('backup') : '';
+    const certificate = node.certificate_expires ? dateText(node.certificate_expires, { dateStyle:'medium' }) : '—';
+    const lastSeen = node.last_seen ? dateText(node.last_seen, { dateStyle:'medium', timeStyle:'short' }) : '—';
+    return `<article class="node-card">
+      <div class="node-identity">
+        <span class="status-dot ${node.status === 'ready' ? 'online' : ''}"></span>
+        <div><strong>${e(node.name)}</strong><p class="muted">${e(node.host)}:${e(node.port)}</p></div>
+      </div>
+      <div class="node-state">
+        ${role ? `<span class="node-role">${e(role)}</span>` : ''}
+        <strong class="node-status">${e(t(statusKeys[node.status] || 'unknown'))}</strong>
+      </div>
+      <dl><div><dt>${e(t('nodeLastSeen'))}</dt><dd>${e(lastSeen)}</dd></div>
+        <div><dt>${e(t('nodeCertExpiry'))}</dt><dd>${e(certificate)}</dd></div></dl>
+      ${nodeRouting.active === node.id ? '' : `<button type="button" class="button danger" data-remove-node="${e(node.id)}">${e(t('delete'))}</button>`}
+    </article>`;
+  }).join('') || `<p class="muted node-empty">${escapeHtml(t('nodeEmpty'))}</p>`;
+}
+
+async function loadNodes() {
+  if (nodeRequest || nodeMutation) return;
+  const button = $('#refresh-nodes');
+  setBusy(button, true);
+  nodeRequest = api('/api/nodes');
+  try { nodeRouting = await nodeRequest; renderNodes(); }
+  catch (error) { toast(error.message, true); }
+  finally { nodeRequest = null; setBusy(button, false); }
+}
+
+async function updateNodes(button, action) {
+  if (nodeMutation) return;
+  nodeMutation = true;
+  setBusy(button, true);
+  try {
+    if (nodeRequest) await nodeRequest.catch(() => {});
+    await action();
+  } catch (error) { toast(error.message, true); }
+  finally { nodeMutation = false; setBusy(button, false); }
+  await loadNodes();
+}
+
+async function saveNodeRouting(button, routing) {
+  await updateNodes(button, async () => {
+    nodeRouting = await api('/api/nodes/routing', 'POST', routing);
+    renderNodes(true);
+    toast(t('nodeRoutingSaved'));
+    await load();
+  });
+}
+
+$('#refresh-nodes').onclick = loadNodes;
+$('#node-route-form').onsubmit = async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (nodeRouting) await saveNodeRouting(event.submitter, Object.fromEntries(new FormData(form)));
+};
+$('#promote-node').onclick = async (event) => {
+  const button = event.currentTarget;
+  const standby = nodeRouting?.nodes.find(node => node.id === nodeRouting.standby && node.status === 'ready');
+  if (standby && await askAction({ title:'nodeFailover', message:fill('nodeConfirmFailover', { name:standby.name }), confirmLabel:'nodeFailover' })) {
+    await saveNodeRouting(button, { active:standby.id, standby:'' });
+  }
+};
+$('#node-add-form').onsubmit = async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  await updateNodes(event.submitter, async () => {
+    const node = await api('/api/nodes', 'POST', Object.fromEntries(new FormData(form)));
+    form.reset();
+    $('#node-key').value = node.key;
+    $('#node-key-box').hidden = false;
+    $('#node-key').select();
+  });
+};
+$('#copy-node-key').onclick = async () => {
+  const field = $('#node-key');
+  try { await copyText(field.value); toast(t('nodeCopied')); }
+  catch (error) { field.select(); toast(error.message, true); }
+};
+$('#close-node-key').onclick = clearNodeKey;
+$('#node-list').onclick = async (event) => {
+  const button = event.target.closest('[data-remove-node]');
+  if (!button) return;
+  const node = nodeRouting?.nodes.find(item => item.id === button.dataset.removeNode);
+  if (!node || !await askAction({ title:'delete', message:fill('nodeConfirmRemove', { name:node.name }), confirmLabel:'delete', danger:true })) return;
+  await updateNodes(button, async () => {
+    await api(`/api/nodes/${encodeURIComponent(node.id)}`, 'DELETE');
+    toast(t('nodeRemoved'));
+  });
+};
+setInterval(() => { if (!document.hidden && document.body.dataset.view === 'nodes') void loadNodes(); }, 20000);
 
 $('#add-form').onsubmit = async (event) => {
   event.preventDefault();

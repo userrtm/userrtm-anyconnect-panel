@@ -5,6 +5,34 @@ if [[ $EUID -ne 0 ]]; then echo "Run as root: sudo bash install.sh"; exit 1; fi
 if ! grep -qi ubuntu /etc/os-release; then echo "This installer supports Ubuntu only."; exit 1; fi
 
 APP_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROLE="${1:-}"
+if [[ -z "$ROLE" ]]; then
+  if [[ -f /opt/ocserv-panel/VERSION && -f /etc/systemd/system/ocserv-panel.service ]]; then
+    ROLE=--panel
+  elif [[ -f /etc/ocserv-node/node.json ]]; then
+    ROLE=--node
+  else
+    echo "1) Ana panel / Main panel"
+    echo "2) VPN node"
+    read -rp "Kurulum türü / Installation role [1/2]: " CHOICE
+    case "$CHOICE" in
+      1) ROLE=--panel ;;
+      2) ROLE=--node ;;
+      *) echo "Choose 1 or 2."; exit 1 ;;
+    esac
+  fi
+fi
+if [[ "$ROLE" == --node ]]; then
+  exec bash "$APP_SRC/scripts/install-node.sh"
+fi
+if [[ "$ROLE" != --panel ]]; then
+  echo "Usage: install.sh [--panel|--node]"
+  exit 1
+fi
+if [[ -f /etc/ocserv-node/node.json ]]; then
+  echo "This VPS is registered as a VPN node. Install the main panel on a separate VPS."
+  exit 1
+fi
 if [[ -f /opt/ocserv-panel/VERSION && -f /etc/systemd/system/ocserv-panel.service ]]; then
   exec /usr/bin/python3 -I "$APP_SRC/update_panel.py" --local "$APP_SRC"
 fi

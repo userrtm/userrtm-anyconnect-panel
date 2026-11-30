@@ -208,6 +208,9 @@ EVENT_LABELS = {
     "default_dns": "Varsayılan VPN DNS adresleri uygulandı",
     "restart": "VPN servisi yeniden başlatıldı",
     "save_network": "Abonelik ve VPN uçları güncellendi",
+    "add_node": "VPN sunucusu kaydedildi",
+    "remove_node": "VPN sunucusu kaldırıldı",
+    "route_nodes": "Aktif ve yedek VPN sunucuları güncellendi",
 }
 
 
@@ -274,7 +277,7 @@ def csrf_token():
 
 @app.before_request
 def protect_posts():
-    if request.path.startswith("/api/v1/"):
+    if request.path.startswith("/api/v1/") or request.endpoint == "api_sync_node":
         return None
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         expected = session.get("csrf", "")
@@ -919,6 +922,57 @@ def api_profile_settings():
         return jsonify(result)
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
         return jsonify(error=str(exc)), 400
+
+
+@app.get("/api/nodes")
+@login_required
+def api_nodes():
+    return api_operation({"op": "nodes"})
+
+
+@app.post("/api/nodes")
+@login_required
+def api_add_node():
+    try:
+        body = json_body()
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    return api_operation({"op": "add_node", **{key: body.get(key) for key in ("name", "host", "port")}})
+
+
+@app.delete("/api/nodes/<node_id>")
+@login_required
+def api_remove_node(node_id):
+    return api_operation({"op": "remove_node", "id": node_id})
+
+
+@app.post("/api/nodes/routing")
+@login_required
+def api_route_nodes():
+    try:
+        body = json_body()
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    return api_operation({"op": "route_nodes", "active": body.get("active"), "standby": body.get("standby")})
+
+
+@app.post("/api/nodes/sync")
+def api_sync_node():
+    auth = request.headers.get("Authorization", "")
+    match = re.fullmatch(r"Bearer ([a-f0-9]{24}\.[A-Za-z0-9_-]{43})", auth)
+    if not request.is_secure or not match:
+        return jsonify(error="Invalid node credentials."), 401
+    if not request.content_length or request.content_length > 1024:
+        return jsonify(error="Invalid node report."), 400
+    try:
+        body = json_body()
+        result = helper({"op": "sync_node", "key": match[1], "revision": body.get("revision"),
+                         "certificate_expires": body.get("certificate_expires"), "vpn_ready": body.get("vpn_ready")})
+    except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired):
+        return jsonify(error="Node synchronization is temporarily unavailable."), 503
+    if result is None:
+        return jsonify(error="Invalid node credentials."), 401
+    return jsonify(result)
 
 
 @app.post("/api/restart")
