@@ -220,6 +220,10 @@ PY
   fi
   local old_port; old_port="$(panel_port)"
   systemctl disable --now ocserv-panel-update.service ocserv-panel-expire.timer ocserv-panel.service ocserv-nat.service ocserv.service 2>/dev/null || true
+  if [[ -f /etc/ocserv-panel/pam-ocserv.original ]] &&
+     cmp -s /etc/pam.d/ocserv <(printf 'auth include ocserv-panel-web-login\naccount include ocserv-panel-web-login\n'); then
+    mv -f /etc/ocserv-panel/pam-ocserv.original /etc/pam.d/ocserv
+  fi
   rm -f /etc/systemd/system/ocserv-panel-update.service /etc/systemd/system/ocserv-panel.service /etc/systemd/system/ocserv-panel-expire.service /etc/systemd/system/ocserv-panel-expire.timer /etc/systemd/system/ocserv-nat.service
   rm -f /usr/local/sbin/ocserv-panel-traffic /usr/local/sbin/ocserv-panel-helper /usr/local/sbin/ocserv-nat /usr/local/sbin/ocserv-panel-sync-cert /usr/local/bin/any /etc/sudoers.d/ocserv-panel /etc/pam.d/ocserv-panel-web-login
   rm -rf /opt/ocserv-panel /etc/ocserv-panel /var/lib/ocserv-panel /etc/ocserv/config-per-user

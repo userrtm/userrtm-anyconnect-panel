@@ -89,7 +89,11 @@ for index, line in enumerate(lines):
             # Existing split routes bypass ordinary Internet traffic.
             lines[index] = ''
         elif key not in found:
-            if key != 'auth' or line.strip() != 'auth = "pam[service=ocserv-panel-web-login]"':
+            pam = Path('/etc/pam.d/ocserv')
+            default_web_auth = line.strip() == 'auth = "pam"' and pam.is_file() and pam.read_text() == (
+                'auth include ocserv-panel-web-login\naccount include ocserv-panel-web-login\n'
+            )
+            if key != 'auth' or not (default_web_auth or line.strip() == 'auth = "pam[service=ocserv-panel-web-login]"'):
                 lines[index] = settings[key]
             found.add(key)
         else:
