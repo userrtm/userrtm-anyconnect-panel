@@ -1,6 +1,6 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.7.1**
+**Sürüm: 1.7.2**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
@@ -27,9 +27,15 @@ Sağlayıcı güvenlik duvarında 80/TCP (Let's Encrypt), VPN için 443/TCP ve 4
 
 Ana panel, birincil VPN VPS’i erişilemez olduğunda da kullanılacaksa paneli ve sabit abonelik alan adını ayrı, erişilebilir bir VPS’te tut. Birincil ve yedek VPN’leri farklı VPS’lerde çalıştır.
 
-Node yaklaşık 15 saniye arayla müşteri adı, parola özeti, hesap süresi ve bağlantı sınırını eşitler. Panelde **Hazır**, node’un son bildirdiği TLS kontrolünü, NAT kurallarını ve hesap eşitlemesini ifade eder. Hedef ağdan erişimi bir müşteri cihazında dene. Bir node panele 10 dakika ulaşamazsa eşitleme yeniden kurulana kadar VPN hesaplarını devre dışı bırakır. Node’lar cihaz sınırını kendi VPN oturumlarına uygular. Müşteriler ekranındaki trafik ve oturum istatistikleri panel VPS’inden ölçülür.
+Node yaklaşık 15 saniye arayla müşteri adı, parola özeti, hesap süresi ve bağlantı sınırını eşitler. Panelde **Hazır**, node’un son bildirdiği TLS kontrolünü, NAT kurallarını ve hesap eşitlemesini ifade eder. Hedef ağdan erişimi bir müşteri cihazında dene. Bir node panele 10 dakika ulaşamazsa eşitleme yeniden kurulana kadar VPN hesaplarını devre dışı bırakır. Node’lar cihaz sınırını kendi VPN oturumlarına uygular.
 
 Node’da eşitleme günlüğünü `sudo journalctl -u userrtm-node-sync.service -n 40` ile kontrol edebilirsin.
+
+## Sürüm 1.7.2
+
+- Müşteriler ekranı ana sunucu ile yönetilen node’ların oturumlarını ve trafiğini birleştirir. Her node’un hızı kendi ardışık ölçümleri arasındaki süreyle hesaplanır. Node raporu gecikirse panel bağlantı durumunu bilinmiyor olarak gösterebilir.
+- Önce ana paneli güncelle. Ardından mevcut node’larda kurulum betiğini `--node` seçeneğiyle yeniden çalıştır. Böylece kullanıcı başına oturum ve hız raporları gönderilir. Mevcut node kayıtları ve anahtarları kullanılır.
+- Yönetici girişinde **UserrTM Servers** başlığı gösterilir.
 
 ## Sürüm 1.7.1
 

@@ -277,7 +277,7 @@ def csrf_token():
 
 @app.before_request
 def protect_posts():
-    if request.path.startswith("/api/v1/") or request.endpoint == "api_sync_node":
+    if request.path.startswith("/api/v1/") or request.endpoint in {"api_sync_node", "api_node_usage"}:
         return None
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         expected = session.get("csrf", "")
@@ -386,7 +386,7 @@ def index():
 def login():
     if session.get("admin"):
         return redirect(url_for("index"))
-    return render_template("login.html", csrf=csrf_token())
+    return render_template("login.html", csrf=csrf_token(), panel_version=PANEL_VERSION)
 
 
 @app.get("/profile.xml")
@@ -521,7 +521,8 @@ def login_post():
     state = con.execute("SELECT failures,locked_until FROM login_attempts WHERE ip=?", (ip,)).fetchone()
     if state and state["locked_until"] > now:
         con.close()
-        return render_template("login.html", csrf=csrf_token(), error="Çok fazla deneme. 15 dakika sonra tekrar deneyin."), 429
+        return render_template("login.html", csrf=csrf_token(), panel_version=PANEL_VERSION,
+                               error="Çok fazla deneme. 15 dakika sonra tekrar deneyin."), 429
     username = request.form.get("username", "")[:32]
     password = request.form.get("password", "")[:256]
     row = con.execute("SELECT username,password_hash FROM admins WHERE username=?", (username,)).fetchone()
@@ -539,7 +540,8 @@ def login_post():
     con.execute("INSERT INTO login_attempts(ip,failures,locked_until,updated_at) VALUES(?,?,?,?) ON CONFLICT(ip) DO UPDATE SET failures=excluded.failures,locked_until=excluded.locked_until,updated_at=excluded.updated_at", (ip, 0 if locked_until else failures, locked_until, now))
     con.commit()
     con.close()
-    return render_template("login.html", csrf=csrf_token(), error="Kullanıcı adı veya şifre yanlış."), 401
+    return render_template("login.html", csrf=csrf_token(), panel_version=PANEL_VERSION,
+                           error="Kullanıcı adı veya şifre yanlış."), 401
 
 
 @app.post("/logout")
@@ -981,17 +983,27 @@ def api_route_nodes():
 
 @app.post("/api/nodes/sync")
 def api_sync_node():
+    return node_agent_operation("sync_node", 1024)
+
+
+@app.post("/api/nodes/usage")
+def api_node_usage():
+    return node_agent_operation("node_usage", 1024 * 1024)
+
+
+def node_agent_operation(operation, max_size):
     auth = request.headers.get("Authorization", "")
     match = re.fullmatch(r"Bearer ([a-f0-9]{24}\.[A-Za-z0-9_-]{43})", auth)
     if not request.is_secure or not match:
         return jsonify(error="Invalid node credentials."), 401
-    if not request.content_length or request.content_length > 1024:
+    if not request.content_length or request.content_length > max_size:
         return jsonify(error="Invalid node report."), 400
+    request.max_content_length = max_size
     try:
         body = json_body()
-        result = helper({"op": "sync_node", "key": match[1], "revision": body.get("revision"),
-                         "certificate_expires": body.get("certificate_expires"), "vpn_ready": body.get("vpn_ready"),
-                         "telemetry": body.get("telemetry"), "checks": body.get("checks")})
+        fields = {name: body.get(name) for name in ("revision", "certificate_expires", "vpn_ready", "telemetry", "checks")}
+        payload = fields if operation == "sync_node" else {"usage": body}
+        result = helper({"op": operation, "key": match[1], **payload})
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired):
         return jsonify(error="Node synchronization is temporarily unavailable."), 503
     if result is None:
