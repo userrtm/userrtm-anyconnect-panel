@@ -12,7 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 CONFIG = Path("/etc/ocserv/ocserv.conf")
-DB = Path("/etc/ocserv-panel/traffic.db")
+DB = (Path("/etc/ocserv-node") if Path("/etc/ocserv-node/node.json").is_file()
+      else Path("/etc/ocserv-panel")) / "traffic.db"
 MEMINFO = Path("/proc/meminfo")
 PROC_STAT = Path("/proc/stat")
 CPU_SAMPLE = Path("/run/ocserv-panel-cpu-sample.json")
@@ -358,6 +359,16 @@ if __name__ == "__main__":
     os.umask(0o077)
     if sys.argv[1:] == ["--live"]:
         print(json.dumps(usage_report()))
+    elif sys.argv[1:] == ["--node-summary"]:
+        report = usage_report()
+        users = report["users"].values()
+        print(json.dumps({
+            "traffic": sum(user["upload"] + user["download"] for user in users) if report["recording"] else None,
+            "sessions": sum(user["sessions"] for user in users) if report["available"] else None,
+            "memory_used": (report["memory"] or {}).get("used"),
+            "memory_total": (report["memory"] or {}).get("total"),
+            "cpu": (report["cpu"] or {}).get("percent"),
+        }))
     elif sys.argv[1:] == []:
         try:
             save_session()

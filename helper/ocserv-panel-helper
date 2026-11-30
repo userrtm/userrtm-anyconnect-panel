@@ -11,10 +11,12 @@ import re
 import secrets
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 from pathlib import Path
 
@@ -47,7 +49,7 @@ PROFILE_TOKEN_RE = re.compile(r'[A-Za-z0-9_-]{40,}')
 CUSTOMER_OPERATIONS = {
     'state', 'add_user', 'delete_user', 'disable_user', 'enable_user', 'set_expiry',
     'reset_password', 'set_limit', 'expire', 'customer_profile', 'customer_setup',
-    'nodes', 'add_node', 'remove_node', 'route_nodes', 'sync_node',
+    'nodes', 'add_node', 'remove_node', 'route_nodes', 'sync_node', 'reveal_node_key', 'recover_node_key',
 }
 MAX_EXPIRY = 10 * 365 * 86400
 NAT = '/usr/local/sbin/ocserv-nat'
@@ -108,7 +110,7 @@ def set_password(username, password):
     os.chmod(PASSWD, 0o600)
 
 
-def setup_cipher():
+def setup_cipher(purpose=b'customer-setup'):
     try:
         from cryptography.fernet import Fernet
     except ImportError as exc:
@@ -116,7 +118,7 @@ def setup_cipher():
     secret = SECRET_KEY.read_bytes().strip()
     if not secret:
         raise RuntimeError('The panel encryption key is missing.')
-    key = hashlib.sha256(b'ocserv-panel/customer-setup/v1\0' + secret).digest()
+    key = hashlib.sha256(b'ocserv-panel/' + purpose + b'/v1\0' + secret).digest()
     return Fernet(base64.urlsafe_b64encode(key))
 
 
@@ -439,6 +441,34 @@ def node_status(node, revision, now):
     return 'ready' if node.get('revision') == revision else 'syncing'
 
 
+def save_node_token(node, token):
+    encrypted = setup_cipher(b'node-key').encrypt(token.encode()).decode()
+    node.update(token_digest=hashlib.sha256(token.encode()).hexdigest(), encrypted_token=encrypted)
+
+
+def bounded_number(value, maximum):
+    return value if type(value) in (int, float) and 0 <= value <= maximum else None
+
+
+def node_report(req):
+    metrics = req.get('telemetry')
+    checks = req.get('checks')
+    telemetry = None
+    if isinstance(metrics, dict):
+        memory_total = bounded_number(metrics.get('memory_total'), 2**60)
+        telemetry = {
+            'memory_total': memory_total,
+            'memory_used': bounded_number(metrics.get('memory_used'), memory_total or 0) if memory_total else None,
+            'cpu': bounded_number(metrics.get('cpu'), 100),
+            'traffic': bounded_number(metrics.get('traffic'), 2**63 - 1),
+            'sessions': bounded_number(metrics.get('sessions'), 1000000),
+        }
+    return telemetry, {
+        key: checks[key] for key in ('forwarding', 'routing', 'nat', 'udp', 'dns', 'https')
+        if isinstance(checks, dict) and type(checks.get(key)) is bool
+    }
+
+
 def node_action(req):
     op = req['op']
     registry = load_nodes()
@@ -457,8 +487,8 @@ def node_action(req):
         if len(nodes) >= 32 or any(node['host'] == host for node in nodes.values()):
             raise ValueError('This node domain is already registered or the node limit was reached.')
         node_id, token = secrets.token_hex(12), secrets.token_urlsafe(32)
-        nodes[node_id] = {'name': name.strip(), 'host': host, 'port': port,
-                          'token_digest': hashlib.sha256(token.encode()).hexdigest()}
+        nodes[node_id] = {'name': name.strip(), 'host': host, 'port': port}
+        save_node_token(nodes[node_id], token)
         save_nodes(registry)
         return {'id': node_id, 'key': f'{node_id}.{token}'}
     if op == 'sync_node':
@@ -467,15 +497,32 @@ def node_action(req):
         if (not node or not NODE_ID.fullmatch(node_id) or not NODE_KEY.fullmatch(token)
                 or not secrets.compare_digest(node['token_digest'], hashlib.sha256(token.encode()).hexdigest())):
             return None
+        if not node.get('encrypted_token'):
+            save_node_token(node, token)
         accounts, revision = node_accounts()
         reported = req.get('revision', '')
         cert = req.get('certificate_expires')
+        telemetry, checks = node_report(req)
         node.update(last_seen=now, revision=reported if reported == revision else '',
                     certificate_expires=cert if type(cert) is int and now < cert < now + 10 * 365 * 86400 else 0,
-                    vpn_ready=req.get('vpn_ready') is True)
+                    vpn_ready=req.get('vpn_ready') is True, telemetry=telemetry, checks=checks)
         save_nodes(registry)
         return {'host': node['host'], 'port': node['port'], 'revision': revision,
                 'accounts': None if reported == revision else accounts}
+    if op in ('reveal_node_key', 'recover_node_key'):
+        node_id = req.get('id')
+        node = nodes.get(node_id) if isinstance(node_id, str) else None
+        if not node:
+            raise ValueError('Node not found.')
+        if node.get('encrypted_token'):
+            token = setup_cipher(b'node-key').decrypt(node['encrypted_token'].encode()).decode()
+        elif op == 'recover_node_key' and not node.get('last_seen'):
+            token = secrets.token_urlsafe(32)
+            save_node_token(node, token)
+            save_nodes(registry)
+        else:
+            raise ValueError('The node key will be available after the existing node connects.')
+        return {'key': f'{node_id}.{token}'}
     if op == 'remove_node':
         node_id = req.get('id')
         if not isinstance(node_id, str) or node_id not in nodes:
@@ -501,7 +548,10 @@ def node_action(req):
         save_nodes(registry)
     fields = ('name', 'host', 'port', 'last_seen', 'certificate_expires')
     return {'active': registry['active'], 'standby': registry['standby'], 'nodes': [
-        {'id': node_id, **{key: node.get(key) for key in fields}, 'status': node_status(node, revision, now)}
+        {'id': node_id, **{key: node.get(key) for key in fields}, 'status': node_status(node, revision, now),
+         'has_key': bool(node.get('encrypted_token')),
+         'can_recover_key': not node.get('encrypted_token') and not node.get('last_seen'),
+         'telemetry': node.get('telemetry') if now - node.get('last_seen', 0) <= NODE_HEARTBEAT_MAX_AGE else None}
         for node_id, node in nodes.items()
     ]}
 
@@ -963,6 +1013,21 @@ def responds_to_dns(resolver):
         return False
 
 
+def check_connectivity(content):
+    def https_available():
+        try:
+            return run(['curl', '-4sS', '--noproxy', '*', '--connect-timeout', '4', '--max-time', '7',
+                        '--output', '/dev/null', 'https://example.com/'], timeout=9).returncode == 0
+        except subprocess.TimeoutExpired:
+            return False
+
+    addresses = configured_dns(content)[:4]
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        web = pool.submit(https_available)
+        resolvers = [{'address': address, 'ok': ok} for address, ok in zip(addresses, pool.map(responds_to_dns, addresses))]
+    return {'dns': any(item['ok'] for item in resolvers), 'dns_resolvers': resolvers, 'https': web.result()}
+
+
 def diagnostics():
     content = CONFIG.read_text(encoding='utf-8')
     def setting(name):
@@ -971,9 +1036,6 @@ def diagnostics():
     udp_port = (setting('udp-port') or ['443'])[-1]
     udp_listener = run(['ss', '-H', '-lnup', f'sport = :{int(udp_port)}'], timeout=4) if udp_port.isdecimal() else None
     firewall = run([NAT, '--check'], timeout=15)
-    resolvers = [{'address': address, 'ok': responds_to_dns(address)} for address in configured_dns(content)[:4]]
-    web = run(['curl', '-4sS', '--noproxy', '*', '--connect-timeout', '4', '--max-time', '7',
-               '--output', '/dev/null', 'https://example.com/'], timeout=9)
     routes = setting('route')
     return {
         'forwarding': Path('/proc/sys/net/ipv4/ip_forward').read_text().strip() == '1',
@@ -982,15 +1044,71 @@ def diagnostics():
         'nat_detail': (firewall.stdout or firewall.stderr).strip()[:240],
         'udp': bool(udp_listener and udp_listener.returncode == 0 and 'ocserv' in udp_listener.stdout),
         'udp_port': udp_port,
-        'dns': any(item['ok'] for item in resolvers),
-        'dns_resolvers': resolvers,
-        'https': web.returncode == 0,
+        **check_connectivity(content),
     }
+
+
+def diagnostic_targets():
+    local = get_settings()
+    targets = {'local': {'host': local['domain'], 'port': int(local['port']), 'name': ''}}
+    network = network_settings()
+    for role in ('primary', 'backup'):
+        host, port = network[f'{role}_host'], network[f'{role}_port']
+        if host and (host, port) != (targets['local']['host'], targets['local']['port']):
+            targets[role] = {'host': host, 'port': port, 'name': ''}
+    for identifier, node in load_nodes()['nodes'].items():
+        targets[identifier] = {key: node[key] for key in ('name', 'host', 'port')}
+    return targets
+
+
+def public_endpoint_checks(host, port):
+    results = {'endpoint_dns': None, 'endpoint_tcp': None, 'endpoint_tls': None}
+    if not host:
+        return results
+    try:
+        addresses = [ipaddress.ip_address(host)]
+    except ValueError:
+        try:
+            answer = run(['getent', 'ahosts', host], timeout=4)
+        except subprocess.TimeoutExpired:
+            return {**results, 'endpoint_dns': False}
+        addresses = list(dict.fromkeys(ipaddress.ip_address(line.split()[0])
+                                       for line in answer.stdout.splitlines() if line.strip()))
+        results['endpoint_dns'] = bool(addresses)
+    addresses = [getattr(address, 'ipv4_mapped', None) or address for address in addresses]
+    addresses = [address for address in addresses if address.is_global and not address.is_multicast]
+    if not addresses:
+        return results
+    results.update(endpoint_tcp=False, endpoint_tls=False)
+    context = ssl.create_default_context()
+    for address in addresses[:3]:
+        try:
+            with socket.create_connection((str(address), port), timeout=1.5) as connection:
+                results['endpoint_tcp'] = True
+                with context.wrap_socket(connection, server_hostname=host):
+                    results['endpoint_tls'] = True
+                    break
+        except OSError:
+            continue
+    return results
+
+
+def diagnose_target(identifier):
+    target = diagnostic_targets().get(identifier)
+    if not target:
+        raise ValueError('Choose a configured VPN server.')
+    node = load_nodes()['nodes'].get(identifier) or {}
+    seen = node.get('last_seen', 0)
+    internal = diagnostics() if identifier == 'local' else {}
+    if node and seen and time.time() - seen <= NODE_HEARTBEAT_MAX_AGE:
+        internal = {**(node.get('checks') or {}), 'udp_port': target['port']}
+    return {**internal, **public_endpoint_checks(target['host'], target['port']),
+            'target': identifier, 'host': target['host'], 'port': target['port']}
 
 
 def action(req):
     op = req.get('op')
-    if op in ('nodes', 'add_node', 'remove_node', 'route_nodes', 'sync_node'):
+    if op in ('nodes', 'add_node', 'remove_node', 'route_nodes', 'sync_node', 'reveal_node_key', 'recover_node_key'):
         return node_action(req)
     if op == 'telemetry':
         report = run([TRAFFIC, '--live'], timeout=12)
@@ -998,7 +1116,9 @@ def action(req):
             raise RuntimeError('VPN connection statistics are unavailable.')
         return json.loads(report.stdout)
     if op == 'diagnostics':
-        return diagnostics()
+        return diagnose_target(req['target']) if 'target' in req else diagnostics()
+    if op == 'diagnostic_targets':
+        return diagnostic_targets()
     if op == 'repair_nat':
         repair = run(['systemctl', 'restart', 'ocserv-nat.service'], timeout=25)
         if repair.returncode != 0:
@@ -1052,7 +1172,7 @@ def action(req):
             meta['users'][username] = {
                 'status': 'active',
                 'expires_at': expires_at,
-                'created_at': int(time.time()),
+                'created_at': time.time(),
                 'profile_token': profile_token,
                 'max_same_clients': max_same_clients,
                 **setup_credentials(username, encrypted_password),
@@ -1152,6 +1272,9 @@ def locked_action(req):
 def main():
     if os.geteuid() != 0:
         raise RuntimeError('Helper must run as root.')
+    if sys.argv[1:] == ['--vpn-connectivity']:
+        print(json.dumps(check_connectivity(CONFIG.read_text(encoding='utf-8'))))
+        return
     if sys.argv[1:] == ['--expire']:
         print(json.dumps({'ok': True, 'data': locked_action({'op': 'expire'})}))
         return
