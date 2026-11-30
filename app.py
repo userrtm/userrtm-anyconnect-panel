@@ -45,11 +45,14 @@ SETUP_LANGUAGES = {
         "copied": "Пароль скопирован. Вставьте его в AnyConnect.",
         "copy_manually": "Пароль выделен. Скопируйте его вручную.",
         "missing_password": "Пароль VPN можно получить у поставщика услуги.",
-        "help_title": "Если кнопки не открывают приложение",
+        "help_title": "Если подключение не добавляется",
         "android_settings": "Откройте Cisco Secure Client, нажмите меню ⋮ и выберите «Настройки».",
         "ios_settings": "Откройте Cisco Secure Client и нажмите «Настройки» внизу экрана.",
         "external_control": "В разделе «Внешнее управление» выберите «Подсказка».",
         "retry": "Вернитесь на эту страницу, нажмите «Добавить в AnyConnect» и подтвердите импорт. Затем нажмите «Подключиться».",
+        "ios_retry": "Вернитесь на эту страницу, нажмите «Добавить в AnyConnect» и подтвердите добавление подключения. Затем нажмите «Подключиться».",
+        "ios_manual": "Чтобы добавить подключение вручную, откройте «Подключения» в Cisco Secure Client, выберите добавление VPN-подключения, вставьте адрес сервера и сохраните.",
+        "server_address": "Адрес VPN-сервера",
         "manual_profile": "Для ручного импорта скопируйте XML-адрес профиля.",
         "unavailable": "Страница настройки сейчас недоступна. Обратитесь к поставщику услуги.",
     },
@@ -69,11 +72,14 @@ SETUP_LANGUAGES = {
         "copied": "Password copied. Paste it into AnyConnect.",
         "copy_manually": "Password selected. Copy it manually.",
         "missing_password": "Ask your service provider for your VPN password.",
-        "help_title": "If the buttons do not open the app",
+        "help_title": "If the connection isn’t added",
         "android_settings": "Open Cisco Secure Client, tap the ⋮ menu and choose Settings.",
         "ios_settings": "Open Cisco Secure Client and tap Settings at the bottom of the screen.",
         "external_control": "Under External Control, choose Prompt.",
         "retry": "Return to this page, tap Add to AnyConnect and confirm the import. Then tap Connect.",
+        "ios_retry": "Return to this page, tap Add to AnyConnect and confirm the new connection. Then tap Connect.",
+        "ios_manual": "To add it manually, open Connections in Cisco Secure Client, tap Add VPN Connection, paste the server address and tap Save.",
+        "server_address": "VPN server address",
         "manual_profile": "To import manually, copy the profile’s XML address.",
         "unavailable": "The setup page is currently unavailable. Contact your service provider.",
     },
@@ -93,11 +99,14 @@ SETUP_LANGUAGES = {
         "copied": "Parola kopyalandı. AnyConnect’e yapıştırabilirsin.",
         "copy_manually": "Parola seçildi. Elle kopyalayabilirsin.",
         "missing_password": "VPN parolanı hizmet sağlayıcından alabilirsin.",
-        "help_title": "Düğmeler uygulamayı açmıyorsa",
+        "help_title": "Bağlantı eklenmiyorsa",
         "android_settings": "Cisco Secure Client’ı aç, ⋮ menüsüne dokun ve Ayarlar’ı seç.",
         "ios_settings": "Cisco Secure Client’ı aç ve ekranın altındaki Ayarlar sekmesine dokun.",
         "external_control": "Dış Denetim (External Control) altında Sor (Prompt) seçeneğini seç.",
         "retry": "Bu sayfaya dön, AnyConnect’e ekle düğmesine dokun ve içe aktarmayı onayla. Ardından Bağlan’a dokun.",
+        "ios_retry": "Bu sayfaya dön, AnyConnect’e ekle düğmesine dokun ve bağlantının eklenmesini onayla. Ardından Bağlan’a dokun.",
+        "ios_manual": "Elle eklemek için Cisco Secure Client’ta Bağlantılar → VPN bağlantısı ekle yolunu izle. Sunucu adresini yapıştır ve kaydet.",
+        "server_address": "VPN sunucu adresi",
         "manual_profile": "Profili elle içe aktarmak için XML adresini kopyala.",
         "unavailable": "Kurulum sayfası şu anda kullanılamıyor. Hizmet sağlayıcınla iletişime geç.",
     },
@@ -117,11 +126,14 @@ SETUP_LANGUAGES = {
         "copied": "Parol göçürildi. Ony AnyConnect-e goýup bilersiň.",
         "copy_manually": "Parol saýlandy. Ony el bilen göçürip bilersiň.",
         "missing_password": "VPN parolyňy hyzmat üpjün edijiňden alyp bilersiň.",
-        "help_title": "Düwmeler programmany açmasa",
+        "help_title": "Birikme goşulmasa",
         "android_settings": "Cisco Secure Client-i aç, ⋮ menýusyna bas we Sazlamalary (Settings) saýla.",
         "ios_settings": "Cisco Secure Client-i aç we ekranyň aşagyndaky Sazlamalar (Settings) bölümine bas.",
         "external_control": "Daşarky dolandyryş (External Control) bölüminde Sora (Prompt) saýla.",
         "retry": "Şu sahypa dolan, «AnyConnect-e goş» düwmesine bas we profili goşmagy tassykla. Soňra «Birik» düwmesine bas.",
+        "ios_retry": "Şu sahypa dolan, «AnyConnect-e goş» düwmesine bas we birikmäni goşmagy tassykla. Soňra «Birik» düwmesine bas.",
+        "ios_manual": "El bilen goşmak üçin Cisco Secure Client-de Birikmeler (Connections) → VPN birikmesini goş (Add VPN Connection) bölümine gir. Serwer salgysyny goý we ýazdyr (Save).",
+        "server_address": "VPN serweriniň salgysy",
         "manual_profile": "Profili el bilen goşmak üçin XML salgysyny göçür.",
         "unavailable": "Gurnama sahypasy häzir elýeterli däl. Hyzmat üpjün edijiň bilen habarlaş.",
     },
@@ -430,6 +442,7 @@ def setup_page(token):
                             secure=True, httponly=True, samesite="Lax")
         return response
     language = setup_language()
+    platform = setup_platform()
     status = 200
     content = {}
     try:
@@ -446,8 +459,10 @@ def setup_page(token):
         content = {
             "username": username,
             "password": details.get("password") if username else None,
+            "server": server,
             "profile": profile,
             "import_uri": "anyconnect:import?" + urlencode({"type": "profile", "uri": profile}),
+            "create_uri": "anyconnect://create/?" + urlencode({"name": server, "host": server}),
             "connect_uri": "anyconnect:connect?" + urlencode(connect),
         }
     except CustomerProfileNotFound:
@@ -459,7 +474,7 @@ def setup_page(token):
     response = Response(render_template("login.html", setup=content, panel_version=PANEL_VERSION,
                                         setup_language=language, setup_copy=SETUP_LANGUAGES[language],
                                         setup_languages=SETUP_LANGUAGES, setup_copy_nonce=nonce,
-                                        setup_platform=setup_platform()),
+                                        setup_platform=platform),
                         status=status, mimetype="text/html", headers={"Content-Language": language})
     if nonce:
         response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY.replace(
