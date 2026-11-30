@@ -92,6 +92,34 @@ class PanelRouteTests(unittest.TestCase):
         response = self.client.post("/api/users", base_url=self.base, json={"username": "valid", "password": "long-password"})
         self.assertEqual(response.status_code, 400)
 
+    def test_node_management_requires_admin_session_and_csrf(self):
+        path = "/api/nodes"
+        new_node = {"name": "Standby", "host": "standby.example.test", "port": "443", "op": "state"}
+        self.assertEqual(self.client.get(path, base_url=self.base).status_code, 401)
+        csrf = self.sign_in()
+        self.assertEqual(self.client.post(path, base_url=self.base, json=new_node).status_code, 400)
+        with patch.object(panel, "helper", return_value={"key": "fixture-key"}) as helper:
+            response = self.client.post(path, base_url=self.base, json=new_node, headers={"X-CSRF-Token": csrf})
+            self.assertEqual(response.get_json(), {"key": "fixture-key"})
+            self.assertIn("no-store", response.headers["Cache-Control"])
+            helper.assert_called_once_with({"op": "add_node", "name": new_node["name"], "host": new_node["host"], "port": "443"})
+
+    def test_node_sync_accepts_only_a_well_formed_bearer_key_over_tls(self):
+        path = "/api/nodes/sync"
+        key = "d" * 24 + "." + "x" * 43
+        header = {"Authorization": f"Bearer {key}"}
+        with patch.object(panel, "helper", return_value=None) as helper:
+            self.assertEqual(self.client.post(path, base_url=self.base, json={}).status_code, 401)
+            self.assertEqual(self.client.post(path, base_url="http://panel.example.test", headers=header, json={}).status_code, 401)
+            helper.assert_not_called()
+            self.assertEqual(self.client.post(path, base_url=self.base, headers=header, json={}).status_code, 401)
+            self.assertEqual(helper.call_args.args[0]["key"], key)
+            self.assertEqual(helper.call_args.args[0]["op"], "sync_node")
+        with patch.object(panel, "helper", return_value={"host": "node.example.test"}):
+            result = self.client.post(path, base_url=self.base, headers=header, json={})
+            self.assertEqual(result.status_code, 200)
+            self.assertIn("no-store", result.headers["Cache-Control"])
+
     def test_password_change_requires_current_password(self):
         csrf = self.sign_in()
         response = self.client.post("/api/admin/password", base_url=self.base, json={
