@@ -28,6 +28,11 @@ NETWORK = Path('/var/lib/ocserv-panel/network.json')
 VPN_DOMAIN = Path('/etc/ocserv-panel/vpn-domain')
 WEB_PAM_SERVICE = 'ocserv-panel-web-login'
 WEB_PAM_FILE = Path('/etc/pam.d') / WEB_PAM_SERVICE
+DEFAULT_PAM_FILE = Path('/etc/pam.d/ocserv')
+DEFAULT_PAM_BACKUP = Path('/etc/ocserv-panel/pam-ocserv.original')
+DEFAULT_PAM_RULES = f'auth include {WEB_PAM_SERVICE}\naccount include {WEB_PAM_SERVICE}\n'
+NAMED_WEB_AUTH = f'auth = "pam[service={WEB_PAM_SERVICE}]"'
+DEFAULT_WEB_AUTH = 'auth = "pam"'
 WEB_PAM_RULES = (
     'auth required pam_exec.so quiet quiet_log expose_authtok /usr/local/sbin/ocserv-panel-helper --pam-web-login\n'
     'account required pam_exec.so quiet quiet_log /usr/local/sbin/ocserv-panel-helper --pam-web-login\n'
@@ -533,7 +538,12 @@ def global_config_lines(text):
 
 def uses_web_auth(content):
     global_lines, _ = global_config_lines(content)
-    return f'auth = "pam[service={WEB_PAM_SERVICE}]"' in [line.strip() for line in global_lines]
+    lines = [line.strip() for line in global_lines]
+    return NAMED_WEB_AUTH in lines or (DEFAULT_WEB_AUTH in lines and uses_default_pam_service())
+
+
+def uses_default_pam_service():
+    return DEFAULT_PAM_FILE.is_file() and DEFAULT_PAM_FILE.read_bytes() == DEFAULT_PAM_RULES.encode()
 
 
 def web_login_available(endpoint):
@@ -611,6 +621,47 @@ def write_config_file(path, data, mode, owner=(0, 0)):
             staged.unlink(missing_ok=True)
 
 
+def validate_web_login_config(contents):
+    with tempfile.NamedTemporaryFile(dir=CONFIG.parent, prefix='.web-login-') as staged:
+        staged.write(contents)
+        staged.flush()
+        config_check(Path(staged.name))
+
+
+def prepare_default_pam_service():
+    if DEFAULT_PAM_FILE.is_symlink() or not DEFAULT_PAM_FILE.is_file():
+        raise RuntimeError('The installed ocserv PAM configuration could not be backed up.')
+    if DEFAULT_PAM_BACKUP.is_symlink():
+        raise RuntimeError('The ocserv PAM backup path must be a regular file.')
+    if uses_default_pam_service():
+        if not DEFAULT_PAM_BACKUP.is_file():
+            raise RuntimeError('The original ocserv PAM configuration backup is missing.')
+        return
+    original_pam = DEFAULT_PAM_FILE.read_bytes()
+    if DEFAULT_PAM_BACKUP.exists():
+        if DEFAULT_PAM_BACKUP.read_bytes() != original_pam:
+            raise RuntimeError('The ocserv PAM configuration was changed separately. Review its backup before enabling web login.')
+    else:
+        stat = DEFAULT_PAM_FILE.stat()
+        write_config_file(DEFAULT_PAM_BACKUP, original_pam, stat.st_mode & 0o777, (stat.st_uid, stat.st_gid))
+    write_config_file(DEFAULT_PAM_FILE, DEFAULT_PAM_RULES.encode(), 0o644)
+
+
+def restore_default_pam_service():
+    if not uses_default_pam_service():
+        return
+    stat = DEFAULT_PAM_BACKUP.stat()
+    write_config_file(DEFAULT_PAM_FILE, DEFAULT_PAM_BACKUP.read_bytes(), stat.st_mode & 0o777, (stat.st_uid, stat.st_gid))
+    DEFAULT_PAM_BACKUP.unlink()
+
+
+def restart_web_login_service():
+    if run(['systemctl', 'restart', 'ocserv'], timeout=25).returncode:
+        raise RuntimeError('The VPN service could not start with the new authentication settings.')
+    if run(['systemctl', 'is-active', '--quiet', 'ocserv'], timeout=5).returncode:
+        raise RuntimeError('The VPN service is not running with the new authentication settings.')
+
+
 def configure_web_login(enabled):
     with CONFIG_LOCK.open('a') as lock:
         try:
@@ -619,11 +670,14 @@ def configure_web_login(enabled):
             raise RuntimeError('Another panel operation is updating the VPN configuration.') from None
         original = CONFIG.read_bytes()
         global_lines, vhosts = global_config_lines(original.decode())
-        managed_auth = f'auth = "pam[service={WEB_PAM_SERVICE}]"'
         plain_auth = f'auth = "plain[passwd={PASSWD}]"'
         auth_lines = [i for i, line in enumerate(global_lines) if re.match(r'^\s*auth\s*=', line)]
-        if len(auth_lines) != 1 or global_lines[auth_lines[0]].strip() not in (managed_auth, plain_auth):
+        current_auth = global_lines[auth_lines[0]].strip() if len(auth_lines) == 1 else ''
+        current_default = uses_default_pam_service()
+        if current_auth not in (plain_auth, NAMED_WEB_AUTH) and not (current_auth == DEFAULT_WEB_AUTH and current_default):
             raise RuntimeError('Web login requires the panel-managed VPN password configuration.')
+        if current_default and (DEFAULT_PAM_BACKUP.is_symlink() or not DEFAULT_PAM_BACKUP.is_file()):
+            raise RuntimeError('The original ocserv PAM configuration backup is missing or invalid.')
         group_or_auth_settings = re.compile(
             r'^\s*(enable-auth|acct|config-per-group|select-group|default-select-group|auto-select-group)\s*=',
             re.I,
@@ -636,41 +690,60 @@ def configure_web_login(enabled):
         if enabled:
             load_meta()
             ctypes.CDLL('libcrypt.so.1')
-        if not enabled and not uses_web_auth(original.decode()):
+            if not PASSWD.is_file():
+                raise RuntimeError('The VPN password file is missing.')
+        if not enabled and current_auth == plain_auth and not current_default:
             return
         existed = WEB_PAM_FILE.is_file()
         if enabled and existed and WEB_PAM_FILE.read_text() != WEB_PAM_RULES:
             raise RuntimeError('The PAM service already exists with a different configuration.')
         index = auth_lines[0]
-        global_lines[index] = (managed_auth if enabled else plain_auth) + '\n'
+        selected_auth = plain_auth
+        if enabled:
+            selected_auth = DEFAULT_WEB_AUTH if current_default else NAMED_WEB_AUTH
+        global_lines[index] = selected_auth + '\n'
         candidate = ''.join(global_lines + vhosts).encode()
-        if enabled and not existed:
-            write_config_file(WEB_PAM_FILE, WEB_PAM_RULES.encode(), 0o644)
-        if candidate == original:
-            return
+        try:
+            validate_web_login_config(candidate)
+        except RuntimeError as exc:
+            if selected_auth != NAMED_WEB_AUTH or not re.search(r"unknown option ['\"]service['\"]", str(exc), re.I):
+                raise
+            selected_auth = DEFAULT_WEB_AUTH
+            global_lines[index] = selected_auth + '\n'
+            candidate = ''.join(global_lines + vhosts).encode()
+            validate_web_login_config(candidate)
         stat = CONFIG.stat()
         mode = stat.st_mode & 0o777
         owner = (stat.st_uid, stat.st_gid)
         restart_attempted = False
         try:
-            write_config_file(CONFIG, candidate, mode, owner)
-            config_check()
-            restart_attempted = True
-            if run(['systemctl', 'restart', 'ocserv'], timeout=25).returncode:
-                raise RuntimeError('The VPN service could not start with the new authentication settings.')
-            if run(['systemctl', 'is-active', '--quiet', 'ocserv'], timeout=5).returncode:
-                raise RuntimeError('The VPN service is not running with the new authentication settings.')
-        except (RuntimeError, OSError, subprocess.SubprocessError):
-            write_config_file(CONFIG, original, mode, owner)
             if enabled and not existed:
-                WEB_PAM_FILE.unlink(missing_ok=True)
+                write_config_file(WEB_PAM_FILE, WEB_PAM_RULES.encode(), 0o644)
+            if selected_auth == DEFAULT_WEB_AUTH:
+                prepare_default_pam_service()
+            if candidate == original and not (current_default and not enabled):
+                return
+            if candidate != original:
+                write_config_file(CONFIG, candidate, mode, owner)
+            restart_attempted = True
+            restart_web_login_service()
+        except (RuntimeError, OSError, subprocess.SubprocessError):
+            if candidate != original:
+                write_config_file(CONFIG, original, mode, owner)
             if restart_attempted and run(['systemctl', 'restart', 'ocserv'], timeout=25).returncode:
                 raise RuntimeError('VPN settings were restored but the service needs a VPS check.') from None
+            if not current_default and selected_auth == DEFAULT_WEB_AUTH:
+                restore_default_pam_service()
+            if enabled and not existed:
+                WEB_PAM_FILE.unlink(missing_ok=True)
             raise
+        if not enabled and current_default:
+            restore_default_pam_service()
 
 
 def pam_web_login():
-    if os.environ.get('PAM_SERVICE') != WEB_PAM_SERVICE:
+    service = os.environ.get('PAM_SERVICE')
+    if service != WEB_PAM_SERVICE and not (service == 'ocserv' and uses_default_pam_service()):
         return False
     username = os.environ.get('PAM_USER', '')
     phase = os.environ.get('PAM_TYPE')
