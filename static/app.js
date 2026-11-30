@@ -34,6 +34,7 @@ const words = {
     sharedProfileCopied: "Ortak kurulum linki kopyalandı.",
     personalSetup: "Kişisel linki kopyala",
     personalSetupCopied: "Kişisel kurulum linki kopyalandı.",
+    setupPasswordMissing: "Kişisel linkte parola eksik. Şifre bölümünde mevcut parolayı yeniden kaydet veya yeni bir parola belirle. Ardından yeni linki kopyala.",
     passwordSetupUpdated: "VPN parolası güncellendi. Yeni kişisel linki kopyalayabilirsin.",
     clipboardUnavailable: "Tarayıcı panoya yazamadı.",
     deleteAccount: "Hesabı sil",
@@ -142,6 +143,7 @@ const words = {
     sharedProfileCopied: "Общая ссылка для настройки скопирована.",
     personalSetup: "Скопировать личную ссылку",
     personalSetupCopied: "Личная ссылка для настройки скопирована.",
+    setupPasswordMissing: "Пароль в личной ссылке отсутствует. Сохраните текущий пароль в разделе «Пароль» или задайте новый. Затем скопируйте новую ссылку.",
     passwordSetupUpdated: "Пароль VPN изменён. Скопируйте новую личную ссылку.",
     clipboardUnavailable: "Браузер не смог записать данные в буфер обмена.",
     deleteAccount: "Удалить аккаунт",
@@ -250,6 +252,7 @@ const words = {
     sharedProfileCopied: "Shared setup link copied.",
     personalSetup: "Copy personal link",
     personalSetupCopied: "Personal setup link copied.",
+    setupPasswordMissing: "The password is missing from the personal link. Use Password to save the current password again or set a new one. Then copy the new link.",
     passwordSetupUpdated: "VPN password updated. Copy the new personal setup link.",
     clipboardUnavailable: "The browser could not write to the clipboard.",
     deleteAccount: "Delete account",
@@ -526,6 +529,7 @@ function renderUsers(users = []) {
               <div><dt>${label('lastConnect')}</dt><dd><time class="last-connect"></time></dd></div>
             </dl>
             <div class="device-info"><strong>${label('reportedDevices')}</strong><ul class="device-list"></ul></div>
+            ${status === 'active' && user.setup_url && user.setup_password_saved === false ? `<p class="customer-setup-note muted">${label('setupPasswordMissing')}</p>` : ''}
             <div class="customer-actions">
               ${status === 'active' && user.setup_url ? button('copy-setup', 'personalSetup', `data-url="${escapeHtml(user.setup_url)}"`) : ''}
               ${button(toggleAction, toggleLabel, `data-expires="${expiry}"`)}

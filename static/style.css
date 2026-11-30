@@ -164,6 +164,7 @@ body:has(dialog.modal[open]){overflow:hidden}
 .device-list small{color:var(--muted);font-size:11px}
 .customer-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
 .customer-actions .button{padding:7px 9px;font-size:12px}
+.customer-setup-note{margin:10px 0 0;line-height:1.5}
 .customer-empty{padding:16px;margin:0}
 @media(max-width:1000px){
   .admin-dashboard .shell{grid-template-columns:minmax(0,1fr)}
@@ -247,6 +248,7 @@ body:has(dialog.modal[open]){overflow:hidden}
 .setup-account p{margin:0;font-size:13px}
 .setup-password-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
 .setup-password-row button{max-width:10em;padding:7px 9px;font-size:12px}
+.setup-password-row button:disabled{opacity:.55;cursor:default;transform:none;border-color:var(--border)}
 #setup-copy-status:empty{position:absolute}
 .setup-help{display:grid;gap:7px;margin:18px 0 5px}
 .setup-help h2{font-size:14px;margin:0 0 2px}
