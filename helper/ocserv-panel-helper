@@ -26,6 +26,10 @@ SECRET_KEY = Path('/etc/ocserv-panel/secret_key')
 CUSTOMER_LOCK = Path('/etc/ocserv-panel/users.lock')
 NETWORK = Path('/var/lib/ocserv-panel/network.json')
 VPN_DOMAIN = Path('/etc/ocserv-panel/vpn-domain')
+NODES = Path('/etc/ocserv-panel/nodes.json')
+NODE_HEARTBEAT_MAX_AGE = 65
+NODE_ID = re.compile(r'[a-f0-9]{24}')
+NODE_KEY = re.compile(r'[A-Za-z0-9_-]{43}')
 WEB_PAM_SERVICE = 'ocserv-panel-web-login'
 WEB_PAM_FILE = Path('/etc/pam.d') / WEB_PAM_SERVICE
 DEFAULT_PAM_FILE = Path('/etc/pam.d/ocserv')
@@ -43,6 +47,7 @@ PROFILE_TOKEN_RE = re.compile(r'[A-Za-z0-9_-]{40,}')
 CUSTOMER_OPERATIONS = {
     'state', 'add_user', 'delete_user', 'disable_user', 'enable_user', 'set_expiry',
     'reset_password', 'set_limit', 'expire', 'customer_profile', 'customer_setup',
+    'nodes', 'add_node', 'remove_node', 'route_nodes', 'sync_node',
 }
 MAX_EXPIRY = 10 * 365 * 86400
 NAT = '/usr/local/sbin/ocserv-nat'
@@ -328,7 +333,17 @@ def profile_endpoints(config=None):
         'backup': {'name': 'UserrTM Backup', 'host': config['backup_host'], 'port': config['backup_port']},
     }
     order = [config['active_endpoint'], 'backup' if config['active_endpoint'] == 'primary' else 'primary']
-    return [candidates[key] for key in order if candidates[key]['host']]
+    endpoints = [candidates[key] for key in order if candidates[key]['host']]
+    routing = load_nodes()
+    active = routing['nodes'].get(routing['active'])
+    standby = routing['nodes'].get(routing['standby'])
+    first = active or next(iter(endpoints), None)
+    if not first:
+        return endpoints
+    first_address = (first['host'], first['port'])
+    second = next((item for item in [standby, *endpoints]
+                   if item and (item['host'], item['port']) != first_address), None)
+    return [{key: item[key] for key in ('name', 'host', 'port')} for item in (first, second) if item]
 
 
 def profile_details():
@@ -383,6 +398,112 @@ def save_network_settings(req):
         except FileNotFoundError:
             pass
     return payload
+
+
+def load_nodes():
+    try:
+        return json.loads(NODES.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return {'nodes': {}, 'active': '', 'standby': ''}
+
+
+def save_nodes(registry):
+    write_config_file(NODES, json.dumps(registry, ensure_ascii=False).encode(), 0o600)
+
+
+def node_accounts():
+    records = load_meta()['users']
+    accounts = {}
+    for username, line in sorted(users_list().items()):
+        name, _, password = line.partition(':')
+        digest = password.rsplit(':', 1)[-1]
+        if not USERNAME_RE.fullmatch(name) or digest.startswith(('!', '*')) or not digest:
+            continue
+        record = records.get(username, {})
+        if record.get('status', 'active') == 'active':
+            accounts[username] = [line, int(record.get('expires_at') or 0),
+                                  validate_connection_limit(record.get('max_same_clients', 1))]
+    revision = hashlib.sha256(json.dumps(accounts, sort_keys=True).encode()).hexdigest()
+    return accounts, revision
+
+
+def node_status(node, revision, now):
+    if not node.get('last_seen'):
+        return 'pending'
+    if now - node['last_seen'] > NODE_HEARTBEAT_MAX_AGE:
+        return 'offline'
+    if node.get('certificate_expires', 0) <= now:
+        return 'certificate'
+    if not node.get('vpn_ready'):
+        return 'vpn'
+    return 'ready' if node.get('revision') == revision else 'syncing'
+
+
+def node_action(req):
+    op = req['op']
+    registry = load_nodes()
+    nodes = registry['nodes']
+    now = int(time.time())
+    if op == 'add_node':
+        name = req.get('name')
+        host = validate_endpoint_host(req.get('host', ''))
+        port = validate_endpoint_port(req.get('port', 443))
+        if not isinstance(name, str) or not name.strip() or len(name) > 64 or not name.isprintable():
+            raise ValueError('Enter a node name up to 64 characters.')
+        if '.' not in host or ':' in host or re.fullmatch(r'[0-9.]+', host):
+            raise ValueError('Use the DNS hostname covered by the node TLS certificate.')
+        if port == 80:
+            raise ValueError('Port 80 is reserved for certificate validation.')
+        if len(nodes) >= 32 or any(node['host'] == host for node in nodes.values()):
+            raise ValueError('This node domain is already registered or the node limit was reached.')
+        node_id, token = secrets.token_hex(12), secrets.token_urlsafe(32)
+        nodes[node_id] = {'name': name.strip(), 'host': host, 'port': port,
+                          'token_digest': hashlib.sha256(token.encode()).hexdigest()}
+        save_nodes(registry)
+        return {'id': node_id, 'key': f'{node_id}.{token}'}
+    if op == 'sync_node':
+        node_id, _, token = req.get('key', '').partition('.')
+        node = nodes.get(node_id)
+        if (not node or not NODE_ID.fullmatch(node_id) or not NODE_KEY.fullmatch(token)
+                or not secrets.compare_digest(node['token_digest'], hashlib.sha256(token.encode()).hexdigest())):
+            return None
+        accounts, revision = node_accounts()
+        reported = req.get('revision', '')
+        cert = req.get('certificate_expires')
+        node.update(last_seen=now, revision=reported if reported == revision else '',
+                    certificate_expires=cert if type(cert) is int and now < cert < now + 10 * 365 * 86400 else 0,
+                    vpn_ready=req.get('vpn_ready') is True)
+        save_nodes(registry)
+        return {'host': node['host'], 'port': node['port'], 'revision': revision,
+                'accounts': None if reported == revision else accounts}
+    if op == 'remove_node':
+        node_id = req.get('id')
+        if not isinstance(node_id, str) or node_id not in nodes:
+            raise ValueError('Node not found.')
+        if node_id == registry['active']:
+            raise ValueError('Switch to another active VPN server before removing this node.')
+        if node_id == registry['standby']:
+            registry['standby'] = ''
+        del nodes[node_id]
+        save_nodes(registry)
+        return {'removed': True}
+    _, revision = node_accounts() if nodes else ({}, '')
+    if op == 'route_nodes':
+        active, standby = req.get('active'), req.get('standby')
+        for slot, value in (('active', active), ('standby', standby)):
+            if not isinstance(value, str) or (value and value not in nodes):
+                raise ValueError('Choose a registered node.')
+            if value and value != registry[slot] and node_status(nodes[value], revision, now) != 'ready':
+                raise ValueError('Wait for the node certificate, VPN service and account sync before assigning it.')
+        if active and active == standby:
+            raise ValueError('Choose different active and standby nodes.')
+        registry.update(active=active, standby=standby)
+        save_nodes(registry)
+    fields = ('name', 'host', 'port', 'last_seen', 'certificate_expires')
+    return {'active': registry['active'], 'standby': registry['standby'], 'nodes': [
+        {'id': node_id, **{key: node.get(key) for key in fields}, 'status': node_status(node, revision, now)}
+        for node_id, node in nodes.items()
+    ]}
 
 
 def get_auth_passwd_path(content=None):
@@ -869,6 +990,8 @@ def diagnostics():
 
 def action(req):
     op = req.get('op')
+    if op in ('nodes', 'add_node', 'remove_node', 'route_nodes', 'sync_node'):
+        return node_action(req)
     if op == 'telemetry':
         report = run([TRAFFIC, '--live'], timeout=12)
         if report.returncode != 0:
