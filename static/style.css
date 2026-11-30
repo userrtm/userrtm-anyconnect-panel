@@ -347,6 +347,7 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 .menu-preferences label { justify-content:space-between; }
 .menu-logout { margin:8px 0 0; }
 .menu-logout .button { width:100%; text-align:left; }
+.login-card > .login-brand { font-size:clamp(25px,7vw,37px); margin:0 0 25px; line-height:1.15; }
 @media(max-width:520px) {
   .admin-dashboard .main { padding-top:14px; }
   .topbar-tools { flex-direction:row; }

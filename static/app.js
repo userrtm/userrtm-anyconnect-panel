@@ -477,6 +477,7 @@ function renderEvents(events = []) {
 }
 
 let telemetry = null;
+let rateSources = new Map();
 let trafficMeasurement = null;
 let serverOffset = 0;
 
@@ -512,7 +513,7 @@ function trafficRatesBetween(previous, current) {
   if (!current.available) return { users, total:null, status:'telemetryUnavailable' };
 
   const seconds = current.server_time - previous?.server_time;
-  const canCompare = previous?.available && seconds >= 1 && seconds <= 30;
+  const canCompare = previous?.available && seconds >= 1 && seconds <= 65;
   const beforeUsers = canCompare ? previous.users || {} : {};
   const mbps = canCompare ? 8 / seconds / 1e6 : 0;
   let activeSessions = 0;
@@ -562,21 +563,60 @@ function telemetryFor(user) {
 
 function connectionFor(user) {
   if (!telemetry?.available) return 'unknown';
-  return telemetryFor(user)?.sessions ? 'online' : 'offline';
+  return telemetryFor(user)?.sessions ? 'online' : telemetry.coverage_complete === false ? 'unknown' : 'offline';
+}
+
+function fleetTrafficRates(report) {
+  const next = new Map();
+  const users = new Map();
+  const total = { upload:0, download:0, seconds:0, partial:report.coverage_complete === false };
+  let hasSessions = false;
+  let status = report.available ? 'speedSampling' : 'telemetryUnavailable';
+  for (const [id, source] of Object.entries(report.sources || { local:report })) {
+    const previous = rateSources.get(id);
+    const rates = previous?.source.server_time === source.server_time
+      ? previous.rates : trafficRatesBetween(previous?.source, source);
+    next.set(id, { source, rates });
+    hasSessions ||= Object.values(source.users || {}).some(user => user.sessions);
+    if (rates.total) {
+      total.upload += rates.total.upload;
+      total.download += rates.total.download;
+      total.seconds = Math.max(total.seconds, rates.total.seconds);
+      total.partial ||= rates.total.partial;
+    } else {
+      total.partial = true;
+      if (rates.status === 'speedUnavailable') status = rates.status;
+    }
+    for (const [name, rate] of rates.users) {
+      const current = users.get(name) || { upload:0, download:0, seconds:0, sessions:0 };
+      current.upload += rate.upload;
+      current.download += rate.download;
+      current.seconds = Math.max(current.seconds, rate.seconds);
+      current.sessions += source.users[name].sessions;
+      users.set(name, current);
+    }
+  }
+  rateSources = next;
+  for (const [name, rate] of users) {
+    if (rate.sessions !== report.users?.[name]?.sessions) users.delete(name);
+  }
+  const measured = total.seconds > 0 || (!hasSessions && report.available && !total.partial);
+  return { users, total:measured ? total : null, status };
 }
 
 function visibleCustomers(users) {
   const query = $('#customer-search').value.trim().toLowerCase();
   const filter = $('#customer-filter').value;
   return users.filter(user => user.username.toLowerCase().includes(query)
-    && (filter === 'all' || connectionFor(user) === filter));
+    && (filter === 'all' || connectionFor(user) === filter))
+    .sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0)
+      || a.username.localeCompare(b.username, locale()));
 }
 
 function renderUsers(users = []) {
   $('#user-count').textContent = users.length;
   const list = $('#users-body');
-  const visible = visibleCustomers(users).sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0)
-    || a.username.localeCompare(b.username, locale()));
+  const visible = visibleCustomers(users);
   const expanded = new Set([...list.querySelectorAll('details[open]')].map(node => node.dataset.user));
   if (!visible.length) {
     list.innerHTML = `<p class="customer-empty muted">${escapeHtml(t(users.length ? 'noMatchingCustomers' : 'noCustomers'))}</p>`;
@@ -660,8 +700,9 @@ function paintDashboard(users, speedFormat) {
   const online = users.filter(user => connectionFor(user) === 'online');
   const sessions = online.reduce((sum,user) => sum + (telemetryFor(user)?.sessions || 0),0);
   $('#metric-active').textContent = `${options.format(active)} / ${options.format(users.length)}`;
-  $('#metric-online').textContent = telemetry?.available ? options.format(online.length) : '—';
-  $('#metric-sessions').textContent = telemetry?.available ? fill('sessionsCount', { count:options.format(sessions) }) : t('telemetryUnavailable');
+  const partial = telemetry?.coverage_complete === false ? '≥ ' : '';
+  $('#metric-online').textContent = telemetry?.available ? `${partial}${options.format(online.length)}` : '—';
+  $('#metric-sessions').textContent = telemetry?.available ? fill('sessionsCount', { count:`${partial}${options.format(sessions)}` }) : t('telemetryUnavailable');
   $('#metric-keys').textContent = options.format(users.filter(user => user.profile_token || user.profile_url).length);
   const totalRate = trafficMeasurement?.total;
   $('#metric-key-rates').hidden = !totalRate;
@@ -729,7 +770,7 @@ function paintCustomers(users) {
       const duration = Math.max(1, user.expires_at - (user.created_at || now));
       meter.value = Math.max(0, Math.min(100, (user.expires_at - now) / duration * 100));
     }
-    const hasBytes = Boolean(data || telemetry?.recording && telemetry.available);
+    const hasBytes = Boolean(data || telemetry?.recording && telemetry.coverage_complete !== false && telemetry.available);
     row.querySelector('.traffic-number').textContent = hasBytes
       ? `${data?.partial ? '≥ ' : ''}${trafficText((data?.upload || 0) + (data?.download || 0))}` : '—';
     row.querySelector('.traffic-detail').textContent = hasBytes
@@ -743,7 +784,7 @@ function paintCustomers(users) {
     const speed = row.querySelector('.customer-speed');
     speed.hidden = state !== 'online';
     if (!speed.hidden) {
-      const hasCounters = Object.keys(data.live_counters || {}).length === data.sessions;
+      const hasCounters = (data.counter_count ?? Object.keys(data.live_counters || {}).length) === data.sessions;
       speed.querySelector('.speed-download').textContent = rate
         ? `↓ ${t('speedDownload')} ${download}`
         : t(hasCounters ? 'speedSampling' : 'speedUnavailable');
@@ -772,12 +813,13 @@ function refreshTelemetry() {
 async function loadTelemetry() {
   try {
     const result = await api('/api/telemetry');
-    trafficMeasurement = trafficRatesBetween(telemetry, result);
+    trafficMeasurement = fleetTrafficRates(result);
     telemetry = result;
     serverOffset = (result.server_time || Date.now() / 1000) - Date.now() / 1000;
   } catch {
     telemetry = null;
     trafficMeasurement = null;
+    rateSources.clear();
   }
   finally {
     const users = cachedState?.users || [];

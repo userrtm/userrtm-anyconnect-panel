@@ -123,6 +123,57 @@ class NodeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             agent.panel_origin('https://panel.example.test/api/nodes')
 
+    def test_customer_usage_combines_live_sessions_and_retains_stale_traffic(self):
+        created = self.register('Secondary node', 'node.example.test')
+        self.node_sync(created['key'])
+        sample = {'available': True, 'sample_time': 100, 'recording': True,
+                  'live_traffic': {'upload': 23, 'download': 37},
+                  'users': {'customer': {'upload': 40, 'download': 60, 'sessions': 1, 'dtls': 1,
+                                         'live_counters': {'41:100': [23, 37]}, 'connected_at': self.now - 200,
+                                         'devices': [{'model': 'Node device', 'ip': 'not needed'}]}}}
+        self.assertIsNone(self.panel('node_usage', key='invalid', usage=sample))
+        self.assertEqual(self.panel('node_usage', key=created['key'], usage=sample), {'received': True})
+        stored = helper.read_node_usage(created['id'])
+        self.assertNotIn('not needed', repr(stored))
+        local = {'available': True, 'sample_time': 500, 'memory': {'used': 100},
+                 'users': {'customer': {'upload': 5, 'download': 15, 'sessions': 1, 'dtls': 0,
+                                        'live_counters': {'41:100': [5, 15]}, 'connected_at': self.now - 100}}}
+        both = helper.merge_usage(local, {created['id']: stored}, self.now)
+        user = both['users']['customer']
+        self.assertEqual((user['sessions'], user['dtls'], user['counter_count']), (2, 1, 2))
+        self.assertEqual((user['upload'], user['download']), (45, 75))
+        self.assertEqual(user['connected_at'], self.now - 100)
+        self.assertEqual(both['memory'], {'used': 100})
+        self.assertTrue(both['coverage_complete'])
+        self.assertEqual(both['sources']['local']['server_time'], 500)
+        self.assertEqual(both['sources'][created['id']]['server_time'], 100)
+        stale = helper.merge_usage(local, {created['id']: stored}, self.now + helper.NODE_HEARTBEAT_MAX_AGE + 1)
+        self.assertEqual(stale['users']['customer']['sessions'], 1)
+        self.assertEqual(stale['users']['customer']['upload'], 45)
+        self.assertFalse(stale['coverage_complete'])
+        self.assertNotIn(created['id'], stale['sources'])
+
+    def test_usage_endpoint_failure_does_not_invalidate_the_account_lease(self):
+        created = self.register('Secondary node', 'node.example.test')
+        agent.write_json(agent.CONFIG, {'panel': 'https://panel.example.test', 'key': created['key'],
+                                        'host': 'node.example.test', 'port': 443})
+        agent.prepare_runtime()
+        sample = {'summary': {}, 'usage': {'available': True, 'sample_time': 100, 'users': {}}}
+
+        def fetch(config, report, *, action='sync'):
+            if action == 'usage':
+                raise HTTPError('https://panel.example.test', 401, 'Fixture rejection', {}, None)
+            return self.node_sync(config['key'], **report)
+
+        with patch.object(agent, 'fetch', side_effect=fetch) as send, \
+                patch.object(agent, 'local_health', return_value=self.vpn_health), \
+                patch.object(agent, 'collect_node_report', return_value=sample), \
+                patch.object(agent, 'collect_connectivity', return_value={}):
+            agent.synchronize()
+        self.assertEqual(send.call_args.kwargs['action'], 'usage')
+        self.assertIn(ACCOUNT, agent.PASSWD.read_text())
+        self.assertTrue(agent.SNAPSHOT.is_file())
+
     def test_two_nodes_sync_and_fail_over_without_changing_customer_links(self):
         first = self.register('Primary node', 'one.example.test')
         second = self.register('Standby node', 'two.example.test', 9443)

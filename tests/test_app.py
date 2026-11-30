@@ -130,6 +130,22 @@ class PanelRouteTests(unittest.TestCase):
             self.assertIn("no-store", answer.headers["Cache-Control"])
             helper.assert_called_once_with({"op": "reveal_node_key", "id": "fixture"})
 
+    def test_node_usage_allows_larger_authenticated_reports_without_admin_csrf(self):
+        path = "/api/nodes/usage"
+        report = {"sample_time": 10, "users": {f"user_{i}": {"upload": 50} for i in range(1000)}}
+        key = "a" * 24 + "." + "b" * 43
+        self.assertEqual(self.client.post(path, base_url=self.base, json=report).status_code, 401)
+        with patch.object(panel, "helper", return_value={"received": True}) as helper:
+            response = self.client.post(path, base_url=self.base, json=report, headers={"Authorization": f"Bearer {key}"})
+            self.assertEqual(response.get_json(), {"received": True})
+            helper.assert_called_once_with({"op": "node_usage", "key": key, "usage": report})
+
+    def test_login_has_only_the_new_brand_heading(self):
+        page = self.client.get("/login", base_url=self.base)
+        self.assertIn(b'<h1 class="login-brand">UserrTM Servers</h1>', page.data)
+        self.assertNotIn(b'brand-mark', page.data)
+        self.assertNotIn(b'login-help', page.data)
+
     def test_password_change_requires_current_password(self):
         csrf = self.sign_in()
         response = self.client.post("/api/admin/password", base_url=self.base, json={
@@ -403,9 +419,6 @@ class PanelRouteTests(unittest.TestCase):
             text = self.client.get("/setup", base_url=self.base).get_data(as_text=True)
             self.assertIn(android + ">", text)
             self.assertIn(iphone + ">", text)
-        login = self.client.get("/login", base_url=self.base)
-        self.assertIn(b'class="brand-mark"', login.data)
-
     def test_missing_primary_subscription_is_reported_before_creating_customer(self):
         csrf = self.sign_in()
         with patch.object(panel, "helper", return_value={"subscription_base_url": ""}) as helper:
