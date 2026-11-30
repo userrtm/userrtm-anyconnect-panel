@@ -24,6 +24,10 @@ VERSION_FILE = Path(__file__).with_name("VERSION")
 PANEL_VERSION = VERSION_FILE.read_text(encoding="utf-8").strip() if VERSION_FILE.is_file() else "dev"
 API_TOKEN_FILE = Path("/etc/ocserv-panel/api-token")
 SETUP_LANGUAGE_COOKIE = "oc_setup_language"
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; "
+    "img-src 'self' data:; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+)
 SETUP_LANGUAGES = {
     "ru": {
         "name": "Русский",
@@ -31,11 +35,15 @@ SETUP_LANGUAGES = {
         "title": "Настройка AnyConnect",
         "add": "Добавить в AnyConnect",
         "connect": "Подключиться через AnyConnect",
+        "connect_label": "Подключиться",
         "renew": "Обновить подписку",
         "steps": "Сначала добавьте профиль, затем подключитесь.",
         "account": "Данные для входа в VPN",
         "username": "Имя пользователя",
         "password": "Пароль VPN",
+        "copy_password": "Скопировать пароль",
+        "copied": "Пароль скопирован. Вставьте его в AnyConnect.",
+        "copy_manually": "Пароль выделен. Скопируйте его вручную.",
         "missing_password": "Пароль VPN можно получить у поставщика услуги.",
         "help": "Если приложение не открывается, выберите в AnyConnect «Внешнее управление → Запрашивать». Для ручного импорта используйте XML-адрес ниже.",
         "unavailable": "Страница настройки сейчас недоступна. Обратитесь к поставщику услуги.",
@@ -46,11 +54,15 @@ SETUP_LANGUAGES = {
         "title": "AnyConnect setup",
         "add": "Add to AnyConnect",
         "connect": "Connect with AnyConnect",
+        "connect_label": "Connect",
         "renew": "Refresh subscription",
         "steps": "Add the profile first, then connect.",
         "account": "VPN login details",
         "username": "Username",
         "password": "VPN password",
+        "copy_password": "Copy password",
+        "copied": "Password copied. Paste it into AnyConnect.",
+        "copy_manually": "Password selected. Copy it manually.",
         "missing_password": "Ask your service provider for your VPN password.",
         "help": "If the app does not open, choose External Control → Prompt in AnyConnect. To import manually, use the XML URL below.",
         "unavailable": "The setup page is currently unavailable. Contact your service provider.",
@@ -61,11 +73,15 @@ SETUP_LANGUAGES = {
         "title": "AnyConnect kurulumu",
         "add": "AnyConnect’e ekle",
         "connect": "AnyConnect’e bağlan",
+        "connect_label": "Bağlan",
         "renew": "Aboneliği yenile",
         "steps": "Önce profili ekle, ardından bağlan.",
         "account": "VPN giriş bilgileri",
         "username": "Kullanıcı adı",
         "password": "VPN parolası",
+        "copy_password": "Parolayı kopyala",
+        "copied": "Parola kopyalandı. AnyConnect’e yapıştırabilirsin.",
+        "copy_manually": "Parola seçildi. Elle kopyalayabilirsin.",
         "missing_password": "VPN parolanı hizmet sağlayıcından alabilirsin.",
         "help": "Uygulama açılmazsa AnyConnect ayarlarında Dış Denetim → Sor seçeneğini kullan. Profili elle eklemek için aşağıdaki XML adresini kullan.",
         "unavailable": "Kurulum sayfası şu anda kullanılamıyor. Hizmet sağlayıcınla iletişime geç.",
@@ -76,11 +92,15 @@ SETUP_LANGUAGES = {
         "title": "AnyConnect gurnamasy",
         "add": "AnyConnect-e goş",
         "connect": "AnyConnect-e birik",
+        "connect_label": "Birik",
         "renew": "Abunalygy täzele",
         "steps": "Ilki profili goş, soňra birik.",
         "account": "VPN-e giriş maglumatlary",
         "username": "Ulanyjy ady",
         "password": "VPN paroly",
+        "copy_password": "Paroly göçür",
+        "copied": "Parol göçürildi. Ony AnyConnect-e goýup bilersiň.",
+        "copy_manually": "Parol saýlandy. Ony el bilen göçürip bilersiň.",
         "missing_password": "VPN parolyňy hyzmat üpjün edijiňden alyp bilersiň.",
         "help": "Programma açylmasa, AnyConnect sazlamalarynda «Daşarky dolandyryş → Sora» saýla. Profili el bilen goşmak üçin aşakdaky XML salgysyny ulan.",
         "unavailable": "Gurnama sahypasy häzir elýeterli däl. Hyzmat üpjün edijiň bilen habarlaş.",
@@ -217,7 +237,7 @@ def security_headers(response):
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-    response.headers.setdefault("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
+    response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
     if request.is_secure:
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     if request.path.startswith("/api/"):
@@ -390,22 +410,31 @@ def setup_page(token):
             raise SubscriptionNotConfigured()
         profile = customer_profile_url(details["profile_token"], base) if token else shared_profile_url(base)
         server = vpn_server_address(details["endpoints"][0])
+        username = details.get("username") if token else None
+        connect = {"host": server}
+        if username:
+            connect["prefill_username"] = username
         content = {
-            "username": details.get("username"),
-            "password": details.get("password"),
+            "username": username,
+            "password": details.get("password") if username else None,
             "profile": profile,
             "import_uri": "anyconnect:import?" + urlencode({"type": "profile", "uri": profile}),
-            "connect_uri": "anyconnect:connect?" + urlencode({"host": server}),
+            "connect_uri": "anyconnect:connect?" + urlencode(connect),
         }
     except CustomerProfileNotFound:
         status = 404
     except (RuntimeError, IndexError, KeyError, TypeError, ValueError, OSError, subprocess.TimeoutExpired):
         app.logger.exception("Unable to serve the VPN setup page")
         status = 503
-    return Response(render_template("login.html", setup=content, panel_version=PANEL_VERSION,
-                                    setup_language=language, setup_copy=SETUP_LANGUAGES[language],
-                                    setup_languages=SETUP_LANGUAGES),
-                    status=status, mimetype="text/html", headers={"Content-Language": language})
+    nonce = secrets.token_urlsafe(24) if content.get("password") is not None else None
+    response = Response(render_template("login.html", setup=content, panel_version=PANEL_VERSION,
+                                        setup_language=language, setup_copy=SETUP_LANGUAGES[language],
+                                        setup_languages=SETUP_LANGUAGES, setup_copy_nonce=nonce),
+                        status=status, mimetype="text/html", headers={"Content-Language": language})
+    if nonce:
+        response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY.replace(
+            "script-src 'self';", f"script-src 'self' 'nonce-{nonce}';")
+    return response
 
 
 @app.post("/login")
