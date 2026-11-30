@@ -30,6 +30,8 @@ class HelperTests(unittest.TestCase):
         helper.CUSTOMER_LOCK = root / "customers.lock"
         helper.VPN_DOMAIN = root / "panel" / "vpn-domain"
         helper.WEB_PAM_FILE = root / "pam-ocserv"
+        helper.DEFAULT_PAM_FILE = root / "default-ocserv-pam"
+        helper.DEFAULT_PAM_BACKUP = root / "original-ocserv-pam"
         helper.CONFIG.write_text(
             "server-cert = /etc/letsencrypt/live/vpn.example.com/fullchain.pem\n"
             "server-key = /etc/letsencrypt/live/vpn.example.com/privkey.pem\n"
@@ -188,6 +190,67 @@ class HelperTests(unittest.TestCase):
                 helper.configure_web_login(True)
         self.assertEqual(len(restarts), 2)
         self.assertEqual(helper.CONFIG.read_text(), original)
+        self.assertFalse(helper.WEB_PAM_FILE.exists())
+
+    def test_legacy_ocserv_uses_default_pam_service_and_restores_original(self):
+        original = helper.CONFIG.read_text() + f'auth = "plain[passwd={helper.PASSWD}]"\n'
+        original_pam = b"# Distribution PAM rules\n@include common-auth\n"
+        helper.CONFIG.write_text(original)
+        helper.DEFAULT_PAM_FILE.write_bytes(original_pam)
+        helper.DEFAULT_PAM_FILE.chmod(0o640)
+        helper.PASSWD.write_text("testuser:*:testhash\n")
+        restarts = []
+
+        def legacy_ocserv(args, input_text=None, timeout=30):
+            if args[0] == "ocserv" and helper.NAMED_WEB_AUTH in Path(args[-1]).read_text():
+                self.assertEqual(helper.CONFIG.read_text(), original)
+                self.assertEqual(helper.DEFAULT_PAM_FILE.read_bytes(), original_pam)
+                return SimpleNamespace(returncode=1, stdout="", stderr="Unknown option 'service'")
+            if args == ["systemctl", "restart", "ocserv"]:
+                restarts.append(helper.CONFIG.read_text())
+                self.assertTrue(helper.uses_default_pam_service())
+            return self.fake_run(args, input_text, timeout)
+
+        with patch.object(helper, "run", side_effect=legacy_ocserv), patch.object(helper.os, "fchown"):
+            helper.configure_web_login(True)
+            self.assertTrue(helper.uses_web_auth(helper.CONFIG.read_text()))
+            self.assertTrue(helper.web_login_available({"host": "vpn.example.com", "port": 443}))
+            self.assertEqual(helper.DEFAULT_PAM_BACKUP.read_bytes(), original_pam)
+            with patch.dict(helper.os.environ, {"PAM_SERVICE": "ocserv", "PAM_TYPE": "account", "PAM_USER": "testuser"}):
+                self.assertTrue(helper.pam_web_login())
+            helper.configure_web_login(False)
+        self.assertIn(helper.DEFAULT_WEB_AUTH, restarts[0])
+        self.assertEqual(restarts[1], original)
+        self.assertEqual(helper.CONFIG.read_text(), original)
+        self.assertFalse(helper.uses_web_auth(original))
+        self.assertEqual(helper.DEFAULT_PAM_FILE.read_bytes(), original_pam)
+        self.assertEqual(helper.DEFAULT_PAM_FILE.stat().st_mode & 0o777, 0o640)
+        self.assertFalse(helper.DEFAULT_PAM_BACKUP.exists())
+
+    def test_web_login_legacy_restart_failure_restores_both_configs(self):
+        original = helper.CONFIG.read_text() + f'auth = "plain[passwd={helper.PASSWD}]"\n'
+        original_pam = b"# Original PAM configuration\n"
+        helper.CONFIG.write_text(original)
+        helper.DEFAULT_PAM_FILE.write_bytes(original_pam)
+        helper.PASSWD.touch()
+        restarts = []
+
+        def legacy_restart_failure(args, input_text=None, timeout=30):
+            if args[0] == "ocserv" and helper.NAMED_WEB_AUTH in Path(args[-1]).read_text():
+                return SimpleNamespace(returncode=1, stdout="", stderr="unknown option 'service'")
+            if args == ["systemctl", "restart", "ocserv"]:
+                restarts.append(helper.CONFIG.read_text())
+                self.assertTrue(helper.uses_default_pam_service())
+                return SimpleNamespace(returncode=int(len(restarts) == 1))
+            return self.fake_run(args, input_text, timeout)
+
+        with patch.object(helper, "run", side_effect=legacy_restart_failure), patch.object(helper.os, "fchown"):
+            with self.assertRaisesRegex(RuntimeError, "could not start"):
+                helper.configure_web_login(True)
+        self.assertEqual(restarts, [original.replace(f'auth = "plain[passwd={helper.PASSWD}]"', helper.DEFAULT_WEB_AUTH), original])
+        self.assertEqual(helper.CONFIG.read_text(), original)
+        self.assertEqual(helper.DEFAULT_PAM_FILE.read_bytes(), original_pam)
+        self.assertFalse(helper.DEFAULT_PAM_BACKUP.exists())
         self.assertFalse(helper.WEB_PAM_FILE.exists())
 
     def test_expiration_locks_account(self):
