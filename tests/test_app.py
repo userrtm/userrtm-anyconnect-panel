@@ -120,6 +120,16 @@ class PanelRouteTests(unittest.TestCase):
             self.assertEqual(result.status_code, 200)
             self.assertIn("no-store", result.headers["Cache-Control"])
 
+    def test_node_key_requires_login_csrf_and_disables_caching(self):
+        path = "/api/nodes/fixture/key"
+        csrf = self.sign_in()
+        self.assertEqual(self.client.post(path, base_url=self.base).status_code, 400)
+        with patch.object(panel, "helper", return_value={"key": "fixture-key"}) as helper:
+            answer = self.client.post(path, base_url=self.base, headers={"X-CSRF-Token": csrf})
+            self.assertEqual(answer.get_json(), {"key": "fixture-key"})
+            self.assertIn("no-store", answer.headers["Cache-Control"])
+            helper.assert_called_once_with({"op": "reveal_node_key", "id": "fixture"})
+
     def test_password_change_requires_current_password(self):
         csrf = self.sign_in()
         response = self.client.post("/api/admin/password", base_url=self.base, json={

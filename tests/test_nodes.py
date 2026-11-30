@@ -37,7 +37,9 @@ class NodeTests(unittest.TestCase):
         self.enterContext(patch.multiple(
             helper, NODES=self.root / 'nodes.json', META=self.root / 'users.json',
             PASSWD=self.root / 'primary.passwd', CUSTOMER_LOCK=self.root / 'panel.lock',
+            SECRET_KEY=self.root / 'secret_key',
         ))
+        helper.SECRET_KEY.write_text('fixture-panel-key')
         write_config = helper.write_config_file
         self.enterContext(patch.object(helper, 'write_config_file', side_effect=lambda path, data, mode:
                                        write_config(path, data, mode, (os.getuid(), os.getgid()))))
@@ -63,6 +65,63 @@ class NodeTests(unittest.TestCase):
 
     def node_sync(self, key, **report):
         return self.panel('sync_node', key=key, **report)
+
+    def test_existing_keys_become_revealable_without_rotating_connected_nodes(self):
+        created = self.register('Existing node', 'old.example.test')
+        registry = helper.load_nodes()
+        del registry['nodes'][created['id']]['encrypted_token']
+        registry['nodes'][created['id']]['last_seen'] = self.now
+        helper.save_nodes(registry)
+        with self.assertRaises(ValueError):
+            self.panel('recover_node_key', id=created['id'])
+        self.assertIsNotNone(self.node_sync(created['key']))
+        self.assertEqual(self.panel('reveal_node_key', id=created['id'])['key'], created['key'])
+        self.assertNotIn(created['key'].split('.')[1], helper.NODES.read_text())
+        self.assertNotIn('encrypted_token', repr(self.panel('nodes')))
+
+    def test_never_connected_legacy_key_can_be_replaced_without_deleting_the_entry(self):
+        created = self.register('Pending node', 'pending.example.test')
+        registry = helper.load_nodes()
+        del registry['nodes'][created['id']]['encrypted_token']
+        helper.save_nodes(registry)
+        fresh = self.panel('recover_node_key', id=created['id'])['key']
+        self.assertNotEqual(created['key'], fresh)
+        self.assertEqual(fresh, self.panel('recover_node_key', id=created['id'])['key'])
+        self.assertIsNone(self.node_sync(created['key']))
+        self.assertEqual(self.node_sync(fresh)['host'], 'pending.example.test')
+
+    def test_node_metrics_validation_and_target_specific_health(self):
+        created = self.register('Secondary node', 'node.example.test')
+        self.node_sync(created['key'], checks={'udp': False, 'nat': True, 'https': 'wrong'},
+                       telemetry={'traffic': 7_000_000_000, 'cpu': 2.5, 'memory_total': 100, 'memory_used': 200},
+                       **self.vpn_health)
+        data = self.panel('nodes')['nodes'][0]
+        self.assertEqual(data['telemetry']['traffic'], 7_000_000_000)
+        self.assertEqual(data['telemetry']['cpu'], 2.5)
+        self.assertIsNone(data['telemetry']['memory_used'])
+        with patch.object(helper, 'diagnostic_targets', return_value={created['id']: data}), \
+                patch.object(helper, 'public_endpoint_checks', return_value={'endpoint_tls': True}) as probe, \
+                patch.object(helper, 'diagnostics') as local_check:
+            result = helper.diagnose_target(created['id'])
+            self.assertTrue(result['endpoint_tls'])
+            self.assertFalse(result['udp'])
+            self.assertNotIn('https', result)
+            probe.assert_called_once_with('node.example.test', 443)
+            local_check.assert_not_called()
+        with patch.object(helper.time, 'time', return_value=self.now + helper.NODE_HEARTBEAT_MAX_AGE + 1):
+            self.assertIsNone(self.panel('nodes')['nodes'][0]['telemetry'])
+
+    def test_endpoint_probe_refuses_private_resolved_addresses(self):
+        fixture = SimpleNamespace(stdout='127.0.0.1 STREAM local\n::ffff:192.168.1.1 STREAM local\n')
+        with patch.object(helper, 'run', return_value=fixture), patch.object(helper.socket, 'create_connection') as connect:
+            report = helper.public_endpoint_checks('local.example.test', 443)
+        self.assertEqual(report, {'endpoint_dns': True, 'endpoint_tcp': None, 'endpoint_tls': None})
+        connect.assert_not_called()
+
+    def test_enrollment_accepts_the_url_copied_from_the_nodes_page(self):
+        self.assertEqual(agent.panel_origin('https://panel.example.test:8443/#nodes'), 'https://panel.example.test:8443')
+        with self.assertRaises(ValueError):
+            agent.panel_origin('https://panel.example.test/api/nodes')
 
     def test_two_nodes_sync_and_fail_over_without_changing_customer_links(self):
         first = self.register('Primary node', 'one.example.test')
@@ -112,7 +171,7 @@ class NodeTests(unittest.TestCase):
                 return SimpleNamespace(stdout=json.dumps([{'Username': user} for user in online]))
             if args[:4] == ('occtl', '--', 'disconnect', 'user'):
                 online.discard(args[-1])
-            return SimpleNamespace(returncode=0)
+            return SimpleNamespace(returncode=0, stdout='')
 
         def poll(config, payload):
             reply = self.node_sync(config['key'], **payload)
@@ -150,7 +209,7 @@ class NodeTests(unittest.TestCase):
         agent.prepare_runtime()
         agent.PASSWD.write_text(ACCOUNT + '\n')
         agent.write_json(agent.SNAPSHOT, {'deadline': 100, 'accounts': {'customer': [ACCOUNT, 0, 1]}})
-        inactive = SimpleNamespace(returncode=3)
+        inactive = SimpleNamespace(returncode=3, stdout='')
         with patch.object(agent, 'boot_seconds', return_value=101), \
                 patch.object(agent, 'local_health', return_value={}), \
                 patch.object(agent, 'command', return_value=inactive), \
