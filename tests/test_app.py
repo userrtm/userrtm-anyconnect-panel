@@ -8,7 +8,7 @@ from unittest.mock import patch
 from html import escape
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 TEMP = tempfile.TemporaryDirectory()
 os.environ["PANEL_DB"] = str(Path(TEMP.name) / "panel.db")
@@ -205,61 +205,66 @@ class PanelRouteTests(unittest.TestCase):
         self.assertNotIn("VPN giriş bilgileri", shared.get_data(as_text=True))
         self.assertIn('value="alice"', personal.get_data(as_text=True))
         self.assertIn("private&lt;&amp;&#34;secret", personal.get_data(as_text=True))
-        self.assertNotIn("setup-copy-password", shared.get_data(as_text=True))
-        self.assertNotIn("'nonce-", shared.headers["Content-Security-Policy"])
-        nonce = re.search(r"'nonce-([^']+)'", personal.headers["Content-Security-Policy"])
-        self.assertIsNotNone(nonce)
-        self.assertIn(f'<script nonce="{nonce[1]}">', personal.get_data(as_text=True))
         for response, path in ((shared, "/profile.xml"), (personal, f"/customer-profile/{profile_token}.xml")):
             self.assertEqual(response.status_code, 200)
             uri = "anyconnect:import?" + urlencode({"type": "profile", "uri": network["subscription_base_url"] + path})
-            self.assertEqual(response.get_data(as_text=True).count(f'href="{escape(uri)}"'), 2)
+            self.assertEqual(response.get_data(as_text=True).count(f'href="{escape(uri)}"'), 1)
             params = {"host": "[2001:db8::10]:4443"}
             if response is personal:
                 params["prefill_username"] = "alice"
             connect = "anyconnect:connect?" + urlencode(params)
             text = response.get_data(as_text=True)
+            nonce = re.search(r"'nonce-([^']+)'", response.headers["Content-Security-Policy"])
+            self.assertIsNotNone(nonce)
+            self.assertIn(f'<script nonce="{nonce[1]}">', text)
             self.assertIn(f'class="setup-connect" href="{escape(connect)}"', text)
             self.assertNotIn("prefill_password", text)
             self.assertLess(text.index('class="setup-connect"'), text.index('class="setup-actions"'))
             self.assertEqual(response.headers["Cache-Control"], "no-store, private")
             self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
 
-    def test_iphone_adds_the_active_vpn_server_and_retains_personal_password_copy(self):
-        server = "active.example.test:4443"
+    def test_direct_setup_uses_latest_vpn_server_under_the_same_name_and_link(self):
         configuration = {
             "network": {"subscription_base_url": self.base},
             "endpoints": [{"host": "active.example.test", "port": 4443},
                           {"host": "backup.example.test", "port": 443}],
         }
         token = "S" * 43
+        setup_path = f"/setup/{token}"
         saved = {**configuration, "username": "alice", "profile_token": "P" * 43, "password": "test-password"}
+        switched = {**saved, "endpoints": list(reversed(saved["endpoints"]))}
         legacy = {**saved, "password": None}
+        android_headers = {"User-Agent": "Mozilla/5.0 (Linux; Android 16; Pixel)"}
         iphone_headers = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"}
-        with patch.object(panel, "helper", side_effect=[configuration, saved, legacy]):
-            shared = self.client.get("/setup", base_url=self.base, headers=iphone_headers)
-            personal = self.client.get(f"/setup/{token}", base_url=self.base, headers=iphone_headers)
-            missing_password = self.client.get(f"/setup/{token}", base_url=self.base, headers=iphone_headers)
-        create = "anyconnect://create/?" + urlencode({"name": server, "host": server})
-        for response in (shared, personal, missing_password):
+        with patch.object(panel, "helper", side_effect=[configuration, saved, switched, legacy]):
+            shared = self.client.get("/setup", base_url=self.base, headers=android_headers)
+            personal = self.client.get(setup_path, base_url=self.base, headers=iphone_headers)
+            after_switch = self.client.get(setup_path, base_url=self.base, headers=iphone_headers)
+            missing_password = self.client.get(setup_path, base_url=self.base, headers=android_headers)
+        for response, server in ((shared, "active.example.test:4443"), (personal, "active.example.test:4443"),
+                                 (after_switch, "backup.example.test"), (missing_password, "active.example.test:4443")):
             page = response.get_data(as_text=True)
+            create = f"anyconnect://create/?name=UserrTM%20Servers&host={quote(server, safe='')}"
             self.assertIn(f'class="button primary" href="{escape(create)}"', page)
-            self.assertIn(f'<code dir="ltr">{server}</code>', page)
+            self.assertIn(f'id="setup-server-address" value="{server}"', page)
+            self.assertIn(f'href="anyconnect:connect?{urlencode({"host": server})}', page)
             self.assertEqual(page.count('href="anyconnect:import?'), 1)
             self.assertNotIn("prefill_password", page)
         self.assertNotIn(b'id="setup-password"', shared.data)
+        self.assertNotIn(b'id="setup-copy-password"', shared.data)
+        self.assertNotIn(b"active.example.test", after_switch.data)
         self.assertIn(b'id="setup-password" value="test-password"', personal.data)
-        self.assertIn(b'id="setup-copy-password">', personal.data)
+        self.assertIn(b'id="setup-copy-password" data-copy="setup-password"', personal.data)
         self.assertIn(b'id="setup-password" value=""', missing_password.data)
         self.assertIn(b'id="setup-copy-password" disabled', missing_password.data)
         self.assertIn('placeholder="Parola kaydı yok"', missing_password.get_data(as_text=True))
-        self.assertNotIn("'nonce-", missing_password.headers["Content-Security-Policy"])
 
     def test_invalid_personal_setup_link_shows_no_credentials(self):
         with patch.object(panel, "helper", side_effect=panel.CustomerProfileNotFound()):
             response = self.client.get("/setup/expired-link", base_url=self.base)
         self.assertEqual(response.status_code, 404)
         self.assertNotIn(b"anyconnect:import", response.data)
+        self.assertNotIn(b"anyconnect://create", response.data)
 
     def test_setup_language_follows_browser_preferences_and_remembers_menu_choice(self):
         configuration = {
