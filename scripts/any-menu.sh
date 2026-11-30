@@ -221,7 +221,7 @@ PY
   local old_port; old_port="$(panel_port)"
   systemctl disable --now ocserv-panel-update.service ocserv-panel-expire.timer ocserv-panel.service ocserv-nat.service ocserv.service 2>/dev/null || true
   rm -f /etc/systemd/system/ocserv-panel-update.service /etc/systemd/system/ocserv-panel.service /etc/systemd/system/ocserv-panel-expire.service /etc/systemd/system/ocserv-panel-expire.timer /etc/systemd/system/ocserv-nat.service
-  rm -f /usr/local/sbin/ocserv-panel-traffic /usr/local/sbin/ocserv-panel-helper /usr/local/sbin/ocserv-nat /usr/local/sbin/ocserv-panel-sync-cert /usr/local/bin/any /etc/sudoers.d/ocserv-panel
+  rm -f /usr/local/sbin/ocserv-panel-traffic /usr/local/sbin/ocserv-panel-helper /usr/local/sbin/ocserv-nat /usr/local/sbin/ocserv-panel-sync-cert /usr/local/bin/any /etc/sudoers.d/ocserv-panel /etc/pam.d/ocserv-panel-web-login
   rm -rf /opt/ocserv-panel /etc/ocserv-panel /var/lib/ocserv-panel /etc/ocserv/config-per-user
   rm -f /etc/ocserv/ocserv.conf /etc/ocserv/ocpasswd /etc/ocserv/passwd
   rm -f /etc/sysctl.d/99-ocserv.conf /etc/letsencrypt/renewal-hooks/deploy/restart-ocserv-services
@@ -247,6 +247,7 @@ while true; do
   echo "6) Seller API tokenını göster"
   echo "7) Seller API tokenını yenile"
   echo "8) AnyConnect panelini ve yerel VPN kullanıcılarını kaldır"
+  echo "9) Web üzerinden tek kullanımlık giriş kodunu aç veya kapat"
   echo "0) Çıkış"
   read -rp "Seçim: " choice
   case "$choice" in
@@ -258,6 +259,14 @@ while true; do
     6) show_api_token; pause ;;
     7) rotate_api_token; pause ;;
     8) uninstall_panel ;;
+    9)
+      echo "Bu ayar değiştiğinde VPN servisi yeniden başlar ve açık bağlantılar kısa süre kesilir."
+      read -rp "1) Aç   2) Kapat   0) Vazgeç: " web_login
+      case "$web_login" in
+        1) /usr/local/sbin/ocserv-panel-helper --enable-web-login && echo "Web giriş kodu etkin." ;;
+        2) /usr/local/sbin/ocserv-panel-helper --disable-web-login && echo "Web giriş kodu kapalı." ;;
+      esac
+      pause ;;
     0) exit 0 ;;
     *) echo "Geçersiz seçim."; pause ;;
   esac
