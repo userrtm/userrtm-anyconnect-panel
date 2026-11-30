@@ -1,6 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """Narrow root helper for ocserv. It accepts typed operations, never shell commands."""
+import base64
 import fcntl
+import hashlib
 import ipaddress
 import json
 import os
@@ -19,9 +21,16 @@ CONFIG = Path('/etc/ocserv/ocserv.conf')
 PASSWD = Path('/etc/ocserv/ocpasswd')
 USER_CONFIG_DIR = Path('/etc/ocserv/config-per-user')
 META = Path('/etc/ocserv-panel/users.json')
+SECRET_KEY = Path('/etc/ocserv-panel/secret_key')
+CUSTOMER_LOCK = Path('/etc/ocserv-panel/users.lock')
 NETWORK = Path('/var/lib/ocserv-panel/network.json')
 VPN_DOMAIN = Path('/etc/ocserv-panel/vpn-domain')
 USERNAME_RE = re.compile(r'^[A-Za-z0-9_-]{1,32}$')
+PROFILE_TOKEN_RE = re.compile(r'[A-Za-z0-9_-]{40,}')
+CUSTOMER_OPERATIONS = {
+    'state', 'add_user', 'delete_user', 'disable_user', 'enable_user', 'set_expiry',
+    'reset_password', 'set_limit', 'expire', 'customer_profile', 'customer_setup',
+}
 MAX_EXPIRY = 10 * 365 * 86400
 NAT = '/usr/local/sbin/ocserv-nat'
 TRAFFIC = '/usr/local/sbin/ocserv-panel-traffic'
@@ -79,6 +88,30 @@ def set_password(username, password):
     if p.returncode:
         raise RuntimeError((p.stderr or p.stdout or 'Could not set VPN password.').strip())
     os.chmod(PASSWD, 0o600)
+
+
+def setup_cipher():
+    try:
+        from cryptography.fernet import Fernet
+    except ImportError as exc:
+        raise RuntimeError('Install python3-cryptography to manage customer setup passwords.') from exc
+    secret = SECRET_KEY.read_bytes().strip()
+    if not secret:
+        raise RuntimeError('The panel encryption key is missing.')
+    key = hashlib.sha256(b'ocserv-panel/customer-setup/v1\0' + secret).digest()
+    return Fernet(base64.urlsafe_b64encode(key))
+
+
+def password_revision(entry):
+    return hashlib.sha256(entry.rsplit(':', 1)[-1].lstrip('!').encode()).hexdigest()
+
+
+def setup_credentials(username, encrypted_password):
+    return {
+        'setup_token': secrets.token_urlsafe(32),
+        'setup_password': encrypted_password,
+        'setup_password_revision': password_revision(users_list()[username]),
+    }
 
 
 def remove_password(username):
@@ -399,8 +432,11 @@ def snapshot(meta):
             status = 'active' if username in active_entries else 'disabled'
             record['status'] = status
             changed = True
-        if not isinstance(record.get('profile_token'), str) or not re.fullmatch(r'[A-Za-z0-9_-]{40,}', record['profile_token']):
+        if not isinstance(record.get('profile_token'), str) or not PROFILE_TOKEN_RE.fullmatch(record['profile_token']):
             record['profile_token'] = secrets.token_urlsafe(32)
+            changed = True
+        if not isinstance(record.get('setup_token'), str) or not PROFILE_TOKEN_RE.fullmatch(record['setup_token']):
+            record['setup_token'] = secrets.token_urlsafe(32)
             changed = True
         users.append({
             'username': username,
@@ -408,6 +444,7 @@ def snapshot(meta):
             'expires_at': record.get('expires_at'),
             'created_at': record.get('created_at'),
             'profile_token': record['profile_token'],
+            'setup_token': record['setup_token'],
             'max_same_clients': record.setdefault('max_same_clients', 1),
         })
     if changed:
@@ -415,26 +452,45 @@ def snapshot(meta):
     return users
 
 
-def customer_profile(token):
-    if not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9_-]{40,}', token):
+def active_customer(token, field):
+    if not isinstance(token, str) or not PROFILE_TOKEN_RE.fullmatch(token):
         raise ValueError('Profile not found.')
     meta = load_meta()
     matches = []
     for username, record in meta['users'].items():
-        saved = record.get('profile_token', '')
+        saved = record.get(field, '')
         if isinstance(saved, str) and secrets.compare_digest(saved, token):
             matches.append((username, record))
     if len(matches) != 1:
         raise ValueError('Profile not found.')
     username, record = matches[0]
     expires = record.get('expires_at')
-    if (record.get('status', 'active') != 'active' or username not in users_list()
+    entry = users_list().get(username)
+    if (record.get('status', 'active') != 'active' or not entry
             or (expires and int(expires) <= int(time.time()))):
         raise ValueError('Profile is inactive or expired.')
+    return username, record, entry
+
+
+def customer_profile(token):
+    username, _, _ = active_customer(token, 'profile_token')
     endpoints = profile_endpoints()
     if not endpoints:
         raise RuntimeError('No active VPN endpoint is configured.')
     return {'username': username, 'endpoints': endpoints, 'network': network_settings()}
+
+
+def customer_setup(token):
+    username, record, entry = active_customer(token, 'setup_token')
+    if entry.rsplit(':', 1)[-1].startswith('!'):
+        raise ValueError('Profile is inactive or expired.')
+    password = None
+    if record.get('setup_password') and record.get('setup_password_revision') == password_revision(entry):
+        password = setup_cipher().decrypt(record['setup_password'].encode()).decode()
+    return {
+        'username': username, 'password': password, 'profile_token': record['profile_token'],
+        'network': network_settings(),
+    }
 
 
 def global_config_lines(text):
@@ -602,6 +658,8 @@ def action(req):
         return {'endpoints': endpoints, 'network': network_settings()}
     if op == 'customer_profile':
         return customer_profile(req.get('token'))
+    if op == 'customer_setup':
+        return customer_setup(req.get('token'))
     if op == 'save_network':
         return {'message': 'VPN profile endpoints saved.', 'settings': save_network_settings(req)}
     if op == 'add_user':
@@ -613,6 +671,7 @@ def action(req):
         if username in users_list() or username in meta['users']:
             raise ValueError('Customer already exists. Use password reset or re-enable instead.')
         expires_at = expiry_from_request(req)
+        encrypted_password = setup_cipher().encrypt(password.encode()).decode()
         set_password(username, password)
         profile_token = secrets.token_urlsafe(32)
         try:
@@ -623,13 +682,15 @@ def action(req):
                 'created_at': int(time.time()),
                 'profile_token': profile_token,
                 'max_same_clients': max_same_clients,
+                **setup_credentials(username, encrypted_password),
             }
             save_meta(meta)
         except Exception:
             remove_password(username)
             (USER_CONFIG_DIR / username).unlink(missing_ok=True)
             raise
-        return {'message': 'Customer added.', 'profile_token': profile_token}
+        return {'message': 'Customer added.', 'profile_token': profile_token,
+                'setup_token': meta['users'][username]['setup_token']}
     if op == 'delete_user':
         username = req.get('username', '')
         validate_username(username)
@@ -679,6 +740,7 @@ def action(req):
         else:
             password = req.get('password', '')
             validate_password(password)
+            encrypted_password = setup_cipher().encrypt(password.encode()).decode()
             was_disabled = record.get('status', 'active') != 'active'
             if was_disabled:
                 lock_password(username, False)
@@ -687,6 +749,7 @@ def action(req):
             finally:
                 if was_disabled:
                     lock_password(username, True)
+            record.update(setup_credentials(username, encrypted_password))
         record['updated_at'] = int(time.time())
         save_meta(meta)
         return {'message': 'Customer updated.'}
@@ -705,18 +768,26 @@ def action(req):
     raise ValueError('Unsupported operation.')
 
 
+def locked_action(req):
+    if req.get('op') not in CUSTOMER_OPERATIONS:
+        return action(req)
+    with CUSTOMER_LOCK.open('a', encoding='utf-8') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return action(req)
+
+
 def main():
     if os.geteuid() != 0:
         raise RuntimeError('Helper must run as root.')
     if sys.argv[1:] == ['--expire']:
-        print(json.dumps({'ok': True, 'data': {'expired': expire_users()}}))
+        print(json.dumps({'ok': True, 'data': locked_action({'op': 'expire'})}))
         return
     if sys.argv[1:]:
         raise ValueError('Unsupported helper argument.')
     req = json.load(sys.stdin)
     if not isinstance(req, dict):
         raise ValueError('Request must be a JSON object.')
-    result = action(req)
+    result = locked_action(req)
     print(json.dumps({'ok': True, 'data': result}))
 
 

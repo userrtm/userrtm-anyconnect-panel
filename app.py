@@ -9,6 +9,7 @@ import time
 import xml.etree.ElementTree as ET
 from functools import lru_cache, wraps
 from pathlib import Path
+from urllib.parse import urlencode
 from urllib.error import URLError
 
 from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
@@ -111,7 +112,7 @@ def helper(payload):
         raise RuntimeError((p.stderr or p.stdout or "The privileged helper returned an invalid response.").strip())
     if p.returncode or not data.get("ok"):
         message = data.get("error", "Operation failed.")
-        if payload.get("op") == "customer_profile" and message in {
+        if payload.get("op") in {"customer_profile", "customer_setup"} and message in {
             "Profile not found.",
             "Profile is inactive or expired.",
         }:
@@ -204,6 +205,10 @@ def shared_profile_url(base):
     return f"{base}/profile.xml" if base else ""
 
 
+def setup_url(base, token=None):
+    return f"{base}/setup" + (f"/{token}" if token else "") if base else ""
+
+
 def add_customer_profile_urls(state):
     base = state.get("settings", {}).get("subscription_base_url")
     for user in state.get("users", []):
@@ -284,6 +289,36 @@ def customer_profile(token):
         return Response("Profile temporarily unavailable.", status=503, mimetype="text/plain", headers={"Cache-Control": "no-store"})
 
 
+@app.get("/setup", defaults={"token": None})
+@app.get("/setup/<token>")
+def setup_page(token):
+    status = 200
+    content = {}
+    try:
+        details = helper({"op": "customer_setup", "token": token} if token else {"op": "profile"})
+        base = details["network"]["subscription_base_url"]
+        if not base:
+            raise SubscriptionNotConfigured()
+        profile = customer_profile_url(details["profile_token"], base) if token else shared_profile_url(base)
+        content = {
+            "username": details.get("username"),
+            "password": details.get("password"),
+            "profile": profile,
+            "import_uri": "anyconnect:import?" + urlencode({"type": "profile", "uri": profile}),
+        }
+    except CustomerProfileNotFound:
+        status = 404
+    except (RuntimeError, KeyError, TypeError, ValueError, OSError, subprocess.TimeoutExpired):
+        app.logger.exception("Unable to serve the VPN setup page")
+        status = 503
+    return Response(render_template("login.html", setup=content, panel_version=PANEL_VERSION), status=status,
+                    mimetype="text/html", headers={
+                        "Cache-Control": "no-store, private",
+                        "Referrer-Policy": "no-referrer",
+                        "X-Robots-Tag": "noindex, nofollow, noarchive",
+                    })
+
+
 @app.post("/login")
 def login_post():
     now = time.time()
@@ -326,7 +361,13 @@ def api_state():
     try:
         result = helper({"op": "state"})
         add_customer_profile_urls(result)
-        result["shared_profile_url"] = shared_profile_url(result.get("settings", {}).get("subscription_base_url"))
+        base = result.get("settings", {}).get("subscription_base_url")
+        result["shared_profile_url"] = shared_profile_url(base)
+        result["shared_setup_url"] = setup_url(base)
+        for user in result.get("users", []):
+            token = user.pop("setup_token", None)
+            if base and token:
+                user["setup_url"] = setup_url(base, token)
         result["events"] = recent_events()
         return jsonify(result)
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired, sqlite3.Error) as exc:
@@ -573,6 +614,9 @@ def api_add_user():
         })
         created["profile_url"] = customer_profile_url(created["profile_token"], base)
         created["shared_profile_url"] = shared_profile_url(base)
+        token = created.pop("setup_token", None)
+        if token:
+            created["setup_url"] = setup_url(base, token)
         return jsonify(created), 201
     except SubscriptionNotConfigured:
         return jsonify(error="Müşteri oluşturmadan önce ana abonelik adresini kaydet.", code="subscription_not_configured"), 409

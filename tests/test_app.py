@@ -4,8 +4,10 @@ import os
 import tempfile
 import unittest
 from unittest.mock import patch
+from html import escape
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlencode
 
 TEMP = tempfile.TemporaryDirectory()
 os.environ["PANEL_DB"] = str(Path(TEMP.name) / "panel.db")
@@ -119,6 +121,7 @@ class PanelRouteTests(unittest.TestCase):
     def test_create_and_copy_use_the_primary_subscription_url_even_after_switching_vpn(self):
         csrf = self.sign_in()
         tokens = {"alice": "A" * 43, "bob": "B" * 43}
+        setup_tokens = {"alice": "C" * 43, "bob": "D" * 43}
         sub_base = "https://sub.example.test:8443"
         profile_path = f"/customer-profile/{tokens['alice']}.xml"
         shared_path = "/profile.xml"
@@ -128,11 +131,13 @@ class PanelRouteTests(unittest.TestCase):
             if payload["op"] == "network":
                 return {"subscription_base_url": sub_base}
             if payload["op"] == "add_user":
-                return {"profile_token": tokens[payload["username"]]}
+                name = payload["username"]
+                return {"profile_token": tokens[name], "setup_token": setup_tokens[name]}
             if payload["op"] == "state":
                 return {
                     "settings": {"subscription_base_url": sub_base, "primary_host": vpn_host},
-                    "users": [{"username": name, "profile_token": token} for name, token in tokens.items()],
+                    "users": [{"username": name, "profile_token": token, "setup_token": setup_tokens[name]}
+                              for name, token in tokens.items()],
                 }
             if payload["op"] == "customer_profile":
                 return {"username": "alice", "endpoints": [{"host": vpn_host, "port": 443}]}
@@ -150,10 +155,12 @@ class PanelRouteTests(unittest.TestCase):
                 self.assertEqual(response.get_json()["profile_url"], sub_base + profile_path)
                 if path == "/api/users":
                     self.assertEqual(response.get_json()["shared_profile_url"], sub_base + shared_path)
+                    self.assertEqual(response.get_json()["setup_url"], sub_base + "/setup/" + setup_tokens["alice"])
             second = self.client.post("/api/users", base_url=self.base, json={**credentials, "username": "bob"},
                                       headers={"X-CSRF-Token": csrf})
             self.assertEqual(second.status_code, 201)
             self.assertEqual(second.get_json()["shared_profile_url"], sub_base + shared_path)
+            self.assertEqual(second.get_json()["setup_url"], sub_base + "/setup/" + setup_tokens["bob"])
 
             anonymous = panel.app.test_client()
             result = anonymous.get(shared_path, base_url=sub_base)
@@ -171,12 +178,41 @@ class PanelRouteTests(unittest.TestCase):
                 self.assertEqual(response.get_json()[key][0]["profile_url"], sub_base + profile_path)
                 if path == "/api/state":
                     self.assertEqual(response.get_json()["shared_profile_url"], sub_base + shared_path)
+                    self.assertEqual(response.get_json()["shared_setup_url"], sub_base + "/setup")
+                    self.assertEqual(response.get_json()["users"][0]["setup_url"], sub_base + "/setup/" + setup_tokens["alice"])
             shared = anonymous.get(shared_path, base_url=sub_base)
             self.assertIn(b"vpn-backup.example.test", shared.data)
             self.assertNotIn(b"vpn-primary.example.test", shared.data)
             result = self.client.get(profile_path, base_url=sub_base)
             self.assertEqual(result.status_code, 200)
             self.assertIn(b"vpn-backup.example.test", result.data)
+
+    def test_setup_pages_link_to_the_correct_xml_and_only_personal_pages_show_credentials(self):
+        network = {"subscription_base_url": "https://sub.example.test:8443"}
+        setup_token = "S" * 43
+        profile_token = "P" * 43
+        password = 'private<&"secret'
+        details = {"network": network, "username": "alice", "password": password, "profile_token": profile_token}
+        with patch.object(panel, "helper", side_effect=[{"network": network}, details]) as helper:
+            shared = self.client.get("/setup", base_url=self.base)
+            personal = self.client.get("/setup/" + setup_token, base_url=self.base)
+        self.assertEqual(helper.call_args_list[0].args[0], {"op": "profile"})
+        self.assertEqual(helper.call_args_list[1].args[0], {"op": "customer_setup", "token": setup_token})
+        self.assertNotIn("VPN giriş bilgileri", shared.get_data(as_text=True))
+        self.assertIn('value="alice"', personal.get_data(as_text=True))
+        self.assertIn("private&lt;&amp;&#34;secret", personal.get_data(as_text=True))
+        for response, path in ((shared, "/profile.xml"), (personal, f"/customer-profile/{profile_token}.xml")):
+            self.assertEqual(response.status_code, 200)
+            uri = "anyconnect:import?" + urlencode({"type": "profile", "uri": network["subscription_base_url"] + path})
+            self.assertEqual(response.get_data(as_text=True).count(f'href="{escape(uri)}"'), 2)
+            self.assertEqual(response.headers["Cache-Control"], "no-store, private")
+            self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
+
+    def test_invalid_personal_setup_link_shows_no_credentials(self):
+        with patch.object(panel, "helper", side_effect=panel.CustomerProfileNotFound()):
+            response = self.client.get("/setup/expired-link", base_url=self.base)
+        self.assertEqual(response.status_code, 404)
+        self.assertNotIn(b"anyconnect:import", response.data)
 
     def test_missing_primary_subscription_is_reported_before_creating_customer(self):
         csrf = self.sign_in()

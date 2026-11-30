@@ -1,6 +1,6 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.6.6**
+**Sürüm: 1.6.7**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
@@ -15,6 +15,12 @@ bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-p
 Kurulum VPN domain'ini, sabit profil/abonelik hostname'ini, Let's Encrypt e-postasını ve panel yöneticisi hesabını sorar. Abonelik hostname'i müşteriye vereceğin sabit adres içindir. Bu domain'in A kaydı profil panelini çalıştıran VPS'e yönlenmeli; TLS sertifikası VPN domain'i ve abonelik domain'i için alınır. Kurulum mevcut kullanıcı verisini korur.
 
 Sağlayıcı güvenlik duvarında 80/TCP (Let's Encrypt), VPN için 443/TCP ve 443/UDP, web paneli için 8443/TCP açık olmalı. Kurulum, VPN IP havuzuna göre NAT/FORWARD kurallarını servisin her açılışında uygular.
+
+## Sürüm 1.6.7
+
+- **Müşteriler → Ortak kurulum linki** tüm müşteriler için `/setup` sayfasını açar. **AnyConnect’e ekle** ve **Aboneliği yenile** düğmeleri Cisco Secure Client’ta güncel XML profilinin içe aktarılmasını ister.
+- **Kişisel linki kopyala**, müşteriye özel kurulum sayfasını verir. Oluşturulan veya panelden parolası yenilenen hesaplarda sayfada kullanıcı adı ve VPN parolası görünür. Bir parola değişikliğinden sonra müşteriye yeni kişisel linki gönder. Eski hesapların yalnızca parola özeti mevcutsa, kişisel sayfada parola gösterilmesi için panelden yeni parola belirle.
+- Kişisel sayfanın linki parolayı görmeye yetki verir. Linki ilgili müşteriye özel gönder. ocserv girişleri parola özetiyle doğrular. Kurulum sayfası için tutulan parola kopyası ayrıca şifrelenir.
 
 ## Sürüm 1.6.6
 
@@ -97,7 +103,7 @@ Web panelinde **Ayarlar → Sabit abonelik ve VPN sunucuları** bölümünde şu
 
 Sabit abonelik domain'i profil XML'ini sunan bu panele gitmeli. Alan adının TLS sertifikasında yoksa `sudo any` menüsünde **Birincil/yedek VPN ve abonelik URL ayarla** seçeneği sertifikayı Let's Encrypt ile genişletir; DNS kaydı önce bu VPS'e yönlenmeli ve doğrulama sırasında TCP 80 boş olmalı.
 
-Panel **Ortak profil linki** alanında kayıtlı ana abonelik adresine `/profile.xml` ekler. Örneğin `https://userrtm.sub.com:8443/profile.xml` bütün müşterilere verilir. Adres kaydedilene kadar yeni müşteri oluşturulamaz.
+Panel **Ortak kurulum linki** alanında kayıtlı ana abonelik adresine `/setup` ekler. Örneğin `https://userrtm.sub.com:8443/setup` bütün müşterilere verilir. Adres kaydedilene kadar yeni müşteri oluşturulamaz.
 
 VPN ucu değiştiğinde ortak link sabit kalır. Link açıldığında XML en son kayıtlı aktif VPN ucunu ve varsa yedek ucu gösterir. Aktif ucu panelden değiştirdikten sonra müşteri aynı URL'yi yeniden içe aktarmalıdır. Profilde iki sunucu da önceden varsa müşteri AnyConnect sunucu listesinden yedeği seçebilir.
 
@@ -144,7 +150,7 @@ Müşteri ekleme veya süre güncelleme isteğinde gün yerine `expires_at` alan
 
 ## Profil ve oturum limiti
 
-Müşteri ortak XML linkini Cisco Secure Client'ta **Profile Management → Import Profile → Network Location (URI)** yoluyla ekleyebilir. XML, VPN sunucularını listeler. Kullanıcı adı ve VPN şifresi müşteri tarafından bağlantı sırasında girilir.
+Kurulum sayfasındaki düğmelerle Cisco Secure Client’ı aç. Uygulama izin isterse içe aktarmayı onayla. Düğmeler çalışmazsa uygulamadaki **Dış Denetim → Sor** ayarını kullan veya sayfanın altında görünen XML linkini **Profile Management → Import Profile → Network Location (URI)** yoluyla ekle. XML, VPN sunucularını listeler. Kullanıcı adı ve VPN şifresi bağlantı sırasında girilir.
 
 1–4 eşzamanlı oturum sınırı müşteri başına uygulanır. Hesabın sona ermesi, durdurulması veya silinmesi ilgili kullanıcının VPN erişimini iptal eder. Bayi API’sinde kullanılan veya önceden paylaşılmış kişisel profil linkleri de hesap etkin olduğu sürece çalışır.
 

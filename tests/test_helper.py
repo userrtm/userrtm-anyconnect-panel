@@ -25,6 +25,9 @@ class HelperTests(unittest.TestCase):
         helper.USER_CONFIG_DIR = root / "config-per-user"
         helper.NETWORK = root / "panel" / "network.json"
         helper.META = root / "panel" / "users.json"
+        helper.SECRET_KEY = root / "secret_key"
+        helper.SECRET_KEY.write_text("test-panel-secret")
+        helper.CUSTOMER_LOCK = root / "customers.lock"
         helper.VPN_DOMAIN = root / "panel" / "vpn-domain"
         helper.CONFIG.write_text(
             "server-cert = /etc/letsencrypt/live/vpn.example.com/fullchain.pem\n"
@@ -78,6 +81,37 @@ class HelperTests(unittest.TestCase):
     def test_customer_can_use_a_simple_password(self):
         helper.action({"op": "add_user", "username": "simple", "password": "123", "days": None})
         self.assertEqual(helper.snapshot(helper.load_meta())[0]["username"], "simple")
+
+    def test_personal_setup_keeps_password_encrypted_and_rotates_the_link_on_reset(self):
+        created = helper.locked_action({"op": "add_user", "username": "customer", "password": "initial-secret"})
+        profile_token, token = created["profile_token"], created["setup_token"]
+        self.assertNotEqual(token, profile_token)
+        self.assertNotIn("initial-secret", helper.META.read_text())
+        self.assertEqual(helper.META.stat().st_mode & 0o777, 0o600)
+        request = {"op": "customer_setup", "token": token}
+        self.assertEqual(helper.locked_action(request)["password"], "initial-secret")
+        with self.assertRaisesRegex(ValueError, "Profile not found"):
+            helper.locked_action({"op": "customer_setup", "token": profile_token})
+
+        helper.locked_action({"op": "reset_password", "username": "customer", "password": "updated-secret"})
+        with self.assertRaisesRegex(ValueError, "Profile not found"):
+            helper.locked_action(request)
+        row = helper.locked_action({"op": "state"})["users"][0]
+        self.assertEqual(row["profile_token"], profile_token)
+        request["token"] = row["setup_token"]
+        self.assertEqual(helper.locked_action(request)["password"], "updated-secret")
+        helper.PASSWD.write_text("customer:externally-replaced-hash\n")
+        self.assertIsNone(helper.locked_action(request)["password"])
+        helper.locked_action({"op": "disable_user", "username": "customer"})
+        with self.assertRaisesRegex(ValueError, "inactive"):
+            helper.locked_action(request)
+
+    def test_preexisting_account_gets_setup_link_without_recoverable_password(self):
+        helper.PASSWD.write_text("legacy:some-password-hash\n")
+        row = helper.locked_action({"op": "state"})["users"][0]
+        result = helper.locked_action({"op": "customer_setup", "token": row["setup_token"]})
+        self.assertEqual(result["username"], "legacy")
+        self.assertIsNone(result["password"])
 
     def test_empty_password_is_rejected(self):
         with self.assertRaises(ValueError):
