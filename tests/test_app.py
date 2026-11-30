@@ -225,6 +225,34 @@ class PanelRouteTests(unittest.TestCase):
             self.assertEqual(response.headers["Cache-Control"], "no-store, private")
             self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
 
+    def test_iphone_adds_the_active_vpn_server_and_retains_personal_password_copy(self):
+        server = "active.example.test:4443"
+        configuration = {
+            "network": {"subscription_base_url": self.base},
+            "endpoints": [{"host": "active.example.test", "port": 4443},
+                          {"host": "backup.example.test", "port": 443}],
+        }
+        token = "S" * 43
+        saved = {**configuration, "username": "alice", "profile_token": "P" * 43, "password": "test-password"}
+        legacy = {**saved, "password": None}
+        iphone_headers = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"}
+        with patch.object(panel, "helper", side_effect=[configuration, saved, legacy]):
+            shared = self.client.get("/setup", base_url=self.base, headers=iphone_headers)
+            personal = self.client.get(f"/setup/{token}", base_url=self.base, headers=iphone_headers)
+            missing_password = self.client.get(f"/setup/{token}", base_url=self.base, headers=iphone_headers)
+        create = "anyconnect://create/?" + urlencode({"name": server, "host": server})
+        for response in (shared, personal, missing_password):
+            page = response.get_data(as_text=True)
+            self.assertIn(f'class="button primary" href="{escape(create)}"', page)
+            self.assertIn(f'<code dir="ltr">{server}</code>', page)
+            self.assertEqual(page.count('href="anyconnect:import?'), 1)
+            self.assertNotIn("prefill_password", page)
+        self.assertNotIn(b'id="setup-password"', shared.data)
+        self.assertIn(b'id="setup-password" value="test-password"', personal.data)
+        self.assertIn(b'id="setup-copy-password"', personal.data)
+        self.assertNotIn(b'id="setup-password"', missing_password.data)
+        self.assertIn("VPN parolanı hizmet sağlayıcından alabilirsin.", missing_password.get_data(as_text=True))
+
     def test_invalid_personal_setup_link_shows_no_credentials(self):
         with patch.object(panel, "helper", side_effect=panel.CustomerProfileNotFound()):
             response = self.client.get("/setup/expired-link", base_url=self.base)

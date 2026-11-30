@@ -108,12 +108,18 @@ class HelperTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "inactive"):
             helper.locked_action(request)
 
-    def test_preexisting_account_gets_setup_link_without_recoverable_password(self):
+    def test_preexisting_account_needs_a_saved_password_to_display_it_on_setup(self):
         helper.PASSWD.write_text("legacy:some-password-hash\n")
         row = helper.locked_action({"op": "state"})["users"][0]
         result = helper.locked_action({"op": "customer_setup", "token": row["setup_token"]})
         self.assertEqual(result["username"], "legacy")
         self.assertIsNone(result["password"])
+        helper.locked_action({"op": "reset_password", "username": "legacy", "password": "current-password"})
+        latest = helper.locked_action({"op": "state"})["users"][0]
+        self.assertEqual(latest["profile_token"], row["profile_token"])
+        self.assertNotEqual(latest["setup_token"], row["setup_token"])
+        request = {"op": "customer_setup", "token": latest["setup_token"]}
+        self.assertEqual(helper.locked_action(request)["password"], "current-password")
 
     def test_empty_password_is_rejected(self):
         with self.assertRaises(ValueError):
