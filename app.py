@@ -45,7 +45,12 @@ SETUP_LANGUAGES = {
         "copied": "Пароль скопирован. Вставьте его в AnyConnect.",
         "copy_manually": "Пароль выделен. Скопируйте его вручную.",
         "missing_password": "Пароль VPN можно получить у поставщика услуги.",
-        "help": "Если приложение не открывается, выберите в AnyConnect «Внешнее управление → Запрашивать». Для ручного импорта используйте XML-адрес ниже.",
+        "help_title": "Если кнопки не открывают приложение",
+        "android_settings": "Откройте Cisco Secure Client, нажмите меню ⋮ и выберите «Настройки».",
+        "ios_settings": "Откройте Cisco Secure Client и нажмите «Настройки» внизу экрана.",
+        "external_control": "В разделе «Внешнее управление» выберите «Подсказка».",
+        "retry": "Вернитесь на эту страницу, нажмите «Добавить в AnyConnect» и подтвердите импорт. Затем нажмите «Подключиться».",
+        "manual_profile": "Для ручного импорта скопируйте XML-адрес профиля.",
         "unavailable": "Страница настройки сейчас недоступна. Обратитесь к поставщику услуги.",
     },
     "en": {
@@ -64,7 +69,12 @@ SETUP_LANGUAGES = {
         "copied": "Password copied. Paste it into AnyConnect.",
         "copy_manually": "Password selected. Copy it manually.",
         "missing_password": "Ask your service provider for your VPN password.",
-        "help": "If the app does not open, choose External Control → Prompt in AnyConnect. To import manually, use the XML URL below.",
+        "help_title": "If the buttons do not open the app",
+        "android_settings": "Open Cisco Secure Client, tap the ⋮ menu and choose Settings.",
+        "ios_settings": "Open Cisco Secure Client and tap Settings at the bottom of the screen.",
+        "external_control": "Under External Control, choose Prompt.",
+        "retry": "Return to this page, tap Add to AnyConnect and confirm the import. Then tap Connect.",
+        "manual_profile": "To import manually, copy the profile’s XML address.",
         "unavailable": "The setup page is currently unavailable. Contact your service provider.",
     },
     "tr": {
@@ -83,7 +93,12 @@ SETUP_LANGUAGES = {
         "copied": "Parola kopyalandı. AnyConnect’e yapıştırabilirsin.",
         "copy_manually": "Parola seçildi. Elle kopyalayabilirsin.",
         "missing_password": "VPN parolanı hizmet sağlayıcından alabilirsin.",
-        "help": "Uygulama açılmazsa AnyConnect ayarlarında Dış Denetim → Sor seçeneğini kullan. Profili elle eklemek için aşağıdaki XML adresini kullan.",
+        "help_title": "Düğmeler uygulamayı açmıyorsa",
+        "android_settings": "Cisco Secure Client’ı aç, ⋮ menüsüne dokun ve Ayarlar’ı seç.",
+        "ios_settings": "Cisco Secure Client’ı aç ve ekranın altındaki Ayarlar sekmesine dokun.",
+        "external_control": "Dış Denetim (External Control) altında Sor (Prompt) seçeneğini seç.",
+        "retry": "Bu sayfaya dön, AnyConnect’e ekle düğmesine dokun ve içe aktarmayı onayla. Ardından Bağlan’a dokun.",
+        "manual_profile": "Profili elle içe aktarmak için XML adresini kopyala.",
         "unavailable": "Kurulum sayfası şu anda kullanılamıyor. Hizmet sağlayıcınla iletişime geç.",
     },
     "tk": {
@@ -102,7 +117,12 @@ SETUP_LANGUAGES = {
         "copied": "Parol göçürildi. Ony AnyConnect-e goýup bilersiň.",
         "copy_manually": "Parol saýlandy. Ony el bilen göçürip bilersiň.",
         "missing_password": "VPN parolyňy hyzmat üpjün edijiňden alyp bilersiň.",
-        "help": "Programma açylmasa, AnyConnect sazlamalarynda «Daşarky dolandyryş → Sora» saýla. Profili el bilen goşmak üçin aşakdaky XML salgysyny ulan.",
+        "help_title": "Düwmeler programmany açmasa",
+        "android_settings": "Cisco Secure Client-i aç, ⋮ menýusyna bas we Sazlamalary (Settings) saýla.",
+        "ios_settings": "Cisco Secure Client-i aç we ekranyň aşagyndaky Sazlamalar (Settings) bölümine bas.",
+        "external_control": "Daşarky dolandyryş (External Control) bölüminde Sora (Prompt) saýla.",
+        "retry": "Şu sahypa dolan, «AnyConnect-e goş» düwmesine bas we profili goşmagy tassykla. Soňra «Birik» düwmesine bas.",
+        "manual_profile": "Profili el bilen goşmak üçin XML salgysyny göçür.",
         "unavailable": "Gurnama sahypasy häzir elýeterli däl. Hyzmat üpjün edijiň bilen habarlaş.",
     },
 }
@@ -391,6 +411,15 @@ def setup_language():
     return "tr"
 
 
+def setup_platform():
+    user_agent = request.user_agent.string.lower()
+    if "android" in user_agent:
+        return "android"
+    if any(device in user_agent for device in ("iphone", "ipad", "ipod")):
+        return "ios"
+    return None
+
+
 @app.get("/setup", defaults={"token": None})
 @app.get("/setup/<token>")
 def setup_page(token):
@@ -429,7 +458,8 @@ def setup_page(token):
     nonce = secrets.token_urlsafe(24) if content.get("password") is not None else None
     response = Response(render_template("login.html", setup=content, panel_version=PANEL_VERSION,
                                         setup_language=language, setup_copy=SETUP_LANGUAGES[language],
-                                        setup_languages=SETUP_LANGUAGES, setup_copy_nonce=nonce),
+                                        setup_languages=SETUP_LANGUAGES, setup_copy_nonce=nonce,
+                                        setup_platform=setup_platform()),
                         status=status, mimetype="text/html", headers={"Content-Language": language})
     if nonce:
         response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY.replace(
