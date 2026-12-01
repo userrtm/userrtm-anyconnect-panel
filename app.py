@@ -212,6 +212,8 @@ EVENT_LABELS = {
     "add_node": "VPN sunucusu kaydedildi",
     "remove_node": "VPN sunucusu kaldırıldı",
     "queue_node_update": "VPN sunucusu güncellemesi istendi",
+    "tunnel_enroll": "VPN tünel girişi kaydedildi",
+    "tunnel_route": "VPN tünel çıkışı değiştirildi",
     "route_nodes": "Aktif ve yedek VPN sunucuları güncellendi",
 }
 
@@ -281,7 +283,7 @@ def csrf_token():
 
 @app.before_request
 def protect_posts():
-    if request.path.startswith("/api/v1/") or request.endpoint in {"api_sync_node", "api_node_usage"}:
+    if request.path.startswith("/api/v1/") or request.endpoint in {"api_sync_node", "api_node_usage", "api_tunnel_sync"}:
         return None
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         expected = session.get("csrf", "")
@@ -941,6 +943,46 @@ def api_profile_settings():
         return jsonify(result)
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
         return jsonify(error=str(exc)), 400
+
+
+@app.get("/api/tunnel")
+@login_required
+def api_tunnel():
+    return api_operation({"op": "tunnel_status"})
+
+
+@app.post("/api/tunnel/<operation>")
+@login_required
+def api_tunnel_admin(operation):
+    if not request.is_secure:
+        return jsonify(error="Tunnel administration requires HTTPS."), 403
+    operations = {"enroll": ("domain",), "key": (), "route": ("target", "address")}
+    if operation not in operations:
+        return "", 404
+    try:
+        body = json_body()
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    return api_operation({"op": f"tunnel_{operation}", **{key: body.get(key) for key in operations[operation]}})
+
+
+@app.post("/api/tunnel/sync")
+def api_tunnel_sync():
+    match = re.fullmatch(r"Bearer ([A-Za-z0-9_-]{43})", request.headers.get("Authorization", ""))
+    if not request.is_secure or not match:
+        return jsonify(error="Invalid gateway credentials."), 401
+    if not request.content_length or request.content_length > 512:
+        return jsonify(error="Invalid gateway report."), 400
+    request.max_content_length = 512
+    try:
+        body = json_body()
+        report = {key: body.get(key) for key in ("applied", "attempt", "error")}
+        result = helper({"op": "tunnel_sync", "key": match[1], **report})
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+        return jsonify(error="Gateway synchronization unavailable."), 503
+    if result is None:
+        return jsonify(error="Invalid gateway credentials."), 401
+    return jsonify(result)
 
 
 @app.get("/api/nodes")

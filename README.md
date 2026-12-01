@@ -1,6 +1,6 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.7.4**
+**Sürüm: 1.7.5**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
@@ -30,6 +30,23 @@ Ana panel, birincil VPN VPS’i erişilemez olduğunda da kullanılacaksa paneli
 Node yaklaşık 15 saniye arayla müşteri adı, parola özeti, hesap süresi ve bağlantı sınırını eşitler. Panelde **Hazır**, node’un son bildirdiği TLS kontrolünü, NAT kurallarını ve hesap eşitlemesini ifade eder. Hedef ağdan erişimi bir müşteri cihazında dene. Bir node panele 10 dakika ulaşamazsa eşitleme yeniden kurulana kadar VPN hesaplarını devre dışı bırakır. Node’lar cihaz sınırını kendi VPN oturumlarına uygular.
 
 Node’da eşitleme günlüğünü `sudo journalctl -u userrtm-node-sync.service -n 40` ile kontrol edebilirsin.
+
+## Sürüm 1.7.5
+
+### VPN tüneli
+
+1. Ana paneli güncelle. **VPN sunucuları → VPN tüneli** bölümünde müşterilerin bağlanacağı giriş domainini kaydet ve kayıt anahtarını kopyala. Domainin IPv4 A kaydını giriş VPS’ine yönlendir. Bu giriş IPv4 kullanır.
+2. Ayrı Ubuntu giriş VPS’inde kurulum betiğini `--gateway` ile çalıştır. Panel HTTPS adresini ve kayıt anahtarını gir. Sağlayıcı güvenlik duvarında `443/TCP`, `443/UDP` ve `51820/UDP` erişimini aç. Kurulumun gösterdiği WireGuard açık anahtarını al.
+3. Çıkış olarak kullanacağın ana panel VPS’inde ve varsa yönetilen node VPS’lerinde aynı kurulum betiğini `--tunnel-exit` ile çalıştır. Giriş adresini, WireGuard açık anahtarını ve her çıkış için ayrı IPv4 adresi gir. Örneğin ana panel için `10.77.0.2`, node için `10.77.0.3`. Bu özel IP ağı başka bir yerel ağla çakışmamalı.
+4. Giriş VPS’inde her çıkış için `sudo userrtm-tunnel add-peer ÇIKIŞ_WG_IP ÇIKIŞ_WG_AÇIK_ANAHTARI` çalıştır. Giriş VPS’i `443/TCP` ve `443/UDP` akışlarını seçilen çıkışa aktarır. Sağlayıcı veya yerel güvenlik duvarında yönlendirme politikası varsa WireGuard arayüzüne doğru bu iki akışa izin ver.
+5. Her çıkışın ocserv sertifikası hem kendi mevcut VPN domainini hem de giriş domainini kapsamalı. Bu iki ad için geçerli bir sertifikayı, DNS sağlayıcına uygun ACME DNS-01 yöntemiyle edin. Çıkışta `sudo userrtm-tunnel certificate GİRİŞ_DOMAINI /tam/yol/fullchain.pem /tam/yol/privkey.pem` ile uygula. Bu işlem ocserv’i yeniden başlatır. Harici sertifika için yenilemeden sonra ocserv’i yeniden yükleyecek bir deploy hook kullan.
+6. Panelde **VPN tüneli → VPN çıkış sunucusu** alanında ana paneli veya yönetilen node’u seç, ilgili WireGuard IP’sini gir ve **Çıkışı uygula**. Panel, giriş VPS’i yeni rotayı uyguladığında ve giriş domaininden TLS erişimini doğruladığında kurulum sayfalarını bu domaine yönlendirir. Mevcut müşteriler başka bir domainle kurulmuş profillerini giriş domaini için bir kez yenilemelidir. Ardından çıkış değişikliklerinde aynı profil kullanılır.
+
+VPN oturumlarını seçilen çıkış sunucusu yönetir. Gateway yönlendirme için kaynak NAT kullandığından çıkış sunucusu istemcilerin bağlantı IP’si olarak girişin WireGuard IP’sini görür. Yeni çıkışı önce bir test hesabıyla TCP ve UDP üzerinden doğrula. Çıkış değişiminde açık VPN oturumları yeniden bağlanabilir.
+
+### SSL e-postası
+
+Panel kurulumu, terminal menüsünde sertifika genişletme ve node sertifika kurulumu aynı kayıtlı Let's Encrypt e-postasını kullanır. Bir VPS’te e-postayı önceden ayarlamak için `sudo /usr/local/sbin/ocserv-panel-helper --acme-email E_POSTA` çalıştır. Node’da yardımcı komut `/usr/local/sbin/ocserv-node-connectivity` yolundadır. İlk kurulumda `USERRTM_ACME_EMAIL` ortam değişkeni de kullanılabilir.
 
 ## Sürüm 1.7.4
 
