@@ -66,6 +66,23 @@ class NodeTests(unittest.TestCase):
     def node_sync(self, key, **report):
         return self.panel('sync_node', key=key, **report)
 
+    def test_session_reset_only_reaches_node_reporting_that_customer_session(self):
+        first = self.register('First node', 'first.example.test')
+        second = self.register('Second node', 'second.example.test')
+        report = {'available': True, 'session_control': True, 'sample_time': 10,
+                  'users': {'customer': {'sessions': 1, 'session_keys': ['321:1000']},
+                            'legacy': {'sessions': 1, 'session_keys': ['322:1000']}}}
+        self.panel('node_usage', key=first['key'], usage=report)
+        self.panel('node_usage', key=second['key'], usage={**report, 'users': {'legacy': report['users']['legacy']}})
+        with patch.object(helper.runpy, 'run_path', return_value={'disconnect_sessions': lambda users: 0}):
+            result = self.panel('disconnect_user_sessions', username='customer')
+        self.assertEqual(result, {'disconnected': 0, 'queued': 1, 'unavailable': 0})
+        self.assertEqual(self.node_sync(first['key'])['disconnect_sessions'], {'customer': ['321:1000']})
+        self.assertEqual(self.node_sync(second['key'])['disconnect_sessions'], {})
+        self.assertEqual(self.node_sync(first['key'])['accounts']['customer'][2], 2)
+        self.panel('node_usage', key=first['key'], usage={**report, 'sample_time': 11, 'users': {}})
+        self.assertEqual(self.node_sync(first['key'])['disconnect_sessions'], {})
+
     def test_existing_keys_become_revealable_without_rotating_connected_nodes(self):
         created = self.register('Existing node', 'old.example.test')
         registry = helper.load_nodes()

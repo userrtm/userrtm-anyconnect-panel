@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 import re
+import runpy
 import secrets
 import shutil
 import ssl
@@ -204,7 +205,8 @@ def upgrade(source, *, report=ignore_progress):
     changed = {target: ((source / name).read_bytes(), 0o755 if name.startswith(("helper/", "scripts/")) else 0o644)
                for name, target in FILES.items()}
     original_config = CONFIG.read_bytes()
-    config = ocserv_configuration(original_config.decode()).encode()
+    transport = runpy.run_path(str(source / "helper/panel-traffic"))["recovery_config"]
+    config = transport(ocserv_configuration(original_config.decode())).encode()
     if config != original_config:
         changed[CONFIG] = (config, CONFIG.stat().st_mode & 0o777)
     backup = {}

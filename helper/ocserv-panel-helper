@@ -8,6 +8,7 @@ import ipaddress
 import json
 import os
 import re
+import runpy
 import secrets
 import shutil
 import socket
@@ -30,6 +31,8 @@ NETWORK = Path('/var/lib/ocserv-panel/network.json')
 VPN_DOMAIN = Path('/etc/ocserv-panel/vpn-domain')
 NODES = Path('/etc/ocserv-panel/nodes.json')
 NODE_HEARTBEAT_MAX_AGE = 65
+SESSION_RESET_WINDOW = 45
+SESSION_KEY = re.compile(r'[1-9][0-9]{0,9}:[1-9][0-9]{0,14}')
 NODE_ID = re.compile(r'[a-f0-9]{24}')
 NODE_KEY = re.compile(r'[A-Za-z0-9_-]{43}')
 WEB_PAM_SERVICE = 'ocserv-panel-web-login'
@@ -48,7 +51,7 @@ USERNAME_RE = re.compile(r'^[A-Za-z0-9_-]{1,32}$')
 PROFILE_TOKEN_RE = re.compile(r'[A-Za-z0-9_-]{40,}')
 CUSTOMER_OPERATIONS = {
     'state', 'add_user', 'delete_user', 'disable_user', 'enable_user', 'set_expiry',
-    'reset_password', 'set_limit', 'expire', 'customer_profile', 'customer_setup',
+    'reset_password', 'disconnect_user_sessions', 'set_limit', 'expire', 'customer_profile', 'customer_setup',
     'nodes', 'add_node', 'remove_node', 'route_nodes', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key',
 }
 MAX_EXPIRY = 10 * 365 * 86400
@@ -464,7 +467,7 @@ def node_report(req):
             'sessions': bounded_number(metrics.get('sessions'), 1000000),
         }
     return telemetry, {
-        key: checks[key] for key in ('forwarding', 'routing', 'nat', 'udp', 'dns', 'https')
+        key: checks[key] for key in ('forwarding', 'routing', 'nat', 'udp', 'dns', 'https', 'keepalive', 'mobile_dpd', 'tcp_fallback')
         if isinstance(checks, dict) and type(checks.get(key)) is bool
     }
 
@@ -524,6 +527,9 @@ def normalize_usage(report, now):
             'disconnected_at': usage_integer(row.get('disconnected_at'), now + 300),
             'last_device': usage_device(row.get('last_device')),
         }
+        if isinstance(row.get('session_keys'), list):
+            entry['session_keys'] = [key for key in row['session_keys'][:sessions]
+                                     if isinstance(key, str) and SESSION_KEY.fullmatch(key)]
         if isinstance(row.get('devices'), list):
             entry['devices'] = list(filter(None, (usage_device(device) for device in row['devices'][:4])))
         users[name] = entry
@@ -532,8 +538,53 @@ def normalize_usage(report, now):
         live = {}
     return {'available': report.get('available') is True, 'recording': report.get('recording') is True,
             'sample_time': sample_time, 'received_at': now, 'users': users,
+            'session_control': report.get('session_control') is True,
             'live_traffic': {'upload': usage_integer(live.get('upload')), 'download': usage_integer(live.get('download')),
                              'partial': live.get('partial') is True}}
+
+
+def pending_disconnects(node, now, usage=None):
+    pending = node.get('pending_disconnects', {})
+    pending = {name: job for name, job in pending.items() if job['expires'] > now}
+    if usage and usage['available'] and usage['session_control']:
+        for name, job in list(pending.items()):
+            current = usage['users'].get(name, {}).get('session_keys', [])
+            if usage['sample_time'] > job['sample_time'] and not set(job['keys']).intersection(current):
+                del pending[name]
+    return pending
+
+
+def disconnect_user_sessions(username):
+    validate_username(username)
+    if username not in users_list():
+        raise ValueError('Customer not found.')
+    registry = load_nodes()
+    now = int(time.time())
+    queued = unavailable = 0
+    try:
+        disconnect = runpy.run_path(TRAFFIC)['disconnect_sessions']
+        disconnected = disconnect({username: None})
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        disconnected = 0
+        unavailable += 1
+    for node_id, node in registry['nodes'].items():
+        usage = read_node_usage(node_id)
+        row = usage.get('users', {}).get(username, {})
+        fresh = 0 <= now - usage.get('received_at', 0) <= SESSION_RESET_WINDOW
+        if not fresh or not usage.get('available') or not usage.get('session_control'):
+            unavailable += 1
+            continue
+        keys = row.get('session_keys', [])
+        if keys:
+            pending = pending_disconnects(node, now)
+            pending[username] = {'keys': keys, 'expires': now + SESSION_RESET_WINDOW, 'sample_time': usage['sample_time']}
+            node['pending_disconnects'] = pending
+            queued += 1
+        elif row.get('sessions'):
+            unavailable += 1
+    if queued:
+        save_nodes(registry)
+    return {'disconnected': disconnected, 'queued': queued, 'unavailable': unavailable}
 
 
 def node_action(req):
@@ -569,6 +620,11 @@ def node_action(req):
             path = node_usage_path(node_id)
             path.parent.mkdir(mode=0o700, exist_ok=True)
             write_config_file(path, json.dumps(usage, separators=(',', ':')).encode(), 0o600)
+            if node.get('pending_disconnects'):
+                pending = pending_disconnects(node, now, usage)
+                if pending != node['pending_disconnects']:
+                    node['pending_disconnects'] = pending
+                    save_nodes(registry)
             return {'received': True}
         if not node.get('encrypted_token'):
             save_node_token(node, token)
@@ -579,9 +635,11 @@ def node_action(req):
         node.update(last_seen=now, revision=reported if reported == revision else '',
                     certificate_expires=cert if type(cert) is int and now < cert < now + 10 * 365 * 86400 else 0,
                     vpn_ready=req.get('vpn_ready') is True, telemetry=telemetry, checks=checks)
+        pending = node['pending_disconnects'] = pending_disconnects(node, now)
         save_nodes(registry)
         return {'host': node['host'], 'port': node['port'], 'revision': revision, 'customer_usage': True,
-                'accounts': None if reported == revision else accounts}
+                'accounts': None if reported == revision else accounts,
+                'disconnect_sessions': {name: job['keys'] for name, job in pending.items()}}
     if op in ('reveal_node_key', 'recover_node_key'):
         node_id = req.get('id')
         node = nodes.get(node_id) if isinstance(node_id, str) else None
@@ -1104,8 +1162,12 @@ def check_connectivity(content):
 
 def diagnostics():
     content = CONFIG.read_text(encoding='utf-8')
+    global_lines, _ = global_config_lines(content)
+    global_config = ''.join(global_lines)
+    transport = runpy.run_path(TRAFFIC)
+
     def setting(name):
-        return re.findall(r'^\s*' + name + r'\s*=\s*([^\s#]+)', content, re.M)
+        return re.findall(r'^\s*' + re.escape(name) + r'\s*=\s*([^\s#]+)', global_config, re.M)
 
     udp_port = (setting('udp-port') or ['443'])[-1]
     udp_listener = run(['ss', '-H', '-lnup', f'sport = :{int(udp_port)}'], timeout=4) if udp_port.isdecimal() else None
@@ -1118,8 +1180,42 @@ def diagnostics():
         'nat_detail': (firewall.stdout or firewall.stderr).strip()[:240],
         'udp': bool(udp_listener and udp_listener.returncode == 0 and 'ocserv' in udp_listener.stdout),
         'udp_port': udp_port,
+        'transport_update': transport['recovery_config'](content) != content,
+        **transport['recovery_checks'](content),
         **check_connectivity(content),
     }
+
+
+def repair_connection():
+    with CONFIG_LOCK.open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError('Another panel operation is updating the VPN configuration.') from None
+        original = CONFIG.read_bytes()
+        transport = runpy.run_path(TRAFFIC)['recovery_config']
+        candidate = transport(original.decode()).encode()
+        changed = candidate != original
+        if changed:
+            with tempfile.NamedTemporaryFile(dir=CONFIG.parent, prefix='.connection-repair-') as staged:
+                staged.write(candidate)
+                staged.flush()
+                config_check(Path(staged.name))
+            stat = CONFIG.stat()
+            write_config_file(CONFIG, candidate, stat.st_mode & 0o777, (stat.st_uid, stat.st_gid))
+        try:
+            nat = run([NAT], timeout=25)
+            if nat.returncode:
+                raise RuntimeError('VPN forwarding rules could not be applied. Check ocserv-nat.service.')
+            if changed:
+                restart_web_login_service()
+        except Exception:
+            if changed:
+                stat = CONFIG.stat()
+                write_config_file(CONFIG, original, stat.st_mode & 0o777, (stat.st_uid, stat.st_gid))
+                run(['systemctl', 'restart', 'ocserv'], timeout=25)
+            raise
+        return {'changed': changed, 'message': 'VPN traffic recovery settings applied.'}
 
 
 def diagnostic_targets():
@@ -1245,10 +1341,7 @@ def action(req):
     if op == 'diagnostic_targets':
         return diagnostic_targets()
     if op == 'repair_nat':
-        repair = run(['systemctl', 'restart', 'ocserv-nat.service'], timeout=25)
-        if repair.returncode != 0:
-            raise RuntimeError('The VPN forwarding rules could not be applied. Check ocserv-nat.service.')
-        return {'message': 'VPN forwarding rules applied.'}
+        return repair_connection()
     if op == 'repair_dns':
         return save_dns([], mode='repair')
     if op == 'default_dns':
@@ -1321,6 +1414,8 @@ def action(req):
         (USER_CONFIG_DIR / username).unlink(missing_ok=True)
         save_meta(meta)
         return {'message': 'Customer permanently removed.'}
+    if op == 'disconnect_user_sessions':
+        return disconnect_user_sessions(req.get('username', ''))
     if op == 'set_limit':
         username = req.get('username', '')
         validate_username(username)

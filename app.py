@@ -195,11 +195,12 @@ def db():
 
 
 EVENT_LABELS = {
-    "repair_nat": "VPN yönlendirme kuralları uygulandı",
+    "repair_nat": "VPN bağlantı ayarları onarıldı",
     "start_update": "Panel güncellemesi başlatıldı",
     "add_user": "Müşteri oluşturuldu",
     "delete_user": "Müşteri silindi",
     "disable_user": "Müşteri durduruldu",
+    "disconnect_user_sessions": "Müşteri oturumunu kapatma istendi",
     "enable_user": "Müşteri etkinleştirildi",
     "set_expiry": "Abonelik süresi güncellendi",
     "reset_password": "VPN parolası yenilendi",
@@ -842,6 +843,12 @@ def api_user_status(username):
         return api_operation({"op": "enable_user" if body["active"] else "disable_user", "username": username})
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
+
+
+@app.post("/api/users/<username>/disconnect")
+@login_required
+def api_user_disconnect(username):
+    return api_operation({"op": "disconnect_user_sessions", "username": username})
 
 
 @app.post("/api/users/<username>/limit")

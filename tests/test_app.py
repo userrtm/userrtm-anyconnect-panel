@@ -77,6 +77,20 @@ class PanelRouteTests(unittest.TestCase):
         self.assertEqual(result.status_code, 200)
         helper.assert_called_once_with({"op": "repair_dns"})
 
+    def test_disconnect_session_requires_admin_and_csrf(self):
+        path = "/api/users/alice/disconnect"
+        self.client.get("/login", base_url=self.base)
+        with self.client.session_transaction(base_url=self.base) as session:
+            visitor_csrf = session["csrf"]
+        self.assertEqual(self.client.post(path, base_url=self.base,
+                                         headers={"X-CSRF-Token": visitor_csrf}).status_code, 401)
+        csrf = self.sign_in()
+        with patch.object(panel, "helper", return_value={"disconnected": 1}) as helper:
+            self.assertEqual(self.client.post(path, base_url=self.base).status_code, 400)
+            result = self.client.post(path, base_url=self.base, headers={"X-CSRF-Token": csrf})
+        self.assertEqual(result.status_code, 200)
+        helper.assert_called_once_with({"op": "disconnect_user_sessions", "username": "alice"})
+
     def test_update_progress_does_not_query_github(self):
         path = "/api/update/status"
         self.assertEqual(self.client.get(path, base_url=self.base).status_code, 401)

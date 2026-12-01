@@ -200,6 +200,35 @@ def save_session():
             """, (user, session_id, connected_at, now, client["model"], client["platform"], client["agent"]))
 
 
+def recovery_config(content):
+    section = re.search(r"(?m)^[ \t]*\[", content)
+    end = section.start() if section else len(content)
+    global_config, vhosts = content[:end], content[end:]
+    for key, legacy, value in (("keepalive", "32400", "30"),
+                               ("switch-to-tcp-timeout", None, "25")):
+        pattern = rf"(?m)^([ \t]*{key}[ \t]*=[ \t]*)([^#\s]+)"
+        matches = list(re.finditer(pattern, global_config))
+        if matches:
+            last = matches[-1]
+            if last[2] == legacy:
+                global_config = global_config[:last.start(2)] + value + global_config[last.end(2):]
+        else:
+            global_config = global_config.rstrip("\n") + f"\n{key} = {value}\n"
+    return global_config + vhosts
+
+
+def recovery_checks(content):
+    section = re.search(r"(?m)^[ \t]*\[", content)
+    global_config = content[:section.start()] if section else content
+    checks = {}
+    for setting, key in (("keepalive", "keepalive"), ("mobile-dpd", "mobile_dpd"),
+                         ("switch-to-tcp-timeout", "tcp_fallback")):
+        values = re.findall(rf"(?m)^[ \t]*{setting}[ \t]*=[ \t]*(\d+)[ \t]*(?:#.*)?$", global_config)
+        if values or key != "mobile_dpd":
+            checks[key] = bool(values and int(values[-1]) > 0)
+    return checks
+
+
 def live_sessions():
     # occtl formats the session start in its own local timezone, to the minute.
     result = subprocess.run(["occtl", "--json", "show", "users"], capture_output=True, text=True, timeout=5,
@@ -208,6 +237,43 @@ def live_sessions():
         return None
     rows = json.loads(result.stdout)
     return rows if isinstance(rows, list) else None
+
+
+def session_key(session):
+    identifier = number(session.get("ID"))
+    connected = live_connected_at(session.get("Connected at"), time.time())
+    if 0 < identifier <= 2**31 - 1 and connected:
+        return f"{identifier}:{connected}"
+    return None
+
+
+def disconnect_sessions(requested):
+    # None requests the current local sessions of one operator-selected account.
+    candidates = live_sessions()
+    if candidates is None:
+        raise RuntimeError("The VPN session list is unavailable.")
+    disconnected = 0
+    deadline = time.monotonic() + 4
+    for row in candidates:
+        if not isinstance(row, dict) or row.get("State") != "connected":
+            continue
+        username = row.get("Username")
+        if not isinstance(username, str) or username not in requested:
+            continue
+        keys = requested[username]
+        key = session_key(row)
+        if key and (keys is None or key in keys):
+            identifier = key.split(":", 1)[0]
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                result = subprocess.run(["occtl", "--", "disconnect", "id", identifier],
+                                        capture_output=True, timeout=min(remaining, 2))
+            except subprocess.TimeoutExpired:
+                continue
+            disconnected += result.returncode == 0
+    return disconnected
 
 
 def live_connected_at(value, now):
@@ -337,6 +403,9 @@ def usage_report():
         live_upload += up or 0
         live_download += down or 0
         identifier = str(number(session.get("ID")))
+        key = session_key(session)
+        if key:
+            item.setdefault("session_keys", []).append(key)
         if up is None or down is None:
             item["partial"] = live_partial = True
         elif identifier != "0":
@@ -370,7 +439,7 @@ def node_report(include_users=False):
     if not include_users:
         return summary
     usage = {key: report[key] for key in ("available", "recording", "sample_time", "users", "live_traffic")}
-    return {"summary": summary, "usage": usage}
+    return {"summary": summary, "usage": {**usage, "session_control": True}}
 
 
 if __name__ == "__main__":
