@@ -74,6 +74,13 @@ def hostname(value):
     return value.lower()
 
 
+def gateway_domain(value):
+    domain = hostname(value)
+    if '.' not in domain or re.fullmatch(r'[0-9.]+', domain):
+        raise ValueError('Enter the public gateway DNS name for the TLS certificate.')
+    return domain
+
+
 def exit_address(value):
     if not isinstance(value, str):
         raise ValueError('Enter the exit WireGuard IPv4 address.')
@@ -124,12 +131,14 @@ def setup_gateway():
         raise
 
 
-def setup_exit():
+def setup_exit(endpoint=None):
     if CONFIG.exists():
         raise ValueError('This VPS is configured as a gateway.')
+    if endpoint is not None:
+        endpoint = gateway_domain(endpoint)
     if WG_CONFIG.exists():
         return
-    endpoint = hostname(input('Public gateway hostname or IPv4: ').strip())
+    endpoint = endpoint or hostname(input('Public gateway hostname or IPv4: ').strip())
     peer = input('Gateway WireGuard public key: ').strip()
     if not WG_KEY.fullmatch(peer):
         raise ValueError('Invalid WireGuard public key.')
@@ -359,7 +368,53 @@ def synchronize():
                 print(f'Tunnel result delivery failed ({type(error).__name__}); queued for next sync.', file=sys.stderr)
 
 
-def attach_certificate(domain, fullchain, private_key):
+def exit_hostname():
+    local = read_json(NODE_CONFIG)['host'] if NODE_CONFIG.is_file() else PANEL_DOMAIN.read_text().strip()
+    return hostname(local)
+
+
+def certbot_installation(domain, credentials=None):
+    ingress = gateway_domain(domain)
+    exit_domain = exit_hostname()
+    domains = list(dict.fromkeys((exit_domain, ingress)))
+    name = 'userrtm-tunnel'
+    dns_options = ['--manual', '--preferred-challenges', 'dns']
+    if credentials:
+        path = Path(credentials).expanduser().resolve(strict=True)
+        if not path.is_file() or path.stat().st_uid != 0 or path.stat().st_mode & 0o077:
+            raise ValueError('Use a root-owned Cloudflare credentials file with mode 0600.')
+        name += '-cloudflare'
+        dns_options = ['--dns-cloudflare', '--dns-cloudflare-credentials', str(path),
+                       '--dns-cloudflare-propagation-seconds', '30', '--non-interactive']
+        panel_hook = Path('/etc/letsencrypt/renewal-hooks/deploy/restart-ocserv-services')
+        if not panel_hook.is_file():
+            dns_options.extend(('--deploy-hook', '/usr/local/sbin/userrtm-tunnel reload-renewed-certificate'))
+    helper = '/usr/local/sbin/ocserv-node-connectivity' if NODE_CONFIG.is_file() else '/usr/local/sbin/ocserv-panel-helper'
+    email = subprocess.check_output((helper, '--acme-email'), text=True).strip()
+    lineage = Path('/etc/letsencrypt/live') / name
+    cert, key = lineage / 'fullchain.pem', lineage / 'privkey.pem'
+    previous = cert.read_bytes() if cert.is_file() else None
+    args = ['certbot', 'certonly', '--cert-name', name, '--keep-until-expiring', '--agree-tos', '--email', email, *dns_options]
+    for host in domains:
+        args.extend(('-d', host))
+    print(f'TLS sertifikası: {", ".join(domains)}', flush=True)
+    if not credentials:
+        print('Certbot isterse gösterdiği TXT kayıtlarını DNS paneline ekle. Kayıtlar DNS’te görününce Enter’a bas.', flush=True)
+    subprocess.run(args, check=True)
+    attach_certificate(ingress, cert, key, restart=previous is not None and cert.read_bytes() != previous)
+    print(f'VPN sertifikası uygulandı: {", ".join(domains)}')
+
+
+def reload_renewed_certificate():
+    lineage = os.environ.get('RENEWED_LINEAGE', '')
+    if lineage != '/etc/letsencrypt/live/userrtm-tunnel-cloudflare':
+        return
+    setting = f'server-cert = {lineage}/fullchain.pem'
+    if setting in OCSERV.read_text().splitlines():
+        command('systemctl', 'try-restart', 'ocserv.service', timeout=35)
+
+
+def attach_certificate(domain, fullchain, private_key, *, restart=False):
     domain = hostname(domain)
     cert, key = str(Path(fullchain).absolute()), str(Path(private_key).absolute())
     if any(not re.fullmatch(r'/[A-Za-z0-9_./-]+', name) for name in (cert, key)):
@@ -367,7 +422,7 @@ def attach_certificate(domain, fullchain, private_key):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key, password=lambda: '')
     node = NODE_CONFIG.is_file()
-    original_domain = hostname(read_json(NODE_CONFIG)['host'] if node else PANEL_DOMAIN.read_text().strip())
+    original_domain = exit_hostname()
     for name in {domain, original_domain}:
         command('openssl', 'verify', '-purpose', 'sslserver', '-verify_hostname', name, '-untrusted', cert, cert)
     lock_path = NODE_CONFIG.with_suffix('.lock') if node else PANEL_LOCK
@@ -383,7 +438,7 @@ def attach_certificate(domain, fullchain, private_key):
             if count != 1:
                 raise ValueError('This VPN configuration needs a single global certificate and key.')
         updated = config + original[end:]
-        if updated == original:
+        if updated == original and not restart:
             return
         with tempfile.NamedTemporaryFile(dir=OCSERV.parent, mode='w') as staged:
             staged.write(updated)
@@ -402,8 +457,12 @@ def attach_certificate(domain, fullchain, private_key):
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='operation', required=True)
-    for name in ('setup-gateway', 'setup-exit', 'sync'):
+    for name in ('setup-gateway', 'sync', 'reload-renewed-certificate'):
         sub.add_parser(name)
+    sub.add_parser('setup-exit').add_argument('endpoint', nargs='?')
+    issue = sub.add_parser('issue-certificate')
+    issue.add_argument('domain')
+    issue.add_argument('--cloudflare-credentials')
     peer = sub.add_parser('add-peer')
     peer.add_argument('address')
     peer.add_argument('key')
@@ -418,8 +477,13 @@ def main():
         add_peer(args.address, args.key)
     elif args.operation == 'certificate':
         attach_certificate(args.domain, args.fullchain, args.private_key)
+    elif args.operation == 'issue-certificate':
+        certbot_installation(args.domain, args.cloudflare_credentials)
+    elif args.operation == 'setup-exit':
+        setup_exit(args.endpoint)
     else:
-        {'setup-gateway': setup_gateway, 'setup-exit': setup_exit, 'sync': synchronize}[args.operation]()
+        {'setup-gateway': setup_gateway, 'sync': synchronize,
+         'reload-renewed-certificate': reload_renewed_certificate}[args.operation]()
 
 
 if __name__ == '__main__':

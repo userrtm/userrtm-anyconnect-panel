@@ -29,11 +29,12 @@ fi
 if [[ "$ROLE" == --node ]]; then
   exec bash "$APP_SRC/scripts/install-node.sh"
 fi
-if [[ "$ROLE" == --gateway || "$ROLE" == --tunnel-exit ]]; then
-  exec bash "$APP_SRC/scripts/install-tunnel.sh" "$ROLE"
+if [[ "$ROLE" == --gateway || "$ROLE" == --tunnel-exit || "$ROLE" == --tunnel-setup ]]; then
+  if (( $# )); then shift; fi
+  exec bash "$APP_SRC/scripts/install-tunnel.sh" "$ROLE" "$@"
 fi
 if [[ "$ROLE" != --panel ]]; then
-  echo "Usage: install.sh [--panel|--node|--gateway|--tunnel-exit]"
+  echo "Usage: install.sh [--panel|--node|--gateway|--tunnel-exit|--tunnel-setup GATEWAY_DOMAIN]"
   exit 1
 fi
 if [[ -f /etc/userrtm-tunnel/gateway.json ]]; then
