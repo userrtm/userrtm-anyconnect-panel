@@ -1,6 +1,6 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.7.10**
+**Sürüm: 1.7.11**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
@@ -30,6 +30,11 @@ Ana panel, birincil VPN VPS’i erişilemez olduğunda da kullanılacaksa paneli
 Node yaklaşık 15 saniye arayla müşteri adı, parola özeti, hesap süresi ve bağlantı sınırını eşitler. Panelde **Hazır**, node’un son bildirdiği TLS kontrolünü, NAT kurallarını ve hesap eşitlemesini ifade eder. Hedef ağdan erişimi bir müşteri cihazında dene. Bir node panele 10 dakika ulaşamazsa eşitleme yeniden kurulana kadar VPN hesaplarını devre dışı bırakır. Node’lar cihaz sınırını kendi VPN oturumlarına uygular.
 
 Node’da eşitleme günlüğünü `sudo journalctl -u userrtm-node-sync.service -n 40` ile kontrol edebilirsin.
+
+## Sürüm 1.7.11
+
+- Ubuntu’nun eski ocserv sürümlerinde otomatik tünellerin TLS sertifikasını yüklemek için her girişe ana VPN’in kimlik doğrulama, adres havuzu, DNS, rota ve kullanıcı ayarları uygulanır. Güncellemeden sonra mevcut tünel kaydı, WireGuard anahtarları ve geçerli sertifika kullanılır. Yeni yapılandırma yüklenirken VPN servisi kısa süre yeniden başlar.
+- Sertifika alma ve VPN servisine yükleme hataları panelde ayrı mesajlarla gösterilir. Yükleme hatasının ayrıntısı ana panelde `sudo journalctl -u userrtm-tunnel-hub.service -n 30` komutuyla görülebilir.
 
 ## Sürüm 1.7.10
 

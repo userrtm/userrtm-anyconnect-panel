@@ -307,12 +307,33 @@ class NodeTests(unittest.TestCase):
 
     def test_ingress_certificates_get_separate_virtual_hosts_and_acme_names(self):
         one, two = 'one.example.test', 'two.example.test'
-        config = 'auth = "plain[passwd=/etc/ocserv/ocpasswd]"\nserver-cert = /existing/fullchain.pem\n'
+        config = (
+            'auth = "pam[service=ocserv-panel-web-login]"\n'
+            'config-per-user = /etc/ocserv/config-per-user\n'
+            'max-same-clients = 1\n'
+            'ipv4-network = 10.20.30.0\n'
+            'ipv4-netmask = 255.255.255.0\n'
+            'dns = 1.1.1.1\ndns = 8.8.8.8\nroute = default\n'
+            'tls-priorities = NORMAL:%SERVER_PRECEDENCE\n'
+            'tcp-port = 443\ndevice = vpns\n'
+            'server-cert = /existing/fullchain.pem\n'
+            '[vhost:custom.example.test]\nauth = "pam"\n'
+        )
         merged = tunnel_hub.vhost_config(config, {one, two})
-        self.assertIn(f'[vhost:{one}]', merged)
-        self.assertIn(f'[vhost:{two}]', merged)
-        self.assertIn('/existing/fullchain.pem', merged)
-        self.assertIn(f'{tunnel_hub.lineage(one)}/fullchain.pem', merged)
+        self.assertTrue(merged.startswith(config))
+        for domain in (one, two):
+            section = merged.split(f'[vhost:{domain}]\n', 1)[1].split('\n\n', 1)[0]
+            self.assertIn('auth = "pam[service=ocserv-panel-web-login]"', section)
+            self.assertIn('config-per-user = /etc/ocserv/config-per-user', section)
+            self.assertIn('max-same-clients = 1', section)
+            self.assertIn('ipv4-network = 10.20.30.0\nipv4-netmask = 255.255.255.0', section)
+            self.assertIn('dns = 1.1.1.1\ndns = 8.8.8.8\nroute = default', section)
+            self.assertIn('tls-priorities = NORMAL:%SERVER_PRECEDENCE', section)
+            self.assertIn(f'server-cert = {tunnel_hub.lineage(domain)}/fullchain.pem', section)
+            self.assertNotIn('tcp-port', section)
+            self.assertNotIn('device', section)
+            self.assertNotIn('auth = "pam"\n', section)
+            self.assertNotIn('/existing/fullchain.pem', section)
         self.assertNotEqual(tunnel_hub.lineage(one), tunnel_hub.lineage(two))
         self.assertEqual(tunnel_hub.vhost_config(merged, {one, two}), merged)
         self.assertNotIn(f'[vhost:{one}]', tunnel_hub.vhost_config(merged, {two}))
