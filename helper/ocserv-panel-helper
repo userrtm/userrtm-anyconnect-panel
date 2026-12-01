@@ -34,6 +34,9 @@ NODE_HEARTBEAT_MAX_AGE = 65
 SESSION_RESET_WINDOW = 45
 SESSION_KEY = re.compile(r'[1-9][0-9]{0,9}:[1-9][0-9]{0,14}')
 NODE_ID = re.compile(r'[a-f0-9]{24}')
+NODE_VERSION = re.compile(r'(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})')
+NODE_UPDATE_PENDING = ('queued', 'running')
+NODE_UPDATE_TIMEOUT = 300
 NODE_KEY = re.compile(r'[A-Za-z0-9_-]{43}')
 WEB_PAM_SERVICE = 'ocserv-panel-web-login'
 WEB_PAM_FILE = Path('/etc/pam.d') / WEB_PAM_SERVICE
@@ -52,7 +55,7 @@ PROFILE_TOKEN_RE = re.compile(r'[A-Za-z0-9_-]{40,}')
 CUSTOMER_OPERATIONS = {
     'state', 'add_user', 'delete_user', 'disable_user', 'enable_user', 'set_expiry',
     'reset_password', 'disconnect_user_sessions', 'set_limit', 'expire', 'customer_profile', 'customer_setup',
-    'nodes', 'add_node', 'remove_node', 'route_nodes', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key',
+    'nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key',
 }
 MAX_EXPIRY = 10 * 365 * 86400
 NAT = '/usr/local/sbin/ocserv-nat'
@@ -587,6 +590,39 @@ def disconnect_user_sessions(username):
     return {'disconnected': disconnected, 'queued': queued, 'unavailable': unavailable}
 
 
+def valid_node_version(value):
+    return isinstance(value, str) and NODE_VERSION.fullmatch(value) is not None
+
+
+def node_version_number(value):
+    return tuple(map(int, value.split('.')))
+
+
+def node_update_phase(job, now):
+    phase = job.get('phase')
+    return 'expired' if phase in NODE_UPDATE_PENDING and now >= job['deadline'] else phase
+
+
+def report_node_update(node, request, now):
+    version = request.get('version')
+    node['version'] = version if valid_node_version(version) else None
+    job = node.get('update_job', {})
+    if not job:
+        return None
+    job['phase'] = node_update_phase(job, now)
+    if not node['version']:
+        return None
+    if job['phase'] in (*NODE_UPDATE_PENDING, 'expired') and node_version_number(version) >= node_version_number(job['version']):
+        job['phase'] = 'installed'
+    status = request.get('update_status')
+    if (job['phase'] in NODE_UPDATE_PENDING and isinstance(status, dict) and status.get('id') == job['id']
+            and status.get('phase') in ('running', 'failed')):
+        job['phase'] = status['phase']
+    if job['phase'] in NODE_UPDATE_PENDING:
+        return {key: job[key] for key in ('id', 'version')}
+    return None
+
+
 def node_action(req):
     op = req['op']
     registry = load_nodes()
@@ -609,6 +645,25 @@ def node_action(req):
         save_node_token(nodes[node_id], token)
         save_nodes(registry)
         return {'id': node_id, 'key': f'{node_id}.{token}'}
+    if op == 'queue_node_update':
+        node_id, version = req.get('id'), req.get('version')
+        node = nodes.get(node_id) if isinstance(node_id, str) else None
+        if not node:
+            raise ValueError('Node not found.')
+        if now - node.get('last_seen', 0) > NODE_HEARTBEAT_MAX_AGE:
+            raise ValueError('Wait for the node to connect to the panel.')
+        current = node.get('version')
+        if not valid_node_version(current):
+            raise ValueError('Install the current node release once to enable updates from the panel.')
+        job = node.get('update_job', {})
+        if node_update_phase(job, now) in NODE_UPDATE_PENDING:
+            return {'phase': job['phase'], 'version': job['version']}
+        if not valid_node_version(version) or node_version_number(version) <= node_version_number(current):
+            raise ValueError('No newer node release is available.')
+        node['update_job'] = {'id': secrets.token_hex(12), 'version': version, 'phase': 'queued',
+                              'deadline': now + NODE_UPDATE_TIMEOUT}
+        save_nodes(registry)
+        return {'phase': 'queued', 'version': version}
     if op in ('sync_node', 'node_usage'):
         identity = authenticated_node(nodes, req.get('key', ''))
         if identity is None:
@@ -636,10 +691,11 @@ def node_action(req):
                     certificate_expires=cert if type(cert) is int and now < cert < now + 10 * 365 * 86400 else 0,
                     vpn_ready=req.get('vpn_ready') is True, telemetry=telemetry, checks=checks)
         pending = node['pending_disconnects'] = pending_disconnects(node, now)
+        update = report_node_update(node, req, now)
         save_nodes(registry)
         return {'host': node['host'], 'port': node['port'], 'revision': revision, 'customer_usage': True,
                 'accounts': None if reported == revision else accounts,
-                'disconnect_sessions': {name: job['keys'] for name, job in pending.items()}}
+                'disconnect_sessions': {name: job['keys'] for name, job in pending.items()}, 'node_update': update}
     if op in ('reveal_node_key', 'recover_node_key'):
         node_id = req.get('id')
         node = nodes.get(node_id) if isinstance(node_id, str) else None
@@ -678,9 +734,11 @@ def node_action(req):
             raise ValueError('Choose different active and standby nodes.')
         registry.update(active=active, standby=standby)
         save_nodes(registry)
-    fields = ('name', 'host', 'port', 'last_seen', 'certificate_expires')
+    fields = ('name', 'host', 'port', 'last_seen', 'certificate_expires', 'version')
     return {'active': registry['active'], 'standby': registry['standby'], 'nodes': [
         {'id': node_id, **{key: node.get(key) for key in fields}, 'status': node_status(node, revision, now),
+         'update': {'phase': node_update_phase(node.get('update_job', {}), now),
+                    'version': node.get('update_job', {}).get('version')},
          'has_key': bool(node.get('encrypted_token')),
          'can_recover_key': not node.get('encrypted_token') and not node.get('last_seen'),
          'telemetry': node.get('telemetry') if now - node.get('last_seen', 0) <= NODE_HEARTBEAT_MAX_AGE else None}
@@ -1332,7 +1390,7 @@ def fleet_usage():
 
 def action(req):
     op = req.get('op')
-    if op in ('nodes', 'add_node', 'remove_node', 'route_nodes', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key'):
+    if op in ('nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key'):
         return node_action(req)
     if op == 'telemetry':
         return fleet_usage()
