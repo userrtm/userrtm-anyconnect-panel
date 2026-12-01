@@ -1,6 +1,6 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.7.6**
+**Sürüm: 1.7.10**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
@@ -30,6 +30,16 @@ Ana panel, birincil VPN VPS’i erişilemez olduğunda da kullanılacaksa paneli
 Node yaklaşık 15 saniye arayla müşteri adı, parola özeti, hesap süresi ve bağlantı sınırını eşitler. Panelde **Hazır**, node’un son bildirdiği TLS kontrolünü, NAT kurallarını ve hesap eşitlemesini ifade eder. Hedef ağdan erişimi bir müşteri cihazında dene. Bir node panele 10 dakika ulaşamazsa eşitleme yeniden kurulana kadar VPN hesaplarını devre dışı bırakır. Node’lar cihaz sınırını kendi VPN oturumlarına uygular.
 
 Node’da eşitleme günlüğünü `sudo journalctl -u userrtm-node-sync.service -n 40` ile kontrol edebilirsin.
+
+## Sürüm 1.7.10
+
+1. Ana paneli güncelle. **VPN tüneli → Yeni tünel ekle → Ana panele otomatik tünel** bölümünde ana panel kurulum komutunu kopyala ve ana panel VPS’inde bir kez çalıştır (`--tunnel-hub`). Bu VPS’te `51821/UDP` erişimine izin ver. Varsayılan WireGuard uç adresi ana VPN alan adıdır. Farklı bir genel IPv4 adresi gerekirse kurulum komutuna `--tunnel-hub ANA_PANEL_IPV4` ver.
+2. Paneli yenile ve giriş VPS’inin alan adını ve genel IPv4 adresini kaydet. Alan adının doğrudan **A** kaydı giriş VPS’inin IPv4 adresine çözülmeli. Bu IPv4 tünel kurulumu için giriş adında **AAAA** kaydını kullanma. Giriş VPS’inde `80/TCP`, `443/TCP` ve `443/UDP` erişimine izin ver. Giriş VPS’inde TCP 80 ve 443 ile UDP 443 tünele ayrılır. Özel güvenlik duvarı kullanıyorsan bu akışların WireGuard arayüzüne yönlendirilmesine izin ver.
+3. **Giriş kurulum komutunu kopyala** düğmesinden aldığın komutu giriş VPS’inde çalıştır. Panelin o kayıt için gösterdiği anahtarı terminal isteyince yapıştır. Kurulum tünel adresini ve WireGuard eşi bilgisini alıp 443 TCP/UDP ve ACME HTTP doğrulamasını yapılandırır. Her yeni giriş VPS’i kendi kayıt anahtarını kullanır ve aynı ana VPN çıkışını paylaşabilir.
+4. Panel 80/TCP üzerinden Let's Encrypt HTTP-01 doğrulaması yapar. Certbot her giriş alan adı için ayrı sertifika alır ve `certbot.timer` ile yeniler. Ana panel VPN sunucusu gelen TLS alan adına göre ilgili sertifikayı sunar. Yeni VPN sanal sunucusu yüklenirken servisin yeniden başlatılması gerekebilir. Doğrulamadan sonra **Aktif VPN sunucusu** ve **Yedek VPN sunucusu** alanlarında girişleri seçebilirsin. **Yedeğe geç** seçilen yedeği etkinleştirir.
+5. Müşteri aynı kurulum linkini açtığında **Bağlan** yeni aktif adresi kullanır. XML ve kurulum yardımında doğrulanmış giriş adresleri de listelenir. Eski XML profillerini kullanan müşteri aynı linkten içeriği yeniden içe aktarabilir.
+
+**Sil** giriş VPS’inden yönlendirmeyi durdurmasını ister. **Panel kaydını kaldır** giriş VPS’i çevrimdışı olsa bile kaydı ve anahtarı iptal eder. Otomatik tünelin WireGuard eş kaydı ana çıkıştan da kaldırılır. Daha önce elle kurulmuş giriş VPS’i panelden iptal yanıtını aldığında eski yönlendirmeyi kapatır. Eski giriş anahtarı iptal edildikten sonra aynı VPS’te güncel `--gateway` komutunu çalıştırarak yeni kayıt anahtarını girebilirsin.
 
 ## Sürüm 1.7.9
 

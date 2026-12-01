@@ -496,6 +496,7 @@ def setup_page(token):
             "username": username,
             "password": details.get("password") if username else None,
             "server": server,
+            "standby_servers": [vpn_server_address(item) for item in details["endpoints"][1:]],
             "profile": profile,
             "import_uri": "anyconnect:import?" + urlencode({"type": "profile", "uri": profile}),
             "connect_uri": "anyconnect:connect?" + urlencode(connect, quote_via=quote),
@@ -948,7 +949,7 @@ def api_profile_settings():
 @app.get("/api/tunnel")
 @login_required
 def api_tunnel():
-    return api_operation({"op": "tunnel_status"})
+    return api_operation({"op": "tunnel_status", "gateway": request.args.get("gateway")})
 
 
 @app.post("/api/tunnel/<operation>")
@@ -956,7 +957,8 @@ def api_tunnel():
 def api_tunnel_admin(operation):
     if not request.is_secure:
         return jsonify(error="Tunnel administration requires HTTPS."), 403
-    operations = {"enroll": ("domain",), "key": (), "route": ("target", "address", "public_key"), "remove": ()}
+    operations = {"enroll": ("domain", "automatic", "public_ip"), "key": ("gateway",),
+                  "route": ("gateway", "target", "address", "public_key"), "remove": ("gateway", "force")}
     if operation not in operations:
         return "", 404
     try:
@@ -976,7 +978,7 @@ def api_tunnel_sync():
     request.max_content_length = 512
     try:
         body = json_body()
-        report = {key: body.get(key) for key in ("applied", "attempt", "error", "peer_config")}
+        report = {key: body.get(key) for key in ("applied", "attempt", "error", "peer_config", "wireguard_key", "forwarding_ready")}
         result = helper({"op": "tunnel_sync", "key": match[1], **report})
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
         return jsonify(error="Gateway synchronization unavailable."), 503

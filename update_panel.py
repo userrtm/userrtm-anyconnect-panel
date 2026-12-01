@@ -24,6 +24,7 @@ HOOK = "/usr/local/sbin/ocserv-panel-traffic"
 UNIT = Path("/etc/systemd/system/ocserv-panel-update.service")
 VERSION_RE = re.compile(r"(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})")
 FILES = {
+    "scripts/tunnel-hub.py": Path("/usr/local/sbin/userrtm-tunnel-hub"),
     "VERSION": APP / "VERSION",
     "app.py": APP / "app.py",
     "update_panel.py": APP / "update_panel.py",
@@ -211,7 +212,7 @@ def upgrade(source, *, report=ignore_progress):
         raise RuntimeError("This package is older than the installed panel.")
     if (source / "requirements.txt").read_bytes() != (APP / "requirements.txt").read_bytes():
         raise RuntimeError("This release changes Python dependencies and requires a server-side upgrade.")
-    for name in ("app.py", "update_panel.py", "helper/ocserv-panel-helper", "helper/panel-traffic"):
+    for name in ("app.py", "update_panel.py", "helper/ocserv-panel-helper", "helper/panel-traffic", "scripts/tunnel-hub.py"):
         code = (source / name).read_bytes()
         compile(code, name, "exec")
     for name in ("scripts/ocserv-nat", "scripts/any-menu.sh"):
