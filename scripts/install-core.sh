@@ -29,12 +29,12 @@ fi
 if [[ "$ROLE" == --node ]]; then
   exec bash "$APP_SRC/scripts/install-node.sh"
 fi
-if [[ "$ROLE" == --gateway || "$ROLE" == --tunnel-exit || "$ROLE" == --tunnel-setup ]]; then
+if [[ "$ROLE" == --gateway || "$ROLE" == --tunnel-exit || "$ROLE" == --tunnel-setup || "$ROLE" == --tunnel-hub ]]; then
   if (( $# )); then shift; fi
   exec bash "$APP_SRC/scripts/install-tunnel.sh" "$ROLE" "$@"
 fi
 if [[ "$ROLE" != --panel ]]; then
-  echo "Usage: install.sh [--panel|--node|--gateway|--tunnel-exit|--tunnel-setup GATEWAY_DOMAIN]"
+  echo "Usage: install.sh [--panel|--node|--gateway [PANEL_URL]|--tunnel-exit|--tunnel-setup GATEWAY_DOMAIN|--tunnel-hub [MAIN_PUBLIC_ADDRESS]]"
   exit 1
 fi
 if [[ -f /etc/userrtm-tunnel/gateway.json ]]; then
@@ -194,6 +194,7 @@ SYSCTL
 sysctl --system >/dev/null
 
 install -m 0755 "$APP_SRC/helper/ocserv-panel-helper" /usr/local/sbin/ocserv-panel-helper
+install -m 0755 "$APP_SRC/scripts/tunnel-hub.py" /usr/local/sbin/userrtm-tunnel-hub
 install -m 0755 "$APP_SRC/helper/panel-traffic" /usr/local/sbin/ocserv-panel-traffic
 install -m 0755 "$APP_SRC/scripts/any-menu.sh" /usr/local/bin/any
 cat > /etc/sudoers.d/ocserv-panel <<'SUDOERS'

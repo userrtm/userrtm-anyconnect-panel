@@ -62,6 +62,11 @@
             <button type="button" class="button ghost" data-copy="setup-server-address" data-copied="{{ setup_copy.server_copied }}" data-selected="{{ setup_copy.server_selected }}">{{ setup_copy.copy_server }}</button>
           </div>
           <p class="muted">{{ setup_copy.edit_server }}</p>
+          {% if setup.standby_servers %}
+          <ul class="setup-standby" aria-label="{{ setup_copy.server_address }}">
+            {% for server in setup.standby_servers %}<li><code>{{ server }}</code></li>{% endfor %}
+          </ul>
+          {% endif %}
           <p class="setup-copy-status muted" role="status"></p>
         </section>
       </details>

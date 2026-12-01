@@ -30,6 +30,9 @@ WG = 'userrtm'
 WG_CONFIG = Path(f'/etc/wireguard/{WG}.conf')
 NETWORK = ipaddress.IPv4Network('10.77.0.0/24')
 GATEWAY = '10.77.0.1'
+HUB = '10.78.0.1'
+HUB_ACME_PORT = 18080
+HUB_NET = ipaddress.IPv4Network('10.78.0.0/24')
 TABLE = 'userrtm_relay'
 INTERFACE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,14}')
 WG_KEY = re.compile(r'[A-Za-z0-9+/]{43}=')
@@ -98,13 +101,53 @@ def panel_url(value):
     return f'https://{host}' + (f':{parsed.port}' if parsed.port else '')
 
 
-def setup_gateway():
+def hub_parameters(details):
+    host, _, port = details['endpoint'].rpartition(':')
+    endpoint = f'{hostname(host)}:{int(port)}'
+    addr = ipaddress.IPv4Address(details['address'])
+    public_key = details['public_key']
+    ports = (int(port), details['tcp_port'], details['udp_port'])
+    if addr not in HUB_NET or not 2 <= addr.packed[-1] <= 254 or not WG_KEY.fullmatch(public_key):
+        raise ValueError('Invalid WireGuard hub settings.')
+    if any(type(number) is not int or not 1 <= number <= 65535 for number in ports):
+        raise ValueError('Invalid WireGuard hub port.')
+    return {**details, 'address': str(addr), 'endpoint': endpoint}
+
+
+def gateway_private_key():
+    if not WG_CONFIG.is_file():
+        return command('wg', 'genkey').stdout.strip()
+    match = re.search(r'(?m)^PrivateKey\s*=\s*([^\s]+)', WG_CONFIG.read_text())
+    if not match or not WG_KEY.fullmatch(match[1]):
+        raise ValueError('Could not read the existing gateway WireGuard key.')
+    return match[1]
+
+
+def gateway_wireguard(private, details):
+    if not details:
+        return f'[Interface]\nPrivateKey = {private}\nAddress = {GATEWAY}/24\nListenPort = 51820\n'
+    hub = hub_parameters(details)
+    return (f'[Interface]\nPrivateKey = {private}\nAddress = {hub["address"]}/32\n\n'
+            f'[Peer]\nPublicKey = {hub["public_key"]}\nEndpoint = {hub["endpoint"]}\n'
+            f'AllowedIPs = {HUB}/32\nPersistentKeepalive = 25\n')
+
+
+def setup_gateway(origin=None):
     if CONFIG.is_file() != WG_CONFIG.is_file():
         raise ValueError('An incomplete or existing WireGuard gateway configuration was found.')
     installed = CONFIG.is_file()
+    private = gateway_private_key()
+    public = command('wg', 'pubkey', text=private + '\n').stdout.strip()
+    report = {'wireguard_key': public}
     if installed:
+        config = read_json(CONFIG)
         try:
-            fetch(read_json(CONFIG), {})
+            response = fetch(config, report)
+            if config.get('hub') and response.get('hub'):
+                updated = gateway_wireguard(private, response['hub'])
+                if updated != WG_CONFIG.read_text():
+                    command('systemctl', 'stop', f'wg-quick@{WG}.service')
+                    write(WG_CONFIG, updated)
             return
         except HTTPError as error:
             if error.code != 401:
@@ -112,18 +155,22 @@ def setup_gateway():
         except OSError:
             return
         print('The panel removed this gateway registration. Enter the new registration details.')
-    origin = panel_url(input('Panel HTTPS address: ').strip())
+    origin = panel_url(origin or input('Panel HTTPS address: ').strip())
     token = getpass.getpass('Gateway enrollment key: ').strip()
     if not TOKEN.fullmatch(token):
         raise ValueError('Invalid gateway enrollment key.')
     config = {'panel': origin, 'key': token}
-    fetch(config, {})
+    details = fetch(config, report).get('hub')
+    settings = gateway_wireguard(private, details)
+    config['hub'] = bool(details)
     if installed:
         clear_route()
+        if settings != WG_CONFIG.read_text():
+            command('systemctl', 'stop', f'wg-quick@{WG}.service')
+            write(WG_CONFIG, settings)
         write(CONFIG, json.dumps(config))
         return
-    private = command('wg', 'genkey').stdout.strip()
-    write(WG_CONFIG, f'[Interface]\nPrivateKey = {private}\nAddress = {GATEWAY}/24\nListenPort = 51820\n')
+    write(WG_CONFIG, settings)
     try:
         write(CONFIG, json.dumps(config))
     except OSError:
@@ -314,11 +361,77 @@ def activate(route):
     return {**attempt, 'applied': route['id']}
 
 
+def hub_rules(public, hub):
+    address = hub['address']
+    flows = [('tcp', 443, hub['tcp_port']), ('udp', 443, hub['udp_port']), ('tcp', 80, HUB_ACME_PORT)]
+    incoming = '\n        '.join(
+        f'iifname "{public}" fib daddr type local {protocol} dport {port} dnat to {HUB}:{destination}'
+        for protocol, port, destination in flows)
+    forwarded = [
+        f'iifname "{public}" oifname "{WG}" ip daddr {HUB} ct status dnat {protocol} dport {destination}'
+        for protocol, _, destination in flows]
+    translated = '\n        '.join(f'{match} accept' for match in forwarded)
+    snat = '\n        '.join(f'{match} snat to {address}' for match in forwarded)
+    return f"""table ip {TABLE} {{
+    chain prerouting {{
+        type nat hook prerouting priority dstnat; policy accept;
+        {incoming}
+    }}
+    chain postrouting {{
+        type nat hook postrouting priority srcnat; policy accept;
+        {snat}
+    }}
+    chain forward {{
+        type filter hook forward priority -5; policy accept;
+        {translated}
+        iifname "{public}" oifname "{WG}" drop
+        iifname "{WG}" oifname "{public}" ct state established,related accept
+        iifname "{WG}" oifname "{public}" drop
+    }}
+}}
+"""
+
+
+def sync_hub_gateway(config):
+    public_key = command('wg', 'show', WG, 'public-key').stdout.strip()
+    report = {'wireguard_key': public_key}
+    current = read_json(ROUTE)
+    if current.get('hub'):
+        report['forwarding_ready'] = (exists() and has_recent_handshake(current['hub']['public_key']))
+    try:
+        response = fetch(config, report)
+    except HTTPError as error:
+        if error.code == 401:
+            clear_route()
+            return
+        raise
+    if not response.get('hub'):
+        clear_route()
+        desired = response.get('desired')
+        if desired and desired['target'] == '':
+            fetch(config, {**report, 'applied': desired['id']})
+        return
+    hub = hub_parameters(response['hub'])
+    if current.get('hub') != hub or not exists():
+        listeners = command('ss', '-H', '-ltn', 'sport = :80').stdout
+        if listeners.strip():
+            raise ValueError('TCP port 80 is already in use on the gateway.')
+        public = interface_to('1.1.1.1')
+        if public == WG or interface_to(HUB) != WG:
+            raise ValueError('WireGuard hub route is unavailable.')
+        batch = ('delete table ip ' + TABLE + '\n' if exists() else '') + hub_rules(public, hub)
+        command('nft', '-f', '-', text=batch)
+        write(ROUTE, json.dumps({'hub': hub}))
+
+
 def synchronize():
     config = read_json(CONFIG)
     STATE.mkdir(mode=0o700, exist_ok=True)
     with (STATE / 'sync.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if config.get('hub'):
+            sync_hub_gateway(config)
+            return
         current = read_json(ROUTE)
         present = exists()
         same = bool(current) and bool(current['target']) == present
@@ -457,8 +570,9 @@ def attach_certificate(domain, fullchain, private_key, *, restart=False):
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='operation', required=True)
-    for name in ('setup-gateway', 'sync', 'reload-renewed-certificate'):
+    for name in ('sync', 'reload-renewed-certificate'):
         sub.add_parser(name)
+    sub.add_parser('setup-gateway').add_argument('origin', nargs='?')
     sub.add_parser('setup-exit').add_argument('endpoint', nargs='?')
     issue = sub.add_parser('issue-certificate')
     issue.add_argument('domain')
@@ -481,8 +595,10 @@ def main():
         certbot_installation(args.domain, args.cloudflare_credentials)
     elif args.operation == 'setup-exit':
         setup_exit(args.endpoint)
+    elif args.operation == 'setup-gateway':
+        setup_gateway(args.origin)
     else:
-        {'setup-gateway': setup_gateway, 'sync': synchronize,
+        {'sync': synchronize,
          'reload-renewed-certificate': reload_renewed_certificate}[args.operation]()
 
 

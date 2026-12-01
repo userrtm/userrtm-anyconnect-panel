@@ -4,6 +4,44 @@ set -Eeuo pipefail
 ROLE="${1:?Use --gateway, --tunnel-exit or --tunnel-setup GATEWAY_DOMAIN.}"
 shift
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ "$ROLE" == --tunnel-hub ]]; then
+  if [[ ! -f /opt/ocserv-panel/VERSION ]]; then
+    echo 'Kurulum komutunu ana AnyConnect panel VPS’inde çalıştır.' >&2
+    exit 1
+  fi
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get -o Acquire::Retries=3 update
+  apt-get install -y wireguard-tools nftables certbot ca-certificates openssl
+  install -m 0755 "$SCRIPTS/tunnel-hub.py" /usr/local/sbin/userrtm-tunnel-hub
+  /usr/local/sbin/userrtm-tunnel-hub init "$@"
+  cat > /etc/systemd/system/userrtm-tunnel-hub.service <<'UNIT'
+[Unit]
+Description=Reconcile the UserrTM ingress VPN peers and certificates
+Wants=network-online.target
+Requires=wg-quick@userrtm-hub.service
+After=network-online.target wg-quick@userrtm-hub.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/userrtm-tunnel-hub sync
+TimeoutStartSec=300
+UMask=0077
+UNIT
+  cat > /etc/systemd/system/userrtm-tunnel-hub.timer <<'UNIT'
+[Unit]
+Description=Sync UserrTM ingress VPN peers and certificates
+[Timer]
+OnBootSec=5s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable --now userrtm-tunnel-hub.timer certbot.timer
+  systemctl start --no-block userrtm-tunnel-hub.service
+  echo 'Ana panel çıkışı hazır. Ana panel VPS’inde 51821/UDP erişimine izin ver ve panelden giriş VPS’ini ekle.'
+  exit 0
+fi
 if [[ "$ROLE" == --gateway ]]; then
   if [[ -f /etc/ocserv-node/node.json || -f /opt/ocserv-panel/VERSION ]]; then
     echo 'Use a separate gateway VPS.' >&2
@@ -41,7 +79,7 @@ for package in "${PACKAGES[@]}"; do
 done
 install -m 0755 "$SCRIPTS/tunnel-agent.py" /usr/local/sbin/userrtm-tunnel
 if [[ "$ROLE" == --gateway ]]; then
-  userrtm-tunnel setup-gateway
+  userrtm-tunnel setup-gateway "$@"
 elif [[ "$ROLE" == --tunnel-setup ]]; then
   userrtm-tunnel setup-exit "$GATEWAY"
 else
@@ -76,7 +114,7 @@ UNIT
   systemctl daemon-reload
   systemctl enable --now userrtm-tunnel.timer
   systemctl start --no-block userrtm-tunnel.service
-  echo 'Allow 443/TCP, 443/UDP and 51820/UDP at the VPS provider firewall.'
+  echo 'Otomatik tünel: girişte 80/TCP, 443/TCP ve 443/UDP açık olmalıdır. Önceki WireGuard kurulumu: 51820/UDP.'
 elif [[ "$ROLE" == --tunnel-exit ]]; then
   echo 'On the gateway run: sudo userrtm-tunnel add-peer EXIT_WIREGUARD_IP EXIT_PUBLIC_KEY'
 fi

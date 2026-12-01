@@ -27,6 +27,7 @@ def load(name, path):
 helper = load('node_panel_helper', ROOT / 'helper/ocserv-panel-helper')
 agent = load('node_agent', ROOT / 'scripts/node-agent.py')
 tunnel_agent = load('tunnel_agent', ROOT / 'scripts/tunnel-agent.py')
+tunnel_hub = load('tunnel_hub', ROOT / 'scripts/tunnel-hub.py')
 ACCOUNT = 'customer:*:$5$example$notAnActualPasswordHash'
 
 
@@ -39,6 +40,7 @@ class NodeTests(unittest.TestCase):
             helper, NODES=self.root / 'nodes.json', META=self.root / 'users.json',
             PASSWD=self.root / 'primary.passwd', CUSTOMER_LOCK=self.root / 'panel.lock',
             SECRET_KEY=self.root / 'secret_key', TUNNEL=self.root / 'tunnel.json',
+            HUB_CONFIG=self.root / 'hub.json',
             ACME_EMAIL_FILE=self.root / 'acme-email',
         ))
         helper.SECRET_KEY.write_text('fixture-panel-key')
@@ -195,6 +197,44 @@ class NodeTests(unittest.TestCase):
         self.assertNotEqual(key, next_key)
         self.assertIsNone(self.panel('tunnel_remove')['status']['domain'])
 
+    def test_second_gateway_can_connect_while_legacy_removal_is_pending(self):
+        first, second = 'first-relay.example.test', 'second-relay.example.test'
+        old_key = self.panel('tunnel_enroll', domain=first)['key']
+        self.panel('tunnel_sync', key=old_key)
+        with patch.object(helper, 'get_settings', return_value={'port': 443}), \
+                patch.object(helper, 'public_endpoint_checks', return_value={'endpoint_tls': True}):
+            old = self.panel('tunnel_route', gateway=first, target='local', address='10.77.0.2')['desired']
+            self.panel('tunnel_sync', key=old_key, applied=old['id'])
+        helper.TUNNEL.write_text(json.dumps(helper.load_tunnels()['gateways'][first]))
+        self.assertTrue(self.panel('tunnel_remove', gateway=first)['status']['removing'])
+        self.assertTrue(self.panel('tunnel_status', gateway=first)['can_force_remove'])
+        new_key = self.panel('tunnel_enroll', domain=second)['key']
+        self.assertNotEqual(new_key, old_key)
+        self.assertIsNone(self.panel('tunnel_sync', key=new_key)['desired'])
+        self.assertEqual(self.panel('tunnel_sync', key=old_key)['desired']['target'], '')
+        self.assertEqual(self.panel('tunnel_key', gateway=second)['key'], new_key)
+        self.assertNotIn(new_key, repr(self.panel('tunnel_status', gateway=second)))
+        with self.assertRaisesRegex(ValueError, 'separate exit'):
+            self.panel('tunnel_route', gateway=second, target='local', address='10.77.0.2')
+
+        node = self.register('Second exit', 'second-exit.example.test')
+        sync = self.node_sync(node['key'], **self.vpn_health)
+        self.node_sync(node['key'], revision=sync['revision'], **self.vpn_health)
+        second_route = self.panel('tunnel_route', gateway=second, target=node['id'], address='10.77.0.2')['desired']
+        with patch.object(helper, 'public_endpoint_checks', return_value={'endpoint_tls': True}):
+            self.panel('tunnel_sync', key=old_key, applied=second_route['id'])
+            self.assertIsNone(self.panel('tunnel_status', gateway=second)['applied'])
+            self.panel('tunnel_sync', key=new_key, applied=second_route['id'])
+        self.assertIsNone(self.panel('tunnel_remove', gateway=first, force=True)['status']['domain'])
+        self.assertIsNone(self.panel('tunnel_sync', key=old_key))
+        status = self.panel('tunnel_status', gateway=second)
+        self.assertEqual(status['gateways'], [{'domain': second, 'removing': False}])
+        self.assertEqual(status['applied'], second_route)
+        self.panel('route_nodes', active=f'tunnel:{second}', standby='')
+        network = {'primary_host': 'primary.example.test', 'primary_port': 443, 'backup_host': '',
+                   'backup_port': 443, 'active_endpoint': 'primary'}
+        self.assertEqual(helper.profile_endpoints(network)[0]['host'], second)
+
     def test_gateway_configures_a_supplied_exit_public_key_before_checking_tls(self):
         key = self.panel('tunnel_enroll', domain='relay.example.test')['key']
         self.panel('tunnel_sync', key=key)
@@ -219,6 +259,70 @@ class NodeTests(unittest.TestCase):
             verify.reset_mock()
             self.assertEqual(tunnel_agent.activate(route)['error'], 'peer_config')
             verify.assert_not_called()
+
+    def test_automatic_gateways_share_the_main_exit_and_swap_verified_profiles(self):
+        first, second = 'ingress-one.example.test', 'ingress-two.example.test'
+        hub = {'endpoint': 'exit.example.test:51821', 'public_key': 'C' * 43 + '=',
+               'tcp_port': 443, 'udp_port': 4443}
+        helper.HUB_CONFIG.write_text(json.dumps(hub))
+        old = self.panel('tunnel_enroll', domain=first, automatic=True, public_ip='8.8.8.8')['key']
+        new = self.panel('tunnel_enroll', domain=second, automatic=True, public_ip='1.1.1.1')['key']
+        public1, public2 = 'A' * 43 + '=', 'B' * 43 + '='
+        one = self.panel('tunnel_sync', key=old, wireguard_key=public1, forwarding_ready=True)['hub']
+        two = self.panel('tunnel_sync', key=new, wireguard_key=public2, forwarding_ready=True)['hub']
+        self.assertEqual((one['address'], two['address']), ('10.78.0.2', '10.78.0.3'))
+        with self.assertRaisesRegex(ValueError, 'different WireGuard key'):
+            self.panel('tunnel_sync', key=old, wireguard_key=public2)
+        self.assertEqual(self.panel('tunnel_status', gateway=first)['phase'], 'certificate')
+        with self.assertRaisesRegex(ValueError, 'Verify the VPN tunnel'):
+            self.panel('route_nodes', active=f'tunnel:{first}', standby='')
+
+        states = helper.load_tunnels()['gateways']
+        self.assertEqual(tunnel_hub.peers(helper.load_tunnels()), {public1: one['address'], public2: two['address']})
+        tunnel_hub.update_results(helper.__dict__, {domain: (state['desired'], None) for domain, state in states.items()})
+        network = {'primary_host': 'exit.example.test', 'primary_port': 443, 'backup_host': '',
+                   'backup_port': 443, 'active_endpoint': 'primary'}
+        self.panel('route_nodes', active=f'tunnel:{first}', standby=f'tunnel:{second}')
+        self.assertEqual([x['host'] for x in helper.profile_endpoints(network)], [first, second, 'exit.example.test'])
+        self.panel('route_nodes', active=f'tunnel:{second}', standby=f'tunnel:{first}')
+        self.assertEqual([x['host'] for x in helper.profile_endpoints(network)], [second, first, 'exit.example.test'])
+        with patch.object(helper, 'run') as command:
+            self.panel('tunnel_remove', gateway=first, force=True)
+            command.assert_called_once_with(['wg', 'set', 'userrtm-hub', 'peer', public1, 'remove'], timeout=3)
+        self.assertIsNone(self.panel('tunnel_sync', key=old, wireguard_key=public1))
+        self.assertEqual([x['host'] for x in helper.profile_endpoints(network)], [second, 'exit.example.test'])
+        self.assertNotEqual(self.panel('tunnel_enroll', domain=first, automatic=True, public_ip='8.8.8.8')['key'], old)
+
+    def test_automatic_ingress_only_forwards_vpn_and_http_challenge_ports(self):
+        settings = {'address': '10.78.0.2', 'endpoint': 'exit.example.test:51821',
+                    'public_key': 'C' * 43 + '=', 'tcp_port': 443, 'udp_port': 4443}
+        config = tunnel_agent.gateway_wireguard('A' * 43 + '=', settings)
+        self.assertIn('AllowedIPs = 10.78.0.1/32', config)
+        rules = tunnel_agent.hub_rules('eth0', settings)
+        self.assertIn('tcp dport 80 dnat to 10.78.0.1:18080', rules)
+        self.assertIn('tcp dport 443 dnat to 10.78.0.1:443', rules)
+        self.assertIn('udp dport 443 dnat to 10.78.0.1:4443', rules)
+        self.assertNotIn('dport 8443', rules)
+        self.assertIn('iifname "userrtm-hub" drop', tunnel_hub.access_rules(443, 4443))
+
+    def test_ingress_certificates_get_separate_virtual_hosts_and_acme_names(self):
+        one, two = 'one.example.test', 'two.example.test'
+        config = 'auth = "plain[passwd=/etc/ocserv/ocpasswd]"\nserver-cert = /existing/fullchain.pem\n'
+        merged = tunnel_hub.vhost_config(config, {one, two})
+        self.assertIn(f'[vhost:{one}]', merged)
+        self.assertIn(f'[vhost:{two}]', merged)
+        self.assertIn('/existing/fullchain.pem', merged)
+        self.assertIn(f'{tunnel_hub.lineage(one)}/fullchain.pem', merged)
+        self.assertNotEqual(tunnel_hub.lineage(one), tunnel_hub.lineage(two))
+        self.assertEqual(tunnel_hub.vhost_config(merged, {one, two}), merged)
+        self.assertNotIn(f'[vhost:{one}]', tunnel_hub.vhost_config(merged, {two}))
+        with patch.object(tunnel_hub, 'command') as certbot:
+            tunnel_hub.cert_request(one, 'certs@example.test')
+            values = certbot.call_args.args
+            self.assertIn('--standalone', values)
+            self.assertEqual(values[values.index('--http-01-address') + 1], '10.78.0.1')
+            self.assertEqual(values[values.index('--http-01-port') + 1], '18080')
+            self.assertEqual(values[-2:], ('-d', one))
 
     def test_public_validation_does_not_hold_the_panel_lock_or_publish_an_outdated_exit(self):
         key = self.panel('tunnel_enroll', domain='relay.example.test')['key']
@@ -452,12 +556,12 @@ class NodeTests(unittest.TestCase):
             local = helper.profile_details()
             self.assertEqual(local['network']['subscription_base_url'], network['subscription_base_url'])
             self.assertEqual([(item['host'], item['port']) for item in local['endpoints']],
-                             [('panel-vpn.example.test', 4443), ('two.example.test', 9443)])
+                             [('panel-vpn.example.test', 4443), ('two.example.test', 9443), ('relay.example.test', 443)])
             self.panel('route_nodes', active='tunnel', standby='')
             self.assertEqual(helper.profile_details()['endpoints'][0]['host'], 'relay.example.test')
             self.panel('route_nodes', active=second['id'], standby='local')
             self.assertEqual([item['host'] for item in helper.profile_details()['endpoints']],
-                             ['two.example.test', 'panel-vpn.example.test'])
+                             ['two.example.test', 'panel-vpn.example.test', 'relay.example.test'])
         self.assertTrue(self.panel('remove_node', id=first['id'])['removed'])
         self.assertIsNone(self.node_sync(first['key']))
         with self.assertRaisesRegex(ValueError, 'before removing'):

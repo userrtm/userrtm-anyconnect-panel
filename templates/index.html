@@ -183,6 +183,10 @@
           <span id="tunnel-summary-state" class="tunnel-pill" hidden></span>
         </summary>
         <div class="tunnel-body">
+          <label id="tunnel-gateway-picker" hidden>
+            <span data-i18n="tunnelGateway">Giriş VPS’i</span>
+            <select id="tunnel-gateway"></select>
+          </label>
           <div id="tunnel-endpoints" class="tunnel-endpoints" hidden>
             <div><small data-i18n="tunnelDomain">Giriş VPN domaini</small><strong id="tunnel-domain"></strong></div>
             <div><small data-i18n="tunnelCurrentExit">Kullanılan çıkış</small><strong id="tunnel-current-exit"></strong></div>
@@ -205,10 +209,20 @@
           </div>
           <form id="tunnel-enroll" hidden>
             <label><span data-i18n="tunnelDomain">Giriş VPN domaini</span><input name="domain" placeholder="vpn.example.com" maxlength="253" required></label>
+            <label><span data-i18n="tunnelSetupMode">Kurulum</span><select name="mode">
+              <option value="automatic" data-i18n="tunnelAutomatic">Ana panele otomatik tünel</option>
+              <option value="manual" data-i18n="tunnelManual">Elle WireGuard yapılandırması</option>
+            </select></label>
+            <div id="tunnel-hub-setup" hidden>
+              <p class="muted" data-i18n="tunnelHubHint">Önce ana panel VPS’inde tünel çıkışını bir kez kur.</p>
+              <button id="tunnel-copy-hub" type="button" class="button ghost" data-i18n="tunnelHubCopy">Ana panel kurulum komutunu kopyala</button>
+              <button id="tunnel-hub-refresh" type="button" class="button ghost" data-i18n="refresh">Yenile</button>
+            </div>
+            <label id="tunnel-public-ip" hidden><span data-i18n="tunnelPublicIp">Giriş VPS’inin genel IPv4 adresi</span><input name="public_ip" placeholder="203.0.113.10" inputmode="decimal" maxlength="15" autocomplete="off"></label>
             <button type="submit" class="button primary" data-i18n="tunnelEnroll">Giriş VPS’ini kaydet</button>
           </form>
           <form id="tunnel-route" hidden>
-            <div class="node-fields node-route-fields">
+            <div class="node-fields node-route-fields" id="tunnel-manual-route">
               <label><span data-i18n="tunnelExit">VPN çıkış sunucusu</span><select name="target"></select></label>
               <label><span data-i18n="tunnelIP">Çıkış WireGuard IPv4</span><input name="address" placeholder="10.77.0.2" maxlength="15" inputmode="decimal"></label>
             </div>
@@ -221,7 +235,9 @@
               <button id="tunnel-apply" type="submit" class="button primary" data-i18n="tunnelApply">Çıkışı uygula</button>
               <button id="tunnel-refresh" type="button" class="button ghost" data-i18n="refresh">Yenile</button>
               <button id="tunnel-key-button" type="button" class="button ghost" data-i18n="nodeReveal">Kayıt anahtarı</button>
+              <button id="tunnel-copy-gateway" type="button" class="button ghost" data-i18n="tunnelGatewayCopy">Giriş kurulum komutunu kopyala</button>
               <button id="tunnel-remove" type="button" class="button danger" data-i18n="delete">Sil</button>
+              <button id="tunnel-force-remove" type="button" class="button danger" data-i18n="tunnelForceRemove" hidden>Panel kaydını kaldır</button>
             </div>
           </form>
         </div>
