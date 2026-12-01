@@ -172,23 +172,45 @@
           <button id="promote-node" type="button" class="button ghost" data-i18n="nodeFailover">Yedeğe geç</button>
         </div>
       </form>
-      <details class="setting-block node-add" id="tunnel-settings">
-        <summary data-i18n="tunnelTitle">VPN tüneli</summary>
-        <p id="tunnel-state" class="muted" role="status" data-i18n="loading">Yükleniyor</p>
-        <form id="tunnel-enroll" hidden>
-          <label><span data-i18n="tunnelDomain">Giriş VPN domaini</span><input name="domain" placeholder="vpn.example.com" maxlength="253" required></label>
-          <button type="submit" class="button primary" data-i18n="tunnelEnroll">Giriş VPS’ini kaydet</button>
-        </form>
-        <form id="tunnel-route" hidden>
-          <div class="node-fields node-route-fields">
-            <label><span data-i18n="tunnelExit">VPN çıkış sunucusu</span><select name="target"></select></label>
-            <label><span data-i18n="tunnelIP">Çıkış WireGuard IPv4</span><input name="address" placeholder="10.77.0.2" maxlength="15" inputmode="decimal"></label>
+      <details class="setting-block tunnel-panel" id="tunnel-settings">
+        <summary>
+          <span class="tunnel-summary-icon" aria-hidden="true"></span>
+          <span data-i18n="tunnelTitle">VPN tüneli</span>
+          <span id="tunnel-summary-state" class="tunnel-pill" hidden></span>
+        </summary>
+        <div class="tunnel-body">
+          <div id="tunnel-endpoints" class="tunnel-endpoints" hidden>
+            <div><small data-i18n="tunnelDomain">Giriş VPN domaini</small><strong id="tunnel-domain"></strong></div>
+            <div><small data-i18n="tunnelCurrentExit">Kullanılan çıkış</small><strong id="tunnel-current-exit"></strong></div>
           </div>
-          <div class="node-actions">
-            <button type="submit" class="button primary" data-i18n="tunnelApply">Çıkışı uygula</button>
-            <button id="tunnel-key-button" type="button" class="button ghost" data-i18n="nodeReveal">Kayıt anahtarı</button>
+          <div id="tunnel-feedback" class="tunnel-feedback" data-phase="idle">
+            <span class="tunnel-feedback-icon" aria-hidden="true"></span>
+            <div role="status" aria-live="polite" aria-atomic="true">
+              <strong id="tunnel-state" data-i18n="loading">Yükleniyor</strong>
+              <p id="tunnel-detail" hidden></p>
+            </div>
           </div>
-        </form>
+          <ol id="tunnel-steps" class="tunnel-steps" hidden>
+            <li data-stage="queued"><span aria-hidden="true"></span><span data-i18n="tunnelStepSaved">Kayıt</span></li>
+            <li data-stage="gateway"><span aria-hidden="true"></span><span data-i18n="tunnelStepGateway">WireGuard ve çıkış</span></li>
+            <li data-stage="public"><span aria-hidden="true"></span><span data-i18n="tunnelStepPublic">Dış erişim ve TLS</span></li>
+          </ol>
+          <form id="tunnel-enroll" hidden>
+            <label><span data-i18n="tunnelDomain">Giriş VPN domaini</span><input name="domain" placeholder="vpn.example.com" maxlength="253" required></label>
+            <button type="submit" class="button primary" data-i18n="tunnelEnroll">Giriş VPS’ini kaydet</button>
+          </form>
+          <form id="tunnel-route" hidden>
+            <div class="node-fields node-route-fields">
+              <label><span data-i18n="tunnelExit">VPN çıkış sunucusu</span><select name="target"></select></label>
+              <label><span data-i18n="tunnelIP">Çıkış WireGuard IPv4</span><input name="address" placeholder="10.77.0.2" maxlength="15" inputmode="decimal"></label>
+            </div>
+            <div class="node-actions tunnel-actions">
+              <button id="tunnel-apply" type="submit" class="button primary" data-i18n="tunnelApply">Çıkışı uygula</button>
+              <button id="tunnel-refresh" type="button" class="button ghost" data-i18n="refresh">Yenile</button>
+              <button id="tunnel-key-button" type="button" class="button ghost" data-i18n="nodeReveal">Kayıt anahtarı</button>
+            </div>
+          </form>
+        </div>
       </details>
       <div id="node-list" class="node-list" aria-live="polite"><p class="muted" data-i18n="loading">Yükleniyor</p></div>
       <details class="setting-block node-add">
