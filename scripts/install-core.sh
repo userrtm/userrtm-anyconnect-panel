@@ -11,22 +11,33 @@ if [[ -z "$ROLE" ]]; then
     ROLE=--panel
   elif [[ -f /etc/ocserv-node/node.json ]]; then
     ROLE=--node
+  elif [[ -f /etc/userrtm-tunnel/gateway.json ]]; then
+    ROLE=--gateway
   else
     echo "1) Ana panel / Main panel"
     echo "2) VPN node"
-    read -rp "Kurulum türü / Installation role [1/2]: " CHOICE
+    echo "3) VPN tünel girişi / VPN gateway"
+    read -rp "Kurulum türü / Installation role [1/2/3]: " CHOICE
     case "$CHOICE" in
       1) ROLE=--panel ;;
       2) ROLE=--node ;;
-      *) echo "Choose 1 or 2."; exit 1 ;;
+      3) ROLE=--gateway ;;
+      *) echo "Choose 1, 2 or 3."; exit 1 ;;
     esac
   fi
 fi
 if [[ "$ROLE" == --node ]]; then
   exec bash "$APP_SRC/scripts/install-node.sh"
 fi
+if [[ "$ROLE" == --gateway || "$ROLE" == --tunnel-exit ]]; then
+  exec bash "$APP_SRC/scripts/install-tunnel.sh" "$ROLE"
+fi
 if [[ "$ROLE" != --panel ]]; then
-  echo "Usage: install.sh [--panel|--node]"
+  echo "Usage: install.sh [--panel|--node|--gateway|--tunnel-exit]"
+  exit 1
+fi
+if [[ -f /etc/userrtm-tunnel/gateway.json ]]; then
+  echo "This VPS is already an ingress gateway." >&2
   exit 1
 fi
 if [[ -f /etc/ocserv-node/node.json ]]; then
@@ -41,7 +52,6 @@ PANEL_PORT=8443
 read -rp "VPN domain (for example vpn.example.com): " DOMAIN
 read -rp "Stable profile/subscription hostname [${DOMAIN}]: " SUBSCRIPTION_HOST
 SUBSCRIPTION_HOST="${SUBSCRIPTION_HOST:-$DOMAIN}"
-read -rp "Let's Encrypt email: " EMAIL
 
 if [[ ! "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ || ! "$SUBSCRIPTION_HOST" =~ ^[A-Za-z0-9.-]+$ ]]; then echo "Invalid domain."; exit 1; fi
 
@@ -66,12 +76,14 @@ if [[ ! -f "/etc/letsencrypt/live/${DOMAIN}/fullchain.pem" ]]; then
     echo "Port 80 is in use; stop its service before requesting the certificate."
     exit 1
   fi
+  EMAIL="$(/usr/bin/python3 -I "$APP_SRC/helper/ocserv-panel-helper" --acme-email)"
   certbot certonly --standalone --non-interactive --agree-tos --email "$EMAIL" "${CERT_DOMAINS[@]}"
 else
   if ! openssl x509 -in "/etc/letsencrypt/live/${DOMAIN}/fullchain.pem" -noout -checkhost "$SUBSCRIPTION_HOST" >/dev/null 2>&1; then
     if ss -H -lnt 'sport = :80' 2>/dev/null | grep -q .; then
       echo "Port 80 is in use; stop its service before extending the certificate."; exit 1
     fi
+    EMAIL="$(/usr/bin/python3 -I "$APP_SRC/helper/ocserv-panel-helper" --acme-email)"
     certbot certonly --standalone --non-interactive --agree-tos --email "$EMAIL" --expand --cert-name "$DOMAIN" "${CERT_DOMAINS[@]}"
   else
     echo "Using existing Let's Encrypt certificate for ${DOMAIN} and ${SUBSCRIPTION_HOST}."

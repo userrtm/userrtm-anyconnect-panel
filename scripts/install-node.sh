@@ -5,6 +5,10 @@ if [[ $EUID -ne 0 ]] || ! grep -qi ubuntu /etc/os-release; then
   echo "Run this installer as root on Ubuntu."
   exit 1
 fi
+if [[ -f /etc/userrtm-tunnel/gateway.json ]]; then
+  echo "This VPS is already an ingress gateway." >&2
+  exit 1
+fi
 if [[ -f /opt/ocserv-panel/VERSION || -f /etc/systemd/system/ocserv-panel.service ]]; then
   echo "This VPS already hosts the main panel. Use another VPS for the node."
   exit 1

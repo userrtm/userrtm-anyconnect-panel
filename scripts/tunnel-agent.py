@@ -1,0 +1,370 @@
+#!/usr/bin/python3 -I
+"""Manage a WireGuard ingress and forward the AnyConnect transport to one VPN exit."""
+import argparse
+import fcntl
+import getpass
+import ipaddress
+import json
+import os
+import re
+import socket
+import ssl
+import subprocess
+import tempfile
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+ROOT = Path('/etc/userrtm-tunnel')
+CONFIG = ROOT / 'gateway.json'
+ROUTE = ROOT / 'applied.json'
+STATE = Path('/run/userrtm-tunnel')
+OCSERV = Path('/etc/ocserv/ocserv.conf')
+PANEL_DOMAIN = Path('/etc/ocserv-panel/vpn-domain')
+NODE_CONFIG = Path('/etc/ocserv-node/node.json')
+PANEL_LOCK = Path('/run/ocserv-panel-update.lock')
+WG = 'userrtm'
+WG_CONFIG = Path(f'/etc/wireguard/{WG}.conf')
+NETWORK = ipaddress.IPv4Network('10.77.0.0/24')
+GATEWAY = '10.77.0.1'
+TABLE = 'userrtm_relay'
+INTERFACE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,14}')
+WG_KEY = re.compile(r'[A-Za-z0-9+/]{43}=')
+TOKEN = re.compile(r'[A-Za-z0-9_-]{43}')
+IDENTIFIER = re.compile(r'[a-f0-9]{24}')
+
+
+class NoRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def command(*args, check=True, text=None, timeout=8):
+    return subprocess.run(args, input=text, capture_output=True, text=True, timeout=timeout, check=check)
+
+
+def write(path, content, mode=0o600):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode='w', delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            os.fchmod(stream.fileno(), mode)
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def read_json(path):
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return {}
+
+
+def hostname(value):
+    label = r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
+    if not isinstance(value, str) or not 1 <= len(value) <= 253 or not re.fullmatch(rf'{label}(?:\.{label})*', value):
+        raise ValueError('Enter a valid DNS hostname or IPv4 address.')
+    return value.lower()
+
+
+def exit_address(value):
+    if not isinstance(value, str):
+        raise ValueError('Enter the exit WireGuard IPv4 address.')
+    address = ipaddress.IPv4Address(value)
+    if address not in NETWORK or not 2 <= address.packed[-1] <= 254:
+        raise ValueError('Use a WireGuard address between 10.77.0.2 and 10.77.0.254.')
+    return str(address)
+
+
+def panel_url(value):
+    parsed = urlsplit(value)
+    host = hostname(parsed.hostname)
+    if parsed.scheme != 'https' or parsed.path not in ('', '/') or parsed.query or parsed.fragment or parsed.username:
+        raise ValueError('Enter the panel HTTPS origin, for example https://panel.example.com:8443.')
+    return f'https://{host}' + (f':{parsed.port}' if parsed.port else '')
+
+
+def setup_gateway():
+    if CONFIG.is_file() != WG_CONFIG.is_file():
+        raise ValueError('An incomplete or existing WireGuard gateway configuration was found.')
+    if CONFIG.is_file():
+        return
+    origin = panel_url(input('Panel HTTPS address: ').strip())
+    token = getpass.getpass('Gateway enrollment key: ').strip()
+    if not TOKEN.fullmatch(token):
+        raise ValueError('Invalid gateway enrollment key.')
+    config = {'panel': origin, 'key': token}
+    fetch(config, {})
+    private = command('wg', 'genkey').stdout.strip()
+    write(WG_CONFIG, f'[Interface]\nPrivateKey = {private}\nAddress = {GATEWAY}/24\nListenPort = 51820\n')
+    try:
+        write(CONFIG, json.dumps(config))
+    except OSError:
+        WG_CONFIG.unlink(missing_ok=True)
+        raise
+
+
+def setup_exit():
+    if CONFIG.exists():
+        raise ValueError('This VPS is configured as a gateway.')
+    if WG_CONFIG.exists():
+        return
+    endpoint = hostname(input('Public gateway hostname or IPv4: ').strip())
+    peer = input('Gateway WireGuard public key: ').strip()
+    if not WG_KEY.fullmatch(peer):
+        raise ValueError('Invalid WireGuard public key.')
+    address = exit_address(input('Exit WireGuard IPv4 (10.77.0.2–10.77.0.254): ').strip())
+    private = command('wg', 'genkey').stdout.strip()
+    write(WG_CONFIG, f'[Interface]\nPrivateKey = {private}\nAddress = {address}/32\n\n'
+          f'[Peer]\nPublicKey = {peer}\nEndpoint = {endpoint}:51820\nAllowedIPs = {GATEWAY}/32\nPersistentKeepalive = 25\n')
+
+
+def add_peer(address, key):
+    if not CONFIG.exists() or not WG_KEY.fullmatch(key):
+        raise ValueError('A configured gateway and a valid WireGuard public key are required.')
+    address = exit_address(address) + '/32'
+    with (ROOT / 'peers.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        current = command('wg', 'show', WG, 'allowed-ips').stdout.splitlines()
+        for line in current:
+            peer, *addresses = line.split()
+            if peer == key and addresses == [address]:
+                command('wg-quick', 'save', WG)
+                return
+            if peer == key or address in addresses:
+                raise ValueError('This WireGuard key or exit address already has a different assignment.')
+        command('wg', 'set', WG, 'peer', key, 'allowed-ips', address)
+        try:
+            command('wg-quick', 'save', WG)
+        except (OSError, subprocess.SubprocessError):
+            command('wg', 'set', WG, 'peer', key, 'remove', check=False)
+            raise
+
+
+def fetch(config, report):
+    request = Request(config['panel'] + '/api/tunnel/sync', json.dumps(report).encode(), {
+        'Authorization': f"Bearer {config['key']}", 'Content-Type': 'application/json',
+    })
+    with build_opener(ProxyHandler({}), NoRedirects()).open(request, timeout=6) as response:
+        data = response.read(2049)
+    if len(data) > 2048:
+        raise ValueError('Gateway synchronization response is too large.')
+    return json.loads(data)
+
+
+def checked_route(desired):
+    if not isinstance(desired, dict) or not isinstance(desired.get('id'), str) or not IDENTIFIER.fullmatch(desired['id']):
+        raise ValueError('Invalid gateway route revision.')
+    domain = hostname(desired.get('domain'))
+    target = desired.get('target')
+    if not isinstance(target, str) or (target not in ('', 'local') and not IDENTIFIER.fullmatch(target)):
+        raise ValueError('Invalid VPN exit.')
+    route = {'id': desired['id'], 'domain': domain, 'target': target}
+    if target:
+        port = desired.get('port')
+        if type(port) is not int or not 1 <= port <= 65535 or port == 80:
+            raise ValueError('Invalid VPN exit port.')
+        route.update(address=exit_address(desired.get('address')), port=port)
+    return route
+
+
+def interface_to(address):
+    route = json.loads(command('ip', '-j', '-4', 'route', 'get', address).stdout)[0]
+    interface = route.get('dev', '')
+    if not INTERFACE.fullmatch(interface):
+        raise ValueError('IPv4 route interface could not be determined.')
+    return interface
+
+
+def rules(public, address, port):
+    def entries(proto):
+        return f'iifname "{public}" fib daddr type local {proto} dport 443 dnat to {address}:{port}'
+    return f'''table ip {TABLE} {{
+    chain prerouting {{
+        type nat hook prerouting priority dstnat; policy accept;
+        {entries('tcp')}
+        {entries('udp')}
+    }}
+    chain postrouting {{
+        type nat hook postrouting priority srcnat; policy accept;
+        iifname "{public}" oifname "{WG}" ip daddr {address} ct status dnat tcp dport {port} snat to {GATEWAY}
+        iifname "{public}" oifname "{WG}" ip daddr {address} ct status dnat udp dport {port} snat to {GATEWAY}
+    }}
+    chain forward {{
+        type filter hook forward priority -5; policy accept;
+        iifname "{public}" oifname "{WG}" ip daddr {address} ct status dnat tcp dport {port} accept
+        iifname "{public}" oifname "{WG}" ip daddr {address} ct status dnat udp dport {port} accept
+        iifname "{public}" oifname "{WG}" drop
+        iifname "{WG}" oifname "{public}" ct state established,related accept
+        iifname "{WG}" oifname "{public}" drop
+    }}
+}}
+'''
+
+
+def exists():
+    return command('nft', 'list', 'table', 'ip', TABLE, check=False).returncode == 0
+
+
+def apply(route):
+    batch = f'delete table ip {TABLE}\n' if exists() else ''
+    if route['target']:
+        public = interface_to('1.1.1.1')
+        if public == WG:
+            raise ValueError('The gateway default route is using the relay WireGuard interface.')
+        batch += rules(public, route['address'], route['port'])
+    if batch:
+        command('nft', '-f', '-', text=batch)
+
+
+def verify_route(route):
+    if interface_to(route['address']) != WG:
+        return 'route'
+    try:
+        with socket.create_connection((route['address'], route['port']), timeout=3) as sock:
+            with ssl.create_default_context().wrap_socket(sock, server_hostname=route['domain']):
+                pass
+    except ssl.SSLError:
+        return 'tls'
+    except OSError:
+        return 'route'
+    return None
+
+
+def activate(route):
+    attempt = {'attempt': route['id']}
+    try:
+        error = verify_route(route) if route['target'] else None
+        if error:
+            return {**attempt, 'error': error}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {**attempt, 'error': 'route'}
+    try:
+        apply(route)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {**attempt, 'error': 'firewall'}
+    write(ROUTE, json.dumps(route))
+    return {**attempt, 'applied': route['id']}
+
+
+def synchronize():
+    config = read_json(CONFIG)
+    STATE.mkdir(mode=0o700, exist_ok=True)
+    with (STATE / 'sync.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        current = read_json(ROUTE)
+        present = exists()
+        same = bool(current) and bool(current['target']) == present
+        report = read_json(STATE / 'status.json')
+        if same:
+            report['applied'] = current['id']
+        else:
+            report.pop('applied', None)
+        try:
+            desired = fetch(config, report).get('desired')
+        except HTTPError as error:
+            if error.code == 401:
+                apply({'target': ''})
+                ROUTE.unlink(missing_ok=True)
+                (STATE / 'status.json').unlink(missing_ok=True)
+                raise
+            desired = None
+        except (OSError, ValueError):
+            desired = None
+        if desired:
+            route = checked_route(desired)
+        elif current and not same:
+            route = checked_route(current)
+        else:
+            return
+        if route == current and same:
+            result = {'applied': current['id']}
+            if route['target']:
+                try:
+                    error = verify_route(route)
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    error = 'route'
+                if error:
+                    result.update(attempt=route['id'], error=error)
+        else:
+            result = activate(route)
+            if 'error' in result and current and not same and current != route:
+                restored = activate(checked_route(current))
+                if 'applied' in restored:
+                    result['applied'] = restored['applied']
+        write(STATE / 'status.json', json.dumps(result))
+
+
+def attach_certificate(domain, fullchain, private_key):
+    domain = hostname(domain)
+    cert, key = str(Path(fullchain).absolute()), str(Path(private_key).absolute())
+    if any(not re.fullmatch(r'/[A-Za-z0-9_./-]+', name) for name in (cert, key)):
+        raise ValueError('Use certificate paths without spaces or special characters.')
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key, password=lambda: '')
+    node = NODE_CONFIG.is_file()
+    original_domain = hostname(read_json(NODE_CONFIG)['host'] if node else PANEL_DOMAIN.read_text().strip())
+    for name in {domain, original_domain}:
+        command('openssl', 'verify', '-purpose', 'sslserver', '-verify_hostname', name, '-untrusted', cert, cert)
+    lock_path = NODE_CONFIG.with_suffix('.lock') if node else PANEL_LOCK
+    with lock_path.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        original = OCSERV.read_text()
+        original_mode = OCSERV.stat().st_mode & 0o777
+        split = re.search(r'(?m)^\s*\[', original)
+        end = split.start() if split else len(original)
+        config = original[:end]
+        for name, path in (('server-cert', cert), ('server-key', key)):
+            config, count = re.subn(rf'(?m)^[ \t]*{name}[ \t]*=[^\n]*', f'{name} = {path}', config)
+            if count != 1:
+                raise ValueError('This VPN configuration needs a single global certificate and key.')
+        updated = config + original[end:]
+        if updated == original:
+            return
+        with tempfile.NamedTemporaryFile(dir=OCSERV.parent, mode='w') as staged:
+            staged.write(updated)
+            staged.flush()
+            command('ocserv', '-t', '-c', staged.name)
+        write(OCSERV, updated, original_mode)
+        try:
+            command('systemctl', 'restart', 'ocserv.service', timeout=35)
+            command('systemctl', 'is-active', '--quiet', 'ocserv.service')
+        except (OSError, subprocess.SubprocessError):
+            write(OCSERV, original, original_mode)
+            command('systemctl', 'restart', 'ocserv.service', check=False, timeout=35)
+            raise
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest='operation', required=True)
+    for name in ('setup-gateway', 'setup-exit', 'sync'):
+        sub.add_parser(name)
+    peer = sub.add_parser('add-peer')
+    peer.add_argument('address')
+    peer.add_argument('key')
+    certificate = sub.add_parser('certificate')
+    certificate.add_argument('domain')
+    certificate.add_argument('fullchain')
+    certificate.add_argument('private_key')
+    args = parser.parse_args()
+    if os.geteuid() != 0:
+        parser.error('Run as root.')
+    if args.operation == 'add-peer':
+        add_peer(args.address, args.key)
+    elif args.operation == 'certificate':
+        attach_certificate(args.domain, args.fullchain, args.private_key)
+    else:
+        {'setup-gateway': setup_gateway, 'setup-exit': setup_exit, 'sync': synchronize}[args.operation]()
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        raise SystemExit(f'VPN tunnel: {error}') from None

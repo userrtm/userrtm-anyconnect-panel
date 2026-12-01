@@ -362,7 +362,8 @@ def synchronize():
 def certificate(config, files):
     host, port = config['host'], config['port']
     if files is None:
-        email = input("Let's Encrypt email: ").strip()
+        # Run in the terminal so a first-time email prompt can read stdin.
+        email = subprocess.check_output((CONNECTIVITY, '--acme-email'), text=True).strip()
         command('certbot', 'certonly', '--standalone', '--non-interactive', '--agree-tos', '--keep-until-expiring',
                 '--email', email, '--cert-name', host, '-d', host, timeout=180)
         lineage = Path('/etc/letsencrypt/live') / host
