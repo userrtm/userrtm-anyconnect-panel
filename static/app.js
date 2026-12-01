@@ -98,18 +98,28 @@ const words = {
     releaseUnavailable: "Kurulu v{version} · Yayın bilgisi alınamadı.",
     updateTimeout: "Güncelleme sonucu henüz alınamadı. Ayarlar’dan tekrar kontrol et.",
     diagnostics: "VPN bağlantı teşhisi",
-    diagnosticsHint: "Kontroller VPS üzerinde çalışır. Telefonda uygulama hızını ölçmez.",
+    diagnosticsHint: "Bu bölüm rota, NAT, DNS ve boşta mobil bağlantı ayarlarını sunucuda kontrol eder; telefondaki gerçek hızı ölçmez.",
     runDiagnostics: "Bağlantıyı test et",
-    repairNetwork: "Yönlendirmeyi onar",
+    repairNetwork: "VPN trafiğini onar",
     testForwarding: "IPv4 yönlendirme",
     testRoute: "VPN varsayılan rotası",
     testNat: "NAT ve TCP paket boyutu",
+    testMobileDpd: "Mobil boşta bağlantı denetimi",
+    testTcpFallback: "UDP takılırsa TCP’ye geçiş",
+    testKeepalive: "Boşta bağlantıyı açık tutma",
+    disconnectSession: "Oturumu kapat",
+    confirmDisconnectSession: "“{user}” müşterisinin açık VPN oturumları kapatılsın mı?",
+    sessionDisconnected: "Müşteri oturumu kapatıldı.",
+    sessionResetQueued: "Oturumu kapatma isteği node’a sıraya alındı.",
+    noSessionToReset: "Kapatılabilecek açık oturum bulunamadı.",
+    sessionResetUnavailable: "Bazı sunuculardaki oturumlar doğrulanamadı.",
     testDns: "VPN DNS sunucusu",
     testHttps: "VPS HTTPS erişimi",
     testUdp: "VPN UDP dinleyicisi",
     testOk: "Sağlam",
     testFail: "Kontrol et",
-    repairDone: "VPN yönlendirme kuralları uygulandı.",
+    repairDone: "VPN trafik ve mobil yeniden bağlanma ayarları uygulandı. Gerekirse müşteriler yeniden bağlansın.",
+    confirmRepair: "VPN ayarları onarılacak. VPN servisi yeniden başlarsa bağlı müşterilerin bağlantısı kısa süre kesilebilir. Devam edilsin mi?",
     panelName:'ANYCONNECT PANELİ',overview:'Genel bakış',customers:'Müşteriler',settings:'Ayarlar',activity:'Hareketler',panelVersion:'Panel sürümü',logout:'Çıkış yap',controlCenter:'KONTROL MERKEZİ',language:'Dil',lightTheme:'Açık tema',darkTheme:'Koyu tema',serverStatus:'SUNUCU DURUMU',loading:'Yükleniyor',checkingService:'Servis kontrol ediliyor',customerAccounts:'MÜŞTERİ HESAPLARI',activeAndDisabled:'Aktif ve devre dışı hesaplar',vpnAddress:'VPN ADRESİ',connectionPort:'Bağlantı portu:',domainWarning:'VPN alan adı sertifika ayarlarından bulunamadı. Profil URL’leri çalışmayabilir; kurulum betiğini aynı VPN alan adıyla güncelle.',authWarning:'VPN kullanıcı dosyası',authWarningEnd:'bulunamadı. Panelde oluşturulan hesaplar bağlanamayabilir.',accessManagement:'ERİŞİM YÖNETİMİ',addCustomer:'＋ Müşteri ekle',username:'Kullanıcı adı',vpnPassword:'VPN şifresi',passwordPlaceholder:'İstediğin parolayı yaz veya üret',generatePassword:'Güvenli şifre üret',deviceLimit:'Eşzamanlı cihaz sınırı',deviceLimitShort:'CİHAZ SINIRI',device1:'1 cihaz',device2:'2 cihaz',device3:'3 cihaz',device4:'4 cihaz',subscriptionTerm:'Abonelik süresi',byDays:'Gün sayısı',specificDate:'Bitiş tarihi',unlimited:'Sınırsız',days:'Gün',expiryDate:'Bitiş tarihi',createCustomer:'Müşteri oluştur',cancel:'Vazgeç',status:'DURUM',expiry:'BİTİŞ TARİHİ',profile:'ANYCONNECT PROFİLİ',actions:'İŞLEMLER',customersLoading:'Müşteriler yükleniyor…',serverSettings:'SUNUCU YAPILANDIRMASI',dnsNote:'DNS kaydı VPN servisini yeniden başlatır',subscriptionAndServers:'Sabit abonelik ve VPN sunucuları',subscriptionNote:'Ortak kurulum linki sabit kalır. XML, burada seçtiğin aktif VPN sunucusunu önce, yedeği sonra gösterir. Değişiklikten sonra müşteri profili yeniden içe aktarılmalıdır.',subscriptionBase:'Ana abonelik adresi',subscriptionRequired:'Müşteri oluşturmadan önce Ayarlar bölümünde ana abonelik adresini kaydet.',subscriptionExample:'Örnek: https://userrtm.sub.com:8443 — bu adres AnyConnect paneline yönlenmeli',primaryVpn:'Birincil VPN domain/IP',backupVpn:'Yedek VPN domain/IP',hostPlaceholder:'vpn.example.com veya IP',backupPlaceholder:'Yedek domain veya IP',port:'Port',backupPort:'Yedek port',activeServer:'Profilde ilk gösterilecek sunucu',primary:'Birincil',backup:'Yedek',saveServers:'Abonelik ve sunucuları kaydet',dnsServers:'DNS sunucuları',dnsHelp:'Her satıra bir IPv4 veya IPv6 adresi yaz',saveDns:'DNS ayarını kaydet',vpnService:'VPN servisi',serviceCheckNote:'Yeniden başlatmadan önce yapılandırmayı kontrol edebilirsin.',checkConfig:'Yapılandırmayı kontrol et',restartVpn:'VPN’i yeniden başlat',changePanelPassword:'Panel şifresini değiştir',currentPassword:'Mevcut panel şifresi',newPassword:'Yeni şifre',newPasswordPlaceholder:'İstediğin parolayı gir',updatePanelPassword:'Panel şifresini güncelle',adminActions:'YÖNETİCİ EYLEMLERİ',recentActivity:'Son hareketler',refresh:'Yenile',activityLoading:'Hareketler yükleniyor…',vpnLogs:'VPN servis günlükleri',chooseExpiry:'Süreyi nasıl belirlemek istiyorsun?',save:'Kaydet',unlimitedDate:'Sınırsız',unknown:'Bilinmiyor',serviceStartUnknown:'Başlangıç zamanı alınamadı',notConfigured:'Ayarlanmamış',noLogs:'Henüz kayıt yok.',noCustomers:'Henüz müşteri yok. İlk hesabı ekleyebilirsin.',noActivity:'Henüz yönetici hareketi yok.',done:'İşlem tamamlandı',active:'Aktif',expired:'Süresi doldu',disabled:'Devre dışı',stop:'Durdur',extend:'Süreyi uzat',enable:'Etkinleştir',unavailable:'Kullanılamıyor',term:'Süre',deviceLimitAction:'Cihaz sınırı',password:'Şifre',delete:'Sil',daysPrompt:'Aynı anda izin verilen cihaz sayısı (1-4):',limitInvalid:'Cihaz sınırı 1 ile 4 arasında olmalı.',confirmDelete:'“{user}” hesabı kalıcı olarak silinsin mi?',confirmDisable:'“{user}” hesabı devre dışı bırakılsın mı?',confirmRestart:'VPN servisi yeniden başlatılsın mı? Bağlı kullanıcıların bağlantısı kesilir.',passwordPrompt:'{user} için yeni VPN şifresi:',passwordInvalid:'Şifre boş olamaz; en fazla 128 karakter olabilir.',expiryInvalid:'Süre 1–3650 gün arasında olmalı.',dateRequired:'Bir bitiş tarihi seç.',createdCopied:'Müşteri eklendi. Giriş bilgileri ve profili panoya kopyalandı.',customerAdded:'Müşteri eklendi.',limitUpdated:'Eşzamanlı cihaz sınırı güncellendi.',customerDeleted:'Müşteri silindi.',enabledToast:'Hesap etkinleştirildi.',disabledToast:'Hesap durduruldu.',expiryUpdated:'Abonelik süresi güncellendi.',passwordUpdated:'VPN şifresi güncellendi.',dnsSaved:'DNS ayarları kaydedildi.',serversSaved:'Abonelik ve sunucular kaydedildi.',configValid:'Yapılandırma geçerli.',vpnRestarted:'VPN servisi yeniden başlatıldı.',creating:'Oluşturuluyor…',unlimitedTerm:'Sınırsız',expiryTitle:'Abonelik süresi: {user}',unnamed:'Kullanıcı',copyCredentials:'Kullanıcı adı: {user}\nVPN şifresi: {password}\nEşzamanlı cihaz sınırı: {limit}\nKişisel AnyConnect kurulum linki: {url}',eventAdd:'Müşteri oluşturuldu',eventDelete:'Müşteri silindi',eventDisable:'Müşteri durduruldu',eventEnable:'Müşteri etkinleştirildi',eventExpiry:'Abonelik süresi güncellendi',eventPassword:'VPN parolası yenilendi',eventDns:'DNS ayarları değiştirildi',eventRestart:'VPN servisi yeniden başlatıldı',eventNetwork:'Abonelik ve VPN uçları güncellendi'
   },
   ru: {
@@ -207,18 +217,28 @@ const words = {
     releaseUnavailable: "Установлена v{version} · Информация о релизах недоступна.",
     updateTimeout: "Результат ещё недоступен. Проверьте позже в настройках.",
     diagnostics: "Диагностика VPN",
-    diagnosticsHint: "Тесты выполняются на VPS. Скорость приложений на телефоне не измеряется.",
+    diagnosticsHint: "Проверяются маршрутизация, NAT, DNS и поддержание мобильного VPN при простое на VPS; скорость телефона не измеряется.",
     runDiagnostics: "Проверить подключение",
-    repairNetwork: "Восстановить маршрутизацию",
+    repairNetwork: "Исправить VPN-трафик",
     testForwarding: "Пересылка IPv4",
     testRoute: "Маршрут VPN по умолчанию",
     testNat: "NAT и размер пакета TCP",
+    testMobileDpd: "Проверка простоя мобильного VPN",
+    testTcpFallback: "Переход на TCP при сбое UDP",
+    testKeepalive: "Поддержание соединения в простое",
+    disconnectSession: "Завершить сеанс",
+    confirmDisconnectSession: "Завершить активные VPN-сеансы клиента «{user}»?",
+    sessionDisconnected: "Сеанс клиента завершён.",
+    sessionResetQueued: "Узел получил запрос в очередь на завершение сеанса.",
+    noSessionToReset: "Активных сеансов для завершения не найдено.",
+    sessionResetUnavailable: "Не удалось проверить сеансы на некоторых серверах.",
     testDns: "DNS-сервер VPN",
     testHttps: "Доступ к HTTPS с VPS",
     testUdp: "Порт UDP VPN",
     testOk: "Работает",
     testFail: "Проверить",
-    repairDone: "Правила пересылки VPN применены.",
+    repairDone: "Настройки трафика и переподключения VPN применены. При необходимости клиентам нужно подключиться заново.",
+    confirmRepair: "Настройки VPN будут исправлены. Если служба VPN перезапустится, активные подключения ненадолго прервутся. Продолжить?",
     panelName:'ПАНЕЛЬ ANYCONNECT',overview:'Обзор',customers:'Клиенты',settings:'Настройки',activity:'События',panelVersion:'Версия панели',logout:'Выйти',controlCenter:'ЦЕНТР УПРАВЛЕНИЯ',language:'Язык',lightTheme:'Светлая тема',darkTheme:'Тёмная тема',serverStatus:'СОСТОЯНИЕ СЕРВЕРА',loading:'Загрузка',checkingService:'Проверяем службу',customerAccounts:'АККАУНТЫ КЛИЕНТОВ',activeAndDisabled:'Активные и отключённые аккаунты',vpnAddress:'АДРЕС VPN',connectionPort:'Порт подключения:',domainWarning:'Домен VPN не найден в настройках сертификата. Ссылки профилей могут не работать; обновите установщик с тем же доменом VPN.',authWarning:'Файл пользователей VPN',authWarningEnd:'не найден. Созданные в панели аккаунты могут не подключаться.',accessManagement:'УПРАВЛЕНИЕ ДОСТУПОМ',addCustomer:'＋ Добавить клиента',username:'Имя пользователя',vpnPassword:'Пароль VPN',passwordPlaceholder:'Введите пароль или сгенерируйте его',generatePassword:'Создать надёжный пароль',deviceLimit:'Лимит одновременных устройств',deviceLimitShort:'ЛИМИТ УСТРОЙСТВ',device1:'1 устройство',device2:'2 устройства',device3:'3 устройства',device4:'4 устройства',subscriptionTerm:'Срок подписки',byDays:'Количество дней',specificDate:'Дата окончания',unlimited:'Без ограничений',days:'Дни',expiryDate:'Дата окончания',createCustomer:'Создать клиента',cancel:'Отмена',status:'СТАТУС',expiry:'ДАТА ОКОНЧАНИЯ',profile:'ПРОФИЛЬ ANYCONNECT',actions:'ДЕЙСТВИЯ',customersLoading:'Загрузка клиентов…',serverSettings:'НАСТРОЙКИ СЕРВЕРА',dnsNote:'Изменение DNS перезапустит службу VPN',subscriptionAndServers:'Постоянная подписка и серверы VPN',subscriptionNote:'Общая ссылка для настройки остаётся постоянной. XML сначала показывает выбранный активный VPN-сервер, затем резервный. После изменения клиенту нужно заново импортировать профиль.',subscriptionBase:'Основной адрес подписки',subscriptionRequired:'Перед созданием клиента сохраните основной адрес подписки в настройках',subscriptionExample:'Пример: https://userrtm.sub.com:8443 — адрес должен вести на панель AnyConnect',primaryVpn:'Основной домен/IP VPN',backupVpn:'Резервный домен/IP VPN',hostPlaceholder:'vpn.example.com или IP',backupPlaceholder:'Резервный домен или IP',port:'Порт',backupPort:'Резервный порт',activeServer:'Первый сервер в профиле',primary:'Основной',backup:'Резервный',saveServers:'Сохранить подписку и серверы',dnsServers:'DNS-серверы',dnsHelp:'Укажите по одному IPv4 или IPv6 адресу в строке',saveDns:'Сохранить DNS',vpnService:'Служба VPN',serviceCheckNote:'Перед перезапуском можно проверить конфигурацию.',checkConfig:'Проверить конфигурацию',restartVpn:'Перезапустить VPN',changePanelPassword:'Изменить пароль панели',currentPassword:'Текущий пароль панели',newPassword:'Новый пароль',newPasswordPlaceholder:'Введите новый пароль',updatePanelPassword:'Обновить пароль панели',adminActions:'ДЕЙСТВИЯ АДМИНИСТРАТОРА',recentActivity:'Последние события',refresh:'Обновить',activityLoading:'Загрузка событий…',vpnLogs:'Журнал службы VPN',chooseExpiry:'Как задать срок?',save:'Сохранить',unlimitedDate:'Без ограничений',unknown:'Неизвестно',serviceStartUnknown:'Время запуска недоступно',notConfigured:'Не настроено',noLogs:'Записей пока нет.',noCustomers:'Клиентов пока нет. Создайте первый аккаунт.',noActivity:'Действий администратора пока нет.',done:'Выполнено',active:'Активен',expired:'Срок истёк',disabled:'Отключён',stop:'Отключить',extend:'Продлить',enable:'Включить',unavailable:'Недоступно',term:'Срок',deviceLimitAction:'Лимит устройств',password:'Пароль',delete:'Удалить',daysPrompt:'Количество одновременных устройств (1–4):',limitInvalid:'Лимит устройств должен быть от 1 до 4.',confirmDelete:'Удалить аккаунт «{user}» без возможности восстановления?',confirmDisable:'Отключить аккаунт «{user}»?',confirmRestart:'Перезапустить VPN? Подключённые клиенты отключатся.',passwordPrompt:'Новый пароль VPN для {user}:',passwordInvalid:'Пароль не может быть пустым и должен содержать не более 128 символов.',expiryInvalid:'Срок должен быть от 1 до 3650 дней.',dateRequired:'Выберите дату окончания.',createdCopied:'Клиент создан. Данные для входа и профиль скопированы.',customerAdded:'Клиент добавлен.',limitUpdated:'Лимит одновременных устройств обновлён.',customerDeleted:'Клиент удалён.',enabledToast:'Аккаунт включён.',disabledToast:'Аккаунт отключён.',expiryUpdated:'Срок подписки обновлён.',passwordUpdated:'Пароль VPN обновлён.',dnsSaved:'Настройки DNS сохранены.',serversSaved:'Подписка и серверы сохранены.',configValid:'Конфигурация корректна.',vpnRestarted:'Служба VPN перезапущена.',creating:'Создание…',unlimitedTerm:'Без ограничений',expiryTitle:'Срок подписки: {user}',unnamed:'Пользователь',copyCredentials:'Имя пользователя: {user}\nПароль VPN: {password}\nЛимит одновременных устройств: {limit}\nЛичная ссылка для настройки AnyConnect: {url}',eventAdd:'Создан клиент',eventDelete:'Клиент удалён',eventDisable:'Клиент отключён',eventEnable:'Клиент включён',eventExpiry:'Срок подписки обновлён',eventPassword:'Пароль VPN обновлён',eventDns:'Настройки DNS изменены',eventRestart:'Служба VPN перезапущена',eventNetwork:'Обновлены подписка и VPN-серверы'
   },
   en: {
@@ -316,18 +336,28 @@ const words = {
     releaseUnavailable: "Installed v{version} · Release information unavailable.",
     updateTimeout: "The update result is still pending. Check again in Settings.",
     diagnostics: "VPN connection diagnostics",
-    diagnosticsHint: "Tests run on the VPS. They do not measure app speeds on the phone.",
+    diagnosticsHint: "Checks server routing, NAT, DNS, and idle mobile VPN recovery. It does not measure phone speeds.",
     runDiagnostics: "Test connection",
-    repairNetwork: "Repair forwarding",
+    repairNetwork: "Repair VPN traffic",
     testForwarding: "IPv4 forwarding",
     testRoute: "VPN default route",
     testNat: "NAT and TCP packet size",
+    testMobileDpd: "Idle mobile connection check",
+    testTcpFallback: "TCP fallback if UDP stalls",
+    testKeepalive: "Idle connection keepalive",
+    disconnectSession: "Disconnect session",
+    confirmDisconnectSession: "Disconnect the active VPN sessions for “{user}”?",
+    sessionDisconnected: "Customer session disconnected.",
+    sessionResetQueued: "Session disconnect queued for the node.",
+    noSessionToReset: "No active session found to disconnect.",
+    sessionResetUnavailable: "Some servers could not report their sessions.",
     testDns: "VPN DNS resolver",
     testHttps: "VPS HTTPS access",
     testUdp: "VPN UDP listener",
     testOk: "Passed",
     testFail: "Check",
-    repairDone: "VPN forwarding rules applied.",
+    repairDone: "VPN traffic and mobile reconnect settings applied. Clients may need to reconnect.",
+    confirmRepair: "VPN settings will be repaired. Restarting the VPN service may briefly disconnect connected customers. Continue?",
     panelName:'ANYCONNECT PANEL',overview:'Overview',customers:'Customers',settings:'Settings',activity:'Activity',panelVersion:'Panel version',logout:'Sign out',controlCenter:'CONTROL CENTER',language:'Language',lightTheme:'Light theme',darkTheme:'Dark theme',serverStatus:'SERVER STATUS',loading:'Loading',checkingService:'Checking service',customerAccounts:'CUSTOMER ACCOUNTS',activeAndDisabled:'Active and disabled accounts',vpnAddress:'VPN ADDRESS',connectionPort:'Connection port:',domainWarning:'The VPN domain was not found in the certificate settings. Profile URLs may not work; update the installer with the same VPN domain.',authWarning:'VPN user file',authWarningEnd:'was not found. Accounts created in the panel may not connect.',accessManagement:'ACCESS MANAGEMENT',addCustomer:'＋ Add customer',username:'Username',vpnPassword:'VPN password',passwordPlaceholder:'Enter a password or generate one',generatePassword:'Generate secure password',deviceLimit:'Concurrent device limit',deviceLimitShort:'DEVICE LIMIT',device1:'1 device',device2:'2 devices',device3:'3 devices',device4:'4 devices',subscriptionTerm:'Subscription term',byDays:'Number of days',specificDate:'Expiry date',unlimited:'Unlimited',days:'Days',expiryDate:'Expiry date',createCustomer:'Create customer',cancel:'Cancel',status:'STATUS',expiry:'EXPIRY DATE',profile:'ANYCONNECT PROFILE',actions:'ACTIONS',customersLoading:'Loading customers…',serverSettings:'SERVER SETTINGS',dnsNote:'Changing DNS restarts the VPN service',subscriptionAndServers:'Stable subscription and VPN servers',subscriptionNote:'The shared profile link stays the same. The XML lists the selected active VPN server first, then the backup. Customers must re-import the profile after a change.',subscriptionBase:'Primary subscription URL',subscriptionRequired:'Save the primary subscription URL in Settings before creating a customer.',subscriptionExample:'Example: https://userrtm.sub.com:8443 — this address must point to the AnyConnect panel',primaryVpn:'Primary VPN domain/IP',backupVpn:'Backup VPN domain/IP',hostPlaceholder:'vpn.example.com or IP',backupPlaceholder:'Backup domain or IP',port:'Port',backupPort:'Backup port',activeServer:'Server listed first in profile',primary:'Primary',backup:'Backup',saveServers:'Save subscription and servers',dnsServers:'DNS servers',dnsHelp:'Enter one IPv4 or IPv6 address per line',saveDns:'Save DNS settings',vpnService:'VPN service',serviceCheckNote:'Check the configuration before restarting.',checkConfig:'Check configuration',restartVpn:'Restart VPN',changePanelPassword:'Change panel password',currentPassword:'Current panel password',newPassword:'New password',newPasswordPlaceholder:'Enter the new password',updatePanelPassword:'Update panel password',adminActions:'ADMIN ACTIONS',recentActivity:'Recent activity',refresh:'Refresh',activityLoading:'Loading activity…',vpnLogs:'VPN service logs',chooseExpiry:'How do you want to set the term?',save:'Save',unlimitedDate:'Unlimited',unknown:'Unknown',serviceStartUnknown:'Start time unavailable',notConfigured:'Not configured',noLogs:'No logs yet.',noCustomers:'No customers yet. Add the first account.',noActivity:'No administrator activity yet.',done:'Done',active:'Active',expired:'Expired',disabled:'Disabled',stop:'Disable',extend:'Extend term',enable:'Enable',unavailable:'Unavailable',term:'Term',deviceLimitAction:'Device limit',password:'Password',delete:'Delete',daysPrompt:'Concurrent device limit (1–4):',limitInvalid:'Device limit must be from 1 to 4.',confirmDelete:'Permanently delete account “{user}”?',confirmDisable:'Disable account “{user}”?',confirmRestart:'Restart the VPN service? Connected users will be disconnected.',passwordPrompt:'New VPN password for {user}:',passwordInvalid:'Password cannot be empty and must be 128 characters or fewer.',expiryInvalid:'Term must be from 1 to 3650 days.',dateRequired:'Choose an expiry date.',createdCopied:'Customer added. Login details and profile copied to clipboard.',customerAdded:'Customer added.',limitUpdated:'Concurrent device limit updated.',customerDeleted:'Customer deleted.',enabledToast:'Account enabled.',disabledToast:'Account disabled.',expiryUpdated:'Subscription term updated.',passwordUpdated:'VPN password updated.',dnsSaved:'DNS settings saved.',serversSaved:'Subscription and servers saved.',configValid:'Configuration is valid.',vpnRestarted:'VPN service restarted.',creating:'Creating…',unlimitedTerm:'Unlimited',expiryTitle:'Subscription term: {user}',unnamed:'User',copyCredentials:'Username: {user}\nVPN password: {password}\nConcurrent device limit: {limit}\nPersonal AnyConnect setup link: {url}',eventAdd:'Customer created',eventDelete:'Customer deleted',eventDisable:'Customer disabled',eventEnable:'Customer enabled',eventExpiry:'Subscription term updated',eventPassword:'VPN password reset',eventDns:'DNS settings changed',eventRestart:'VPN service restarted',eventNetwork:'Subscription and VPN endpoints updated'
   }
 };
@@ -381,21 +411,21 @@ const dashboardWords = {
     nodeRecover:'Yeni kayıt anahtarı oluştur', nodeKeyWaiting:'Anahtar, node yeniden iletişim kurunca görünecek.',
     nodeSaved:'Node kaydedildi. Kayıt anahtarı göz düğmesinde.', testServer:'Test edilecek VPN sunucusu',
     testLocal:'Ana panel sunucusu', testEndpointDns:'Alan adı çözümleme', testEndpointTcp:'VPN TCP erişimi',
-    testEndpointTls:'TLS sertifikası doğrulama', testExternal:'TCP ve TLS ölçümleri ana panelden yapılır. İç kontroller için node raporu gerekir.',
+    testEndpointTls:'TLS sertifikası doğrulama', testExternal:'Node iç kontrolleri son raporundan gelir. Bağlantı kurtarma ayarları için node kurulum betiğini güncelle.',
     nodeMetricsWait:'Ölçüm bekleniyor. Bu VPS’te güncel node kurulumunu çalıştır.',
     nodeTest:'Teşhis', nodeRam:'RAM', nodeCpu:'CPU', nodeTraffic:'VPN trafiği', nodeSessions:'Açık oturumlar' },
   en: { panelMenu:'Menu', copySharedSetup:'Copy shared setup link', nodeReveal:'Enrollment key',
     nodeRecover:'Create replacement enrollment key', nodeKeyWaiting:'The key will appear after the node contacts the panel.',
     nodeSaved:'Node saved. Use the eye button for its key.', testServer:'VPN server to test',
     testLocal:'Main panel server', testEndpointDns:'DNS resolution', testEndpointTcp:'VPN TCP reachability',
-    testEndpointTls:'TLS certificate validation', testExternal:'TCP and TLS are tested from the main panel. Internal checks require a node report.',
+    testEndpointTls:'TLS certificate validation', testExternal:'Node internal checks come from its latest report. Rerun the current node installer to apply connection recovery settings.',
     nodeMetricsWait:'Waiting for metrics. Run the current node installer on this VPS.',
     nodeTest:'Diagnostics', nodeRam:'RAM', nodeCpu:'CPU', nodeTraffic:'VPN traffic', nodeSessions:'Open sessions' },
   ru: { panelMenu:'Меню', copySharedSetup:'Скопировать общую ссылку', nodeReveal:'Ключ регистрации',
     nodeRecover:'Создать новый ключ регистрации', nodeKeyWaiting:'Ключ появится после подключения узла к панели.',
     nodeSaved:'Узел сохранён. Нажмите значок глаза, чтобы увидеть ключ.', testServer:'Сервер VPN для проверки',
     testLocal:'Сервер основной панели', testEndpointDns:'Разрешение домена', testEndpointTcp:'Доступность VPN по TCP',
-    testEndpointTls:'Проверка сертификата TLS', testExternal:'TCP и TLS проверяются с основной панели. Для внутренних проверок нужен отчёт узла.',
+    testEndpointTls:'Проверка сертификата TLS', testExternal:'Внутренние проверки узла берутся из последнего отчёта. Для применения настроек восстановления соединения запустите актуальный установщик узла.',
     nodeMetricsWait:'Ожидание данных. Запустите актуальный установщик узла на этом VPS.',
     nodeTest:'Диагностика', nodeRam:'ОЗУ', nodeCpu:'ЦП', nodeTraffic:'Трафик VPN', nodeSessions:'Открытые сессии' },
 };
@@ -652,6 +682,7 @@ function renderUsers(users = []) {
               ${button(toggleAction, toggleLabel, `data-expires="${expiry}"`)}
               ${toggleAction === 'expiry' ? '' : button('expiry', 'term', `data-expires="${expiry}"`)}
               ${button('limit', 'deviceLimitAction', `data-limit="${Number(user.max_same_clients) || 1}"`)}
+              ${button('disconnect', 'disconnectSession')}
               ${button('password', 'password')}${button('delete', 'delete')}
             </div>
           </div>
@@ -1301,6 +1332,11 @@ $('#users-body').onclick = async (event) => {
       if (!Number.isInteger(limit) || limit < 1 || limit > 4) throw new Error(t('limitInvalid'));
       await api(`${path}/limit`, 'POST', { max_same_clients:limit });
       toast(t('limitUpdated'));
+    } else if (action === 'disconnect') {
+      if (!await askAction({ title:'disconnectSession', message:fill('confirmDisconnectSession', { user }), confirmLabel:'disconnectSession' })) return;
+      const result = await api(`${path}/disconnect`, 'POST', {});
+      const message = result.queued ? 'sessionResetQueued' : result.disconnected ? 'sessionDisconnected' : 'noSessionToReset';
+      toast([t(message), result.unavailable ? t('sessionResetUnavailable') : ''].filter(Boolean).join(' '));
     } else if (action === 'delete') {
       if (!await askAction({ title:'deleteAccount', message:fill('confirmDelete', { user }), confirmLabel:'delete', danger:true })) return;
       await api(path, 'DELETE');
@@ -1592,6 +1628,7 @@ function renderDiagnostics() {
   }
   const result = diagnosticsReport;
   const fields = [['forwarding', 'testForwarding'], ['routing', 'testRoute'], ['nat', 'testNat'],
+    ['mobile_dpd', 'testMobileDpd'], ['tcp_fallback', 'testTcpFallback'], ['keepalive', 'testKeepalive'],
     ['dns', 'testDns'], ['https', 'testHttps'], ['udp', 'testUdp'], ['endpoint_dns', 'testEndpointDns'],
     ['endpoint_tcp', 'testEndpointTcp'], ['endpoint_tls', 'testEndpointTls']];
   $('#diagnostic-list').innerHTML = fields.map(([key, title]) =>
@@ -1599,7 +1636,8 @@ function renderDiagnostics() {
   ).join('');
   $('#diagnostic-list').title = result.nat_detail || '';
   const local = selectedDiagnosticTarget === 'local';
-  $('#repair-network').classList.toggle('hidden', !local || (result.forwarding !== false && result.nat !== false));
+  const repairable = result.forwarding === false || result.nat === false || result.transport_update === true;
+  $('#repair-network').classList.toggle('hidden', !local || !repairable);
   $('#resolver-list').innerHTML = (result.dns_resolvers || []).map(({address, ok}) =>
     `<li><span>${escapeHtml(address)}</span><b data-result="${ok === true}">${escapeHtml(t(ok ? 'testOk' : 'dnsNoResponse'))}</b></li>`
   ).join('');
@@ -1640,6 +1678,7 @@ $('#repair-dns').onclick = (event) => applyTestedDns(event.currentTarget, '/api/
 $('#default-dns').onclick = (event) => applyTestedDns(event.currentTarget, '/api/dns/defaults');
 $('#repair-network').onclick = async (event) => {
   const button = event.currentTarget;
+  if (!window.confirm(t('confirmRepair'))) return;
   setBusy(button, true);
   try {
     await api('/api/diagnostics/repair', 'POST', {});
