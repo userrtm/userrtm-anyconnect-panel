@@ -31,6 +31,12 @@ Node yaklaşık 15 saniye arayla müşteri adı, parola özeti, hesap süresi ve
 
 Node’da eşitleme günlüğünü `sudo journalctl -u userrtm-node-sync.service -n 40` ile kontrol edebilirsin.
 
+## Sürüm 1.7.9
+
+- **VPN tüneli** kartında çıkış sertifikası doğrulanamadığında **TLS kurulum komutunu kopyala** düğmesi görünür. Komutu çıkış VPS’inde çalıştır. `install.sh --tunnel-setup GİRİŞ_DOMAINI`, mevcut WireGuard kurulumunu kullanır veya çıkışı kurar. Certbot ile çıkış ve giriş alan adlarını kapsayan sertifikayı alıp ocserv’e uygular. `userrtm-tunnel` mevcut sertifika ayarını ve yeni sertifikanın adlarını kontrol eder. Uygulama sırasında ocserv yeniden başlayabilir.
+- Elle DNS doğrulamasında Certbot’un gösterdiği TXT kayıtlarını ekle. Cloudflare DNS kullanıyorsan `--cloudflare-credentials /root/cloudflare.ini` ekleyerek doğrulamayı otomatikleştirebilirsin. Dosya root’a ait ve `0600` izinli olmalı, `dns_cloudflare_api_token` değeri yalnızca gerekli DNS bölgelerine yetki vermeli. Certbot bu dosyayı yenilemede kullanır. Elle doğrulanan sertifikayı süre dolmadan aynı komutla yenile.
+- Yeni bir giriş VPS’i için önce `--gateway` ile kurulum yap. İlk çıkış kurulumunda gösterilen WireGuard IP ve açık anahtarı paneldeki tünel kartına gir. Tünel doğrulandıktan sonra **Aktif VPN sunucusu → VPN tüneli** seçimini kaydet.
+
 ## Sürüm 1.7.8
 
 - **VPN sunucuları → Aktif VPN sunucusu** altında **Ana panel sunucusu** veya hazır bir node seç. Ana panel seçimi kurulu VPN’in alan adını ve portunu, node seçimi o node’un alan adını ve portunu kullanır. Müşteri aynı kurulum linkini yeniden açıp **Bağlan** düğmesine dokunur. Kart, müşteriye gösterilen VPN adresini de gösterir.
@@ -56,7 +62,7 @@ Node’da eşitleme günlüğünü `sudo journalctl -u userrtm-node-sync.service
 2. Ayrı Ubuntu giriş VPS’inde kurulum betiğini `--gateway` ile çalıştır. Panel HTTPS adresini ve kayıt anahtarını gir. Sağlayıcı güvenlik duvarında `443/TCP`, `443/UDP` ve `51820/UDP` erişimini aç. Kurulumun gösterdiği WireGuard açık anahtarını al.
 3. Çıkış olarak kullanacağın ana panel VPS’inde ve varsa yönetilen node VPS’lerinde aynı kurulum betiğini `--tunnel-exit` ile çalıştır. Giriş adresini, WireGuard açık anahtarını ve her çıkış için ayrı IPv4 adresi gir. Örneğin ana panel için `10.77.0.2`, node için `10.77.0.3`. Bu özel IP ağı başka bir yerel ağla çakışmamalı.
 4. Aktif çıkışı panelden seçerken çıkış sunucusunun açık anahtarını gir. Eşi elle eklemek için giriş VPS’inde `sudo userrtm-tunnel add-peer ÇIKIŞ_WG_IP ÇIKIŞ_WG_AÇIK_ANAHTARI` çalıştırabilirsin. Giriş VPS’i `443/TCP` ve `443/UDP` akışlarını seçilen çıkışa aktarır. Sağlayıcı veya yerel güvenlik duvarında yönlendirme politikası varsa WireGuard arayüzüne doğru bu iki akışa izin ver.
-5. Her çıkışın ocserv sertifikası hem kendi mevcut VPN domainini hem de giriş domainini kapsamalı. Bu iki ad için geçerli bir sertifikayı, DNS sağlayıcına uygun ACME DNS-01 yöntemiyle edin. Çıkışta `sudo userrtm-tunnel certificate GİRİŞ_DOMAINI /tam/yol/fullchain.pem /tam/yol/privkey.pem` ile uygula. Bu işlem ocserv’i yeniden başlatır. Harici sertifika için yenilemeden sonra ocserv’i yeniden yükleyecek bir deploy hook kullan.
+5. Çıkış VPS’inde `install.sh --tunnel-setup GİRİŞ_DOMAINI` komutuyla TLS sertifikasını edin ve uygula. Elinde iki alan adını kapsayan geçerli bir sertifika varsa `sudo userrtm-tunnel certificate GİRİŞ_DOMAINI /tam/yol/fullchain.pem /tam/yol/privkey.pem` ile uygulayabilirsin.
 6. Panelde **VPN tüneli → VPN çıkış sunucusu** alanında ana paneli veya yönetilen node’u seç, ilgili WireGuard IP’sini gir ve **Çıkışı uygula**. Giriş domaini doğrulandıktan sonra **Aktif VPN sunucusu** listesinden **VPN tüneli** seçeneğini kaydet. Mevcut müşteriler kurulum linkini yeniden açarak giriş domainiyle bağlanabilir. Ardından tünelin çıkış sunucusu değiştiğinde aynı giriş domaini kullanılır.
 
 VPN oturumlarını seçilen çıkış sunucusu yönetir. Gateway yönlendirme için kaynak NAT kullandığından çıkış sunucusu istemcilerin bağlantı IP’si olarak girişin WireGuard IP’sini görür. Yeni çıkışı önce bir test hesabıyla TCP ve UDP üzerinden doğrula. Çıkış değişiminde açık VPN oturumları yeniden bağlanabilir.
