@@ -299,6 +299,11 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 .node-metrics dd { font-size:clamp(15px,2.1vw,20px); font-weight:750; }
 .node-metrics small { color:var(--muted); overflow-wrap:anywhere; }
 .node-metrics-note { margin:0; }
+.node-update-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; }
+.node-update-row > div { display:grid; gap:3px; }
+.node-update-status { font-size:12px; color:var(--accent); }
+.node-update-status[data-phase="installed"] { color:var(--good); }
+.node-update-status:is([data-phase="failed"],[data-phase="expired"]) { color:var(--danger); }
 .node-card-foot { padding-top:10px; border-top:1px solid var(--border); }
 .node-card-foot dl { grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:16px; }
 .node-card-foot .node-actions { flex-shrink:0; }

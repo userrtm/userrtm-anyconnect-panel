@@ -413,6 +413,18 @@ const dashboardWords = {
     testLocal:'Ana panel sunucusu', testEndpointDns:'Alan adı çözümleme', testEndpointTcp:'VPN TCP erişimi',
     testEndpointTls:'TLS sertifikası doğrulama', testExternal:'Node iç kontrolleri son raporundan gelir. Bağlantı kurtarma ayarları için node kurulum betiğini güncelle.',
     nodeMetricsWait:'Ölçüm bekleniyor. Bu VPS’te güncel node kurulumunu çalıştır.',
+    nodeVersion:"Node sürümü",
+    nodeUpdate:"Node’u güncelle",
+    nodeUpdateAvailable:"v{version} yüklenebilir",
+    nodeUpdateCurrent:"Güncel",
+    nodeUpdateConfirm:"“{name}” node’una v{version} yüklensin mi?",
+    nodeUpdateQueued:"Güncelleme sırada",
+    nodeUpdateRunning:"Güncelleniyor",
+    nodeUpdateInstalled:"Güncelleme tamamlandı",
+    nodeUpdateFailed:"Güncelleme başarısız",
+    nodeUpdateExpired:"Node’dan güncelleme yanıtı alınamadı",
+    nodeUpdateBootstrap:"Panelden güncellemeyi açmak için bu node’da güncel kurulum betiğini bir kez çalıştır.",
+    nodeUpdateNoRelease:"Sürüm bilgisi alınamadı",
     nodeTest:'Teşhis', nodeRam:'RAM', nodeCpu:'CPU', nodeTraffic:'VPN trafiği', nodeSessions:'Açık oturumlar' },
   en: { panelMenu:'Menu', copySharedSetup:'Copy shared setup link', nodeReveal:'Enrollment key',
     nodeRecover:'Create replacement enrollment key', nodeKeyWaiting:'The key will appear after the node contacts the panel.',
@@ -420,6 +432,18 @@ const dashboardWords = {
     testLocal:'Main panel server', testEndpointDns:'DNS resolution', testEndpointTcp:'VPN TCP reachability',
     testEndpointTls:'TLS certificate validation', testExternal:'Node internal checks come from its latest report. Rerun the current node installer to apply connection recovery settings.',
     nodeMetricsWait:'Waiting for metrics. Run the current node installer on this VPS.',
+    nodeVersion:"Node version",
+    nodeUpdate:"Update node",
+    nodeUpdateAvailable:"v{version} is available",
+    nodeUpdateCurrent:"Up to date",
+    nodeUpdateConfirm:"Install v{version} on “{name}”?",
+    nodeUpdateQueued:"Update queued",
+    nodeUpdateRunning:"Updating",
+    nodeUpdateInstalled:"Update installed",
+    nodeUpdateFailed:"Update failed",
+    nodeUpdateExpired:"No update confirmation from the node",
+    nodeUpdateBootstrap:"Run the current installer once on this node to enable dashboard updates.",
+    nodeUpdateNoRelease:"Release information unavailable",
     nodeTest:'Diagnostics', nodeRam:'RAM', nodeCpu:'CPU', nodeTraffic:'VPN traffic', nodeSessions:'Open sessions' },
   ru: { panelMenu:'Меню', copySharedSetup:'Скопировать общую ссылку', nodeReveal:'Ключ регистрации',
     nodeRecover:'Создать новый ключ регистрации', nodeKeyWaiting:'Ключ появится после подключения узла к панели.',
@@ -427,6 +451,18 @@ const dashboardWords = {
     testLocal:'Сервер основной панели', testEndpointDns:'Разрешение домена', testEndpointTcp:'Доступность VPN по TCP',
     testEndpointTls:'Проверка сертификата TLS', testExternal:'Внутренние проверки узла берутся из последнего отчёта. Для применения настроек восстановления соединения запустите актуальный установщик узла.',
     nodeMetricsWait:'Ожидание данных. Запустите актуальный установщик узла на этом VPS.',
+    nodeVersion:"Версия узла",
+    nodeUpdate:"Обновить узел",
+    nodeUpdateAvailable:"Доступна версия {version}",
+    nodeUpdateCurrent:"Актуальная версия",
+    nodeUpdateConfirm:"Установить версию {version} на узел «{name}»?",
+    nodeUpdateQueued:"Обновление в очереди",
+    nodeUpdateRunning:"Идёт обновление",
+    nodeUpdateInstalled:"Обновление установлено",
+    nodeUpdateFailed:"Не удалось обновить",
+    nodeUpdateExpired:"Узел не подтвердил обновление",
+    nodeUpdateBootstrap:"Один раз запустите актуальный установщик на этом узле, чтобы включить обновления из панели.",
+    nodeUpdateNoRelease:"Сведения о версии недоступны",
     nodeTest:'Диагностика', nodeRam:'ОЗУ', nodeCpu:'ЦП', nodeTraffic:'Трафик VPN', nodeSessions:'Открытые сессии' },
 };
 for (const [code, entries] of Object.entries(nodeWords)) Object.assign(words[code], entries, dashboardWords[code]);
@@ -1068,6 +1104,14 @@ function askAction({ title, message, confirmLabel = 'save', danger = false, fiel
 
 $('#cancel-action').onclick = () => closeModal($('#action-dialog'));
 
+function isNodeUpdateAvailable(current, latest) {
+  if (!current || !latest) return false;
+  const installed = current.split('.').map(Number);
+  const target = latest.split('.').map(Number);
+  const difference = target.findIndex((part, index) => part !== installed[index]);
+  return difference !== -1 && target[difference] > installed[difference];
+}
+
 function renderNodes(reset = false) {
   if (!nodeRouting) return;
   const form = $('#node-route-form');
@@ -1096,6 +1140,15 @@ function renderNodes(reset = false) {
     const ramPercent = stats?.memory_used != null && stats.memory_total > 0 ? 100 * stats.memory_used / stats.memory_total : null;
     const percent = value => new Intl.NumberFormat(locale(), { style:'percent', maximumFractionDigits:1 }).format(value / 100);
     const keyLabel = node.can_recover_key ? 'nodeRecover' : node.has_key ? 'nodeReveal' : 'nodeKeyWaiting';
+    const latest = updateInfo?.latest;
+    const phase = node.update?.phase;
+    const queued = phase === 'queued' || phase === 'running';
+    const available = isNodeUpdateAvailable(node.version, latest);
+    const connected = node.status !== 'pending' && node.status !== 'offline';
+    const updateLabel = { queued:'nodeUpdateQueued', running:'nodeUpdateRunning', installed:'nodeUpdateInstalled',
+      failed:'nodeUpdateFailed', expired:'nodeUpdateExpired' }[phase];
+    const releaseText = available ? fill('nodeUpdateAvailable', { version:latest })
+      : t(latest ? 'nodeUpdateCurrent' : 'nodeUpdateNoRelease');
     return `<article class="node-card">
       <header class="node-card-head">
         <div class="node-identity">
@@ -1114,6 +1167,13 @@ function renderNodes(reset = false) {
         <div><dt>${e(t('nodeCpu'))}</dt><dd>${stats.cpu == null ? '—' : e(percent(stats.cpu))}</dd></div>
         <div><dt>${e(t('nodeSessions'))}</dt><dd>${stats.sessions == null ? '—' : e(stats.sessions)}</dd></div>
       </dl>` : `<p class="muted node-metrics-note">${e(t(node.status === 'offline' ? 'nodeOffline' : node.status === 'pending' ? 'nodePending' : 'nodeMetricsWait'))}</p>`}
+      ${node.version ? `<div class="node-update-row">
+        <div><strong>${e(t('nodeVersion'))} v${e(node.version)}</strong>
+          <small class="muted">${e(connected ? releaseText : t('nodeOffline'))}</small>
+          ${updateLabel ? `<span class="node-update-status" data-phase="${e(phase)}" role="status">${e(t(updateLabel))} · v${e(node.update.version)}</span>` : ''}
+        </div>
+        ${available ? `<button type="button" class="button ghost" data-node-update="${e(node.id)}" ${queued || !connected ? 'disabled' : ''}>${e(t('nodeUpdate'))}</button>` : ''}
+      </div>` : connected ? `<p class="muted node-metrics-note">${e(t('nodeUpdateBootstrap'))}</p>` : ''}
       <div class="node-card-foot">
         <dl><div><dt>${e(t('nodeLastSeen'))}</dt><dd>${e(lastSeen)}</dd></div>
           <div><dt>${e(t('nodeCertExpiry'))}</dt><dd>${e(certificate)}</dd></div></dl>
@@ -1160,7 +1220,10 @@ async function saveNodeRouting(button, routing) {
   });
 }
 
-$('#refresh-nodes').onclick = loadNodes;
+$('#refresh-nodes').onclick = () => {
+  void loadNodes();
+  void refreshUpdate(true, false);
+};
 $('#node-route-form').onsubmit = async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -1194,6 +1257,18 @@ $('#node-key-dialog form').onsubmit = (event) => {
   void closeModal($('#node-key-dialog'));
 };
 $('#node-list').onclick = async (event) => {
+  const update = event.target.closest('[data-node-update]');
+  if (update) {
+    const node = nodeRouting?.nodes.find(item => item.id === update.dataset.nodeUpdate);
+    const version = updateInfo?.latest;
+    if (!node || !isNodeUpdateAvailable(node.version, version)) return;
+    if (!await askAction({ title:'nodeUpdate', message:fill('nodeUpdateConfirm', { name:node.name, version }), confirmLabel:'nodeUpdate' })) return;
+    await updateNodes(update, async () => {
+      const job = await api(`/api/nodes/${encodeURIComponent(node.id)}/update`, 'POST', { version });
+      toast(t(job.phase === 'running' ? 'nodeUpdateRunning' : 'nodeUpdateQueued'));
+    });
+    return;
+  }
   const test = event.target.closest('[data-node-test]');
   if (test) {
     selectedDiagnosticTarget = test.dataset.nodeTest;
@@ -1506,19 +1581,22 @@ function renderUpdate() {
   renderUpdateJob();
 }
 
-async function refreshUpdate(manual = false) {
+async function refreshUpdate(manual = false, showResult = true) {
   if (checkingRelease) return;
   checkingRelease = true;
   if (manual || !updateInfo) renderUpdate();
   let error = '';
   try {
     const result = await api(manual ? '/api/update?refresh=1' : '/api/update');
-    if (manual || !updateInfo || result.checked_at >= (updateInfo.checked_at || 0)) updateInfo = result;
+    if (manual || !updateInfo || result.checked_at >= (updateInfo.checked_at || 0)) {
+      updateInfo = result;
+      if (document.body.dataset.view === 'nodes') renderNodes();
+    }
     if (!monitoringUpdate && !requestingUpdate && result.status) {
       updateJob = result.status;
       if (updateJob.phase === 'running') void watchUpdate();
     }
-    if (manual) {
+    if (manual && showResult) {
       const key = result.available ? 'releaseInfo' : result.latest ? 'upToDate' : 'releaseUnavailable';
       toast(fill(key, { current:result.current, latest:result.latest, version:result.current }), !result.latest);
     }
