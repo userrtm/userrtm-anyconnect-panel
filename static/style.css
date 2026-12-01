@@ -311,6 +311,8 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 .node-empty { margin:0; padding:10px 0; }
 .node-add summary { font-weight:700; cursor:pointer; }
 .node-add form { padding-top:12px; }
+#tunnel-settings { margin-top:12px; }
+#tunnel-settings .node-actions { margin-top:12px; }
 #node-key { margin-bottom:10px; font-family:ui-monospace,monospace; }
 @media(max-width:650px) {
   .node-add-fields,.node-route-fields { grid-template-columns:minmax(0,1fr); }

@@ -125,8 +125,7 @@ PY
   if ss -H -lnt 'sport = :80' 2>/dev/null | grep -q .; then
     echo "Sertifikayı genişletmek için Let's Encrypt doğrulama sırasında TCP 80 boş olmalı."; return 1
   fi
-  read -rp "Let's Encrypt e-posta adresi: " email
-  [[ $email == *@*.* ]] || { echo "E-posta adresi geçersiz."; return 1; }
+  email="$(/usr/local/sbin/ocserv-panel-helper --acme-email)" || return 1
   mapfile -t domains < <(openssl x509 -in "/etc/letsencrypt/live/$vpn_domain/fullchain.pem" -noout -ext subjectAltName | grep -oE 'DNS:[A-Za-z0-9.-]+' | cut -d: -f2 | sort -u)
   [[ ${#domains[@]} -gt 0 ]] || domains=("$vpn_domain")
   if [[ ! " ${domains[*]} " =~ " ${host} " ]]; then domains+=("$host"); fi

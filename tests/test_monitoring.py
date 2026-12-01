@@ -229,6 +229,9 @@ class TrafficTests(unittest.TestCase):
 class UpdateTests(unittest.TestCase):
     def test_node_software_is_switched_together_and_bad_releases_leave_it_active(self):
         source = SENSOR.parents[1]
+        old_version = (source / "VERSION").read_text().strip()
+        major, minor, patch_version = map(int, old_version.split("."))
+        newer = f"{major}.{minor}.{patch_version + 1}"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             fixture = root / "fixture"
@@ -244,9 +247,9 @@ class UpdateTests(unittest.TestCase):
                 current = update_panel.NODE_ROOT / "current"
                 update_panel.link_node_release(fixture)
                 old_release = current.resolve()
-                self.assertEqual((current / "VERSION").read_text().strip(), "1.7.4")
+                self.assertEqual((current / "VERSION").read_text().strip(), old_version)
                 self.assertTrue(os.access(current / "any-node", os.X_OK))
-                (fixture / "VERSION").write_text("1.7.5\n")
+                (fixture / "VERSION").write_text(newer + "\n")
                 (fixture / "scripts/node-agent.py").write_text("invalid Python =")
                 with self.assertRaises(SyntaxError):
                     update_panel.link_node_release(fixture)
@@ -254,20 +257,20 @@ class UpdateTests(unittest.TestCase):
                 self.assertEqual(len(list(update_panel.NODE_ROOT.glob("release-*"))), 1)
                 (fixture / "scripts/node-agent.py").write_bytes((source / "scripts/node-agent.py").read_bytes())
                 run_id, revision = "a" * 24, "b" * 40
-                (root / "update-request.json").write_text(json.dumps({"id": run_id, "version": "1.7.5"}))
+                (root / "update-request.json").write_text(json.dumps({"id": run_id, "version": newer}))
                 payload = io.BytesIO()
                 with tarfile.open(fileobj=payload, mode="w:gz") as archive:
                     for name in update_panel.NODE_FILES:
                         archive.add(fixture / name, arcname="repository/" + name)
                 payload.seek(0)
                 payload.geturl = lambda: f"https://codeload.github.com/{update_panel.REPO}/tar.gz/{revision}"
-                with patch.object(update_panel, "update_candidate", return_value=("1.7.5", revision)), \
+                with patch.object(update_panel, "update_candidate", return_value=(newer, revision)), \
                         patch.object(update_panel, "urlopen", return_value=payload):
                     update_panel.update_node_online()
                 status = json.loads((root / "update-status.json").read_text())
                 self.assertEqual(status, {"id": run_id, "phase": "installed"})
                 self.assertNotEqual(current.resolve(), old_release)
-                self.assertEqual((current / "VERSION").read_text().strip(), "1.7.5")
+                self.assertEqual((current / "VERSION").read_text().strip(), newer)
 
     def test_online_node_update_rejects_a_version_not_on_the_official_branch(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -118,6 +118,20 @@ class PanelRouteTests(unittest.TestCase):
             self.assertIn("no-store", response.headers["Cache-Control"])
             helper.assert_called_once_with({"op": "add_node", "name": new_node["name"], "host": new_node["host"], "port": "443"})
 
+    def test_tunnel_sync_uses_its_own_secret_and_admin_routes_require_csrf(self):
+        self.assertEqual(self.client.get("/api/tunnel", base_url=self.base).status_code, 401)
+        self.sign_in()
+        self.assertEqual(self.client.post("/api/tunnel/route", base_url=self.base, json={}).status_code, 400)
+        path = "/api/tunnel/sync"
+        key = "a" * 43
+        with patch.object(panel, "helper", return_value={"desired": None}) as helper:
+            self.assertEqual(self.client.post(path, base_url=self.base, json={}).status_code, 401)
+            result = self.client.post(path, base_url=self.base, json={"applied": "b" * 24},
+                                      headers={"Authorization": f"Bearer {key}"})
+            self.assertEqual(result.status_code, 200)
+        helper.assert_called_once_with({"op": "tunnel_sync", "key": key, "applied": "b" * 24,
+                                        "attempt": None, "error": None})
+
     def test_node_update_requires_csrf_and_the_confirmed_published_version(self):
         csrf = self.sign_in()
         path = f"/api/nodes/{'a' * 24}/update"
