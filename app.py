@@ -979,6 +979,8 @@ def api_tunnel_sync():
     try:
         body = json_body()
         report = {key: body.get(key) for key in ("applied", "attempt", "error", "peer_config", "wireguard_key", "forwarding_ready")}
+        if "checks" in body:
+            report["checks"] = body["checks"]
         result = helper({"op": "tunnel_sync", "key": match[1], **report})
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
         return jsonify(error="Gateway synchronization unavailable."), 503

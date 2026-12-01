@@ -605,6 +605,13 @@ def tunnel_action(req):
         if domain is None:
             return None
         state = gateways[domain]
+        checks = req.get('checks')
+        if isinstance(checks, dict):
+            state['diagnostic_checks'] = {key: checks[key] for key in ('forwarding', 'wg_handshake', 'relay_rules', 'public_route') if type(checks.get(key)) is bool}
+            mtu = checks.get('wg_mtu')
+            if type(mtu) is int and 68 <= mtu <= 65535:
+                state['diagnostic_checks']['wg_mtu'] = mtu
+            state['diagnostic_at'] = now
         if state.get('hub_address') and not state.get('removing'):
             result = hub_gateway_sync(state, req, now)
             if result.get('hub') and any(item.get('hub_key') == state['hub_key'] for name, item in gateways.items() if name != domain):
@@ -1651,6 +1658,13 @@ def diagnose_target(identifier):
     internal = diagnostics() if identifier == 'local' else {}
     if node and seen and time.time() - seen <= NODE_HEARTBEAT_MAX_AGE:
         internal = {**(node.get('checks') or {}), 'udp_port': target['port']}
+    if identifier.startswith('tunnel:'):
+        gateway = load_tunnels()['gateways'].get(identifier.split(':', 1)[1], {})
+        stamp = gateway.get('diagnostic_at', 0)
+        fresh = bool(stamp and 0 <= time.time() - stamp <= NODE_HEARTBEAT_MAX_AGE)
+        internal = {'gateway_report_fresh': fresh, 'gateway_report_at': stamp}
+        if fresh:
+            internal.update(gateway.get('diagnostic_checks') or {})
     return {**internal, **public_endpoint_checks(target['host'], target['port']),
             'target': identifier, 'host': target['host'], 'port': target['port']}
 

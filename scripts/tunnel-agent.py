@@ -217,8 +217,23 @@ def add_peer(address, key):
             raise
 
 
+def gateway_checks():
+    checks = {}
+    def probe(key, fn):
+        try:
+            checks[key] = fn()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+    probe('forwarding', lambda: Path('/proc/sys/net/ipv4/ip_forward').read_text().strip() == '1')
+    probe('wg_mtu', lambda: int(Path('/sys/class/net/' + WG + '/mtu').read_text()))
+    probe('wg_handshake', lambda: any(0 <= time.time() - int(row.split()[-1]) <= 180 for row in command('wg', 'show', WG, 'latest-handshakes').stdout.splitlines() if row.split()))
+    probe('relay_rules', exists)
+    probe('public_route', lambda: interface_to('1.1.1.1') != WG)
+    return checks
+
+
 def fetch(config, report):
-    request = Request(config['panel'] + '/api/tunnel/sync', json.dumps({**report, 'peer_config': True}).encode(), {
+    request = Request(config['panel'] + '/api/tunnel/sync', json.dumps({**report, 'peer_config': True, 'checks': gateway_checks()}).encode(), {
         'Authorization': f"Bearer {config['key']}", 'Content-Type': 'application/json',
     })
     with build_opener(ProxyHandler({}), NoRedirects()).open(request, timeout=6) as response:

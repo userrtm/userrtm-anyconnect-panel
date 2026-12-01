@@ -2251,13 +2251,21 @@ function renderDiagnostics() {
     return;
   }
   const result = diagnosticsReport;
-  const fields = [['forwarding', 'testForwarding'], ['routing', 'testRoute'], ['nat', 'testNat'],
+  let fields = [['forwarding', 'testForwarding'], ['routing', 'testRoute'], ['nat', 'testNat'],
     ['mobile_dpd', 'testMobileDpd'], ['tcp_fallback', 'testTcpFallback'], ['keepalive', 'testKeepalive'],
     ['dns', 'testDns'], ['https', 'testHttps'], ['udp', 'testUdp'], ['endpoint_dns', 'testEndpointDns'],
     ['endpoint_tcp', 'testEndpointTcp'], ['endpoint_tls', 'testEndpointTls']];
+  if (selectedDiagnosticTarget.startsWith('tunnel:')) {
+    note.textContent = 'WireGuard gateway / ingress · ocserv settings: VPN exit';
+    fields = [['gateway_report_fresh', 'Gateway report'], ['forwarding', 'testForwarding'], ['public_route', 'Gateway route'], ['relay_rules', 'Relay NAT rules present'], ['wg_handshake', 'WireGuard handshake (180s)'], ['endpoint_dns', 'testEndpointDns'], ['endpoint_tcp', 'testEndpointTcp'], ['endpoint_tls', 'testEndpointTls']];
+  }
   $('#diagnostic-list').innerHTML = fields.map(([key, title]) =>
     `<li><span>${escapeHtml(t(title))}${key === 'udp' && result.udp_port ? ' · ' + escapeHtml(result.udp_port) : ''}</span><b data-result="${result[key]}">${escapeHtml(t(result[key] === true ? 'testOk' : result[key] === false ? 'testFail' : 'unknown'))}</b></li>`
   ).join('');
+  if (selectedDiagnosticTarget.startsWith('tunnel:')) {
+    const row = (label, value) => `<li><span>${escapeHtml(label)}</span><b>${escapeHtml(String(value))}</b></li>`;
+    $('#diagnostic-list').insertAdjacentHTML('beforeend', row('WireGuard MTU', result.wg_mtu ?? t('unknown')) + row('Last gateway report', result.gateway_report_at ? new Date(result.gateway_report_at * 1000).toLocaleString() : t('unknown')));
+  }
   $('#diagnostic-list').title = result.nat_detail || '';
   const local = selectedDiagnosticTarget === 'local';
   const repairable = result.forwarding === false || result.nat === false || result.transport_update === true;
