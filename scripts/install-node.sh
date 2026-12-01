@@ -32,10 +32,10 @@ if [[ ! -x "$AGENT" ]]; then
     systemctl disable ocserv.socket
   fi
 fi
-install -m 0755 "$SCRIPTS/node-agent.py" "$AGENT"
-install -m 0755 "$SCRIPTS/ocserv-nat" /usr/local/sbin/ocserv-nat
-install -m 0755 "$SCRIPTS/../helper/panel-traffic" /usr/local/sbin/ocserv-panel-traffic
-install -m 0755 "$SCRIPTS/../helper/ocserv-panel-helper" /usr/local/sbin/ocserv-node-connectivity
+/usr/bin/python3 -I "$SCRIPTS/../update_panel.py" --node-local "$SCRIPTS/.."
+for program in any-node ocserv-nat ocserv-panel-traffic ocserv-node-connectivity; do
+  ln -sfnT "/usr/local/lib/userrtm-node/current/$program" "/usr/local/sbin/$program"
+done
 install -d -m 0755 /etc/systemd/system/ocserv.service.d
 cat > /etc/systemd/system/ocserv.service.d/userrtm-node.conf <<'UNIT'
 [Unit]
@@ -68,6 +68,18 @@ After=network-online.target
 Type=oneshot
 ExecStart=/usr/local/sbin/any-node sync
 TimeoutStartSec=40
+UMask=0077
+UNIT
+
+cat > /etc/systemd/system/userrtm-node-update.service <<'UNIT'
+[Unit]
+Description=Update the managed VPN node from the official release
+Wants=network-online.target
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/userrtm-node/current/update_panel.py --node-online
+TimeoutStartSec=120
 UMask=0077
 UNIT
 
