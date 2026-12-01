@@ -410,6 +410,22 @@ class NodeTests(unittest.TestCase):
             self.assertEqual(after['network']['subscription_base_url'], before['network']['subscription_base_url'])
             self.assertEqual(after['endpoints'][0]['host'], 'two.example.test')
             self.assertEqual(after['endpoints'][0]['port'], 9443)
+
+        # A local selection uses the running VPN domain and port, even when a different
+        # settings endpoint is first in older profiles and a gateway has verified TLS.
+        helper.TUNNEL.write_text(json.dumps({'applied': {'target': 'local', 'domain': 'relay.example.test'}}))
+        with patch.object(helper, 'network_settings', return_value=network), \
+                patch.object(helper, 'get_settings', return_value={'domain': 'panel-vpn.example.test', 'port': '4443'}):
+            self.panel('route_nodes', active='local', standby=second['id'])
+            local = helper.profile_details()
+            self.assertEqual(local['network']['subscription_base_url'], network['subscription_base_url'])
+            self.assertEqual([(item['host'], item['port']) for item in local['endpoints']],
+                             [('panel-vpn.example.test', 4443), ('two.example.test', 9443)])
+            self.panel('route_nodes', active='tunnel', standby='')
+            self.assertEqual(helper.profile_details()['endpoints'][0]['host'], 'relay.example.test')
+            self.panel('route_nodes', active=second['id'], standby='local')
+            self.assertEqual([item['host'] for item in helper.profile_details()['endpoints']],
+                             ['two.example.test', 'panel-vpn.example.test'])
         self.assertTrue(self.panel('remove_node', id=first['id'])['removed'])
         self.assertIsNone(self.node_sync(first['key']))
         with self.assertRaisesRegex(ValueError, 'before removing'):
