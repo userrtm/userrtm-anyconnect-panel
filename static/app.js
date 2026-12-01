@@ -425,6 +425,25 @@ const dashboardWords = {
     nodeUpdateExpired:"Node’dan güncelleme yanıtı alınamadı",
     nodeUpdateBootstrap:"Panelden güncellemeyi açmak için bu node’da güncel kurulum betiğini bir kez çalıştır.",
     nodeUpdateNoRelease:"Sürüm bilgisi alınamadı",
+    tunnelTitle:"VPN tüneli",
+    tunnelDomain:"Giriş VPN domaini",
+    tunnelEnroll:"Giriş VPS’ini kaydet",
+    tunnelExit:"VPN çıkış sunucusu",
+    tunnelIP:"Çıkış WireGuard IPv4",
+    tunnelApply:"Çıkışı uygula",
+    tunnelLocal:"Ana panel sunucusu",
+    tunnelDirect:"Tünel kapalı · Doğrudan bağlantı",
+    tunnelWaiting:"Giriş VPS’inin bağlantısı bekleniyor",
+    tunnelConfigure:"İstemcilerin bağlanacağı domaini kaydet. Ardından giriş VPS’inde kurulumu --gateway ile çalıştır.",
+    tunnelActive:"Aktif çıkış · {name}",
+    tunnelTesting:"Yeni çıkış kontrol ediliyor",
+    tunnelTls:"Seçilen çıkışın sertifikası giriş domainini doğrulayamadı.",
+    tunnelPublic:"Giriş domainine dışarıdan TLS erişimi doğrulanamadı. DNS ve giriş VPS güvenlik duvarını kontrol et.",
+    tunnelRoute:"Giriş VPS’i seçilen çıkışa WireGuard üzerinden ulaşamadı.",
+    tunnelFirewall:"Giriş VPS’i yönlendirme kurallarını uygulayamadı.",
+    tunnelConfirm:"VPN çıkışı {name} olarak değişsin mi? Açık oturumların yeniden bağlanması gerekebilir.",
+    tunnelKeyHint:"Giriş VPS’i --gateway kurulumunda bu anahtarı isteyecek.",
+    tunnelCopied:"Giriş anahtarı kopyalandı.",
     nodeTest:'Teşhis', nodeRam:'RAM', nodeCpu:'CPU', nodeTraffic:'VPN trafiği', nodeSessions:'Açık oturumlar' },
   en: { panelMenu:'Menu', copySharedSetup:'Copy shared setup link', nodeReveal:'Enrollment key',
     nodeRecover:'Create replacement enrollment key', nodeKeyWaiting:'The key will appear after the node contacts the panel.',
@@ -444,6 +463,25 @@ const dashboardWords = {
     nodeUpdateExpired:"No update confirmation from the node",
     nodeUpdateBootstrap:"Run the current installer once on this node to enable dashboard updates.",
     nodeUpdateNoRelease:"Release information unavailable",
+    tunnelTitle:"VPN tunnel",
+    tunnelDomain:"Public VPN gateway domain",
+    tunnelEnroll:"Register gateway VPS",
+    tunnelExit:"VPN exit server",
+    tunnelIP:"Exit WireGuard IPv4",
+    tunnelApply:"Apply exit",
+    tunnelLocal:"Main panel server",
+    tunnelDirect:"Tunnel off · Direct VPN",
+    tunnelWaiting:"Waiting for the gateway VPS",
+    tunnelConfigure:"Register the client VPN domain, then run the installer with --gateway on the entrance VPS.",
+    tunnelActive:"Active exit · {name}",
+    tunnelTesting:"Checking the requested exit",
+    tunnelTls:"The exit could not present a valid certificate for the gateway domain.",
+    tunnelPublic:"Public TLS access to the gateway domain could not be verified. Check DNS and the gateway firewall.",
+    tunnelRoute:"The gateway could not reach the exit over WireGuard.",
+    tunnelFirewall:"The gateway could not apply the forwarding rules.",
+    tunnelConfirm:"Switch the VPN exit to {name}? Existing sessions may need to reconnect.",
+    tunnelKeyHint:"The gateway VPS requests this key during --gateway setup.",
+    tunnelCopied:"Gateway key copied.",
     nodeTest:'Diagnostics', nodeRam:'RAM', nodeCpu:'CPU', nodeTraffic:'VPN traffic', nodeSessions:'Open sessions' },
   ru: { panelMenu:'Меню', copySharedSetup:'Скопировать общую ссылку', nodeReveal:'Ключ регистрации',
     nodeRecover:'Создать новый ключ регистрации', nodeKeyWaiting:'Ключ появится после подключения узла к панели.',
@@ -463,6 +501,25 @@ const dashboardWords = {
     nodeUpdateExpired:"Узел не подтвердил обновление",
     nodeUpdateBootstrap:"Один раз запустите актуальный установщик на этом узле, чтобы включить обновления из панели.",
     nodeUpdateNoRelease:"Сведения о версии недоступны",
+    tunnelTitle:"Туннель VPN",
+    tunnelDomain:"Домен VPN-шлюза",
+    tunnelEnroll:"Зарегистрировать шлюз",
+    tunnelExit:"Выходной сервер VPN",
+    tunnelIP:"IPv4 WireGuard выхода",
+    tunnelApply:"Применить выход",
+    tunnelLocal:"Основной сервер панели",
+    tunnelDirect:"Туннель выключен · Прямое соединение",
+    tunnelWaiting:"Ожидание подключения шлюза",
+    tunnelConfigure:"Укажите домен для клиентов, затем запустите установщик с --gateway на сервере шлюза.",
+    tunnelActive:"Активный выход · {name}",
+    tunnelTesting:"Проверяем новый выход",
+    tunnelTls:"Сертификат выходного сервера не прошёл проверку для домена шлюза.",
+    tunnelPublic:"Не удалось подтвердить внешний доступ TLS к шлюзу. Проверьте DNS и брандмауэр.",
+    tunnelRoute:"Шлюз не смог связаться с выходом по WireGuard.",
+    tunnelFirewall:"Шлюз не смог применить правила перенаправления.",
+    tunnelConfirm:"Изменить выход VPN на {name}? Активным сеансам может потребоваться переподключение.",
+    tunnelKeyHint:"Шлюз запросит этот ключ при установке с --gateway.",
+    tunnelCopied:"Ключ шлюза скопирован.",
     nodeTest:'Диагностика', nodeRam:'ОЗУ', nodeCpu:'ЦП', nodeTraffic:'Трафик VPN', nodeSessions:'Открытые сессии' },
 };
 for (const [code, entries] of Object.entries(nodeWords)) Object.assign(words[code], entries, dashboardWords[code]);
@@ -492,6 +549,7 @@ function applyLanguage() {
   renderDiagnostics();
   renderDiagnosticTargets();
   renderNodes();
+  renderTunnel();
 }
 
 const toast = (message, error = false) => {
@@ -1189,12 +1247,95 @@ function renderNodes(reset = false) {
   }).join('') || `<p class="muted node-empty">${escapeHtml(t('nodeEmpty'))}</p>`;
 }
 
+let tunnel = null;
+
+function tunnelName(target) {
+  return target === 'local' ? t('tunnelLocal') : nodeRouting?.nodes.find(node => node.id === target)?.name || t('tunnelDirect');
+}
+
+function renderTunnel() {
+  if (!tunnel) return;
+  const form = $('#tunnel-route');
+  const enroll = $('#tunnel-enroll');
+  form.hidden = !tunnel.domain;
+  enroll.hidden = !!tunnel.domain;
+  if (!tunnel.domain) {
+    $('#tunnel-state').textContent = t('tunnelConfigure');
+    return;
+  }
+  const target = form.elements.target;
+  const initial = !target.options.length;
+  const selected = initial ? tunnel.desired?.target || '' : target.value;
+  const options = [new Option(t('tunnelDirect'), ''), new Option(t('tunnelLocal'), 'local')];
+  for (const node of nodeRouting?.nodes || []) options.push(new Option(node.name, node.id));
+  target.replaceChildren(...options);
+  target.value = options.some(option => option.value === selected) ? selected : '';
+  const address = form.elements.address;
+  address.required = !!target.value;
+  address.disabled = !target.value;
+  if (initial) address.value = tunnel.addresses?.[target.value] || '';
+  const fresh = tunnel.last_seen && (Date.now() / 1000 - tunnel.last_seen < 65);
+  form.querySelector('button[type="submit"]').disabled = !fresh;
+  const status = tunnel.applied?.target ? fill('tunnelActive',{ name:tunnelName(tunnel.applied.target) }) : t('tunnelDirect');
+  const error = { tls:'tunnelTls', route:'tunnelRoute', firewall:'tunnelFirewall', public:'tunnelPublic' }[tunnel.error];
+  const pending = tunnel.desired && tunnel.desired.id !== tunnel.applied?.id;
+  $('#tunnel-state').textContent = [tunnel.domain, status,
+    !fresh ? t('tunnelWaiting') : error ? t(error) : pending ? t('tunnelTesting') : ''].filter(Boolean).join(' · ');
+}
+
+async function loadTunnel() {
+  if (!$('#tunnel-settings').open) return;
+  try { tunnel = await api('/api/tunnel'); renderTunnel(); }
+  catch (error) { $('#tunnel-state').textContent = error.message; }
+}
+
+async function showTunnelKey(key) {
+  try { await copyText(key); toast(t('tunnelCopied')); }
+  catch { await askAction({title:'nodeReveal', message:t('tunnelKeyHint'), confirmLabel:'done', copy:key}); }
+}
+
+$('#tunnel-settings').addEventListener('toggle', () => { void loadTunnel(); });
+$('#tunnel-route').elements.target.onchange = (event) => {
+  $('#tunnel-route').elements.address.value = tunnel?.addresses?.[event.target.value] || '';
+  renderTunnel();
+};
+$('#tunnel-enroll').onsubmit = async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  setBusy(button, true);
+  try {
+    const result = await api('/api/tunnel/enroll','POST',{domain:form.elements.domain.value});
+    await loadTunnel();
+    await showTunnelKey(result.key);
+  } catch (error) { toast(error.message, true); }
+  finally { setBusy(button, false); }
+};
+$('#tunnel-key-button').onclick = async () => {
+  try { await showTunnelKey((await api('/api/tunnel/key','POST',{})).key); }
+  catch (error) { toast(error.message, true); }
+};
+$('#tunnel-route').onsubmit = async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const target = form.elements.target.value;
+  const address = form.elements.address.value;
+  if (!await askAction({ title:'tunnelApply', message:fill('tunnelConfirm',{name:tunnelName(target)}), confirmLabel:'tunnelApply' })) return;
+  setBusy(button, true);
+  try {
+    await api('/api/tunnel/route','POST',{target,address});
+    await loadTunnel();
+  } catch (error) { toast(error.message, true); }
+  finally { setBusy(button, false); renderTunnel(); }
+};
+
 async function loadNodes() {
   if (nodeRequest || nodeMutation) return;
   const button = $('#refresh-nodes');
   setBusy(button, true);
   nodeRequest = api('/api/nodes');
-  try { nodeRouting = await nodeRequest; renderNodes(); }
+  try { nodeRouting = await nodeRequest; renderNodes(); await loadTunnel(); }
   catch (error) { toast(error.message, true); }
   finally { nodeRequest = null; setBusy(button, false); }
 }
