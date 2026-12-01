@@ -956,7 +956,7 @@ def api_tunnel():
 def api_tunnel_admin(operation):
     if not request.is_secure:
         return jsonify(error="Tunnel administration requires HTTPS."), 403
-    operations = {"enroll": ("domain",), "key": (), "route": ("target", "address")}
+    operations = {"enroll": ("domain",), "key": (), "route": ("target", "address", "public_key"), "remove": ()}
     if operation not in operations:
         return "", 404
     try:
@@ -976,7 +976,7 @@ def api_tunnel_sync():
     request.max_content_length = 512
     try:
         body = json_body()
-        report = {key: body.get(key) for key in ("applied", "attempt", "error")}
+        report = {key: body.get(key) for key in ("applied", "attempt", "error", "peer_config")}
         result = helper({"op": "tunnel_sync", "key": match[1], **report})
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
         return jsonify(error="Gateway synchronization unavailable."), 503
