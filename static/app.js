@@ -441,6 +441,9 @@ const dashboardWords = {
     tunnelActive:"Aktif çıkış · {name}",
     tunnelTesting:"Yeni çıkış kontrol ediliyor",
     tunnelTls:"Seçilen çıkışın sertifikası giriş domainini doğrulayamadı.",
+    tunnelCertificateHint:"Komutu çıkış VPS’inde çalıştır ({name}). Kurulum sertifikayı alıp VPN’e uygular.",
+    tunnelCertificateCopy:"TLS kurulum komutunu kopyala",
+    tunnelCertificateCopied:"TLS kurulum komutu kopyalandı.",
     tunnelPublic:"Giriş domainine dışarıdan TLS erişimi doğrulanamadı. DNS ve giriş VPS güvenlik duvarını kontrol et.",
     tunnelRoute:"Giriş VPS’i seçilen çıkışa WireGuard üzerinden ulaşamadı.",
     tunnelFirewall:"Giriş VPS’i yönlendirme kurallarını uygulayamadı.",
@@ -516,6 +519,9 @@ const dashboardWords = {
     tunnelActive:"Active exit · {name}",
     tunnelTesting:"Checking the requested exit",
     tunnelTls:"The exit could not present a valid certificate for the gateway domain.",
+    tunnelCertificateHint:"Run the command on the exit VPS ({name}) to obtain and install its VPN certificate.",
+    tunnelCertificateCopy:"Copy TLS setup command",
+    tunnelCertificateCopied:"TLS setup command copied.",
     tunnelPublic:"Public TLS access to the gateway domain could not be verified. Check DNS and the gateway firewall.",
     tunnelRoute:"The gateway could not reach the exit over WireGuard.",
     tunnelFirewall:"The gateway could not apply the forwarding rules.",
@@ -591,6 +597,9 @@ const dashboardWords = {
     tunnelActive:"Активный выход · {name}",
     tunnelTesting:"Проверяем новый выход",
     tunnelTls:"Сертификат выходного сервера не прошёл проверку для домена шлюза.",
+    tunnelCertificateHint:"Выполните команду на выходном VPS ({name}), чтобы получить и установить сертификат VPN.",
+    tunnelCertificateCopy:"Скопировать команду настройки TLS",
+    tunnelCertificateCopied:"Команда настройки TLS скопирована.",
     tunnelPublic:"Не удалось подтвердить внешний доступ TLS к шлюзу. Проверьте DNS и брандмауэр.",
     tunnelRoute:"Шлюз не смог связаться с выходом по WireGuard.",
     tunnelFirewall:"Шлюз не смог применить правила перенаправления.",
@@ -1418,6 +1427,12 @@ function renderTunnelFeedback() {
   $('#tunnel-domain').textContent = tunnel?.domain || '';
   $('#tunnel-current-exit').textContent = tunnelName(route?.target);
 
+  const certificateSetup = $('#tunnel-certificate-setup');
+  certificateSetup.hidden = !['tls', 'public_tls'].includes(tunnel?.error) || !desired?.target || Boolean(tunnel?.removing);
+  if (!certificateSetup.hidden) {
+    $('#tunnel-certificate-hint').textContent = fill('tunnelCertificateHint', {name:tunnelName(desired.target)});
+  }
+
   const steps = $('#tunnel-steps');
   steps.hidden = !desired || !desired.target;
   const gateway = tunnel?.progress?.gateway_applied_at ? 2 : 1;
@@ -1539,6 +1554,14 @@ $('#tunnel-enroll').onsubmit = async (event) => {
 $('#tunnel-key-button').onclick = async () => {
   try { await showTunnelKey((await api('/api/tunnel/key','POST',{})).key); }
   catch (error) { toast(error.message, true); }
+};
+$('#tunnel-certificate-copy').onclick = async () => {
+  const domain = tunnel?.domain || '';
+  if (!/^[a-z0-9][a-z0-9.-]*$/i.test(domain)) return;
+  const command = 'curl -fsSLo /root/userrtm-install.sh https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/main/install.sh'
+    + ` && bash /root/userrtm-install.sh --tunnel-setup ${domain}`;
+  try { await copyText(command); toast(t('tunnelCertificateCopied')); }
+  catch { await askAction({title:'tunnelCertificateCopy', confirmLabel:'done', copy:command}); }
 };
 $('#tunnel-remove').onclick = async () => {
   if (tunnelSaving || tunnel?.removing) return;

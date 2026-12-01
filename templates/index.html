@@ -199,6 +199,10 @@
             <li data-stage="gateway"><span aria-hidden="true"></span><span data-i18n="tunnelStepGateway">WireGuard ve çıkış</span></li>
             <li data-stage="public"><span aria-hidden="true"></span><span data-i18n="tunnelStepPublic">Dış erişim ve TLS</span></li>
           </ol>
+          <div id="tunnel-certificate-setup" hidden>
+            <p class="muted" id="tunnel-certificate-hint"></p>
+            <button type="button" class="button ghost" id="tunnel-certificate-copy" data-i18n="tunnelCertificateCopy">TLS kurulum komutunu kopyala</button>
+          </div>
           <form id="tunnel-enroll" hidden>
             <label><span data-i18n="tunnelDomain">Giriş VPN domaini</span><input name="domain" placeholder="vpn.example.com" maxlength="253" required></label>
             <button type="submit" class="button primary" data-i18n="tunnelEnroll">Giriş VPS’ini kaydet</button>

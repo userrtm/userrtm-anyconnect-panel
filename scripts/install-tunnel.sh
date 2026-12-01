@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-ROLE="${1:?Use --gateway or --tunnel-exit.}"
+ROLE="${1:?Use --gateway, --tunnel-exit or --tunnel-setup GATEWAY_DOMAIN.}"
+shift
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ "$ROLE" == --gateway ]]; then
   if [[ -f /etc/ocserv-node/node.json || -f /opt/ocserv-panel/VERSION ]]; then
@@ -20,12 +21,29 @@ else
   fi
   PACKAGES=(wireguard-tools iproute2 python3)
 fi
-export DEBIAN_FRONTEND=noninteractive
-apt-get -o Acquire::Retries=3 update
-apt-get install -y "${PACKAGES[@]}"
+if [[ "$ROLE" == --tunnel-setup ]]; then
+  GATEWAY="${1:?Enter the gateway DNS name after --tunnel-setup.}"
+  shift
+  if (( $# )) && [[ "$#" != 2 || "$1" != --cloudflare-credentials ]]; then
+    echo 'Usage: install.sh --tunnel-setup GATEWAY_DOMAIN [--cloudflare-credentials FILE]' >&2
+    exit 1
+  fi
+  PACKAGES=("${PACKAGES[@]}" certbot openssl ca-certificates)
+  if (( $# )); then PACKAGES+=(python3-certbot-dns-cloudflare); fi
+fi
+for package in "${PACKAGES[@]}"; do
+  if ! dpkg-query -W -f='\${Status}\n' "$package" 2>/dev/null | grep -Fxq 'install ok installed'; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get -o Acquire::Retries=3 update
+    apt-get install -y "${PACKAGES[@]}"
+    break
+  fi
+done
 install -m 0755 "$SCRIPTS/tunnel-agent.py" /usr/local/sbin/userrtm-tunnel
 if [[ "$ROLE" == --gateway ]]; then
   userrtm-tunnel setup-gateway
+elif [[ "$ROLE" == --tunnel-setup ]]; then
+  userrtm-tunnel setup-exit "$GATEWAY"
 else
   userrtm-tunnel setup-exit
 fi
@@ -59,9 +77,14 @@ UNIT
   systemctl enable --now userrtm-tunnel.timer
   systemctl start --no-block userrtm-tunnel.service
   echo 'Allow 443/TCP, 443/UDP and 51820/UDP at the VPS provider firewall.'
-else
+elif [[ "$ROLE" == --tunnel-exit ]]; then
   echo 'On the gateway run: sudo userrtm-tunnel add-peer EXIT_WIREGUARD_IP EXIT_PUBLIC_KEY'
 fi
 printf 'WireGuard public key: '
 wg show userrtm public-key
 ip -br -4 addr show dev userrtm
+if [[ "$ROLE" == --tunnel-setup ]]; then
+  userrtm-tunnel issue-certificate "$GATEWAY" "$@"
+  echo 'İlk kurulumda üstteki WireGuard IP ve açık anahtarı VPN tüneli kartına gir.'
+  echo 'Panelde VPN tünelini doğrula, ardından Aktif VPN sunucusu olarak seç ve kaydet.'
+fi

@@ -264,6 +264,38 @@ class NodeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             tunnel_agent.checked_route({**route, 'address': '127.0.0.1'})
 
+    def test_tunnel_setup_reuses_the_existing_wireguard_exit(self):
+        wireguard = self.root / 'wireguard.conf'
+        wireguard.write_text('existing WireGuard exit')
+        with patch.multiple(tunnel_agent, WG_CONFIG=wireguard, CONFIG=self.root / 'gateway.json'), \
+                patch('builtins.input', side_effect=AssertionError('unexpected setup prompt')):
+            tunnel_agent.setup_exit('relay.example.test')
+            with self.assertRaisesRegex(ValueError, 'public gateway DNS name'):
+                tunnel_agent.setup_exit('10.77.0.1')
+        self.assertEqual(wireguard.read_text(), 'existing WireGuard exit')
+
+    def test_tunnel_certificate_issues_both_dns_names_and_only_attaches_on_success(self):
+        domain = self.root / 'vpn-domain'
+        domain.write_text('panel.example.test\n')
+        with patch.multiple(tunnel_agent, PANEL_DOMAIN=domain, NODE_CONFIG=self.root / 'node.json'), \
+                patch.object(tunnel_agent.subprocess, 'check_output', return_value='certs@example.test\n') as email, \
+                patch.object(tunnel_agent.subprocess, 'run') as certbot, \
+                patch.object(tunnel_agent, 'attach_certificate') as attach:
+            tunnel_agent.certbot_installation('relay.example.test')
+            email.assert_called_once_with(('/usr/local/sbin/ocserv-panel-helper', '--acme-email'), text=True)
+            arguments = certbot.call_args.args[0]
+            self.assertEqual(arguments[-4:], ['-d', 'panel.example.test', '-d', 'relay.example.test'])
+            self.assertIn('--manual', arguments)
+            self.assertIn('--keep-until-expiring', arguments)
+            cert_dir = Path('/etc/letsencrypt/live/userrtm-tunnel')
+            attach.assert_called_once_with('relay.example.test', cert_dir / 'fullchain.pem',
+                                           cert_dir / 'privkey.pem', restart=False)
+            attach.reset_mock()
+            certbot.side_effect = tunnel_agent.subprocess.CalledProcessError(1, 'certbot')
+            with self.assertRaises(tunnel_agent.subprocess.CalledProcessError):
+                tunnel_agent.certbot_installation('relay.example.test')
+            attach.assert_not_called()
+
     def test_acme_email_is_reused_and_a_domain_cannot_be_saved_as_an_address(self):
         with patch.dict(os.environ, {}, clear=True):
             with self.assertRaises(ValueError):
