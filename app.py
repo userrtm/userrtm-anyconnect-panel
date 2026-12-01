@@ -211,6 +211,7 @@ EVENT_LABELS = {
     "save_network": "Abonelik ve VPN uçları güncellendi",
     "add_node": "VPN sunucusu kaydedildi",
     "remove_node": "VPN sunucusu kaldırıldı",
+    "queue_node_update": "VPN sunucusu güncellemesi istendi",
     "route_nodes": "Aktif ve yedek VPN sunucuları güncellendi",
 }
 
@@ -222,6 +223,8 @@ def record_event(payload):
         return
     username = payload.get("username", "")
     detail = f"Kullanıcı: {username}" if username else ""
+    if op == "queue_node_update":
+        detail = f"VPN sunucusu {payload['id']} · v{payload['version']}"
     if op == "set_expiry":
         days = payload.get("days")
         detail += f" · Süre: {'sınırsız' if days in (None, '') else str(days) + ' gün'}"
@@ -978,6 +981,23 @@ def api_recover_node_key(node_id):
     return api_operation({"op": "recover_node_key", "id": node_id})
 
 
+@app.post("/api/nodes/<node_id>/update")
+@login_required
+def api_queue_node_update(node_id):
+    if not request.is_secure:
+        return jsonify(error="Node updates require HTTPS."), 403
+    try:
+        target = json_body().get("version")
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    version, _ = available_release(int(time.time() // 300))
+    if not version:
+        return jsonify(error="The published node release could not be checked. Try again from Panel update."), 503
+    if target != version:
+        return jsonify(error="The published release has changed. Check for updates again."), 409
+    return api_operation({"op": "queue_node_update", "id": node_id, "version": version})
+
+
 @app.post("/api/nodes/routing")
 @login_required
 def api_route_nodes():
@@ -1008,7 +1028,8 @@ def node_agent_operation(operation, max_size):
     request.max_content_length = max_size
     try:
         body = json_body()
-        fields = {name: body.get(name) for name in ("revision", "certificate_expires", "vpn_ready", "telemetry", "checks")}
+        fields = {name: body.get(name) for name in ("revision", "certificate_expires", "vpn_ready", "telemetry",
+                                                     "checks", "version", "update_status")}
         payload = fields if operation == "sync_node" else {"usage": body}
         result = helper({"op": operation, "key": match[1], **payload})
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired):

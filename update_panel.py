@@ -49,6 +49,20 @@ UMask=0022
 """
 
 
+NODE_ROOT = Path("/usr/local/lib/userrtm-node")
+NODE_STATE = Path("/etc/ocserv-node")
+NODE_SYNC_LOCK = Path("/run/ocserv-node/sync.lock")
+NODE_INSTALL_LOCK = Path("/run/userrtm-node-install.lock")
+NODE_FILES = {
+    "VERSION": "VERSION",
+    "update_panel.py": "update_panel.py",
+    "scripts/node-agent.py": "any-node",
+    "scripts/ocserv-nat": "ocserv-nat",
+    "helper/panel-traffic": "ocserv-panel-traffic",
+    "helper/ocserv-panel-helper": "ocserv-node-connectivity",
+}
+
+
 def version_number(version):
     if not VERSION_RE.fullmatch(version):
         raise ValueError("Invalid release version.")
@@ -114,7 +128,7 @@ def ignore_progress(stage):
     pass
 
 
-def fetch_release(version, revision, destination, *, report=ignore_progress):
+def fetch_release(version, revision, destination, *, report=ignore_progress, files=None):
     url = f"https://codeload.github.com/{REPO}/tar.gz/{revision}"
     with urlopen(url, timeout=12) as response:
         if response.geturl() != url:
@@ -125,7 +139,7 @@ def fetch_release(version, revision, destination, *, report=ignore_progress):
     report("validating")
     bundle = destination / "release.tar.gz"
     bundle.write_bytes(archive)
-    expected = set(FILES) | {"requirements.txt"}
+    expected = set(files) if files is not None else set(FILES) | {"requirements.txt"}
     extracted = set()
     with tarfile.open(bundle, "r:gz") as tar:
         for index, entry in enumerate(tar):
@@ -252,15 +266,89 @@ def upgrade(source, *, report=ignore_progress):
     return version
 
 
+def link_node_release(source):
+    version = (source / "VERSION").read_text().strip()
+    version_number(version)
+    current = NODE_ROOT / "current"
+    if current.is_dir() and version_number((current / "VERSION").read_text().strip()) > version_number(version):
+        raise ValueError("This package is older than the installed node.")
+    NODE_ROOT.mkdir(mode=0o755, parents=True, exist_ok=True)
+    release = Path(tempfile.mkdtemp(prefix=f"release-{version}-", dir=NODE_ROOT))
+    marker = release.with_name(f".{release.name}.link")
+    linked = False
+    try:
+        release.chmod(0o755)
+        for name, installed in NODE_FILES.items():
+            target = release / installed
+            contents = (source / name).read_bytes()
+            if installed not in ("VERSION", "ocserv-nat"):
+                compile(contents, name, "exec")
+            mode = 0o644 if installed in ("VERSION", "update_panel.py") else 0o755
+            replace_file(target, contents, mode)
+        command("bash", "-n", str(release / "ocserv-nat"))
+        command("/usr/bin/python3", "-I", str(release / "any-node"), "--help")
+        marker.symlink_to(release.name, target_is_directory=True)
+        # Activate all node binaries together between account syncs.
+        NODE_SYNC_LOCK.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with NODE_SYNC_LOCK.open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            os.replace(marker, current)
+            linked = True
+    finally:
+        marker.unlink(missing_ok=True)
+        if not linked:
+            shutil.rmtree(release)
+    return version
+
+
+def update_node_online():
+    with NODE_INSTALL_LOCK.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        request = json.loads((NODE_STATE / "update-request.json").read_bytes())
+        run_id, target = request.get("id"), request.get("version")
+        if not isinstance(run_id, str) or not re.fullmatch(r"[a-f0-9]{24}", run_id) or not isinstance(target, str):
+            raise ValueError("Invalid managed node update request.")
+        target_version = version_number(target)
+
+        def status(phase):
+            replace_file(NODE_STATE / "update-status.json", json.dumps({"id": run_id, "phase": phase}).encode(), 0o600)
+
+        status("running")
+        try:
+            current = (NODE_ROOT / "current" / "VERSION").read_text().strip()
+            if version_number(current) < target_version:
+                version, revision = update_candidate()
+                if version != target:
+                    raise ValueError("The published release has changed. Check for an update again in the panel.")
+                with tempfile.TemporaryDirectory(prefix="ocserv-node-update-") as directory:
+                    path = Path(directory)
+                    fetch_release(version, revision, path, files=NODE_FILES)
+                    link_node_release(path)
+            status("installed")
+        except (OSError, ValueError, RuntimeError, SyntaxError, subprocess.SubprocessError, tarfile.TarError):
+            status("failed")
+            raise
+
+
 def main():
     parser = argparse.ArgumentParser()
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--online", action="store_true")
     source.add_argument("--local", type=Path)
     source.add_argument("--setup", action="store_true")
+    source.add_argument("--node-local", type=Path)
+    source.add_argument("--node-online", action="store_true")
     options = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("Run as root.")
+    if options.node_local or options.node_online:
+        if not (NODE_STATE / "node.json").is_file() or (APP / "VERSION").exists():
+            parser.error("This VPS is not a managed VPN node.")
+        if options.node_local:
+            link_node_release(options.node_local.resolve())
+        else:
+            update_node_online()
+        return
     if options.setup:
         setup_unit()
         return
