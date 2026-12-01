@@ -35,8 +35,9 @@ NODES = Path('/etc/ocserv-panel/nodes.json')
 TUNNEL = Path('/etc/ocserv-panel/tunnel.json')
 TUNNEL_NET = ipaddress.IPv4Network('10.77.0.0/24')
 TUNNEL_TIMEOUT = 60
-TUNNEL_GATEWAY_ERRORS = ('peer', 'wireguard', 'route', 'tls', 'firewall')
-TUNNEL_OPERATIONS = ('tunnel_status', 'tunnel_enroll', 'tunnel_key', 'tunnel_route', 'tunnel_sync')
+TUNNEL_GATEWAY_ERRORS = ('peer', 'peer_config', 'wireguard', 'route', 'tls', 'firewall')
+TUNNEL_OPERATIONS = ('tunnel_status', 'tunnel_enroll', 'tunnel_key', 'tunnel_route', 'tunnel_remove', 'tunnel_sync')
+WIREGUARD_PUBLIC_KEY = re.compile(r'[A-Za-z0-9+/]{43}=')
 NODE_HEARTBEAT_MAX_AGE = 65
 SESSION_RESET_WINDOW = 45
 SESSION_KEY = re.compile(r'[1-9][0-9]{0,9}:[1-9][0-9]{0,14}')
@@ -466,7 +467,13 @@ def tunnel_status(state, now):
         else:
             phase = 'queued'
     return {**{key: state.get(key) for key in ('domain', 'last_seen', 'desired', 'applied', 'error', 'addresses')},
-            'connected': connected, 'phase': phase, 'progress': progress}
+            'connected': connected, 'phase': phase, 'progress': progress,
+            'removing': bool(state.get('removing')), 'peer_config': state.get('peer_config', False)}
+
+
+def store_tunnel_request(state, route, now):
+    state.update(desired={**route, 'id': secrets.token_hex(12)}, error=None, progress={'requested_at': now})
+    write_config_file(TUNNEL, json.dumps(state).encode(), 0o600)
 
 
 def tunnel_action(req):
@@ -493,7 +500,12 @@ def tunnel_action(req):
         if not secrets.compare_digest(state['key_hash'], hashlib.sha256(key.encode()).hexdigest()):
             return None
         state['last_seen'] = now
+        state['peer_config'] = req.get('peer_config') is True
         desired = state.get('desired')
+        if desired and desired.get('public_key') and not state['peer_config'] and desired != state.get('applied'):
+            state['error'] = 'peer_config'
+            write_config_file(TUNNEL, json.dumps(state).encode(), 0o600)
+            return {'desired': None}
         report = {'desired': desired}
         if desired:
             progress = state.setdefault('progress', {'requested_at': now})
@@ -503,6 +515,9 @@ def tunnel_action(req):
                 state['error'] = failure
                 progress.pop('gateway_applied_at', None)
             elif req.get('applied') == desired['id']:
+                if state.get('removing'):
+                    TUNNEL.unlink()
+                    return {'desired': None}
                 progress.setdefault('gateway_applied_at', now)
                 if state.get('error') in TUNNEL_GATEWAY_ERRORS:
                     state['error'] = None
@@ -516,16 +531,28 @@ def tunnel_action(req):
                     report['probe'] = desired
         write_config_file(TUNNEL, json.dumps(state).encode(), 0o600)
         return report
+    if op == 'tunnel_remove':
+        desired, applied = state.get('desired'), state.get('applied')
+        if not desired or (desired == applied and not desired['target'] and not state.get('removing')):
+            TUNNEL.unlink(missing_ok=True)
+            return {'status': tunnel_status({}, now)}
+        if not state.get('removing'):
+            state['removing'] = True
+            store_tunnel_request(state, {'domain': state['domain'], 'target': ''}, now)
+        return {'status': tunnel_status(state, now)}
     if not state:
         raise ValueError('Register a VPN gateway first.')
     if op == 'tunnel_key':
         return {'key': setup_cipher(b'tunnel-key').decrypt(state['key'].encode()).decode()}
+    if state.get('removing'):
+        raise ValueError('Wait for the VPN gateway to confirm removal.')
     if now - state.get('last_seen', 0) > NODE_HEARTBEAT_MAX_AGE:
         raise ValueError('The VPN gateway has not recently contacted the panel.')
     target = req.get('target')
     if not isinstance(target, str):
         raise ValueError('Choose a VPN exit.')
     desired = {'domain': state['domain'], 'target': target}
+    existing = {key: value for key, value in (state.get('desired') or {}).items() if key != 'id'}
     if target:
         address = tunnel_address(req.get('address'))
         if any(other != target and saved == address for other, saved in state['addresses'].items()):
@@ -538,11 +565,18 @@ def tunnel_action(req):
                 raise ValueError('Choose a ready managed VPN node.')
             port = node['port']
         desired.update(address=address, port=port)
+        public_key = req.get('public_key')
+        if public_key:
+            if not isinstance(public_key, str) or not WIREGUARD_PUBLIC_KEY.fullmatch(public_key):
+                raise ValueError('Enter the VPN exit WireGuard public key.')
+            if not state.get('peer_config'):
+                raise ValueError('Update the gateway to configure a WireGuard peer from the panel.')
+            desired['public_key'] = public_key
+        elif existing.get('target') == target and existing.get('address') == address and existing.get('public_key'):
+            desired['public_key'] = existing['public_key']
         state['addresses'][target] = address
-    existing = {key: value for key, value in (state.get('desired') or {}).items() if key != 'id'}
     if existing != desired or tunnel_status(state, now)['phase'] in ('failed', 'unconfirmed'):
-        state.update(desired={**desired, 'id': secrets.token_hex(12)}, error=None, progress={'requested_at': now})
-        write_config_file(TUNNEL, json.dumps(state).encode(), 0o600)
+        store_tunnel_request(state, desired, now)
     return {'desired': state['desired'], 'status': tunnel_status(state, now)}
 
 

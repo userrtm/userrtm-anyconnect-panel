@@ -342,6 +342,8 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 .tunnel-steps li[data-state="current"] { color:var(--accent); }
 .tunnel-steps li[data-state="failed"] { color:var(--danger); }
 .tunnel-panel .node-actions,.tunnel-panel #tunnel-enroll .button { margin-top:12px; }
+#tunnel-exit-key { margin-top:12px; }
+#tunnel-exit-key[hidden] { display:none; }
 @keyframes tunnel-arrive { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
 @keyframes tunnel-spin { to { transform:rotate(360deg); } }
 @media (max-width:390px) { .tunnel-endpoints { grid-template-columns:1fr; } }

@@ -173,6 +173,53 @@ class NodeTests(unittest.TestCase):
             self.panel('tunnel_sync', key=key, applied=first['id'])
             self.assertIsNone(self.panel('tunnel_status')['applied'])
 
+    def test_gateway_removal_waits_for_forwarding_to_stop_and_revokes_enrollment(self):
+        key = self.panel('tunnel_enroll', domain='relay.example.test')['key']
+        self.panel('tunnel_sync', key=key)
+        with patch.object(helper, 'get_settings', return_value={'port': 443}), \
+                patch.object(helper, 'public_endpoint_checks', return_value={'endpoint_tls': True}):
+            route = self.panel('tunnel_route', target='local', address='10.77.0.2')['desired']
+            self.panel('tunnel_sync', key=key, applied=route['id'])
+        removal = self.panel('tunnel_remove')['status']
+        self.assertTrue(removal['removing'])
+        self.assertEqual(removal['applied'], route)
+        off = self.panel('tunnel_sync', key=key, applied=route['id'])['desired']
+        self.assertEqual(off['target'], '')
+        self.assertEqual(self.panel('tunnel_remove')['status']['desired'], off)
+        with self.assertRaisesRegex(ValueError, 'confirm removal'):
+            self.panel('tunnel_route', target='local', address='10.77.0.2')
+        self.assertEqual(self.panel('tunnel_sync', key=key, applied=off['id']), {'desired': None})
+        self.assertIsNone(self.panel('tunnel_status')['domain'])
+        self.assertIsNone(self.panel('tunnel_sync', key=key, applied=off['id']))
+        next_key = self.panel('tunnel_enroll', domain='relay.example.test')['key']
+        self.assertNotEqual(key, next_key)
+        self.assertIsNone(self.panel('tunnel_remove')['status']['domain'])
+
+    def test_gateway_configures_a_supplied_exit_public_key_before_checking_tls(self):
+        key = self.panel('tunnel_enroll', domain='relay.example.test')['key']
+        self.panel('tunnel_sync', key=key)
+        route_form = {'target': 'local', 'address': '10.77.0.2', 'public_key': 'A' * 43 + '='}
+        with patch.object(helper, 'get_settings', return_value={'port': 443}):
+            with self.assertRaisesRegex(ValueError, 'Update the gateway'):
+                self.panel('tunnel_route', **route_form)
+            self.panel('tunnel_sync', key=key, peer_config=True)
+            with self.assertRaisesRegex(ValueError, 'WireGuard public key'):
+                self.panel('tunnel_route', **{**route_form, 'public_key': 'invalid'})
+            command = self.panel('tunnel_route', **route_form)['desired']
+            self.assertIsNone(self.panel('tunnel_sync', key=key)['desired'])
+            self.assertEqual(self.panel('tunnel_sync', key=key, peer_config=True)['desired'], command)
+        route = tunnel_agent.checked_route(command)
+        with patch.object(tunnel_agent, 'wireguard_peer', return_value=None), \
+                patch.object(tunnel_agent, 'add_peer') as add_peer, \
+                patch.object(tunnel_agent, 'verify_route', return_value='tls') as verify:
+            self.assertEqual(tunnel_agent.activate(route)['error'], 'tls')
+            add_peer.assert_called_once_with(route_form['address'], route_form['public_key'])
+            verify.assert_called_once_with(route)
+            add_peer.side_effect = ValueError('conflicting assignment')
+            verify.reset_mock()
+            self.assertEqual(tunnel_agent.activate(route)['error'], 'peer_config')
+            verify.assert_not_called()
+
     def test_public_validation_does_not_hold_the_panel_lock_or_publish_an_outdated_exit(self):
         key = self.panel('tunnel_enroll', domain='relay.example.test')['key']
         self.panel('tunnel_sync', key=key)

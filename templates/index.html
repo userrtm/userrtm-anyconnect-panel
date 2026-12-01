@@ -204,10 +204,16 @@
               <label><span data-i18n="tunnelExit">VPN çıkış sunucusu</span><select name="target"></select></label>
               <label><span data-i18n="tunnelIP">Çıkış WireGuard IPv4</span><input name="address" placeholder="10.77.0.2" maxlength="15" inputmode="decimal"></label>
             </div>
+            <label id="tunnel-exit-key" hidden>
+              <span data-i18n="tunnelExitKey">Çıkışın WireGuard açık anahtarı</span>
+              <input name="public_key" maxlength="44" autocapitalize="off" autocomplete="off" spellcheck="false" aria-describedby="tunnel-exit-key-hint">
+              <small id="tunnel-exit-key-hint" class="muted"></small>
+            </label>
             <div class="node-actions tunnel-actions">
               <button id="tunnel-apply" type="submit" class="button primary" data-i18n="tunnelApply">Çıkışı uygula</button>
               <button id="tunnel-refresh" type="button" class="button ghost" data-i18n="refresh">Yenile</button>
               <button id="tunnel-key-button" type="button" class="button ghost" data-i18n="nodeReveal">Kayıt anahtarı</button>
+              <button id="tunnel-remove" type="button" class="button danger" data-i18n="delete">Sil</button>
             </div>
           </form>
         </div>

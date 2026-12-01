@@ -464,7 +464,17 @@ const dashboardWords = {
     tunnelStepGateway:"WireGuard ve çıkış",
     tunnelStepPublic:"Dış erişim ve TLS",
     tunnelRetry:"Yeniden dene",
-    tunnelPeer:"Giriş VPS’inde bu çıkış IP’si için WireGuard eşi yok. Çıkışın açık anahtarını add-peer ile ekle.",
+    tunnelPeer:"Bu IP için WireGuard eşi eksik. Çıkış sunucusunun açık anahtarını aşağıya girip yeniden dene.",
+    tunnelExitKey:"Çıkışın WireGuard açık anahtarı",
+    tunnelExitKeyHint:"Anahtarı çıkış sunucusunda sudo wg show userrtm public-key komutuyla al. Eş daha önce eklendiyse boş bırak.",
+    tunnelExitKeyUpdate:"Panelden eş eklemek için önce giriş VPS’ini güncelle.",
+    tunnelPeerConfig:"WireGuard eşi kaydedilemedi. Anahtar ile IP eşleşmesini kontrol et.",
+    tunnelRemoveTitle:"VPN tünelini sil",
+    tunnelRemoveConfirm:"Giriş domaini kaydı kaldırılacak ve kayıt anahtarı iptal edilecek. Tünel üzerinden bağlı müşterilerin yeniden bağlanması gerekebilir.",
+    tunnelRemoving:"Siliniyor · Giriş VPS’i bekleniyor",
+    tunnelRemoved:"Tünel kaydı silindi.",
+    tunnelRemoveFailed:"Tünel kaydı silinemedi",
+    tunnelRemoveWait:"Giriş VPS’inden silme onayı bekleniyor.",
     tunnelHandshake:"WireGuard el sıkışması görülmedi. Giriş VPS’inde 51820/UDP erişimini ve eş anahtarlarını kontrol et.",
     tunnelDns:"Giriş domaini için herkese açık IPv4 adresi bulunamadı. DNS A kaydını kontrol et.",
     tunnelPublicTcp:"Giriş domainine 443/TCP üzerinden ulaşılamadı. DNS adresini ve giriş VPS güvenlik duvarını kontrol et.",
@@ -528,7 +538,17 @@ const dashboardWords = {
     tunnelStepGateway:"WireGuard and exit",
     tunnelStepPublic:"Public access and TLS",
     tunnelRetry:"Retry",
-    tunnelPeer:"The gateway has no WireGuard peer for this IP. Register the exit public key with add-peer.",
+    tunnelPeer:"This IP has no WireGuard peer. Enter the exit server’s public key below and retry.",
+    tunnelExitKey:"Exit WireGuard public key",
+    tunnelExitKeyHint:"On the exit server, run sudo wg show userrtm public-key. Leave blank if the peer is already configured.",
+    tunnelExitKeyUpdate:"Update the gateway VPS to add the peer from the panel.",
+    tunnelPeerConfig:"Could not save the WireGuard peer. Check the key and IP assignment.",
+    tunnelRemoveTitle:"Remove VPN tunnel",
+    tunnelRemoveConfirm:"This removes the gateway domain and revokes its enrollment key. Clients connected through the tunnel may need to reconnect.",
+    tunnelRemoving:"Removing · Waiting for gateway",
+    tunnelRemoved:"Tunnel registration removed.",
+    tunnelRemoveFailed:"Could not remove the tunnel registration",
+    tunnelRemoveWait:"The gateway has yet to confirm removal.",
     tunnelHandshake:"No recent WireGuard handshake. Check 51820/UDP reachability and peer keys.",
     tunnelDns:"No public IPv4 address was found for the gateway. Check its DNS A record.",
     tunnelPublicTcp:"The gateway is unreachable on 443/TCP. Check its DNS address and firewall.",
@@ -592,7 +612,17 @@ const dashboardWords = {
     tunnelStepGateway:"WireGuard и выход",
     tunnelStepPublic:"Внешний доступ и TLS",
     tunnelRetry:"Повторить",
-    tunnelPeer:"У шлюза нет пира WireGuard для этого IP. Добавьте открытый ключ через add-peer.",
+    tunnelPeer:"Для этого IP нет пира WireGuard. Введите открытый ключ выходного сервера ниже и повторите попытку.",
+    tunnelExitKey:"Открытый ключ WireGuard выхода",
+    tunnelExitKeyHint:"На выходном сервере выполните sudo wg show userrtm public-key. Если пир уже настроен, оставьте поле пустым.",
+    tunnelExitKeyUpdate:"Обновите сервер шлюза, чтобы добавить пир из панели.",
+    tunnelPeerConfig:"Не удалось сохранить пир WireGuard. Проверьте соответствие ключа и IP.",
+    tunnelRemoveTitle:"Удалить VPN-туннель",
+    tunnelRemoveConfirm:"Домен шлюза будет удалён, а ключ регистрации отозван. Клиентам туннеля может потребоваться переподключение.",
+    tunnelRemoving:"Удаляем · Ожидаем шлюз",
+    tunnelRemoved:"Регистрация туннеля удалена.",
+    tunnelRemoveFailed:"Не удалось удалить регистрацию туннеля",
+    tunnelRemoveWait:"Ожидаем подтверждения удаления от шлюза.",
     tunnelHandshake:"Нет недавнего рукопожатия WireGuard. Проверьте доступность 51820/UDP и ключи пиров.",
     tunnelDns:"Для шлюза не найден публичный IPv4. Проверьте запись DNS A.",
     tunnelPublicTcp:"Шлюз недоступен по 443/TCP. Проверьте адрес DNS и брандмауэр.",
@@ -1328,10 +1358,11 @@ function renderNodes(reset = false) {
 let tunnel = null;
 let tunnelSaving = false;
 let tunnelWatched = null;
+let tunnelWatchedRemoval = false;
 let tunnelRequest = null;
 let tunnelError = '';
 
-const tunnelErrors = { peer:'tunnelPeer', wireguard:'tunnelHandshake', route:'tunnelRouteDetails', tls:'tunnelTls',
+const tunnelErrors = { peer:'tunnelPeer', peer_config:'tunnelPeerConfig', wireguard:'tunnelHandshake', route:'tunnelRouteDetails', tls:'tunnelTls',
   firewall:'tunnelFirewall', dns:'tunnelDns', public_tcp:'tunnelPublicTcp', public_tls:'tunnelPublicTls', public:'tunnelPublic' };
 const tunnelStages = ['queued', 'gateway', 'public'];
 
@@ -1345,10 +1376,12 @@ function renderTunnelFeedback() {
   const failed = phase === 'failed' || phase === 'unconfirmed';
   const route = tunnel?.applied;
   const desired = tunnel?.desired;
-  const title = { saving:'tunnelSaving', queued:'tunnelQueued', gateway:'tunnelGatewayCheck', public:'tunnelPublicCheck',
+  const title = tunnel?.removing && failed ? 'tunnelRemoveFailed' : tunnel?.removing && pending ? 'tunnelRemoving'
+    : { saving:'tunnelSaving', queued:'tunnelQueued', gateway:'tunnelGatewayCheck', public:'tunnelPublicCheck',
     complete:route?.target ? 'tunnelDone' : 'tunnelOffDone', failed:'tunnelFailed', unconfirmed:'tunnelUnconfirmed',
     idle:!tunnel ? 'loading' : !tunnel.domain ? 'tunnelNotConfigured' : tunnel.connected ? 'tunnelReady' : 'tunnelWaiting' }[phase];
   const detail = tunnelError || (tunnel?.error && phase === 'failed' ? t(tunnelErrors[tunnel.error] || 'tunnelFailed')
+    : tunnel?.removing && phase === 'unconfirmed' ? t('tunnelRemoveWait')
     : phase === 'complete' && route?.target ? t('tunnelDoneDetails')
     : phase === 'unconfirmed' ? t(tunnel.connected ? 'tunnelUnconfirmedDetails' : 'tunnelWaiting')
     : phase === 'idle' && tunnel && !tunnel.domain ? t('tunnelConfigure') : '');
@@ -1361,7 +1394,7 @@ function renderTunnelFeedback() {
   const badge = $('#tunnel-summary-state');
   badge.hidden = !tunnel?.domain;
   badge.dataset.phase = failed ? phase : pending || tunnelSaving ? 'pending' : route?.target ? 'active' : 'idle';
-  badge.textContent = t(failed ? title : pending || tunnelSaving ? 'tunnelTesting' : route?.target ? 'active' : 'tunnelDirectNow');
+  badge.textContent = t(failed || tunnel?.removing ? title : pending || tunnelSaving ? 'tunnelTesting' : route?.target ? 'active' : 'tunnelDirectNow');
   $('#tunnel-endpoints').hidden = !tunnel?.domain;
   $('#tunnel-domain').textContent = tunnel?.domain || '';
   $('#tunnel-current-exit').textContent = tunnelName(route?.target);
@@ -1388,7 +1421,12 @@ function renderTunnel() {
   const form = $('#tunnel-route');
   $('#tunnel-enroll').hidden = !!tunnel.domain;
   form.hidden = !tunnel.domain;
-  if (!tunnel.domain) return;
+  if (!tunnel.domain) {
+    form.reset();
+    form.elements.target.replaceChildren();
+    delete form.elements.target.dataset.options;
+    return;
+  }
   const target = form.elements.target;
   const initial = !target.options.length;
   const selected = initial ? tunnel.desired?.target || '' : target.value;
@@ -1401,25 +1439,43 @@ function renderTunnel() {
     target.value = options.some(([value]) => value === selected) ? selected : '';
   }
   const address = form.elements.address;
+  const publicKey = form.elements.public_key;
+  const locked = tunnelSaving || tunnel.removing;
   address.required = !!target.value;
-  address.disabled = !target.value || tunnelSaving;
-  target.disabled = tunnelSaving;
-  if (initial) address.value = tunnel.addresses?.[target.value] || '';
+  address.disabled = !target.value || locked;
+  target.disabled = locked;
+  $('#tunnel-exit-key').hidden = !target.value;
+  $('#tunnel-exit-key-hint').textContent = t(tunnel.peer_config ? 'tunnelExitKeyHint' : 'tunnelExitKeyUpdate');
+  publicKey.disabled = !target.value || locked || !tunnel.peer_config;
+  if (initial) {
+    address.value = tunnel.addresses?.[target.value] || '';
+    publicKey.value = tunnel.desired?.public_key || '';
+  }
   const button = $('#tunnel-apply');
   setBusy(button, tunnelSaving);
-  button.disabled = tunnelSaving || !tunnel.connected;
+  button.disabled = locked || !tunnel.connected;
+  $('#tunnel-remove').disabled = locked;
+  $('#tunnel-key-button').disabled = locked;
   const retry = ['failed','unconfirmed'].includes(tunnel.phase) && tunnel.desired?.target === target.value;
   button.textContent = t(tunnelSaving ? 'tunnelSaving' : retry ? 'tunnelRetry' : 'tunnelApply');
 }
 
 async function loadTunnel(manual = false) {
-  if (tunnelSaving || tunnelRequest || (!manual && !$('#tunnel-settings').open && !tunnelWatched)) return;
+  if (tunnelSaving || tunnelRequest || (!manual && !$('#tunnel-settings').open && !tunnelWatched && !tunnelWatchedRemoval)) return;
   const button = $('#tunnel-refresh');
   if (manual) setBusy(button, true);
   tunnelRequest = api('/api/tunnel');
   try {
     const result = await tunnelRequest;
-    if (!tunnelSaving) { tunnel = result; tunnelError = ''; renderTunnel(); }
+    if (!tunnelSaving) {
+      tunnel = result;
+      tunnelError = '';
+      if (tunnelWatchedRemoval && !tunnel.domain) {
+        tunnelWatchedRemoval = false;
+        toast(t('tunnelRemoved'));
+      }
+      renderTunnel();
+    }
   } catch (error) {
     if (manual || !tunnel) { tunnelError = error.message; renderTunnel(); }
   } finally {
@@ -1436,7 +1492,9 @@ async function showTunnelKey(key) {
 $('#tunnel-settings').addEventListener('toggle', () => { void loadTunnel(); });
 $('#tunnel-refresh').onclick = () => loadTunnel(true);
 $('#tunnel-route').elements.target.onchange = (event) => {
-  $('#tunnel-route').elements.address.value = tunnel?.addresses?.[event.target.value] || '';
+  const { address, public_key: publicKey } = $('#tunnel-route').elements;
+  address.value = tunnel?.addresses?.[event.target.value] || '';
+  publicKey.value = tunnel?.desired?.target === event.target.value ? tunnel.desired.public_key || '' : '';
   renderTunnel();
 };
 $('#tunnel-enroll').onsubmit = async (event) => {
@@ -1458,19 +1516,35 @@ $('#tunnel-key-button').onclick = async () => {
   try { await showTunnelKey((await api('/api/tunnel/key','POST',{})).key); }
   catch (error) { toast(error.message, true); }
 };
+$('#tunnel-remove').onclick = async () => {
+  if (tunnelSaving || tunnel?.removing) return;
+  if (!await askAction({title:'tunnelRemoveTitle', message:t('tunnelRemoveConfirm'), confirmLabel:'delete', danger:true})) return;
+  tunnelSaving = true;
+  tunnelWatched = null;
+  tunnelError = '';
+  renderTunnel();
+  try {
+    if (tunnelRequest) await tunnelRequest.catch(() => {});
+    ({status:tunnel} = await api('/api/tunnel/remove','POST',{}));
+    tunnelWatchedRemoval = tunnel.removing;
+    toast(t(tunnel.removing ? 'tunnelRemoving' : 'tunnelRemoved'));
+  } catch (error) { tunnelError = error.message; toast(error.message, true); }
+  finally { tunnelSaving = false; renderTunnel(); }
+};
 $('#tunnel-route').onsubmit = async (event) => {
   event.preventDefault();
-  if (tunnelSaving) return;
+  if (tunnelSaving || tunnel?.removing) return;
   const form = event.currentTarget;
   const target = form.elements.target.value;
   const address = form.elements.address.value.trim();
+  const public_key = form.elements.public_key.disabled ? '' : form.elements.public_key.value.trim();
   if (!await askAction({ title:'tunnelApply', message:fill('tunnelConfirm',{name:tunnelName(target)}), confirmLabel:'tunnelApply' })) return;
   tunnelSaving = true;
   tunnelError = '';
   renderTunnel();
   try {
     if (tunnelRequest) await tunnelRequest.catch(() => {});
-    const result = await api('/api/tunnel/route','POST',{target,address});
+    const result = await api('/api/tunnel/route','POST',{target,address,public_key});
     tunnel = result.status;
     tunnelWatched = result.desired.id;
     if (tunnel.phase !== 'complete') toast(t('tunnelSaved'));
