@@ -131,14 +131,22 @@ class NodeTests(unittest.TestCase):
         direct = {'primary_host': 'primary.example.test', 'primary_port': 443, 'backup_host': '',
                   'backup_port': 443, 'active_endpoint': 'primary'}
         with patch.object(helper, 'get_settings', return_value={'port': 443}), \
-                patch.object(helper, 'public_endpoint_checks', return_value={'endpoint_tls': False}) as probe:
-            local = self.panel('tunnel_route', target='local', address='10.77.0.2')['desired']
+                patch.object(helper, 'public_endpoint_checks', return_value={'endpoint_dns': True, 'endpoint_tcp': False}) as probe:
+            saved = self.panel('tunnel_route', target='local', address='10.77.0.2')
+            local = saved['desired']
+            self.assertEqual(saved['status']['phase'], 'queued')
             self.assertEqual(self.panel('tunnel_sync', key=key)['desired'], local)
+            self.assertEqual(self.panel('tunnel_status')['phase'], 'gateway')
             self.panel('tunnel_sync', key=key, applied=local['id'])
-            self.assertEqual(self.panel('tunnel_status')['error'], 'public')
+            self.assertEqual(self.panel('tunnel_status')['error'], 'public_tcp')
+            self.assertEqual(self.panel('tunnel_status')['phase'], 'failed')
             self.assertEqual(helper.profile_endpoints(direct)[0]['host'], 'primary.example.test')
+            retry = self.panel('tunnel_route', target='local', address='10.77.0.2')['desired']
+            self.assertNotEqual(retry['id'], local['id'])
+            local = retry
             probe.return_value = {'endpoint_tls': True}
             self.panel('tunnel_sync', key=key, applied=local['id'])
+            self.assertEqual(self.panel('tunnel_status')['phase'], 'complete')
             self.assertEqual(helper.profile_endpoints(direct)[0]['host'], 'relay.example.test')
             with self.assertRaises(ValueError):
                 self.panel('tunnel_route', target=target['id'], address='10.77.0.2')
@@ -151,6 +159,51 @@ class NodeTests(unittest.TestCase):
             off = self.panel('tunnel_route', target='')['desired']
             self.panel('tunnel_sync', key=key, applied=off['id'])
             self.assertEqual(helper.profile_endpoints(direct)[0]['host'], 'primary.example.test')
+
+    def test_delayed_tunnel_result_can_be_retried_without_changing_the_active_profile(self):
+        key = self.panel('tunnel_enroll', domain='relay.example.test')['key']
+        self.panel('tunnel_sync', key=key)
+        with patch.object(helper, 'get_settings', return_value={'port': 443}):
+            first = self.panel('tunnel_route', target='local', address='10.77.0.2')['desired']
+            self.panel('tunnel_sync', key=key)
+            with patch.object(helper.time, 'time', return_value=self.now + helper.TUNNEL_TIMEOUT + 1):
+                self.assertEqual(self.panel('tunnel_status')['phase'], 'unconfirmed')
+                retry = self.panel('tunnel_route', target='local', address='10.77.0.2')['desired']
+            self.assertNotEqual(first['id'], retry['id'])
+            self.panel('tunnel_sync', key=key, applied=first['id'])
+            self.assertIsNone(self.panel('tunnel_status')['applied'])
+
+    def test_public_validation_does_not_hold_the_panel_lock_or_publish_an_outdated_exit(self):
+        key = self.panel('tunnel_enroll', domain='relay.example.test')['key']
+        self.panel('tunnel_sync', key=key)
+        with patch.object(helper, 'get_settings', return_value={'port': 443}):
+            first = self.panel('tunnel_route', target='local', address='10.77.0.2')['desired']
+
+        def probe(host, port, *, ipv4_only):
+            self.assertEqual((host, port, ipv4_only), ('relay.example.test', 443, True))
+            with helper.CUSTOMER_LOCK.open('a') as lock:
+                helper.fcntl.flock(lock, helper.fcntl.LOCK_EX | helper.fcntl.LOCK_NB)
+            self.assertEqual(self.panel('tunnel_status')['phase'], 'public')
+            self.panel('tunnel_route', target='')
+            return {'endpoint_tls': True}
+
+        with patch.object(helper, 'public_endpoint_checks', side_effect=probe):
+            reply = self.panel('tunnel_sync', key=key, applied=first['id'])
+        self.assertEqual(reply['desired']['target'], '')
+        self.assertIsNone(self.panel('tunnel_status')['applied'])
+
+    def test_gateway_reports_the_result_without_waiting_for_another_timer_cycle(self):
+        state = self.root / 'gateway-state'
+        route = {'id': 'a' * 24, 'target': 'local', 'domain': 'relay.example.test', 'address': '10.77.0.2', 'port': 443}
+        with patch.multiple(tunnel_agent, STATE=state, ROUTE=self.root / 'route.json', CONFIG=self.root / 'gateway.json'), \
+                patch.object(tunnel_agent, 'exists', return_value=False), \
+                patch.object(tunnel_agent, 'verify_route', return_value='tls'), \
+                patch.object(tunnel_agent, 'fetch', return_value={'desired': route}) as fetch:
+            tunnel_agent.synchronize()
+        expected = {'attempt': route['id'], 'error': 'tls'}
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(fetch.call_args.args[1], expected)
+        self.assertEqual(json.loads((state / 'status.json').read_text()), expected)
 
     def test_failed_gateway_exit_keeps_the_previous_forwarding(self):
         route = {'id': 'a' * 24, 'target': 'local', 'domain': 'relay.example.test', 'address': '10.77.0.2', 'port': 443}
