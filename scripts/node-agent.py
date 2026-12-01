@@ -35,6 +35,10 @@ KEY = re.compile(r'[a-f0-9]{24}\.[A-Za-z0-9_-]{43}')
 USER = re.compile(r'[A-Za-z0-9_-]{1,32}')
 NAME = re.compile(r'[A-Za-z0-9.-]{1,253}')
 REVISION = re.compile(r'[a-f0-9]{64}')
+UPDATE_ID = re.compile(r'[a-f0-9]{24}')
+NODE_VERSION = Path('/usr/local/lib/userrtm-node/current/VERSION')
+UPDATE_SERVICE = Path('/etc/systemd/system/userrtm-node-update.service')
+VERSION = re.compile(r'(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})')
 
 
 class NoRedirects(HTTPRedirectHandler):
@@ -269,6 +273,36 @@ def boot_seconds():
     return time.clock_gettime(time.CLOCK_BOOTTIME)
 
 
+def report_update():
+    if not NODE_VERSION.is_file() or not UPDATE_SERVICE.is_file():
+        return {}
+    version = NODE_VERSION.read_text().strip()
+    if not VERSION.fullmatch(version):
+        return {}
+    try:
+        state = read_json(CONFIG.parent / 'update-status.json', {})
+    except (OSError, ValueError):
+        state = {}
+    return {'version': version, 'update_status': state if isinstance(state, dict) else {}}
+
+
+def accept_update(job, report):
+    if not isinstance(job, dict) or not report:
+        return
+    version, run_id = job.get('version'), job.get('id')
+    if not isinstance(version, str) or not VERSION.fullmatch(version) or not isinstance(run_id, str) or not UPDATE_ID.fullmatch(run_id):
+        return
+    if tuple(map(int, version.split('.'))) <= tuple(map(int, report['version'].split('.'))):
+        return
+    state = report['update_status']
+    if state.get('id') == run_id and state.get('phase') in ('failed', 'installed'):
+        return
+    request = CONFIG.parent / 'update-request.json'
+    if read_json(request, {}) != job:
+        write_json(request, {'id': run_id, 'version': version})
+    command('systemctl', 'start', '--no-block', 'userrtm-node-update.service', timeout=5)
+
+
 def synchronize():
     config = read_json(CONFIG, {})
     with (RUNTIME / 'sync.lock').open('a') as lock:
@@ -283,7 +317,8 @@ def synchronize():
         except (OSError, ValueError, subprocess.SubprocessError):
             health = {'certificate_expires': 0, 'vpn_ready': False}
         sample = collect_node_report()
-        report = {'revision': snapshot.get('revision', ''), **health, 'telemetry': sample.get('summary'),
+        update = report_update()
+        report = {'revision': snapshot.get('revision', ''), **health, **update, 'telemetry': sample.get('summary'),
                   'checks': {**health.get('checks', {}), **collect_connectivity()}}
         started = boot_seconds()
         try:
@@ -318,6 +353,10 @@ def synchronize():
                 fetch(config, sample['usage'], action='usage')
             except (OSError, ValueError) as error:
                 print(f'Customer usage report failed: {error}', file=sys.stderr)
+        try:
+            accept_update(reply.get('node_update'), update)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(f'Node update service could not be started: {error}', file=sys.stderr)
 
 
 def certificate(config, files):
