@@ -227,6 +227,66 @@ class TrafficTests(unittest.TestCase):
 
 
 class UpdateTests(unittest.TestCase):
+    def test_node_software_is_switched_together_and_bad_releases_leave_it_active(self):
+        source = SENSOR.parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture = root / "fixture"
+            for name in update_panel.NODE_FILES:
+                destination = fixture / name
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes((source / name).read_bytes())
+            replace = update_panel.replace_file
+            with patch.multiple(update_panel, NODE_ROOT=root / "installed", NODE_SYNC_LOCK=root / "run" / "sync.lock",
+                                NODE_STATE=root, NODE_INSTALL_LOCK=root / "install.lock"), \
+                    patch.object(update_panel, "replace_file", side_effect=lambda path, contents, mode:
+                                 replace(path, contents, mode, (os.getuid(), os.getgid()))):
+                current = update_panel.NODE_ROOT / "current"
+                update_panel.link_node_release(fixture)
+                old_release = current.resolve()
+                self.assertEqual((current / "VERSION").read_text().strip(), "1.7.4")
+                self.assertTrue(os.access(current / "any-node", os.X_OK))
+                (fixture / "VERSION").write_text("1.7.5\n")
+                (fixture / "scripts/node-agent.py").write_text("invalid Python =")
+                with self.assertRaises(SyntaxError):
+                    update_panel.link_node_release(fixture)
+                self.assertEqual(current.resolve(), old_release)
+                self.assertEqual(len(list(update_panel.NODE_ROOT.glob("release-*"))), 1)
+                (fixture / "scripts/node-agent.py").write_bytes((source / "scripts/node-agent.py").read_bytes())
+                run_id, revision = "a" * 24, "b" * 40
+                (root / "update-request.json").write_text(json.dumps({"id": run_id, "version": "1.7.5"}))
+                payload = io.BytesIO()
+                with tarfile.open(fileobj=payload, mode="w:gz") as archive:
+                    for name in update_panel.NODE_FILES:
+                        archive.add(fixture / name, arcname="repository/" + name)
+                payload.seek(0)
+                payload.geturl = lambda: f"https://codeload.github.com/{update_panel.REPO}/tar.gz/{revision}"
+                with patch.object(update_panel, "update_candidate", return_value=("1.7.5", revision)), \
+                        patch.object(update_panel, "urlopen", return_value=payload):
+                    update_panel.update_node_online()
+                status = json.loads((root / "update-status.json").read_text())
+                self.assertEqual(status, {"id": run_id, "phase": "installed"})
+                self.assertNotEqual(current.resolve(), old_release)
+                self.assertEqual((current / "VERSION").read_text().strip(), "1.7.5")
+
+    def test_online_node_update_rejects_a_version_not_on_the_official_branch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "current").mkdir()
+            (root / "current" / "VERSION").write_text("1.7.4\n")
+            run_id = "a" * 24
+            (root / "update-request.json").write_text(json.dumps({"id": run_id, "version": "1.7.5"}))
+            replace = update_panel.replace_file
+            with patch.multiple(update_panel, NODE_ROOT=root, NODE_STATE=root, NODE_INSTALL_LOCK=root / "lock"), \
+                    patch.object(update_panel, "replace_file", side_effect=lambda path, contents, mode:
+                                 replace(path, contents, mode, (os.getuid(), os.getgid()))), \
+                    patch.object(update_panel, "update_candidate", return_value=("1.7.6", "a" * 40)), \
+                    patch.object(update_panel, "fetch_release") as fetch:
+                with self.assertRaisesRegex(ValueError, "published release has changed"):
+                    update_panel.update_node_online()
+                fetch.assert_not_called()
+            self.assertEqual(json.loads((root / "update-status.json").read_text()), {"id": run_id, "phase": "failed"})
+
     def test_archive_uses_only_expected_regular_files(self):
         for bad_entry in (False, True):
             with self.subTest(bad_entry=bad_entry), tempfile.TemporaryDirectory() as directory:

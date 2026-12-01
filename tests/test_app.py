@@ -118,6 +118,19 @@ class PanelRouteTests(unittest.TestCase):
             self.assertIn("no-store", response.headers["Cache-Control"])
             helper.assert_called_once_with({"op": "add_node", "name": new_node["name"], "host": new_node["host"], "port": "443"})
 
+    def test_node_update_requires_csrf_and_the_confirmed_published_version(self):
+        csrf = self.sign_in()
+        path = f"/api/nodes/{'a' * 24}/update"
+        headers = {"X-CSRF-Token": csrf}
+        with patch.object(panel, "available_release", return_value=("1.7.5", 1)), \
+                patch.object(panel, "helper", return_value={"phase": "queued", "version": "1.7.5"}) as helper:
+            self.assertEqual(self.client.post(path, base_url=self.base, json={"version": "1.7.5"}).status_code, 400)
+            self.assertEqual(self.client.post(path, base_url=self.base, headers=headers,
+                                             json={"version": "1.7.6"}).status_code, 409)
+            result = self.client.post(path, base_url=self.base, headers=headers, json={"version": "1.7.5"})
+        self.assertEqual(result.status_code, 200)
+        helper.assert_called_once_with({"op": "queue_node_update", "id": "a" * 24, "version": "1.7.5"})
+
     def test_node_sync_accepts_only_a_well_formed_bearer_key_over_tls(self):
         path = "/api/nodes/sync"
         key = "d" * 24 + "." + "x" * 43

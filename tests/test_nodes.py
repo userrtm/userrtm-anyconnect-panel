@@ -83,6 +83,41 @@ class NodeTests(unittest.TestCase):
         self.panel('node_usage', key=first['key'], usage={**report, 'sample_time': 11, 'users': {}})
         self.assertEqual(self.node_sync(first['key'])['disconnect_sessions'], {})
 
+    def test_node_update_goes_only_to_the_selected_node_and_tracks_its_installed_version(self):
+        selected = self.register('Primary', 'primary.example.test')
+        other = self.register('Backup', 'backup.example.test')
+        current, target = '1.7.4', '1.7.5'
+        self.node_sync(selected['key'])
+        with self.assertRaisesRegex(ValueError, 'once'):
+            self.panel('queue_node_update', id=selected['id'], version=target)
+        self.node_sync(selected['key'], version=current)
+        with self.assertRaisesRegex(ValueError, 'No newer'):
+            self.panel('queue_node_update', id=selected['id'], version=current)
+        queued = self.panel('queue_node_update', id=selected['id'], version=target)
+        job = self.node_sync(selected['key'], version=current)['node_update']
+        self.assertEqual(queued, {'phase': 'queued', 'version': target})
+        self.assertIsNone(self.node_sync(other['key'], version=current)['node_update'])
+        self.assertEqual(self.panel('queue_node_update', id=selected['id'], version=target), queued)
+        reply = self.node_sync(selected['key'], version=current, update_status={'id': job['id'], 'phase': 'running'})
+        self.assertEqual(reply['node_update'], job)
+        self.assertEqual(self.panel('nodes')['nodes'][0]['update']['phase'], 'running')
+        reply = self.node_sync(selected['key'], version=target, update_status={'id': job['id'], 'phase': 'installed'})
+        self.assertIsNone(reply['node_update'])
+        self.assertEqual(self.panel('nodes')['nodes'][0]['update'], {'phase': 'installed', 'version': target})
+
+    def test_agent_starts_only_the_fixed_update_service_and_does_not_repeat_a_failed_job(self):
+        job = {'id': 'a' * 24, 'version': '1.7.5'}
+        report = {'version': '1.7.4', 'update_status': {}}
+        with patch.object(agent, 'command') as command:
+            agent.accept_update({'id': 'shell command', 'version': '1.7.5'}, report)
+            agent.accept_update({'id': job['id'], 'version': '1.7.3'}, report)
+            command.assert_not_called()
+            agent.accept_update(job, report)
+            self.assertEqual(agent.read_json(agent.CONFIG.parent / 'update-request.json', {}), job)
+            command.assert_called_once_with('systemctl', 'start', '--no-block', 'userrtm-node-update.service', timeout=5)
+            agent.accept_update(job, {**report, 'update_status': {'id': job['id'], 'phase': 'failed'}})
+            self.assertEqual(command.call_count, 1)
+
     def test_existing_keys_become_revealable_without_rotating_connected_nodes(self):
         created = self.register('Existing node', 'old.example.test')
         registry = helper.load_nodes()
