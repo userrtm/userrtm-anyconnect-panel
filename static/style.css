@@ -273,6 +273,10 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 .node-fields :is(input,select) { min-width:0; width:100%; }
 .node-actions { display:flex; flex-wrap:wrap; gap:8px; }
 .node-routing .button { margin-top:0; }
+.node-published-endpoint { display:grid; gap:4px; margin:0 0 14px; padding:12px; border:1px solid var(--border); border-radius:10px; }
+.node-published-endpoint[hidden] { display:none; }
+.node-published-endpoint span { color:var(--muted); font-size:.85rem; }
+.node-published-endpoint strong { overflow-wrap:anywhere; }
 .node-list { display:grid; gap:10px; margin:16px 0; }
 .node-card {
   display:grid;

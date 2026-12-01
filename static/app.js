@@ -365,7 +365,8 @@ const words = {
 const nodeWords = {
   tr: {
     nodesTitle:'VPN sunucuları', nodeActive:'Aktif VPN sunucusu', nodeStandby:'Yedek VPN sunucusu',
-    nodeRouteHint:'Kurulum linki, kaydettiğin aktif sunucuyu açar. XML profili aktif sunucuyu ve varsa yedeği listeler.',
+    nodeRouteHint:'Ana paneli veya hazır bir node’u seç ve kaydet. Müşteri aynı kurulum linkindeki Bağlan düğmesiyle seçilen sunucuya bağlanır.',
+    nodePublished:'Kurulum linkindeki VPN adresi',
     nodeLocal:'Ayarlardaki VPN sunucusu', nodeNoStandby:'Ayarlardaki yedek', nodeFailover:'Yedeğe geç',
     nodeAdd:'Node ekle', nodeName:'Sunucu adı', nodeHost:'VPN ve sertifika alan adı',
     nodeMakeKey:'Kayıt anahtarı oluştur', nodeCopyKey:'Anahtarı kopyala', nodeCopied:'Node anahtarı kopyalandı.',
@@ -379,7 +380,8 @@ const nodeWords = {
   },
   en: {
     nodesTitle:'VPN servers', nodeActive:'Active VPN server', nodeStandby:'Standby VPN server',
-    nodeRouteHint:'The setup link opens the saved active server. The XML profile lists the active server and its standby, when configured.',
+    nodeRouteHint:'Select the main panel or a ready node and save. Customers use Connect on the same setup link to reach the selected server.',
+    nodePublished:'VPN address in the setup link',
     nodeLocal:'VPN server from Settings', nodeNoStandby:'Standby from Settings', nodeFailover:'Switch to standby',
     nodeAdd:'Add node', nodeName:'Server name', nodeHost:'VPN and certificate hostname',
     nodeMakeKey:'Create enrollment key', nodeCopyKey:'Copy key', nodeCopied:'Node key copied.',
@@ -393,7 +395,8 @@ const nodeWords = {
   },
   ru: {
     nodesTitle:'Серверы VPN', nodeActive:'Активный VPN-сервер', nodeStandby:'Резервный VPN-сервер',
-    nodeRouteHint:'Ссылка настройки открывает активный сервер. В профиле XML указаны активный сервер и резервный, если он настроен.',
+    nodeRouteHint:'Выберите основную панель или готовый узел и сохраните. Клиенты подключаются к выбранному серверу по прежней ссылке настройки.',
+    nodePublished:'Адрес VPN по ссылке настройки',
     nodeLocal:'Сервер VPN из настроек', nodeNoStandby:'Резервный из настроек', nodeFailover:'Перейти на резервный',
     nodeAdd:'Добавить узел', nodeName:'Имя сервера', nodeHost:'Домен VPN и сертификата',
     nodeMakeKey:'Создать ключ регистрации', nodeCopyKey:'Копировать ключ', nodeCopied:'Ключ узла скопирован.',
@@ -456,6 +459,7 @@ const dashboardWords = {
     tunnelPublicCheck:"Giriş domaini dışarıdan doğrulanıyor",
     tunnelDone:"Tünel etkinleştirildi",
     tunnelDoneDetails:"Kurulum linkini yeniden aç. Yeni bağlantı giriş domainini kullanır.",
+    tunnelSelectDetails:"Giriş domainini yayımlamak için Aktif VPN sunucusu listesinden VPN tünelini seç ve kaydet.",
     tunnelOffDone:"Tünel kapatıldı",
     tunnelFailed:"Çıkış doğrulanamadı",
     tunnelUnconfirmed:"Doğrulama yanıtı gecikti",
@@ -530,6 +534,7 @@ const dashboardWords = {
     tunnelPublicCheck:"Verifying public gateway access",
     tunnelDone:"Tunnel activated",
     tunnelDoneDetails:"Reopen the setup link. New VPN connections use the gateway domain.",
+    tunnelSelectDetails:"To publish the gateway domain, select VPN tunnel under Active VPN server and save.",
     tunnelOffDone:"Tunnel disabled",
     tunnelFailed:"Exit could not be verified",
     tunnelUnconfirmed:"Verification response delayed",
@@ -604,6 +609,7 @@ const dashboardWords = {
     tunnelPublicCheck:"Проверяем внешний доступ к шлюзу",
     tunnelDone:"Туннель активирован",
     tunnelDoneDetails:"Снова откройте ссылку настройки. Новые подключения используют домен шлюза.",
+    tunnelSelectDetails:"Чтобы использовать домен шлюза, выберите VPN-туннель в списке активных серверов и сохраните.",
     tunnelOffDone:"Туннель выключен",
     tunnelFailed:"Не удалось проверить выход",
     tunnelUnconfirmed:"Ответ проверки задерживается",
@@ -1087,6 +1093,14 @@ function renderState(data) {
   $('#backup-port').value = settings.backup_port || settings.port || 443;
   $('#active-endpoint').value = settings.active_endpoint || 'primary';
   $('#active-endpoint').disabled = !settings.backup_host;
+  const endpoint = settings.endpoints?.[0];
+  const address = $('#node-published-address');
+  if (endpoint) {
+    const host = endpoint.host.includes(':') ? `[${endpoint.host}]` : endpoint.host;
+    const value = Number(endpoint.port) === 443 ? host : `${host}:${endpoint.port}`;
+    if (address.textContent !== value) address.textContent = value;
+  }
+  $('#node-published-endpoint').hidden = !endpoint;
   $('#logs-output').textContent = data.logs || t('noLogs');
 }
 
@@ -1287,15 +1301,20 @@ function renderNodes(reset = false) {
     const select = form.elements[slot];
     const selected = reset || !select.options.length ? nodeRouting[slot] : select.value;
     const options = [new Option(t(placeholder), '')];
+    options.unshift(new Option(t('tunnelLocal'), 'local'));
+    if (slot === 'active' && nodeRouting.tunnel) {
+      options.push(new Option(`${t('tunnelTitle')} · ${nodeRouting.tunnel.host}`, 'tunnel'));
+    }
     for (const node of nodeRouting.nodes) {
-      const option = new Option(node.name, node.id);
+      const option = new Option(node.name === node.host ? node.name : `${node.name} · ${node.host}`, node.id);
       option.disabled = node.status !== 'ready' && nodeRouting[slot] !== node.id;
       options.push(option);
     }
     select.replaceChildren(...options);
     select.value = options.some(option => option.value === selected && !option.disabled) ? selected : nodeRouting[slot];
   }
-  $('#promote-node').disabled = !nodeRouting.nodes.some(node => node.id === nodeRouting.standby && node.status === 'ready');
+  $('#promote-node').disabled = !nodeRouting.standby || (nodeRouting.standby !== 'local'
+    && !nodeRouting.nodes.some(node => node.id === nodeRouting.standby && node.status === 'ready'));
   const list = $('#node-list');
   list.innerHTML = nodeRouting.nodes.map(node => {
     const e = escapeHtml;
@@ -1382,7 +1401,7 @@ function renderTunnelFeedback() {
     idle:!tunnel ? 'loading' : !tunnel.domain ? 'tunnelNotConfigured' : tunnel.connected ? 'tunnelReady' : 'tunnelWaiting' }[phase];
   const detail = tunnelError || (tunnel?.error && phase === 'failed' ? t(tunnelErrors[tunnel.error] || 'tunnelFailed')
     : tunnel?.removing && phase === 'unconfirmed' ? t('tunnelRemoveWait')
-    : phase === 'complete' && route?.target ? t('tunnelDoneDetails')
+    : phase === 'complete' && route?.target ? t(nodeRouting?.active === 'tunnel' ? 'tunnelDoneDetails' : 'tunnelSelectDetails')
     : phase === 'unconfirmed' ? t(tunnel.connected ? 'tunnelUnconfirmedDetails' : 'tunnelWaiting')
     : phase === 'idle' && tunnel && !tunnel.domain ? t('tunnelConfigure') : '');
   $('#tunnel-feedback').dataset.phase = phase;
@@ -1468,6 +1487,7 @@ async function loadTunnel(manual = false) {
   try {
     const result = await tunnelRequest;
     if (!tunnelSaving) {
+      const previous = tunnel?.applied;
       tunnel = result;
       tunnelError = '';
       if (tunnelWatchedRemoval && !tunnel.domain) {
@@ -1475,6 +1495,10 @@ async function loadTunnel(manual = false) {
         toast(t('tunnelRemoved'));
       }
       renderTunnel();
+      if (previous?.id !== tunnel.applied?.id) {
+        void loadNodes();
+        void load();
+      }
     }
   } catch (error) {
     if (manual || !tunnel) { tunnelError = error.message; renderTunnel(); }
@@ -1560,7 +1584,14 @@ async function loadNodes() {
   const button = $('#refresh-nodes');
   setBusy(button, true);
   nodeRequest = api('/api/nodes');
-  try { nodeRouting = await nodeRequest; renderNodes(); await loadTunnel(); }
+  try {
+    const result = await nodeRequest;
+    const fields = $('#node-route-form').elements;
+    const savedSelection = nodeRouting && fields.active.value === nodeRouting.active && fields.standby.value === nodeRouting.standby;
+    nodeRouting = result;
+    renderNodes(savedSelection);
+    await loadTunnel();
+  }
   catch (error) { toast(error.message, true); }
   finally { nodeRequest = null; setBusy(button, false); }
 }
@@ -1597,7 +1628,8 @@ $('#node-route-form').onsubmit = async (event) => {
 };
 $('#promote-node').onclick = async (event) => {
   const button = event.currentTarget;
-  const standby = nodeRouting?.nodes.find(node => node.id === nodeRouting.standby && node.status === 'ready');
+  const standby = nodeRouting?.standby === 'local' ? {id:'local', name:t('tunnelLocal')}
+    : nodeRouting?.nodes.find(node => node.id === nodeRouting.standby && node.status === 'ready');
   if (standby && await askAction({ title:'nodeFailover', message:fill('nodeConfirmFailover', { name:standby.name }), confirmLabel:'nodeFailover' })) {
     await saveNodeRouting(button, { active:standby.id, standby:'' });
   }
