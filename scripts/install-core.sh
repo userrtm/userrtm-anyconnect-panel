@@ -170,6 +170,7 @@ dpd = 90
 mobile-dpd = 1800
 switch-to-tcp-timeout = 25
 try-mtu-discovery = false
+mtu = 1320
 ipv4-network = 10.20.30.0
 ipv4-netmask = 255.255.255.0
 dns = 1.1.1.1

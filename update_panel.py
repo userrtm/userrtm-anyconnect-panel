@@ -179,6 +179,8 @@ def ocserv_configuration(text):
     for name in ("connect-script", "disconnect-script"):
         if not re.search(rf"(?m)^[ \t]*{name}[ \t]*=", global_config):
             global_config = global_config.rstrip() + f"\n{name} = {HOOK}\n"
+    global_config = re.sub(r"(?m)^[ \t]*mtu[ \t]*=[^\n]*(?:\n|$)", "", global_config)
+    global_config = global_config.rstrip("\n") + "\nmtu = 1320\n"
     return global_config + vhosts
 
 
@@ -221,7 +223,8 @@ def upgrade(source, *, report=ignore_progress):
                for name, target in FILES.items()}
     original_config = CONFIG.read_bytes()
     transport = runpy.run_path(str(source / "helper/panel-traffic"))["recovery_config"]
-    config = transport(ocserv_configuration(original_config.decode())).encode()
+    configure = runpy.run_path(str(source / "update_panel.py"))["ocserv_configuration"]
+    config = transport(configure(original_config.decode())).encode()
     if config != original_config:
         changed[CONFIG] = (config, CONFIG.stat().st_mode & 0o777)
     backup = {}

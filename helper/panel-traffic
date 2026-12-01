@@ -214,6 +214,8 @@ def recovery_config(content):
                 global_config = global_config[:last.start(2)] + value + global_config[last.end(2):]
         else:
             global_config = global_config.rstrip("\n") + f"\n{key} = {value}\n"
+    global_config = re.sub(r"(?m)^[ \t]*mtu[ \t]*=[^\n]*(?:\n|$)", "", global_config)
+    global_config = global_config.rstrip("\n") + "\nmtu = 1320\n"
     return global_config + vhosts
 
 

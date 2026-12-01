@@ -99,7 +99,7 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(traffic.recovery_checks(result), {"keepalive": True, "mobile_dpd": True, "tcp_fallback": True})
         self.assertEqual(traffic.recovery_config(result), result)
         override = "keepalive = 47\nmobile-dpd = 90\nswitch-to-tcp-timeout = 49\n"
-        self.assertEqual(traffic.recovery_config(override), override)
+        self.assertEqual(traffic.recovery_config(override), override + "mtu = 1320\n")
 
     def test_device_model_disconnect_and_memory_are_reported(self):
         with tempfile.TemporaryDirectory() as directory:
