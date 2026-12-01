@@ -348,6 +348,10 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 .tunnel-panel .node-actions,.tunnel-panel #tunnel-enroll .button { margin-top:12px; }
 #tunnel-exit-key { margin-top:12px; }
 #tunnel-exit-key[hidden] { display:none; }
+#tunnel-gateway-picker[hidden],#tunnel-force-remove[hidden] { display:none; }
+#tunnel-enroll [hidden],#tunnel-route [hidden] { display:none; }
+#tunnel-enroll > label { margin-bottom:10px; }
+.setup-standby { margin:8px 0; padding-inline-start:20px; overflow-wrap:anywhere; }
 #tunnel-certificate-setup p { margin:0 0 8px; overflow-wrap:anywhere; }
 @keyframes tunnel-arrive { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
 @keyframes tunnel-spin { to { transform:rotate(360deg); } }
