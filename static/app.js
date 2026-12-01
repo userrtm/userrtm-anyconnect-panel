@@ -467,6 +467,7 @@ const dashboardWords = {
     tunnelGatewayCopy:"Giriş kurulum komutunu kopyala",
     tunnelCertificatePending:"TLS sertifikası hazırlanıyor",
     tunnelHubCertificateError:"Sertifika alınamadı. Giriş VPS’inde 80/TCP ve alan adının A kaydını kontrol et.",
+    tunnelHubCertificateInstallError:"Sertifika alındı ancak ana VPN servisine yüklenemedi. Ana panelde userrtm-tunnel-hub hizmetinin günlüğünü kontrol et.",
     tunnelAdd:"Yeni tünel ekle",
     tunnelRemovalLabel:"Siliniyor",
     tunnelForceRemove:"Panel kaydını kaldır",
@@ -559,6 +560,7 @@ const dashboardWords = {
     tunnelGatewayCopy:"Copy gateway setup command",
     tunnelCertificatePending:"Preparing the TLS certificate",
     tunnelHubCertificateError:"Could not issue the certificate. Check the gateway TCP port 80 and DNS A record.",
+    tunnelHubCertificateInstallError:"The certificate was issued but could not be loaded by the main VPN service. Check the userrtm-tunnel-hub service log on the main server.",
     tunnelAdd:"Add a tunnel",
     tunnelRemovalLabel:"Removing",
     tunnelForceRemove:"Remove panel registration",
@@ -651,6 +653,7 @@ const dashboardWords = {
     tunnelGatewayCopy:"Скопировать команду для шлюза",
     tunnelCertificatePending:"Подготавливается сертификат TLS",
     tunnelHubCertificateError:"Не удалось получить сертификат. Проверьте TCP-порт 80 шлюза и запись DNS A.",
+    tunnelHubCertificateInstallError:"Сертификат выпущен, но основной VPN-сервис не смог его загрузить. Проверьте журнал userrtm-tunnel-hub на основном сервере.",
     tunnelAdd:"Добавить туннель",
     tunnelRemovalLabel:"Удаляется",
     tunnelForceRemove:"Удалить регистрацию в панели",
@@ -1434,7 +1437,8 @@ let tunnelRequest = null;
 let tunnelError = '';
 
 const tunnelErrors = { peer:'tunnelPeer', peer_config:'tunnelPeerConfig', wireguard:'tunnelHandshake', route:'tunnelRouteDetails', tls:'tunnelTls',
-  firewall:'tunnelFirewall', hub_cert:'tunnelHubCertificateError', dns:'tunnelDns', public_tcp:'tunnelPublicTcp', public_tls:'tunnelPublicTls', public:'tunnelPublic' };
+  firewall:'tunnelFirewall', hub_cert:'tunnelHubCertificateError', hub_install:'tunnelHubCertificateInstallError',
+  dns:'tunnelDns', public_tcp:'tunnelPublicTcp', public_tls:'tunnelPublicTls', public:'tunnelPublic' };
 const tunnelStages = ['queued', 'gateway', 'public', 'certificate'];
 
 function tunnelName(target) {
