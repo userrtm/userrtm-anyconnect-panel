@@ -92,7 +92,7 @@ if [[ -f /etc/ocserv/ocserv.conf ]]; then
   if [[ -s /etc/ocserv/passwd && ! -s /etc/ocserv/ocpasswd ]]; then
     install -m 0600 /etc/ocserv/passwd /etc/ocserv/ocpasswd
   fi
-  python3 - /etc/ocserv/ocserv.conf "$DOMAIN" "$APP_SRC/update_panel.py" <<'PY'
+  python3 - /etc/ocserv/ocserv.conf "$DOMAIN" "$APP_SRC/update_panel.py" "$APP_SRC/helper/panel-traffic" <<'PY'
 from pathlib import Path
 import re
 import runpy
@@ -132,7 +132,8 @@ for key, value in settings.items():
 lines = [line for line in lines if line]
 lines.append('route = default')
 configure = runpy.run_path(sys.argv[3])['ocserv_configuration']
-path.write_text(configure('\n'.join(lines) + '\n'), encoding='utf-8')
+recover = runpy.run_path(sys.argv[4])['recovery_config']
+path.write_text(recover(configure('\n'.join(lines) + '\n')), encoding='utf-8')
 PY
   if ! grep -Eq '^\s*device\s*=' /etc/ocserv/ocserv.conf; then
     printf '\ndevice = vpns\n' >> /etc/ocserv/ocserv.conf
@@ -151,9 +152,10 @@ device = vpns
 max-clients = 100
 config-per-user = /etc/ocserv/config-per-user/
 max-same-clients = 1
-keepalive = 32400
+keepalive = 30
 dpd = 90
 mobile-dpd = 1800
+switch-to-tcp-timeout = 25
 try-mtu-discovery = false
 ipv4-network = 10.20.30.0
 ipv4-netmask = 255.255.255.0

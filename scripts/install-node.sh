@@ -89,6 +89,10 @@ if command -v ufw >/dev/null 2>&1 && LC_ALL=C ufw status | grep -q '^Status: act
   ufw allow "$PORT/udp"
 fi
 systemctl daemon-reload
+echo "Applying VPN idle-connection recovery settings..."
+if grep -q 'passwd=/run/ocserv-node/ocpasswd' /etc/ocserv/ocserv.conf 2>/dev/null; then
+  "$AGENT" repair-transport
+fi
 "$AGENT" enable-telemetry
 systemctl enable --now userrtm-node-sync.timer
 systemctl start --no-block userrtm-node-sync.service

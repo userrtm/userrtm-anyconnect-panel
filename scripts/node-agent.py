@@ -8,6 +8,7 @@ import ipaddress
 import json
 import os
 import re
+import runpy
 import socket
 import ssl
 import subprocess
@@ -135,12 +136,42 @@ def local_health(config):
     nat = command('/usr/local/sbin/ocserv-nat', '--check', check=False, timeout=6)
     service = command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False)
     udp = command('ss', '-Hlun', f"sport = :{config['port']}", check=False)
-    routes = re.findall(r'(?m)^\s*route\s*=\s*([^#\s]+)', OCSERV.read_text())
-    checks = {'forwarding': Path('/proc/sys/net/ipv4/ip_forward').read_text().strip() == '1',
-              'routing': not routes or 'default' in routes or '0.0.0.0/0' in routes,
-              'nat': nat.returncode == 0, 'udp': bool(udp.stdout)}
+    config_text = OCSERV.read_text()
+    routes = re.findall(r'(?m)^\s*route\s*=\s*([^#\s]+)', config_text)
+    network_checks = {'forwarding': Path('/proc/sys/net/ipv4/ip_forward').read_text().strip() == '1',
+                      'routing': not routes or 'default' in routes or '0.0.0.0/0' in routes,
+                      'nat': nat.returncode == 0, 'udp': bool(udp.stdout)}
+    recovery_checks = runpy.run_path(TRAFFIC)['recovery_checks'](config_text)
     return {'certificate_expires': expires,
-            'vpn_ready': bool(expires) and service.returncode == 0 and all(checks.values()), 'checks': checks}
+            'vpn_ready': bool(expires) and service.returncode == 0 and all(network_checks.values()),
+            'checks': {**network_checks, **recovery_checks}}
+
+
+def repair_transport():
+    with CONFIG.with_suffix('.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        original = OCSERV.read_bytes()
+        transport = runpy.run_path(TRAFFIC)['recovery_config']
+        candidate = transport(original.decode()).encode()
+        changed = candidate != original
+        if changed:
+            with tempfile.NamedTemporaryFile(dir=OCSERV.parent) as staged:
+                staged.write(candidate)
+                staged.flush()
+                command('ocserv', '-t', '-c', staged.name)
+        mode = OCSERV.stat().st_mode & 0o777
+        active = command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode == 0
+        command('/usr/local/sbin/ocserv-nat', timeout=25)
+        if changed:
+            atomic_write(OCSERV, candidate, mode)
+            if active:
+                try:
+                    command('systemctl', 'restart', 'ocserv.service', timeout=35)
+                    command('systemctl', 'is-active', '--quiet', 'ocserv.service')
+                except (OSError, subprocess.SubprocessError):
+                    atomic_write(OCSERV, original, mode)
+                    command('systemctl', 'restart', 'ocserv.service', check=False)
+                    raise
 
 
 def collect_node_report():
@@ -275,6 +306,13 @@ def synchronize():
             validate_accounts(accounts, revision)
         write_json(SNAPSHOT, {'revision': revision, 'accounts': accounts, 'deadline': started + LEASE_SECONDS})
         apply_accounts(accounts)
+        requested = reply.get('disconnect_sessions')
+        if isinstance(requested, dict) and requested and all(isinstance(keys, list) for keys in requested.values()):
+            try:
+                disconnect = runpy.run_path(TRAFFIC)['disconnect_sessions']
+                disconnect(requested)
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                print(f'Session reset could not be completed: {error}', file=sys.stderr)
         if reply.get('customer_usage') and sample.get('usage'):
             try:
                 fetch(config, sample['usage'], action='usage')
@@ -309,6 +347,8 @@ max-clients = 1024
 max-same-clients = 1
 config-per-user = {LIMITS}/
 ipv4-network = 10.20.30.0/24
+keepalive = 30
+switch-to-tcp-timeout = 25
 dns = 1.1.1.1
 dns = 8.8.8.8
 route = default
@@ -345,7 +385,7 @@ disconnect-script = {TRAFFIC}
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='action', required=True)
-    for action in ('enroll', 'prepare', 'sync', 'enable-telemetry'):
+    for action in ('enroll', 'prepare', 'sync', 'enable-telemetry', 'repair-transport'):
         sub.add_parser(action)
     sub.add_parser('certificate').add_argument('--files', nargs=2, metavar=('FULLCHAIN', 'KEY'))
     args = parser.parse_args()
@@ -358,6 +398,8 @@ def main():
     elif args.action == 'sync':
         prepare_runtime()
         synchronize()
+    elif args.action == 'repair-transport':
+        repair_transport()
     elif args.action == 'enable-telemetry':
         enable_telemetry()
     else:
