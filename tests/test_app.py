@@ -124,10 +124,11 @@ class PanelRouteTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/tunnel/route", base_url=self.base, json={}).status_code, 400)
         self.assertEqual(self.client.post("/api/tunnel/remove", base_url=self.base, json={}).status_code, 400)
         with patch.object(panel, "helper", return_value={"status": {"domain": None}}) as helper:
-            result = self.client.post("/api/tunnel/remove", base_url=self.base, json={"op": "tunnel_key"},
+            result = self.client.post("/api/tunnel/remove", base_url=self.base,
+                                      json={"op": "tunnel_key", "gateway": "relay.example.test", "force": True},
                                       headers={"X-CSRF-Token": csrf})
             self.assertEqual(result.status_code, 200)
-            helper.assert_called_once_with({"op": "tunnel_remove"})
+            helper.assert_called_once_with({"op": "tunnel_remove", "gateway": "relay.example.test", "force": True})
         path = "/api/tunnel/sync"
         key = "a" * 43
         with patch.object(panel, "helper", return_value={"desired": None}) as helper:
@@ -136,7 +137,8 @@ class PanelRouteTests(unittest.TestCase):
                                       headers={"Authorization": f"Bearer {key}"})
             self.assertEqual(result.status_code, 200)
         helper.assert_called_once_with({"op": "tunnel_sync", "key": key, "applied": "b" * 24,
-                                        "attempt": None, "error": None, "peer_config": True})
+                                        "attempt": None, "error": None, "peer_config": True,
+                                        "wireguard_key": None, "forwarding_ready": None})
 
     def test_node_update_requires_csrf_and_the_confirmed_published_version(self):
         csrf = self.sign_in()
@@ -366,7 +368,7 @@ class PanelRouteTests(unittest.TestCase):
         self.assertNotEqual(names[1], names[2])
         self.assertNotIn(b'id="setup-password"', shared.data)
         self.assertNotIn(b'id="setup-copy-password"', shared.data)
-        self.assertNotIn(b"active.example.test", after_switch.data)
+        self.assertIn(b"<code>active.example.test:4443</code>", after_switch.data)
         self.assertIn(b'id="setup-password" value="test-password"', personal.data)
         self.assertIn(b'id="setup-copy-password" data-copy="setup-password"', personal.data)
         self.assertIn(b'id="setup-password" value=""', missing_password.data)
