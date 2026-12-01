@@ -26,6 +26,7 @@ def load(name, path):
 
 helper = load('node_panel_helper', ROOT / 'helper/ocserv-panel-helper')
 agent = load('node_agent', ROOT / 'scripts/node-agent.py')
+tunnel_agent = load('tunnel_agent', ROOT / 'scripts/tunnel-agent.py')
 ACCOUNT = 'customer:*:$5$example$notAnActualPasswordHash'
 
 
@@ -37,7 +38,8 @@ class NodeTests(unittest.TestCase):
         self.enterContext(patch.multiple(
             helper, NODES=self.root / 'nodes.json', META=self.root / 'users.json',
             PASSWD=self.root / 'primary.passwd', CUSTOMER_LOCK=self.root / 'panel.lock',
-            SECRET_KEY=self.root / 'secret_key',
+            SECRET_KEY=self.root / 'secret_key', TUNNEL=self.root / 'tunnel.json',
+            ACME_EMAIL_FILE=self.root / 'acme-email',
         ))
         helper.SECRET_KEY.write_text('fixture-panel-key')
         write_config = helper.write_config_file
@@ -117,6 +119,59 @@ class NodeTests(unittest.TestCase):
             command.assert_called_once_with('systemctl', 'start', '--no-block', 'userrtm-node-update.service', timeout=5)
             agent.accept_update(job, {**report, 'update_status': {'id': job['id'], 'phase': 'failed'}})
             self.assertEqual(command.call_count, 1)
+
+    def test_gateway_preserves_the_advertised_route_until_verified_and_switches_exit(self):
+        target = self.register('Secondary', 'secondary.example.test')
+        reply = self.node_sync(target['key'], **self.vpn_health)
+        self.node_sync(target['key'], revision=reply['revision'], **self.vpn_health)
+        key = self.panel('tunnel_enroll', domain='relay.example.test')['key']
+        self.assertNotIn(key, repr(self.panel('tunnel_status')))
+        self.assertIsNone(self.panel('tunnel_sync', key='z' * 43))
+        self.panel('tunnel_sync', key=key)
+        direct = {'primary_host': 'primary.example.test', 'primary_port': 443, 'backup_host': '',
+                  'backup_port': 443, 'active_endpoint': 'primary'}
+        with patch.object(helper, 'get_settings', return_value={'port': 443}), \
+                patch.object(helper, 'public_endpoint_checks', return_value={'endpoint_tls': False}) as probe:
+            local = self.panel('tunnel_route', target='local', address='10.77.0.2')['desired']
+            self.assertEqual(self.panel('tunnel_sync', key=key)['desired'], local)
+            self.panel('tunnel_sync', key=key, applied=local['id'])
+            self.assertEqual(self.panel('tunnel_status')['error'], 'public')
+            self.assertEqual(helper.profile_endpoints(direct)[0]['host'], 'primary.example.test')
+            probe.return_value = {'endpoint_tls': True}
+            self.panel('tunnel_sync', key=key, applied=local['id'])
+            self.assertEqual(helper.profile_endpoints(direct)[0]['host'], 'relay.example.test')
+            with self.assertRaises(ValueError):
+                self.panel('tunnel_route', target=target['id'], address='10.77.0.2')
+            pending = self.panel('tunnel_route', target=target['id'], address='10.77.0.3')['desired']
+            self.panel('tunnel_sync', key=key, attempt=pending['id'], error='tls', applied=local['id'])
+            self.assertEqual(self.panel('tunnel_status')['applied']['target'], 'local')
+            self.panel('tunnel_sync', key=key, applied=pending['id'])
+            self.assertEqual(self.panel('tunnel_status')['applied']['target'], target['id'])
+            self.assertEqual(helper.profile_endpoints(direct)[0]['host'], 'relay.example.test')
+            off = self.panel('tunnel_route', target='')['desired']
+            self.panel('tunnel_sync', key=key, applied=off['id'])
+            self.assertEqual(helper.profile_endpoints(direct)[0]['host'], 'primary.example.test')
+
+    def test_failed_gateway_exit_keeps_the_previous_forwarding(self):
+        route = {'id': 'a' * 24, 'target': 'local', 'domain': 'relay.example.test', 'address': '10.77.0.2', 'port': 443}
+        with patch.object(tunnel_agent, 'verify_route', return_value='tls'), patch.object(tunnel_agent, 'apply') as apply:
+            self.assertEqual(tunnel_agent.activate(route), {'attempt': route['id'], 'error': 'tls'})
+            apply.assert_not_called()
+        rules = tunnel_agent.rules('eth0', '10.77.0.2', 4443)
+        self.assertIn('tcp dport 443 dnat to 10.77.0.2:4443', rules)
+        self.assertIn('udp dport 443 dnat to 10.77.0.2:4443', rules)
+        self.assertNotIn('dport 8443', rules)
+        with self.assertRaises(ValueError):
+            tunnel_agent.checked_route({**route, 'address': '127.0.0.1'})
+
+    def test_acme_email_is_reused_and_a_domain_cannot_be_saved_as_an_address(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(ValueError):
+                helper.acme_email('example.test')
+            self.assertFalse(helper.ACME_EMAIL_FILE.exists())
+            helper.acme_email('certs@example.test')
+            with patch('builtins.input', side_effect=AssertionError('unexpected prompt')):
+                self.assertEqual(helper.acme_email(), 'certs@example.test')
 
     def test_existing_keys_become_revealable_without_rotating_connected_nodes(self):
         created = self.register('Existing node', 'old.example.test')
