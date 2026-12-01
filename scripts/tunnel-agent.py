@@ -10,7 +10,9 @@ import re
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
+import time
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -222,9 +224,28 @@ def apply(route):
         command('nft', '-f', '-', text=batch)
 
 
+def wireguard_peer(address):
+    for line in command('wg', 'show', WG, 'allowed-ips').stdout.splitlines():
+        peer, *networks = line.replace(',', ' ').split()
+        if f'{address}/32' in networks:
+            return peer
+    return None
+
+
+def has_recent_handshake(peer):
+    for line in command('wg', 'show', WG, 'latest-handshakes').stdout.splitlines():
+        key, timestamp = line.split()
+        if key == peer:
+            return 0 < time.time() - int(timestamp) < 180
+    return False
+
+
 def verify_route(route):
     if interface_to(route['address']) != WG:
         return 'route'
+    peer = wireguard_peer(route['address'])
+    if not peer:
+        return 'peer'
     try:
         with socket.create_connection((route['address'], route['port']), timeout=3) as sock:
             with ssl.create_default_context().wrap_socket(sock, server_hostname=route['domain']):
@@ -232,7 +253,7 @@ def verify_route(route):
     except ssl.SSLError:
         return 'tls'
     except OSError:
-        return 'route'
+        return 'route' if has_recent_handshake(peer) else 'wireguard'
     return None
 
 
@@ -273,8 +294,10 @@ def synchronize():
                 ROUTE.unlink(missing_ok=True)
                 (STATE / 'status.json').unlink(missing_ok=True)
                 raise
+            print(f'Panel sync returned HTTP {error.code}; will retry.', file=sys.stderr)
             desired = None
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
+            print(f'Panel sync failed ({type(error).__name__}); will retry.', file=sys.stderr)
             desired = None
         if desired:
             route = checked_route(desired)
@@ -298,6 +321,12 @@ def synchronize():
                 if 'applied' in restored:
                     result['applied'] = restored['applied']
         write(STATE / 'status.json', json.dumps(result))
+        report_fields = ('applied', 'attempt', 'error')
+        if desired and any(result.get(key) != report.get(key) for key in report_fields):
+            try:
+                fetch(config, result)
+            except (OSError, ValueError) as error:
+                print(f'Tunnel result delivery failed ({type(error).__name__}); queued for next sync.', file=sys.stderr)
 
 
 def attach_certificate(domain, fullchain, private_key):

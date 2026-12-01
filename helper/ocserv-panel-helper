@@ -34,6 +34,8 @@ ACME_EMAIL_DEFAULT = ''
 NODES = Path('/etc/ocserv-panel/nodes.json')
 TUNNEL = Path('/etc/ocserv-panel/tunnel.json')
 TUNNEL_NET = ipaddress.IPv4Network('10.77.0.0/24')
+TUNNEL_TIMEOUT = 60
+TUNNEL_GATEWAY_ERRORS = ('peer', 'wireguard', 'route', 'tls', 'firewall')
 TUNNEL_OPERATIONS = ('tunnel_status', 'tunnel_enroll', 'tunnel_key', 'tunnel_route', 'tunnel_sync')
 NODE_HEARTBEAT_MAX_AGE = 65
 SESSION_RESET_WINDOW = 45
@@ -445,6 +447,28 @@ def tunnel_address(value):
     return str(address)
 
 
+def tunnel_status(state, now):
+    desired, applied = state.get('desired'), state.get('applied')
+    progress = state.get('progress') or {}
+    connected = now - state.get('last_seen', 0) <= NODE_HEARTBEAT_MAX_AGE
+    phase = 'idle'
+    if desired:
+        if state.get('error'):
+            phase = 'failed'
+        elif desired == applied:
+            phase = 'complete'
+        elif now - progress.get('requested_at', 0) >= TUNNEL_TIMEOUT:
+            phase = 'unconfirmed'
+        elif progress.get('gateway_applied_at'):
+            phase = 'public'
+        elif progress.get('delivered_at'):
+            phase = 'gateway'
+        else:
+            phase = 'queued'
+    return {**{key: state.get(key) for key in ('domain', 'last_seen', 'desired', 'applied', 'error', 'addresses')},
+            'connected': connected, 'phase': phase, 'progress': progress}
+
+
 def tunnel_action(req):
     state = load_tunnel()
     op = req['op']
@@ -461,7 +485,7 @@ def tunnel_action(req):
         write_config_file(TUNNEL, json.dumps(state).encode(), 0o600)
         return {'key': key}
     if op == 'tunnel_status':
-        return {key: state.get(key) for key in ('domain', 'last_seen', 'desired', 'applied', 'error', 'addresses')}
+        return tunnel_status(state, now)
     if op == 'tunnel_sync':
         key = req.get('key')
         if not state or not isinstance(key, str) or not NODE_KEY.fullmatch(key):
@@ -470,16 +494,28 @@ def tunnel_action(req):
             return None
         state['last_seen'] = now
         desired = state.get('desired')
-        failure = req.get('error')
-        state['error'] = failure if req.get('attempt') == (desired or {}).get('id') and failure in ('tls', 'route', 'firewall') else None
-        if desired and req.get('applied') == desired['id'] and state.get('applied') != desired and not state['error']:
-            if not desired['target'] or public_endpoint_checks(desired['domain'], 443)['endpoint_tls']:
-                state['applied'] = desired
-            else:
-                state['error'] = 'public'
-
+        report = {'desired': desired}
+        if desired:
+            progress = state.setdefault('progress', {'requested_at': now})
+            progress.setdefault('delivered_at', now)
+            failure = req.get('error')
+            if req.get('attempt') == desired['id'] and failure in TUNNEL_GATEWAY_ERRORS:
+                state['error'] = failure
+                progress.pop('gateway_applied_at', None)
+            elif req.get('applied') == desired['id']:
+                progress.setdefault('gateway_applied_at', now)
+                if state.get('error') in TUNNEL_GATEWAY_ERRORS:
+                    state['error'] = None
+                if not desired['target'] or state.get('applied') == desired:
+                    state['applied'] = desired
+                    state['error'] = None
+                    progress.setdefault('completed_at', now)
+                elif now >= progress.get('next_public_check', 0):
+                    # Reserve this check before the lock is released for DNS and TLS I/O.
+                    progress['next_public_check'] = now + 5
+                    report['probe'] = desired
         write_config_file(TUNNEL, json.dumps(state).encode(), 0o600)
-        return {'desired': desired}
+        return report
     if not state:
         raise ValueError('Register a VPN gateway first.')
     if op == 'tunnel_key':
@@ -503,10 +539,11 @@ def tunnel_action(req):
             port = node['port']
         desired.update(address=address, port=port)
         state['addresses'][target] = address
-    if {key: value for key, value in (state.get('desired') or {}).items() if key != 'id'} != desired:
-        state.update(desired={**desired, 'id': secrets.token_hex(12)}, error=None)
+    existing = {key: value for key, value in (state.get('desired') or {}).items() if key != 'id'}
+    if existing != desired or tunnel_status(state, now)['phase'] in ('failed', 'unconfirmed'):
+        state.update(desired={**desired, 'id': secrets.token_hex(12)}, error=None, progress={'requested_at': now})
         write_config_file(TUNNEL, json.dumps(state).encode(), 0o600)
-    return {'desired': state['desired']}
+    return {'desired': state['desired'], 'status': tunnel_status(state, now)}
 
 
 def node_accounts():
@@ -1388,7 +1425,7 @@ def diagnostic_targets():
     return targets
 
 
-def public_endpoint_checks(host, port):
+def public_endpoint_checks(host, port, *, ipv4_only=False):
     results = {'endpoint_dns': None, 'endpoint_tcp': None, 'endpoint_tls': None}
     if not host:
         return results
@@ -1396,19 +1433,23 @@ def public_endpoint_checks(host, port):
         addresses = [ipaddress.ip_address(host)]
     except ValueError:
         try:
-            answer = run(['getent', 'ahosts', host], timeout=4)
+            service = 'ahostsv4' if ipv4_only else 'ahosts'
+            answer = run(['getent', service, host], timeout=1.5 if ipv4_only else 4)
         except subprocess.TimeoutExpired:
             return {**results, 'endpoint_dns': False}
         addresses = list(dict.fromkeys(ipaddress.ip_address(line.split()[0])
                                        for line in answer.stdout.splitlines() if line.strip()))
         results['endpoint_dns'] = bool(addresses)
     addresses = [getattr(address, 'ipv4_mapped', None) or address for address in addresses]
-    addresses = [address for address in addresses if address.is_global and not address.is_multicast]
+    addresses = [address for address in addresses if address.is_global and not address.is_multicast
+                 and (not ipv4_only or address.version == 4)]
+    if ipv4_only:
+        results['endpoint_dns'] = bool(addresses)
     if not addresses:
         return results
     results.update(endpoint_tcp=False, endpoint_tls=False)
     context = ssl.create_default_context()
-    for address in addresses[:3]:
+    for address in addresses[:1 if ipv4_only else 3]:
         try:
             with socket.create_connection((str(address), port), timeout=1.5) as connection:
                 results['endpoint_tcp'] = True
@@ -1640,12 +1681,43 @@ def action(req):
     raise ValueError('Unsupported operation.')
 
 
+def finish_tunnel_probe(desired):
+    try:
+        checks = public_endpoint_checks(desired['domain'], 443, ipv4_only=True)
+        if checks.get('endpoint_tls'):
+            error = None
+        elif not checks.get('endpoint_dns'):
+            error = 'dns'
+        elif not checks.get('endpoint_tcp'):
+            error = 'public_tcp'
+        else:
+            error = 'public_tls'
+    except (OSError, ValueError, subprocess.SubprocessError):
+        error = 'public'
+    with CUSTOMER_LOCK.open('a', encoding='utf-8') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = load_tunnel()
+        progress = state.get('progress') or {}
+        if state.get('desired') == desired and progress.get('gateway_applied_at'):
+            state['error'] = error
+            if not error:
+                state['applied'] = desired
+                progress['completed_at'] = int(time.time())
+            write_config_file(TUNNEL, json.dumps(state).encode(), 0o600)
+        return state.get('desired')
+
+
 def locked_action(req):
     if req.get('op') not in CUSTOMER_OPERATIONS:
         return action(req)
     with CUSTOMER_LOCK.open('a', encoding='utf-8') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        return action(req)
+        result = action(req)
+    if req.get('op') == 'tunnel_sync' and result:
+        probe = result.pop('probe', None)
+        if probe:
+            result['desired'] = finish_tunnel_probe(probe)
+    return result
 
 
 def acme_email(value=None):

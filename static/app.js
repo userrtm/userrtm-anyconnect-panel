@@ -444,6 +444,32 @@ const dashboardWords = {
     tunnelConfirm:"VPN çıkışı {name} olarak değişsin mi? Açık oturumların yeniden bağlanması gerekebilir.",
     tunnelKeyHint:"Giriş VPS’i --gateway kurulumunda bu anahtarı isteyecek.",
     tunnelCopied:"Giriş anahtarı kopyalandı.",
+    tunnelCurrentExit:"Kullanılan çıkış",
+    tunnelDirectNow:"Doğrudan bağlantı",
+    tunnelReady:"Çıkış seçebilirsin",
+    tunnelNotConfigured:"Giriş domainini kaydet",
+    tunnelSaving:"Kaydediliyor…",
+    tunnelSaved:"Çıkış isteği kaydedildi.",
+    tunnelRegistered:"Giriş domaini kaydedildi.",
+    tunnelQueued:"Kayıt alındı · Giriş VPS’i bekleniyor",
+    tunnelGatewayCheck:"WireGuard ve çıkış kontrol ediliyor",
+    tunnelPublicCheck:"Giriş domaini dışarıdan doğrulanıyor",
+    tunnelDone:"Tünel etkinleştirildi",
+    tunnelDoneDetails:"Kurulum linkini yeniden aç. Yeni bağlantı giriş domainini kullanır.",
+    tunnelOffDone:"Tünel kapatıldı",
+    tunnelFailed:"Çıkış doğrulanamadı",
+    tunnelUnconfirmed:"Doğrulama yanıtı gecikti",
+    tunnelUnconfirmedDetails:"Tünel sonucu alınamadı. Giriş VPS’inin bağlantısını kontrol edip yeniden dene.",
+    tunnelStepSaved:"Kayıt",
+    tunnelStepGateway:"WireGuard ve çıkış",
+    tunnelStepPublic:"Dış erişim ve TLS",
+    tunnelRetry:"Yeniden dene",
+    tunnelPeer:"Giriş VPS’inde bu çıkış IP’si için WireGuard eşi yok. Çıkışın açık anahtarını add-peer ile ekle.",
+    tunnelHandshake:"WireGuard el sıkışması görülmedi. Giriş VPS’inde 51820/UDP erişimini ve eş anahtarlarını kontrol et.",
+    tunnelDns:"Giriş domaini için herkese açık IPv4 adresi bulunamadı. DNS A kaydını kontrol et.",
+    tunnelPublicTcp:"Giriş domainine 443/TCP üzerinden ulaşılamadı. DNS adresini ve giriş VPS güvenlik duvarını kontrol et.",
+    tunnelPublicTls:"Giriş VPS’ine ulaşıldı ancak domainin TLS sertifikası doğrulanamadı.",
+    tunnelRouteDetails:"WireGuard çıkış IP’sinde VPN portuna ulaşılamadı. Çıkış sunucusundaki ocserv dinleyicisini ve güvenlik duvarını kontrol et.",
     nodeTest:'Teşhis', nodeRam:'RAM', nodeCpu:'CPU', nodeTraffic:'VPN trafiği', nodeSessions:'Açık oturumlar' },
   en: { panelMenu:'Menu', copySharedSetup:'Copy shared setup link', nodeReveal:'Enrollment key',
     nodeRecover:'Create replacement enrollment key', nodeKeyWaiting:'The key will appear after the node contacts the panel.',
@@ -482,6 +508,32 @@ const dashboardWords = {
     tunnelConfirm:"Switch the VPN exit to {name}? Existing sessions may need to reconnect.",
     tunnelKeyHint:"The gateway VPS requests this key during --gateway setup.",
     tunnelCopied:"Gateway key copied.",
+    tunnelCurrentExit:"Current exit",
+    tunnelDirectNow:"Direct connection",
+    tunnelReady:"Ready to select an exit",
+    tunnelNotConfigured:"Register the gateway domain",
+    tunnelSaving:"Saving…",
+    tunnelSaved:"Exit request saved.",
+    tunnelRegistered:"Gateway domain saved.",
+    tunnelQueued:"Saved · Waiting for gateway",
+    tunnelGatewayCheck:"Checking WireGuard and the exit server",
+    tunnelPublicCheck:"Verifying public gateway access",
+    tunnelDone:"Tunnel activated",
+    tunnelDoneDetails:"Reopen the setup link. New VPN connections use the gateway domain.",
+    tunnelOffDone:"Tunnel disabled",
+    tunnelFailed:"Exit could not be verified",
+    tunnelUnconfirmed:"Verification response delayed",
+    tunnelUnconfirmedDetails:"The gateway has not returned a result. Check its connection and retry.",
+    tunnelStepSaved:"Request",
+    tunnelStepGateway:"WireGuard and exit",
+    tunnelStepPublic:"Public access and TLS",
+    tunnelRetry:"Retry",
+    tunnelPeer:"The gateway has no WireGuard peer for this IP. Register the exit public key with add-peer.",
+    tunnelHandshake:"No recent WireGuard handshake. Check 51820/UDP reachability and peer keys.",
+    tunnelDns:"No public IPv4 address was found for the gateway. Check its DNS A record.",
+    tunnelPublicTcp:"The gateway is unreachable on 443/TCP. Check its DNS address and firewall.",
+    tunnelPublicTls:"The gateway was reached, but its TLS certificate could not be verified for this domain.",
+    tunnelRouteDetails:"The VPN port is unreachable at the WireGuard exit IP. Check the ocserv listener and exit firewall.",
     nodeTest:'Diagnostics', nodeRam:'RAM', nodeCpu:'CPU', nodeTraffic:'VPN traffic', nodeSessions:'Open sessions' },
   ru: { panelMenu:'Меню', copySharedSetup:'Скопировать общую ссылку', nodeReveal:'Ключ регистрации',
     nodeRecover:'Создать новый ключ регистрации', nodeKeyWaiting:'Ключ появится после подключения узла к панели.',
@@ -520,6 +572,32 @@ const dashboardWords = {
     tunnelConfirm:"Изменить выход VPN на {name}? Активным сеансам может потребоваться переподключение.",
     tunnelKeyHint:"Шлюз запросит этот ключ при установке с --gateway.",
     tunnelCopied:"Ключ шлюза скопирован.",
+    tunnelCurrentExit:"Текущий выход",
+    tunnelDirectNow:"Прямое соединение",
+    tunnelReady:"Можно выбрать выход",
+    tunnelNotConfigured:"Зарегистрируйте домен шлюза",
+    tunnelSaving:"Сохранение…",
+    tunnelSaved:"Запрос на смену выхода сохранён.",
+    tunnelRegistered:"Домен шлюза сохранён.",
+    tunnelQueued:"Сохранено · Ожидание шлюза",
+    tunnelGatewayCheck:"Проверяем WireGuard и выходной сервер",
+    tunnelPublicCheck:"Проверяем внешний доступ к шлюзу",
+    tunnelDone:"Туннель активирован",
+    tunnelDoneDetails:"Снова откройте ссылку настройки. Новые подключения используют домен шлюза.",
+    tunnelOffDone:"Туннель выключен",
+    tunnelFailed:"Не удалось проверить выход",
+    tunnelUnconfirmed:"Ответ проверки задерживается",
+    tunnelUnconfirmedDetails:"Результат не получен. Проверьте подключение шлюза и повторите попытку.",
+    tunnelStepSaved:"Запрос",
+    tunnelStepGateway:"WireGuard и выход",
+    tunnelStepPublic:"Внешний доступ и TLS",
+    tunnelRetry:"Повторить",
+    tunnelPeer:"У шлюза нет пира WireGuard для этого IP. Добавьте открытый ключ через add-peer.",
+    tunnelHandshake:"Нет недавнего рукопожатия WireGuard. Проверьте доступность 51820/UDP и ключи пиров.",
+    tunnelDns:"Для шлюза не найден публичный IPv4. Проверьте запись DNS A.",
+    tunnelPublicTcp:"Шлюз недоступен по 443/TCP. Проверьте адрес DNS и брандмауэр.",
+    tunnelPublicTls:"Шлюз доступен, но сертификат TLS не подтверждён для этого домена.",
+    tunnelRouteDetails:"Порт VPN недоступен по адресу выхода WireGuard. Проверьте ocserv и брандмауэр.",
     nodeTest:'Диагностика', nodeRam:'ОЗУ', nodeCpu:'ЦП', nodeTraffic:'Трафик VPN', nodeSessions:'Открытые сессии' },
 };
 for (const [code, entries] of Object.entries(nodeWords)) Object.assign(words[code], entries, dashboardWords[code]);
@@ -1248,45 +1326,106 @@ function renderNodes(reset = false) {
 }
 
 let tunnel = null;
+let tunnelSaving = false;
+let tunnelWatched = null;
+let tunnelRequest = null;
+let tunnelError = '';
+
+const tunnelErrors = { peer:'tunnelPeer', wireguard:'tunnelHandshake', route:'tunnelRouteDetails', tls:'tunnelTls',
+  firewall:'tunnelFirewall', dns:'tunnelDns', public_tcp:'tunnelPublicTcp', public_tls:'tunnelPublicTls', public:'tunnelPublic' };
+const tunnelStages = ['queued', 'gateway', 'public'];
 
 function tunnelName(target) {
-  return target === 'local' ? t('tunnelLocal') : nodeRouting?.nodes.find(node => node.id === target)?.name || t('tunnelDirect');
+  return target === 'local' ? t('tunnelLocal') : nodeRouting?.nodes.find(node => node.id === target)?.name || t('tunnelDirectNow');
+}
+
+function renderTunnelFeedback() {
+  const phase = tunnelSaving ? 'saving' : tunnelError ? 'failed' : tunnel?.phase || 'idle';
+  const pending = tunnelStages.includes(phase);
+  const failed = phase === 'failed' || phase === 'unconfirmed';
+  const route = tunnel?.applied;
+  const desired = tunnel?.desired;
+  const title = { saving:'tunnelSaving', queued:'tunnelQueued', gateway:'tunnelGatewayCheck', public:'tunnelPublicCheck',
+    complete:route?.target ? 'tunnelDone' : 'tunnelOffDone', failed:'tunnelFailed', unconfirmed:'tunnelUnconfirmed',
+    idle:!tunnel ? 'loading' : !tunnel.domain ? 'tunnelNotConfigured' : tunnel.connected ? 'tunnelReady' : 'tunnelWaiting' }[phase];
+  const detail = tunnelError || (tunnel?.error && phase === 'failed' ? t(tunnelErrors[tunnel.error] || 'tunnelFailed')
+    : phase === 'complete' && route?.target ? t('tunnelDoneDetails')
+    : phase === 'unconfirmed' ? t(tunnel.connected ? 'tunnelUnconfirmedDetails' : 'tunnelWaiting')
+    : phase === 'idle' && tunnel && !tunnel.domain ? t('tunnelConfigure') : '');
+  $('#tunnel-feedback').dataset.phase = phase;
+  const heading = $('#tunnel-state');
+  const message = $('#tunnel-detail');
+  if (heading.textContent !== t(title)) heading.textContent = t(title);
+  if (message.textContent !== detail) message.textContent = detail;
+  message.hidden = !detail;
+  const badge = $('#tunnel-summary-state');
+  badge.hidden = !tunnel?.domain;
+  badge.dataset.phase = failed ? phase : pending || tunnelSaving ? 'pending' : route?.target ? 'active' : 'idle';
+  badge.textContent = t(failed ? title : pending || tunnelSaving ? 'tunnelTesting' : route?.target ? 'active' : 'tunnelDirectNow');
+  $('#tunnel-endpoints').hidden = !tunnel?.domain;
+  $('#tunnel-domain').textContent = tunnel?.domain || '';
+  $('#tunnel-current-exit').textContent = tunnelName(route?.target);
+
+  const steps = $('#tunnel-steps');
+  steps.hidden = !desired || !desired.target;
+  const gateway = tunnel?.progress?.gateway_applied_at ? 2 : 1;
+  for (const [index, item] of [...steps.children].entries()) {
+    item.dataset.state = phase === 'complete' || index < gateway ? 'done'
+      : index === gateway ? failed ? 'failed' : 'current' : 'waiting';
+    if (item.dataset.state === 'current') item.setAttribute('aria-current', 'step');
+    else item.removeAttribute('aria-current');
+  }
+  if (!tunnelWatched || tunnelWatched !== desired?.id) return;
+  if (phase === 'complete' || failed) {
+    tunnelWatched = null;
+    toast(t(title), failed);
+  }
 }
 
 function renderTunnel() {
+  renderTunnelFeedback();
   if (!tunnel) return;
   const form = $('#tunnel-route');
-  const enroll = $('#tunnel-enroll');
+  $('#tunnel-enroll').hidden = !!tunnel.domain;
   form.hidden = !tunnel.domain;
-  enroll.hidden = !!tunnel.domain;
-  if (!tunnel.domain) {
-    $('#tunnel-state').textContent = t('tunnelConfigure');
-    return;
-  }
+  if (!tunnel.domain) return;
   const target = form.elements.target;
   const initial = !target.options.length;
   const selected = initial ? tunnel.desired?.target || '' : target.value;
-  const options = [new Option(t('tunnelDirect'), ''), new Option(t('tunnelLocal'), 'local')];
-  for (const node of nodeRouting?.nodes || []) options.push(new Option(node.name, node.id));
-  target.replaceChildren(...options);
-  target.value = options.some(option => option.value === selected) ? selected : '';
+  const options = [['', t('tunnelDirect')], ['local', t('tunnelLocal')]];
+  for (const node of nodeRouting?.nodes || []) options.push([node.id, node.name]);
+  const signature = JSON.stringify(options);
+  if (target.dataset.options !== signature) {
+    target.replaceChildren(...options.map(([value, name]) => new Option(name, value)));
+    target.dataset.options = signature;
+    target.value = options.some(([value]) => value === selected) ? selected : '';
+  }
   const address = form.elements.address;
   address.required = !!target.value;
-  address.disabled = !target.value;
+  address.disabled = !target.value || tunnelSaving;
+  target.disabled = tunnelSaving;
   if (initial) address.value = tunnel.addresses?.[target.value] || '';
-  const fresh = tunnel.last_seen && (Date.now() / 1000 - tunnel.last_seen < 65);
-  form.querySelector('button[type="submit"]').disabled = !fresh;
-  const status = tunnel.applied?.target ? fill('tunnelActive',{ name:tunnelName(tunnel.applied.target) }) : t('tunnelDirect');
-  const error = { tls:'tunnelTls', route:'tunnelRoute', firewall:'tunnelFirewall', public:'tunnelPublic' }[tunnel.error];
-  const pending = tunnel.desired && tunnel.desired.id !== tunnel.applied?.id;
-  $('#tunnel-state').textContent = [tunnel.domain, status,
-    !fresh ? t('tunnelWaiting') : error ? t(error) : pending ? t('tunnelTesting') : ''].filter(Boolean).join(' · ');
+  const button = $('#tunnel-apply');
+  setBusy(button, tunnelSaving);
+  button.disabled = tunnelSaving || !tunnel.connected;
+  const retry = ['failed','unconfirmed'].includes(tunnel.phase) && tunnel.desired?.target === target.value;
+  button.textContent = t(tunnelSaving ? 'tunnelSaving' : retry ? 'tunnelRetry' : 'tunnelApply');
 }
 
-async function loadTunnel() {
-  if (!$('#tunnel-settings').open) return;
-  try { tunnel = await api('/api/tunnel'); renderTunnel(); }
-  catch (error) { $('#tunnel-state').textContent = error.message; }
+async function loadTunnel(manual = false) {
+  if (tunnelSaving || tunnelRequest || (!manual && !$('#tunnel-settings').open && !tunnelWatched)) return;
+  const button = $('#tunnel-refresh');
+  if (manual) setBusy(button, true);
+  tunnelRequest = api('/api/tunnel');
+  try {
+    const result = await tunnelRequest;
+    if (!tunnelSaving) { tunnel = result; tunnelError = ''; renderTunnel(); }
+  } catch (error) {
+    if (manual || !tunnel) { tunnelError = error.message; renderTunnel(); }
+  } finally {
+    tunnelRequest = null;
+    if (manual) setBusy(button, false);
+  }
 }
 
 async function showTunnelKey(key) {
@@ -1295,6 +1434,7 @@ async function showTunnelKey(key) {
 }
 
 $('#tunnel-settings').addEventListener('toggle', () => { void loadTunnel(); });
+$('#tunnel-refresh').onclick = () => loadTunnel(true);
 $('#tunnel-route').elements.target.onchange = (event) => {
   $('#tunnel-route').elements.address.value = tunnel?.addresses?.[event.target.value] || '';
   renderTunnel();
@@ -1307,8 +1447,11 @@ $('#tunnel-enroll').onsubmit = async (event) => {
   try {
     const result = await api('/api/tunnel/enroll','POST',{domain:form.elements.domain.value});
     await loadTunnel();
-    await showTunnelKey(result.key);
-  } catch (error) { toast(error.message, true); }
+    toast(t('tunnelRegistered'));
+    if (result.key) {
+      await askAction({title:'tunnelRegistered', message:t('tunnelKeyHint'), confirmLabel:'done', copy:result.key});
+    }
+  } catch (error) { tunnelError = error.message; renderTunnel(); toast(error.message, true); }
   finally { setBusy(button, false); }
 };
 $('#tunnel-key-button').onclick = async () => {
@@ -1317,18 +1460,26 @@ $('#tunnel-key-button').onclick = async () => {
 };
 $('#tunnel-route').onsubmit = async (event) => {
   event.preventDefault();
+  if (tunnelSaving) return;
   const form = event.currentTarget;
-  const button = form.querySelector('button[type="submit"]');
   const target = form.elements.target.value;
-  const address = form.elements.address.value;
+  const address = form.elements.address.value.trim();
   if (!await askAction({ title:'tunnelApply', message:fill('tunnelConfirm',{name:tunnelName(target)}), confirmLabel:'tunnelApply' })) return;
-  setBusy(button, true);
+  tunnelSaving = true;
+  tunnelError = '';
+  renderTunnel();
   try {
-    await api('/api/tunnel/route','POST',{target,address});
-    await loadTunnel();
-  } catch (error) { toast(error.message, true); }
-  finally { setBusy(button, false); renderTunnel(); }
+    if (tunnelRequest) await tunnelRequest.catch(() => {});
+    const result = await api('/api/tunnel/route','POST',{target,address});
+    tunnel = result.status;
+    tunnelWatched = result.desired.id;
+    if (tunnel.phase !== 'complete') toast(t('tunnelSaved'));
+  } catch (error) { tunnelError = error.message; toast(error.message, true); }
+  finally { tunnelSaving = false; renderTunnel(); }
 };
+setInterval(() => {
+  if (!document.hidden && document.body.dataset.view === 'nodes') void loadTunnel();
+}, 3000);
 
 async function loadNodes() {
   if (nodeRequest || nodeMutation) return;
