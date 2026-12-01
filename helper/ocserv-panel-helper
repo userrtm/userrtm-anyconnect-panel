@@ -351,12 +351,14 @@ def profile_endpoints(config=None):
     }
     order = [config['active_endpoint'], 'backup' if config['active_endpoint'] == 'primary' else 'primary']
     endpoints = [candidates[key] for key in order if candidates[key]['host']]
-    relay = load_tunnel().get('applied')
-    if relay and relay['target']:
-        return [{'name': 'UserrTM Servers', 'host': relay['domain'], 'port': 443}]
     routing = load_nodes()
-    active = routing['nodes'].get(routing['active'])
-    standby = routing['nodes'].get(routing['standby'])
+    relay = published_tunnel_endpoint()
+    selection = active_vpn_selection(routing, relay)
+    if selection == 'tunnel':
+        return [relay]
+    local = local_vpn_endpoint() if 'local' in (selection, routing['standby']) else None
+    active = local if selection == 'local' else routing['nodes'].get(selection)
+    standby = local if routing['standby'] == 'local' else routing['nodes'].get(routing['standby'])
     first = active or next(iter(endpoints), None)
     if not first:
         return endpoints
@@ -436,6 +438,28 @@ def load_tunnel():
         return json.loads(TUNNEL.read_bytes())
     except FileNotFoundError:
         return {}
+
+
+def published_tunnel_endpoint():
+    relay = load_tunnel().get('applied') or {}
+    if relay.get('target'):
+        return {'name': 'UserrTM Servers', 'host': relay['domain'], 'port': 443}
+    return None
+
+
+def active_vpn_selection(routing, relay):
+    active = routing['active']
+    if relay and (active == 'tunnel' or not routing.get('selection_saved')):
+        return 'tunnel'
+    return '' if active == 'tunnel' else active
+
+
+def local_vpn_endpoint():
+    local = get_settings()
+    if not local.get('domain'):
+        return None
+    return {'name': 'UserrTM Servers', 'host': validate_endpoint_host(local['domain']),
+            'port': validate_endpoint_port(local['port'])}
 
 
 def tunnel_address(value):
@@ -890,19 +914,25 @@ def node_action(req):
             write_config_file(TUNNEL, json.dumps(tunnel).encode(), 0o600)
         return {'removed': True}
     _, revision = node_accounts() if nodes else ({}, '')
+    relay = published_tunnel_endpoint()
     if op == 'route_nodes':
         active, standby = req.get('active'), req.get('standby')
         for slot, value in (('active', active), ('standby', standby)):
-            if not isinstance(value, str) or (value and value not in nodes):
-                raise ValueError('Choose a registered node.')
-            if value and value != registry[slot] and node_status(nodes[value], revision, now) != 'ready':
+            choices = ('', 'local', 'tunnel') if slot == 'active' else ('', 'local')
+            if not isinstance(value, str) or (value not in choices and value not in nodes):
+                raise ValueError('Choose a configured VPN server.')
+            if value in nodes and value != registry[slot] and node_status(nodes[value], revision, now) != 'ready':
                 raise ValueError('Wait for the node certificate, VPN service and account sync before assigning it.')
         if active and active == standby:
-            raise ValueError('Choose different active and standby nodes.')
-        registry.update(active=active, standby=standby)
+            raise ValueError('Choose different active and standby VPN servers.')
+        if active == 'tunnel' and relay is None:
+            raise ValueError('Verify the VPN tunnel before selecting it.')
+        if 'local' in (active, standby) and local_vpn_endpoint() is None:
+            raise ValueError('Configure the main VPN server domain and certificate first.')
+        registry.update(active=active, standby=standby, selection_saved=True)
         save_nodes(registry)
     fields = ('name', 'host', 'port', 'last_seen', 'certificate_expires', 'version')
-    return {'active': registry['active'], 'standby': registry['standby'], 'nodes': [
+    return {'active': active_vpn_selection(registry, relay), 'standby': registry['standby'], 'tunnel': relay, 'nodes': [
         {'id': node_id, **{key: node.get(key) for key in fields}, 'status': node_status(node, revision, now),
          'update': {'phase': node_update_phase(node.get('update_job', {}), now),
                     'version': node.get('update_job', {}).get('version')},

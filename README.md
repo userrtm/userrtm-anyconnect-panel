@@ -31,6 +31,12 @@ Node yaklaşık 15 saniye arayla müşteri adı, parola özeti, hesap süresi ve
 
 Node’da eşitleme günlüğünü `sudo journalctl -u userrtm-node-sync.service -n 40` ile kontrol edebilirsin.
 
+## Sürüm 1.7.8
+
+- **VPN sunucuları → Aktif VPN sunucusu** altında **Ana panel sunucusu** veya hazır bir node seç. Ana panel seçimi kurulu VPN’in alan adını ve portunu, node seçimi o node’un alan adını ve portunu kullanır. Müşteri aynı kurulum linkini yeniden açıp **Bağlan** düğmesine dokunur. Kart, müşteriye gösterilen VPN adresini de gösterir.
+- Ana panel veya hazır bir node yedek olarak seçilebilir. **Yedeğe geç** seçimi etkinleştirir. Her doğrudan VPN sunucusu kendi alan adı için geçerli TLS sertifikası kullanır. Bir node’un ilk sertifikasını kendi VPS’inde `sudo any-node certificate` ile kur.
+- Bir giriş VPS’i kullanacaksan **VPN tüneli** seçeneği tünel doğrulandıktan sonra aktif sunucu listesinde görünür. 1.7.7’den güncellenirken mevcut yayınlanan adres kullanılır. Yeni seçim kaydedildikten sonra kurulum linki o seçimi kullanır.
+
 ## Sürüm 1.7.7
 
 - Ana paneli güncelle ve giriş VPS’inde kurulum betiğini yeniden `--gateway` ile çalıştır. Ardından **VPN tüneli** bölümünde çıkışın WireGuard IP’sini ve çıkış VPS’inde `sudo wg show userrtm public-key` ile aldığın açık anahtarı gir. Giriş VPS’i eşi kaydedip bağlantıyı doğrular. Eş daha önce eklenmişse anahtarı tekrar girmek gerekmez.
@@ -51,7 +57,7 @@ Node’da eşitleme günlüğünü `sudo journalctl -u userrtm-node-sync.service
 3. Çıkış olarak kullanacağın ana panel VPS’inde ve varsa yönetilen node VPS’lerinde aynı kurulum betiğini `--tunnel-exit` ile çalıştır. Giriş adresini, WireGuard açık anahtarını ve her çıkış için ayrı IPv4 adresi gir. Örneğin ana panel için `10.77.0.2`, node için `10.77.0.3`. Bu özel IP ağı başka bir yerel ağla çakışmamalı.
 4. Aktif çıkışı panelden seçerken çıkış sunucusunun açık anahtarını gir. Eşi elle eklemek için giriş VPS’inde `sudo userrtm-tunnel add-peer ÇIKIŞ_WG_IP ÇIKIŞ_WG_AÇIK_ANAHTARI` çalıştırabilirsin. Giriş VPS’i `443/TCP` ve `443/UDP` akışlarını seçilen çıkışa aktarır. Sağlayıcı veya yerel güvenlik duvarında yönlendirme politikası varsa WireGuard arayüzüne doğru bu iki akışa izin ver.
 5. Her çıkışın ocserv sertifikası hem kendi mevcut VPN domainini hem de giriş domainini kapsamalı. Bu iki ad için geçerli bir sertifikayı, DNS sağlayıcına uygun ACME DNS-01 yöntemiyle edin. Çıkışta `sudo userrtm-tunnel certificate GİRİŞ_DOMAINI /tam/yol/fullchain.pem /tam/yol/privkey.pem` ile uygula. Bu işlem ocserv’i yeniden başlatır. Harici sertifika için yenilemeden sonra ocserv’i yeniden yükleyecek bir deploy hook kullan.
-6. Panelde **VPN tüneli → VPN çıkış sunucusu** alanında ana paneli veya yönetilen node’u seç, ilgili WireGuard IP’sini gir ve **Çıkışı uygula**. Panel, giriş VPS’i yeni rotayı uyguladığında ve giriş domaininden TLS erişimini doğruladığında kurulum sayfalarını bu domaine yönlendirir. Mevcut müşteriler başka bir domainle kurulmuş profillerini giriş domaini için bir kez yenilemelidir. Ardından çıkış değişikliklerinde aynı profil kullanılır.
+6. Panelde **VPN tüneli → VPN çıkış sunucusu** alanında ana paneli veya yönetilen node’u seç, ilgili WireGuard IP’sini gir ve **Çıkışı uygula**. Giriş domaini doğrulandıktan sonra **Aktif VPN sunucusu** listesinden **VPN tüneli** seçeneğini kaydet. Mevcut müşteriler kurulum linkini yeniden açarak giriş domainiyle bağlanabilir. Ardından tünelin çıkış sunucusu değiştiğinde aynı giriş domaini kullanılır.
 
 VPN oturumlarını seçilen çıkış sunucusu yönetir. Gateway yönlendirme için kaynak NAT kullandığından çıkış sunucusu istemcilerin bağlantı IP’si olarak girişin WireGuard IP’sini görür. Yeni çıkışı önce bir test hesabıyla TCP ve UDP üzerinden doğrula. Çıkış değişiminde açık VPN oturumları yeniden bağlanabilir.
 
