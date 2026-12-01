@@ -162,11 +162,15 @@
         <button id="refresh-nodes" class="button ghost" type="button" data-i18n="refresh">Yenile</button>
       </header>
       <form id="node-route-form" class="setting-block node-routing">
+        <p id="node-published-endpoint" class="node-published-endpoint" role="status" hidden>
+          <span data-i18n="nodePublished">Kurulum linkindeki VPN adresi</span>
+          <strong id="node-published-address"></strong>
+        </p>
         <div class="node-fields node-route-fields">
           <label><span data-i18n="nodeActive">Aktif VPN sunucusu</span><select name="active"></select></label>
           <label><span data-i18n="nodeStandby">Yedek VPN sunucusu</span><select name="standby"></select></label>
         </div>
-        <p class="muted" data-i18n="nodeRouteHint">Kurulum linki, kaydettiğin aktif sunucuyu açar. XML profili aktif sunucuyu ve varsa yedeği listeler.</p>
+        <p class="muted" data-i18n="nodeRouteHint">Ana paneli veya hazır bir node’u seç ve kaydet. Müşteri aynı kurulum linkindeki Bağlan düğmesiyle seçilen sunucuya bağlanır.</p>
         <div class="node-actions">
           <button type="submit" class="button primary" data-i18n="save">Kaydet</button>
           <button id="promote-node" type="button" class="button ghost" data-i18n="nodeFailover">Yedeğe geç</button>
