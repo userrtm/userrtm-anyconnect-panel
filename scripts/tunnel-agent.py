@@ -94,14 +94,27 @@ def panel_url(value):
 def setup_gateway():
     if CONFIG.is_file() != WG_CONFIG.is_file():
         raise ValueError('An incomplete or existing WireGuard gateway configuration was found.')
-    if CONFIG.is_file():
-        return
+    installed = CONFIG.is_file()
+    if installed:
+        try:
+            fetch(read_json(CONFIG), {})
+            return
+        except HTTPError as error:
+            if error.code != 401:
+                return
+        except OSError:
+            return
+        print('The panel removed this gateway registration. Enter the new registration details.')
     origin = panel_url(input('Panel HTTPS address: ').strip())
     token = getpass.getpass('Gateway enrollment key: ').strip()
     if not TOKEN.fullmatch(token):
         raise ValueError('Invalid gateway enrollment key.')
     config = {'panel': origin, 'key': token}
     fetch(config, {})
+    if installed:
+        clear_route()
+        write(CONFIG, json.dumps(config))
+        return
     private = command('wg', 'genkey').stdout.strip()
     write(WG_CONFIG, f'[Interface]\nPrivateKey = {private}\nAddress = {GATEWAY}/24\nListenPort = 51820\n')
     try:
@@ -149,7 +162,7 @@ def add_peer(address, key):
 
 
 def fetch(config, report):
-    request = Request(config['panel'] + '/api/tunnel/sync', json.dumps(report).encode(), {
+    request = Request(config['panel'] + '/api/tunnel/sync', json.dumps({**report, 'peer_config': True}).encode(), {
         'Authorization': f"Bearer {config['key']}", 'Content-Type': 'application/json',
     })
     with build_opener(ProxyHandler({}), NoRedirects()).open(request, timeout=6) as response:
@@ -172,6 +185,11 @@ def checked_route(desired):
         if type(port) is not int or not 1 <= port <= 65535 or port == 80:
             raise ValueError('Invalid VPN exit port.')
         route.update(address=exit_address(desired.get('address')), port=port)
+        if 'public_key' in desired:
+            key = desired['public_key']
+            if not isinstance(key, str) or not WG_KEY.fullmatch(key):
+                raise ValueError('Invalid WireGuard public key.')
+            route['public_key'] = key
     return route
 
 
@@ -224,6 +242,12 @@ def apply(route):
         command('nft', '-f', '-', text=batch)
 
 
+def clear_route():
+    apply({'target': ''})
+    ROUTE.unlink(missing_ok=True)
+    (STATE / 'status.json').unlink(missing_ok=True)
+
+
 def wireguard_peer(address):
     for line in command('wg', 'show', WG, 'allowed-ips').stdout.splitlines():
         peer, *networks = line.replace(',', ' ').split()
@@ -246,6 +270,8 @@ def verify_route(route):
     peer = wireguard_peer(route['address'])
     if not peer:
         return 'peer'
+    if route.get('public_key') and peer != route['public_key']:
+        return 'peer_config'
     try:
         with socket.create_connection((route['address'], route['port']), timeout=3) as sock:
             with ssl.create_default_context().wrap_socket(sock, server_hostname=route['domain']):
@@ -259,6 +285,12 @@ def verify_route(route):
 
 def activate(route):
     attempt = {'attempt': route['id']}
+    if route.get('public_key'):
+        try:
+            if wireguard_peer(route['address']) != route['public_key']:
+                add_peer(route['address'], route['public_key'])
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return {**attempt, 'error': 'peer_config'}
     try:
         error = verify_route(route) if route['target'] else None
         if error:
@@ -290,9 +322,7 @@ def synchronize():
             desired = fetch(config, report).get('desired')
         except HTTPError as error:
             if error.code == 401:
-                apply({'target': ''})
-                ROUTE.unlink(missing_ok=True)
-                (STATE / 'status.json').unlink(missing_ok=True)
+                clear_route()
                 raise
             print(f'Panel sync returned HTTP {error.code}; will retry.', file=sys.stderr)
             desired = None
