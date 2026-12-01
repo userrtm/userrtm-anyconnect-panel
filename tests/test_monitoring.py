@@ -71,6 +71,36 @@ class TrafficTests(unittest.TestCase):
         self.assertTrue(report["users"]["alice"]["partial"])
         self.assertEqual(report["users"]["alice"]["live_counters"], {"3:0": [0, 0]})
 
+    def test_session_reset_only_closes_the_selected_worker(self):
+        rows = [
+            {"ID": 30, "Username": "alice", "State": "connected", "Connected at": "2025-01-01 10:11"},
+            {"ID": 31, "Username": "alice", "State": "connected", "Connected at": "2025-01-01 10:12"},
+            {"ID": 32, "Username": "bob", "State": "connected", "Connected at": "2025-01-01 10:11"},
+        ]
+        target = traffic.session_key(rows[0])
+        with patch.object(traffic, "live_sessions", return_value=rows), \
+                patch.object(traffic.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
+            self.assertEqual(traffic.disconnect_sessions({"alice": [target]}), 1)
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0], ["occtl", "--", "disconnect", "id", "30"])
+            rows.pop(0)
+            self.assertEqual(traffic.disconnect_sessions({"alice": [target]}), 0)
+            self.assertEqual(run.call_count, 1)
+
+    def test_transport_upgrade_preserves_custom_settings_and_virtual_hosts(self):
+        vhost = "[vhost:test.example]\nkeepalive = 900\nmobile-dpd = 1800\n"
+        source = "keepalive = 32400 # old\nmobile-dpd = 1800\nroute = 10.1.0.0/16\ndeny-roaming = true\n" + vhost
+        result = traffic.recovery_config(source)
+        self.assertIn("keepalive = 30 # old", result)
+        self.assertEqual(result.count("mobile-dpd = 1800"), 2)
+        self.assertIn("switch-to-tcp-timeout = 25\n", result)
+        self.assertIn("route = 10.1.0.0/16\ndeny-roaming = true", result)
+        self.assertTrue(result.endswith(vhost))
+        self.assertEqual(traffic.recovery_checks(result), {"keepalive": True, "mobile_dpd": True, "tcp_fallback": True})
+        self.assertEqual(traffic.recovery_config(result), result)
+        override = "keepalive = 47\nmobile-dpd = 90\nswitch-to-tcp-timeout = 49\n"
+        self.assertEqual(traffic.recovery_config(override), override)
+
     def test_device_model_disconnect_and_memory_are_reported(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
