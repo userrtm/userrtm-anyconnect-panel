@@ -26,6 +26,22 @@ END = '# END UserrTM ingress vhosts'
 LOCK = Path('/run/userrtm-hub.lock')
 RETRIES = Path('/run/userrtm-hub-acme.json')
 
+# Older ocserv releases require authentication and a VPN subnet in each vhost.
+# Carry over vhost settings that affect authentication, connectivity and user policy.
+VHOST_SETTINGS = {
+    'auth', 'enable-auth', 'acct', 'ca-cert', 'crl', 'cert-user-oid', 'cert-group-oid',
+    'config-per-user', 'config-per-group', 'default-user-config', 'default-group-config',
+    'select-group', 'default-select-group', 'auto-select-group', 'max-same-clients',
+    'ipv4-network', 'ipv4-netmask', 'ipv6-network', 'ipv6-prefix', 'ipv6-subnet-prefix',
+    'dns', 'ipv4-dns', 'ipv6-dns', 'split-dns', 'default-domain', 'tunnel-all-dns',
+    'route', 'no-route', 'append-routes', 'restrict-user-to-routes', 'restrict-user-to-ports',
+    'cisco-client-compat', 'cisco-svc-client-compat', 'dtls-legacy', 'match-tls-dtls-ciphers',
+    'tls-priorities', 'mtu', 'predictable-ips', 'keepalive', 'dpd', 'mobile-dpd',
+    'switch-to-tcp-timeout', 'idle-timeout', 'mobile-idle-timeout', 'session-timeout',
+    'cookie-timeout', 'persistent-cookies', 'deny-roaming', 'rekey-time', 'rekey-method',
+    'rx-data-per-sec', 'tx-data-per-sec',
+}
+
 
 def command(*args, check=True, data=None, timeout=15):
     return subprocess.run(args, input=data, capture_output=True, text=True, check=check, timeout=timeout)
@@ -129,10 +145,16 @@ def vhost_config(original, domains):
     own = set(re.findall(r'^\s*\[vhost:([^\]]+)\]', stripped, re.M | re.I))
     if own.intersection(domains):
         raise ValueError('An existing ocserv virtual host already uses this ingress domain.')
+    global_config = re.split(r'(?m)^\s*\[', stripped, maxsplit=1)[0]
+    settings = [line for line in global_config.splitlines()
+                if line.partition('=')[0].strip() in VHOST_SETTINGS]
     sections = []
     for domain in sorted(domains):
         cert = lineage(domain)
-        sections.append(f'[vhost:{domain}]\nserver-cert = {cert}/fullchain.pem\nserver-key = {cert}/privkey.pem')
+        sections.append('\n'.join([
+            f'[vhost:{domain}]', *settings,
+            f'server-cert = {cert}/fullchain.pem', f'server-key = {cert}/privkey.pem',
+        ]))
     return stripped + '\n\n' + BEGIN + '\n' + '\n\n'.join(sections) + '\n' + END + '\n'
 
 
@@ -227,10 +249,10 @@ def synchronize_hub(helper):
                  and (domain in ready or state.get('applied'))}
         try:
             reconcile_vhosts(helper, valid)
-        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-            print('Could not apply the ingress certificates to ocserv.', file=sys.stderr)
-            update_results(helper, {domain: (state['desired'], 'hub_cert') for domain, state in ready.items()})
-            return
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            print(f'Could not apply the ingress certificates to ocserv: {error}', file=sys.stderr)
+            for domain in valid:
+                errors.setdefault(domain, 'hub_install')
         results = {}
         for domain, state in ready.items():
             error = errors.get(domain)
