@@ -6,6 +6,7 @@ import fcntl
 import hashlib
 import ipaddress
 import json
+import math
 import os
 import re
 import runpy
@@ -38,7 +39,14 @@ HUB_NET = ipaddress.IPv4Network('10.78.0.0/24')
 TUNNEL_NET = ipaddress.IPv4Network('10.77.0.0/24')
 TUNNEL_TIMEOUT = 60
 TUNNEL_GATEWAY_ERRORS = ('peer', 'peer_config', 'wireguard', 'route', 'tls', 'firewall')
-TUNNEL_OPERATIONS = ('tunnel_status', 'tunnel_enroll', 'tunnel_key', 'tunnel_route', 'tunnel_remove', 'tunnel_sync')
+TUNNEL_OPERATIONS = ('tunnel_status', 'tunnel_enroll', 'tunnel_key', 'tunnel_route', 'tunnel_remove',
+                     'tunnel_sync', 'tunnel_speed_start', 'tunnel_speed_status')
+TUNNEL_SPEED_FIELDS = {
+    'tcp_up': ('mbps', 'retransmits'), 'tcp_down': ('mbps', 'retransmits'),
+    'udp_up': ('mbps', 'loss_pct', 'jitter_ms'), 'udp_down': ('mbps', 'loss_pct', 'jitter_ms'),
+    'idle_ping': ('latency_ms', 'loss_pct'), 'loaded_ping': ('latency_ms', 'loss_pct'),
+}
+TUNNEL_SPEED_WAIT = 95
 WIREGUARD_PUBLIC_KEY = re.compile(r'[A-Za-z0-9+/]{43}=')
 NODE_HEARTBEAT_MAX_AGE = 65
 SESSION_RESET_WINDOW = 45
@@ -505,6 +513,87 @@ def read_tunnel_hub():
         return None
 
 
+def diagnostic_number(value):
+    return type(value) in (int, float) and 0 <= value <= 10**18 and math.isfinite(value)
+
+
+def gateway_checks(report):
+    checks = {key: report[key] for key in
+              ('forwarding', 'wg_handshake', 'relay_rules', 'public_route', 'speed_ready', 'legacy_route_conflict')
+              if type(report.get(key)) is bool}
+    for key in ('wg_handshake_at', 'wg_rx', 'wg_tx', 'cpu_pct', 'ram_pct', 'rx_errors', 'rx_dropped',
+                'tx_errors', 'tx_dropped', 'tcp_rx', 'tcp_tx', 'udp_rx', 'udp_tx', 'rp_filter'):
+        value = report.get(key)
+        if diagnostic_number(value):
+            checks[key] = value
+    mtu = report.get('wg_mtu')
+    if type(mtu) is int and 68 <= mtu <= 65535:
+        checks['wg_mtu'] = mtu
+    return checks
+
+
+def completed_speed(state, report, now):
+    current = state.get('speed_test') or {}
+    if not isinstance(report, dict) or report.get('id') != current.get('id'):
+        return
+    if current.get('phase') != 'running' or now >= current['expires_at']:
+        return
+    data = report.get('results')
+    if not isinstance(data, dict):
+        return
+    results = {}
+    for name, fields in TUNNEL_SPEED_FIELDS.items():
+        item = data.get(name)
+        if not isinstance(item, dict):
+            continue
+        values = {key: item[key] for key in fields if diagnostic_number(item.get(key))}
+        if isinstance(item.get('error'), str) and item['error'].strip():
+            values['error'] = item['error'].strip()[:180]
+        results[name] = values
+    success = all('mbps' in results.get(key, {}) for key in ('tcp_up', 'tcp_down', 'udp_up', 'udp_down'))
+    current.update(results=results, phase='complete' if success else 'failed', finished_at=now)
+    if success:
+        current['last_success_at'] = now
+    else:
+        current['error'] = 'One or more measurements failed. See the individual results.'
+
+
+def tunnel_speed_status(state, now):
+    report = state.get('speed_test') or {'phase': 'untested'}
+    if report['phase'] in ('queued', 'running') and now >= report['expires_at']:
+        return {**report, 'phase': 'failed', 'error': 'The gateway or hub did not finish before the deadline.'}
+    return report
+
+
+def schedule_tunnel_speed(registry, domain, state, now):
+    checks = state.get('diagnostic_checks') or {}
+    if not state.get('hub_key') or state.get('removing') or now - state.get('last_seen', 0) > NODE_HEARTBEAT_MAX_AGE:
+        raise ValueError('Choose an online automatic WireGuard gateway.')
+    if not checks.get('speed_ready') or now - state.get('diagnostic_at', 0) > NODE_HEARTBEAT_MAX_AGE:
+        raise ValueError('Run the current official gateway installer on the ingress to enable detailed speed tests.')
+    if not shutil.which('iperf3'):
+        raise ValueError('Run the current official --tunnel-hub installer on the main server to install iperf3.')
+    if any(tunnel_speed_status(item, now)['phase'] in ('queued', 'running') for item in registry['gateways'].values()):
+        raise ValueError('A WireGuard speed test is already running.')
+    previous = state.get('speed_test') or {}
+    if now - previous.get('started_at', 0) < TUNNEL_SPEED_WAIT:
+        raise ValueError('Wait at least 95 seconds between tests on this gateway.')
+    job = {'id': secrets.token_hex(12), 'phase': 'queued', 'started_at': now,
+           'expires_at': now + TUNNEL_SPEED_WAIT, 'last_success_at': previous.get('last_success_at')}
+    state['speed_test'] = job
+    save_tunnels(registry)
+    try:
+        result = run(['systemd-run', '--quiet', '--collect', '--unit=userrtm-tunnel-speed',
+                      '--property=RuntimeMaxSec=95s', '/usr/bin/python3', '-I',
+                      '/usr/local/sbin/userrtm-tunnel-hub', 'speed', domain, job['id']], timeout=5)
+        if result.returncode:
+            raise RuntimeError('The main speed-test service did not start.')
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        job.update(phase='failed', error=str(error)[:180], finished_at=int(time.time()))
+        save_tunnels(registry)
+    return job
+
+
 def hub_gateway_sync(state, request, now):
     hub = read_tunnel_hub()
     if not hub:
@@ -519,11 +608,17 @@ def hub_gateway_sync(state, request, now):
     if request.get('forwarding_ready') is True:
         state['progress'].setdefault('gateway_applied_at', now)
         state['error'] = None if state.get('error') == 'wireguard' else state.get('error')
-    else:
+    elif request.get('forwarding_ready') is False or not state['progress'].get('gateway_applied_at'):
         state['progress'].pop('gateway_applied_at', None)
         if request.get('forwarding_ready') is False:
             state['error'] = 'wireguard'
-    return {'desired': None, 'hub': {**hub, 'address': state['hub_address']}}
+    if isinstance(request.get('speed_result'), dict):
+        completed_speed(state, request['speed_result'], now)
+    result = {'desired': None, 'hub': {**hub, 'address': state['hub_address']}}
+    job = tunnel_speed_status(state, now)
+    if job['phase'] == 'running' and (state.get('diagnostic_checks') or {}).get('speed_ready'):
+        result['speed_job'] = {key: job[key] for key in ('id', 'expires_at')}
+    return result
 
 
 def tunnel_status(state, now):
@@ -607,10 +702,14 @@ def tunnel_action(req):
         state = gateways[domain]
         checks = req.get('checks')
         if isinstance(checks, dict):
-            state['diagnostic_checks'] = {key: checks[key] for key in ('forwarding', 'wg_handshake', 'relay_rules', 'public_route') if type(checks.get(key)) is bool}
-            mtu = checks.get('wg_mtu')
-            if type(mtu) is int and 68 <= mtu <= 65535:
-                state['diagnostic_checks']['wg_mtu'] = mtu
+            samples = gateway_checks(checks)
+            previous = state.get('diagnostic_checks') or {}
+            elapsed = now - state.get('diagnostic_at', 0)
+            if 0 < elapsed <= NODE_HEARTBEAT_MAX_AGE:
+                for key in ('tcp_rx', 'tcp_tx', 'udp_rx', 'udp_tx'):
+                    if key in samples and key in previous and samples[key] >= previous[key]:
+                        samples[key + '_mbps'] = round((samples[key] - previous[key]) * 8 / elapsed / 1e6, 3)
+            state['diagnostic_checks'] = samples
             state['diagnostic_at'] = now
         if state.get('hub_address') and not state.get('removing'):
             result = hub_gateway_sync(state, req, now)
@@ -660,6 +759,10 @@ def tunnel_action(req):
     if op == 'tunnel_status':
         return {**tunnel_status(state, now), 'hub_ready': bool(read_tunnel_hub()), 'gateways': [
             {'domain': name, 'removing': bool(item.get('removing'))} for name, item in gateways.items()]}
+    if op in ('tunnel_speed_start', 'tunnel_speed_status'):
+        if not state.get('hub_address') or state.get('removing'):
+            raise ValueError('Choose an enrolled automatic WireGuard gateway.')
+        return schedule_tunnel_speed(registry, domain, state, now) if op == 'tunnel_speed_start' else tunnel_speed_status(state, now)
     if op == 'tunnel_remove':
         desired, applied = state.get('desired'), state.get('applied')
         force = req.get('force') is True
@@ -1744,9 +1847,31 @@ def diagnose_target(identifier):
         internal = {'gateway_report_fresh': fresh, 'gateway_report_at': stamp}
         if fresh:
             internal.update(gateway.get('diagnostic_checks') or {})
+        internal['speed_test'] = tunnel_speed_status(gateway, int(time.time()))
+        internal['automatic_gateway'] = bool(gateway.get('hub_address'))
+        if gateway.get('hub_address'):
+            internal['legacy_interface_present'] = Path('/sys/class/net/userrtm').exists()
+            try:
+                address = str(ipaddress.IPv4Address(gateway['hub_address']))
+                routes = run(['ip', '-4', '-j', 'route', 'get', address], timeout=3)
+                if routes.returncode == 0:
+                    internal['hub_return_route'] = json.loads(routes.stdout)[0].get('dev') == 'userrtm-hub'
+            except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+                pass
         exit_id = (gateway.get('applied') or {}).get('target')
         if exit_id == 'local':
             internal.update(mtu_diagnostics())
+            try:
+                traffic = runpy.run_path(TRAFFIC)
+                active = traffic['live_sessions']()
+                if active is not None:
+                    sessions = [session for session in active
+                                if session.get('vhost') == identifier.split(':', 1)[1]
+                                and session.get('State') == 'connected']
+                    internal['sessions_dtls'] = sum(traffic['dtls_session'](session) for session in sessions)
+                    internal['sessions_tls'] = len(sessions) - internal['sessions_dtls']
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                pass
         elif exit_id:
             exit_node = load_nodes()['nodes'].get(exit_id, {})
             if 0 <= time.time() - exit_node.get('last_seen', 0) <= NODE_HEARTBEAT_MAX_AGE:

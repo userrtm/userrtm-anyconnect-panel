@@ -255,6 +255,11 @@ def live_sessions():
     return rows if isinstance(rows, list) else None
 
 
+def dtls_session(session):
+    cipher = text(session.get("DTLS cipher"))
+    return bool(cipher and cipher.lower() not in ("none", "(none)", "(no dtls)"))
+
+
 def session_key(session):
     identifier = number(session.get("ID"))
     connected = live_connected_at(session.get("Connected at"), time.time())
@@ -410,8 +415,7 @@ def usage_report():
         connected_at = live_connected_at(session.get("Connected at"), now)
         if connected_at and connected_at > (item.get("connected_at") or 0):
             item["connected_at"] = connected_at
-        cipher = text(session.get("DTLS cipher"))
-        if cipher and cipher.lower() not in ("none", "(none)", "(no dtls)"):
+        if dtls_session(session):
             item["dtls"] += 1
         up, down = byte_counter(session.get("RX")), byte_counter(session.get("TX"))
         item["upload"] += up or 0
