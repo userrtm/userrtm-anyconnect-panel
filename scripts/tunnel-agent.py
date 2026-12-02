@@ -7,12 +7,14 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import socket
 import ssl
 import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -32,6 +34,8 @@ NETWORK = ipaddress.IPv4Network('10.77.0.0/24')
 GATEWAY = '10.77.0.1'
 HUB = '10.78.0.1'
 HUB_ACME_PORT = 18080
+SPEED_PORT = 5202
+RELAY_RULES_VERSION = 2
 HUB_NET = ipaddress.IPv4Network('10.78.0.0/24')
 TABLE = 'userrtm_relay'
 INTERFACE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,14}')
@@ -217,18 +221,64 @@ def add_peer(address, key):
             raise
 
 
+def cpu_sample():
+    ticks = [int(value) for value in Path('/proc/stat').read_text().splitlines()[0].split()[1:9]]
+    previous = read_json(STATE / 'cpu.json')
+    total, idle = sum(ticks), sum(ticks[3:5])
+    write(STATE / 'cpu.json', json.dumps({'total': total, 'idle': idle}))
+    delta = total - previous.get('total', total)
+    if delta > 0:
+        return round(max(0, min(100, 100 * (1 - (idle - previous['idle']) / delta))), 1)
+    return None
+
+
+def memory_usage():
+    fields = dict(re.findall(r'(?m)^(MemTotal|MemAvailable):\s+(\d+)', Path('/proc/meminfo').read_text()))
+    return round(100 * (1 - int(fields['MemAvailable']) / int(fields['MemTotal'])), 1)
+
+
 def gateway_checks():
     checks = {}
     def probe(key, fn):
         try:
-            checks[key] = fn()
-        except (OSError, ValueError, subprocess.SubprocessError):
+            value = fn()
+            if value is not None:
+                checks[key] = value
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
             pass
     probe('forwarding', lambda: Path('/proc/sys/net/ipv4/ip_forward').read_text().strip() == '1')
     probe('wg_mtu', lambda: int(Path('/sys/class/net/' + WG + '/mtu').read_text()))
-    probe('wg_handshake', lambda: any(0 <= time.time() - int(row.split()[-1]) <= 180 for row in command('wg', 'show', WG, 'latest-handshakes').stdout.splitlines() if row.split()))
+    hub = read_json(ROUTE).get('hub', {})
+    key = hub.get('public_key')
+    try:
+        handshakes = dict(row.split() for row in command('wg', 'show', WG, 'latest-handshakes').stdout.splitlines())
+        stamp = int(handshakes.get(key, 0) if key else max(handshakes.values(), key=int, default='0'))
+        checks.update(wg_handshake_at=stamp, wg_handshake=bool(stamp and 0 <= time.time() - stamp <= 180))
+        transfers = {row[0]: row[1:] for row in (line.split() for line in
+                     command('wg', 'show', WG, 'transfer').stdout.splitlines()) if len(row) == 3}
+        if key in transfers:
+            checks['wg_rx'], checks['wg_tx'] = map(int, transfers[key])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
     probe('relay_rules', exists)
     probe('public_route', lambda: interface_to('1.1.1.1') != WG)
+    if not hub:
+        return checks
+    checks['speed_ready'] = bool(shutil.which('iperf3') and shutil.which('ping'))
+    probe('cpu_pct', cpu_sample)
+    probe('ram_pct', memory_usage)
+    probe('rp_filter', lambda: int(Path('/proc/sys/net/ipv4/conf/' + WG + '/rp_filter').read_text()))
+    try:
+        public = interface_to('1.1.1.1')
+        for field in ('rx_errors', 'rx_dropped', 'tx_errors', 'tx_dropped'):
+            probe(field, lambda: int(Path('/sys/class/net', public, 'statistics', field).read_text()))
+        counters = json.loads(command('nft', '-j', 'list', 'table', 'ip', TABLE).stdout)['nftables']
+        for entry in counters:
+            counter = entry.get('counter', {})
+            if counter.get('name') in ('tcp_rx', 'tcp_tx', 'udp_rx', 'udp_tx'):
+                checks[counter['name']] = counter['bytes']
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        pass
     return checks
 
 
@@ -376,7 +426,7 @@ def activate(route):
     return {**attempt, 'applied': route['id']}
 
 
-def hub_rules(public, hub):
+def hub_rules(public, hub, mtu=1420):
     address = hub['address']
     flows = [('tcp', 443, hub['tcp_port']), ('udp', 443, hub['udp_port']), ('tcp', 80, HUB_ACME_PORT)]
     incoming = '\n        '.join(
@@ -385,9 +435,18 @@ def hub_rules(public, hub):
     forwarded = [
         f'iifname "{public}" oifname "{WG}" ip daddr {HUB} ct status dnat {protocol} dport {destination}'
         for protocol, _, destination in flows]
-    translated = '\n        '.join(f'{match} accept' for match in forwarded)
+    translated = '\n        '.join(f'{match} counter name "{protocol}_rx" accept' if port == 443 else f'{match} accept'
+                                   for match, (protocol, port, _) in zip(forwarded, flows))
+    replies = '\n        '.join(
+        f'iifname "{WG}" oifname "{public}" ip saddr {HUB} ct status dnat {protocol} sport {destination} counter name "{protocol}_tx" accept'
+        for protocol, port, destination in flows if port == 443)
+    mss = min(1360, mtu - 40)
     snat = '\n        '.join(f'{match} snat to {address}' for match in forwarded)
     return f"""table ip {TABLE} {{
+    counter tcp_rx {{}}
+    counter tcp_tx {{}}
+    counter udp_rx {{}}
+    counter udp_tx {{}}
     chain prerouting {{
         type nat hook prerouting priority dstnat; policy accept;
         {incoming}
@@ -398,13 +457,102 @@ def hub_rules(public, hub):
     }}
     chain forward {{
         type filter hook forward priority -5; policy accept;
+        iifname "{public}" oifname "{WG}" ip daddr {HUB} ct status dnat tcp dport {hub['tcp_port']} tcp flags & syn == syn tcp option maxseg size > {mss} tcp option maxseg size set {mss}
+        iifname "{WG}" oifname "{public}" ip saddr {HUB} ct status dnat tcp sport {hub['tcp_port']} tcp flags & syn == syn tcp option maxseg size > {mss} tcp option maxseg size set {mss}
         {translated}
         iifname "{public}" oifname "{WG}" drop
+        {replies}
         iifname "{WG}" oifname "{public}" ct state established,related accept
         iifname "{WG}" oifname "{public}" drop
     }}
 }}
 """
+
+
+def measure_ping():
+    ping = command('env', 'LC_ALL=C', 'ping', '-n', '-4', '-I', WG, '-c', '4', '-i', '0.5', '-W', '1', '-w', '4', HUB,
+                   check=False, timeout=5)
+    result = {}
+    loss = re.search(r'([\d.]+)% packet loss', ping.stdout)
+    latency = re.search(r'=\s*[\d.]+/([\d.]+)/', ping.stdout)
+    if loss:
+        result['loss_pct'] = float(loss[1])
+    if latency:
+        result['latency_ms'] = float(latency[1])
+    if not result:
+        result['error'] = (ping.stderr or 'No ping result.').strip()[:180]
+    return result
+
+
+def measure_iperf(address, *, udp=False, reverse=False):
+    args = ['iperf3', '-c', HUB, '-B', address, '-p', str(SPEED_PORT),
+            '-J', '-t', '5', '-b', '35M' if udp else '75M', '--connect-timeout', '2500']
+    if udp:
+        args.extend(('-u', '-l', '1200'))
+    if reverse:
+        args.append('-R')
+    result = command(*args, check=False, timeout=11)
+    try:
+        report = json.loads(result.stdout)
+    except ValueError as error:
+        raise ValueError(result.stderr.strip() or 'iperf3 did not return a measurement.') from error
+    if result.returncode or report.get('error'):
+        raise ValueError(report.get('error') or result.stderr.strip() or 'iperf3 did not complete.')
+    end = report['end']
+    receiver = (end.get('sum_received') or end.get('sum')) if udp else end.get('sum_received')
+    measurements = {'mbps': round(receiver['bits_per_second'] / 1e6, 3)}
+    if udp:
+        measurements.update(loss_pct=round(receiver['lost_percent'], 2), jitter_ms=round(receiver['jitter_ms'], 3))
+    else:
+        retransmits = end.get('sum_sent', {}).get('retransmits')
+        if retransmits is not None:
+            measurements['retransmits'] = retransmits
+    return measurements
+
+
+def collect_measurement(action):
+    try:
+        return action()
+    except (KeyError, TypeError, OSError, ValueError, subprocess.SubprocessError) as error:
+        return {'error': str(error)[:180]}
+
+
+def gateway_speed(job_id):
+    if not IDENTIFIER.fullmatch(job_id):
+        raise ValueError('Invalid speed test identifier.')
+    config = read_json(CONFIG)
+    hub = hub_parameters(read_json(ROUTE)['hub'])
+    results = {'idle_ping': collect_measurement(measure_ping)}
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        loaded = pool.submit(collect_measurement, measure_ping)
+        results['tcp_down'] = collect_measurement(lambda: measure_iperf(hub['address'], reverse=True))
+        results['loaded_ping'] = loaded.result()
+    for name, udp, reverse in (('tcp_up', False, False), ('udp_up', True, False), ('udp_down', True, True)):
+        results[name] = collect_measurement(lambda: measure_iperf(hub['address'], udp=udp, reverse=reverse))
+    report = {'wireguard_key': command('wg', 'show', WG, 'public-key').stdout.strip(),
+              'speed_result': {'id': job_id, 'results': results}}
+    for attempt in range(2):
+        try:
+            fetch(config, report)
+            return
+        except OSError:
+            if attempt:
+                raise
+            time.sleep(1)
+
+
+def launch_speed(job):
+    if not isinstance(job, dict) or not IDENTIFIER.fullmatch(str(job.get('id', ''))):
+        return
+    if type(job.get('expires_at')) is not int or not 0 < job['expires_at'] - time.time() <= 95:
+        return
+    record = STATE / 'speed.json'
+    if read_json(record).get('id') == job['id']:
+        return
+    command('systemd-run', '--quiet', '--collect', '--unit=userrtm-gateway-speed',
+            '--property=RuntimeMaxSec=70s', '/usr/bin/python3', '-I',
+            '/usr/local/sbin/userrtm-tunnel', 'speed', job['id'])
+    write(record, json.dumps({'id': job['id']}))
 
 
 def sync_hub_gateway(config):
@@ -427,16 +575,20 @@ def sync_hub_gateway(config):
             fetch(config, {**report, 'applied': desired['id']})
         return
     hub = hub_parameters(response['hub'])
-    if current.get('hub') != hub or not exists():
+    public = interface_to('1.1.1.1')
+    mtu = int(Path('/sys/class/net', WG, 'mtu').read_text())
+    settings = {'hub': hub, 'version': RELAY_RULES_VERSION, 'public': public, 'mtu': mtu}
+    if current != settings or not exists():
         listeners = command('ss', '-H', '-ltn', 'sport = :80').stdout
         if listeners.strip():
             raise ValueError('TCP port 80 is already in use on the gateway.')
-        public = interface_to('1.1.1.1')
         if public == WG or interface_to(HUB) != WG:
             raise ValueError('WireGuard hub route is unavailable.')
-        batch = ('delete table ip ' + TABLE + '\n' if exists() else '') + hub_rules(public, hub)
+        batch = ('delete table ip ' + TABLE + '\n' if exists() else '') + hub_rules(public, hub, mtu)
+        command('nft', '-c', '-f', '-', text=batch)
         command('nft', '-f', '-', text=batch)
-        write(ROUTE, json.dumps({'hub': hub}))
+        write(ROUTE, json.dumps(settings))
+    launch_speed(response.get('speed_job'))
 
 
 def synchronize():
@@ -615,6 +767,7 @@ def main():
     certificate.add_argument('domain')
     certificate.add_argument('fullchain')
     certificate.add_argument('private_key')
+    sub.add_parser('speed').add_argument('job_id')
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error('Run as root.')
@@ -628,6 +781,8 @@ def main():
         setup_exit(args.endpoint)
     elif args.operation == 'setup-gateway':
         setup_gateway(args.origin)
+    elif args.operation == 'speed':
+        gateway_speed(args.job_id)
     else:
         {'sync': synchronize,
          'reload-renewed-certificate': reload_renewed_certificate}[args.operation]()

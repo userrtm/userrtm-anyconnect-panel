@@ -4,6 +4,9 @@ set -Eeuo pipefail
 ROLE="${1:?Use --gateway, --tunnel-exit or --tunnel-setup GATEWAY_DOMAIN.}"
 shift
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+disable_iperf_package_daemon() {
+  printf 'iperf3 iperf3/start_daemon boolean false\n' | debconf-set-selections
+}
 if [[ "$ROLE" == --tunnel-hub ]]; then
   if [[ ! -f /opt/ocserv-panel/VERSION ]]; then
     echo 'Kurulum komutunu ana AnyConnect panel VPS’inde çalıştır.' >&2
@@ -11,7 +14,8 @@ if [[ "$ROLE" == --tunnel-hub ]]; then
   fi
   export DEBIAN_FRONTEND=noninteractive
   apt-get -o Acquire::Retries=3 update
-  apt-get install -y wireguard-tools nftables certbot ca-certificates openssl
+  disable_iperf_package_daemon
+  apt-get install -y wireguard-tools nftables certbot ca-certificates openssl iperf3 iputils-ping
   install -m 0755 "$SCRIPTS/tunnel-hub.py" /usr/local/sbin/userrtm-tunnel-hub
   /usr/local/sbin/userrtm-tunnel-hub init "$@"
   cat > /etc/systemd/system/userrtm-tunnel-hub.service <<'UNIT'
@@ -51,7 +55,7 @@ if [[ "$ROLE" == --gateway ]]; then
     echo 'TCP or UDP port 443 is already in use.' >&2
     exit 1
   fi
-  PACKAGES=(wireguard-tools nftables iproute2 ca-certificates python3)
+  PACKAGES=(wireguard-tools nftables iproute2 ca-certificates python3 iperf3 iputils-ping)
 else
   if [[ ! -f /etc/ocserv-node/node.json && ! -f /opt/ocserv-panel/VERSION ]]; then
     echo 'Install the main panel or a managed VPN node on this exit first.' >&2
@@ -72,6 +76,7 @@ fi
 for package in "${PACKAGES[@]}"; do
   if ! dpkg-query -W -f='\${Status}\n' "$package" 2>/dev/null | grep -Fxq 'install ok installed'; then
     export DEBIAN_FRONTEND=noninteractive
+    if [[ "$ROLE" == --gateway ]]; then disable_iperf_package_daemon; fi
     apt-get -o Acquire::Retries=3 update
     apt-get install -y "${PACKAGES[@]}"
     break
