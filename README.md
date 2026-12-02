@@ -1,6 +1,6 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.7.11**
+**Sürüm: 1.7.15**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
@@ -30,6 +30,14 @@ Ana panel, birincil VPN VPS’i erişilemez olduğunda da kullanılacaksa paneli
 Node yaklaşık 15 saniye arayla müşteri adı, parola özeti, hesap süresi ve bağlantı sınırını eşitler. Panelde **Hazır**, node’un son bildirdiği TLS kontrolünü, NAT kurallarını ve hesap eşitlemesini ifade eder. Hedef ağdan erişimi bir müşteri cihazında dene. Bir node panele 10 dakika ulaşamazsa eşitleme yeniden kurulana kadar VPN hesaplarını devre dışı bırakır. Node’lar cihaz sınırını kendi VPN oturumlarına uygular.
 
 Node’da eşitleme günlüğünü `sudo journalctl -u userrtm-node-sync.service -n 40` ile kontrol edebilirsin.
+
+## Sürüm 1.7.15
+
+- **Ayarlar → VPN bağlantı teşhisi** bölümünde otomatik WireGuard girişini seç. **Bağlantıyı test et** son WireGuard el sıkışmasını ve aktarımını, VPN oturumlarındaki DTLS/TLS sayısını, gateway CPU/RAM kullanımını ve arayüz sayaçlarını gösterir. 443/TCP ve 443/UDP hızları son iki gateway raporu arasındaki gözlemlerdir.
+- **Detaylı hız testi** ana VPS ile gateway arasındaki özel WireGuard hattını ölçer. TCP ve UDP her iki yönde sırayla 5 saniye çalışır. TCP üst sınırı 75 Mbps, UDP test hızı 35 Mbps’dir. TCP alıcı hızı ve yeniden iletimler, UDP alıcı hızı, paket kaybı ve jitter, boşta ve indirme sırasında ICMP gecikmesi gösterilir. Telefonun VPN hızını ölçmek için cihazda aynı Speedtest sunucusuyla karşılaştır.
+- Özel WireGuard adresine ICMP yalnızca kayıtlı eşlerden ve hız sınırlı olarak kabul edilir. TCP/UDP 5202 yalnızca test seçilen eş için çalışırken açılır. iperf3 ana WireGuard adresine bağlanır. Panel aynı anda tek test çalıştırır ve 95 saniye sonra işlemi sonlandırır. Sağlayıcı güvenlik duvarında 5202 açmak gerekmez. Ayrı bir yerel güvenlik duvarı kullanıyorsan test için verilen hata ayrıntısını kontrol et.
+- Ana paneli web arayüzünden güncelle. **v1.7.14 ve önceki gateway’ler** hız testini başlatan komutu tanımadığından mevcut giriş VPS’inde resmi kurulum betiğini **bir kez** aynı panel adresiyle ve --gateway seçeneğiyle yeniden çalıştır. Kurulu kayıt ve WireGuard anahtarı kullanılır. Ana VPS’te iperf3 eksikse resmi betiği --tunnel-hub ile bir kez çalıştır. Güncel kurulumlar bu paketlerle birlikte gelir.
+- Otomatik giriş 1320 MTU korumasını kullanır. TCP MSS sınırı yalnızca yönlendirilen VPN TCP bağlantılarında uygulanır. Eski ocserv sürümlerinde giriş ana VPN’in UDP portunu devralır. Özel DPD ve zaman aşımı ayarları korunur. Giriş yapılandırması değiştiğinde ocserv doğrulamadan sonra yeniden başlar ve başlatma hatasında önceki dosya geri yüklenir.
 
 ## Sürüm 1.7.11
 
