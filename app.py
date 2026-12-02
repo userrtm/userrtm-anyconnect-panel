@@ -397,7 +397,7 @@ def login():
 
 @app.get("/profile.xml")
 def client_profile():
-    """Serve a minimal Cisco Secure Client server-list profile for URI import."""
+    """Serve Cisco Secure Client connection and reconnect preferences."""
     try:
         details = helper({"op": "profile"})
         body = build_profile(details["endpoints"])
@@ -418,6 +418,11 @@ def build_profile(endpoints):
     namespace = "http://schemas.xmlsoap.org/encoding/"
     ET.register_namespace("", namespace)
     root = ET.Element(f"{{{namespace}}}AnyConnectProfile")
+    initialization = ET.SubElement(root, f"{{{namespace}}}ClientInitialization")
+    reconnect = ET.SubElement(initialization, f"{{{namespace}}}AutoReconnect", UserControllable="false")
+    reconnect.text = "true"
+    ET.SubElement(reconnect, f"{{{namespace}}}AutoReconnectBehavior",
+                  UserControllable="false").text = "ReconnectAfterResume"
     servers = ET.SubElement(root, f"{{{namespace}}}ServerList")
     for endpoint in endpoints:
         entry = ET.SubElement(servers, f"{{{namespace}}}HostEntry")

@@ -167,13 +167,15 @@ def enforce_mtu(text):
     return "".join(parts)
 
 
-def repair_transport():
+def repair_transport(*, if_needed=False):
     with CONFIG.with_suffix('.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         original = OCSERV.read_bytes()
         transport = runpy.run_path(TRAFFIC)['recovery_config']
         candidate = transport(original.decode()).encode()
         changed = candidate != original
+        if if_needed and not changed:
+            return
         if changed:
             with tempfile.NamedTemporaryFile(dir=OCSERV.parent) as staged:
                 staged.write(candidate)
@@ -186,11 +188,11 @@ def repair_transport():
             atomic_write(OCSERV, candidate, mode)
             if active:
                 try:
-                    command('systemctl', 'restart', 'ocserv.service', timeout=35)
+                    command('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service', timeout=10)
                     command('systemctl', 'is-active', '--quiet', 'ocserv.service')
                 except (OSError, subprocess.SubprocessError):
                     atomic_write(OCSERV, original, mode)
-                    command('systemctl', 'restart', 'ocserv.service', check=False)
+                    command('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service', check=False)
                     raise
 
 
@@ -323,6 +325,11 @@ def synchronize():
     config = read_json(CONFIG, {})
     with (RUNTIME / 'sync.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if OCSERV.is_file():
+            try:
+                repair_transport(if_needed=True)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                print(f'VPN recovery settings could not be applied: {error}', file=sys.stderr)
         snapshot = read_json(SNAPSHOT, {})
         if snapshot.get('deadline', 0) <= boot_seconds():
             SNAPSHOT.unlink(missing_ok=True)
@@ -412,7 +419,7 @@ tunnel-all-dns = true
 use-occtl = true
 disconnect-script = {TRAFFIC}
 """
-    text = enforce_mtu(text)
+    text = runpy.run_path(TRAFFIC)['recovery_config'](text)
     prepare_runtime()
     with tempfile.NamedTemporaryFile(dir=OCSERV.parent) as stream:
         stream.write(text.encode())

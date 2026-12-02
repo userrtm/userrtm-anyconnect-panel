@@ -692,6 +692,12 @@ const dashboardWords = {
 };
 for (const [code, entries] of Object.entries(nodeWords)) Object.assign(words[code], entries, dashboardWords[code]);
 const tunnelDiagnosticWords = {
+  dnsNote: ['DNS değişikliği yeni VPN oturumlarında uygulanır.', 'DNS changes apply to new VPN sessions.', 'Настройки DNS применяются к новым VPN-сеансам.', 'DNS üýtgeşmeleri täze VPN sessiýalarynda ulanylýar.'],
+  roamingAllowed: ['Ağ değişiminde oturum devamı', 'Session roaming', 'Сохранение сеанса при смене сети', 'Tor üýtgände sessiýany dowam etdirmek'],
+  sessionTimeoutsDisabled: ['Sunucu oturum süre sınırı kapalı', 'Server session time limits disabled', 'Ограничения времени сеанса отключены', 'Serweriň sessiýa wagt çäkleri öçürilen'],
+  reconnectWindow: ['Yeniden bağlanma süresi (sn)', 'Reconnect window (seconds)', 'Окно переподключения (сек.)', 'Täzeden birikmek üçin wagt (sek.)'],
+  ocservActive: ['ocserv çalışıyor', 'ocserv running', 'ocserv работает', 'ocserv işleýär'],
+  ocservRestarts: ['Otomatik ocserv yeniden başlatmaları', 'Automatic ocserv restarts', 'Автоматические перезапуски ocserv', 'ocserv-iň awtomatik gaýtadan başladylyşy'],
   detailedSpeedTest: ['Detaylı hız testi', 'Detailed speed test', 'Подробный тест скорости', 'Giňişleýin tizlik synagy'],
   speedHint: ['WireGuard hattı · Telefonda ölçülen VPN hızından ayrı', 'WireGuard link · Does not measure phone VPN speeds', 'Канал WireGuard · Без измерения скорости телефона', 'WireGuard kanaly · Telefonyň VPN tizligini ölçemeýär'],
   speedUntested: ['Test edilmedi', 'Not tested', 'Тест не проводился', 'Barlanmady'],
@@ -2304,9 +2310,16 @@ function renderDiagnostics() {
       ['hub_return_route', 'hubReturnRoute'], ['endpoint_dns', 'testEndpointDns'],
       ['endpoint_tcp', 'testEndpointTcp'], ['endpoint_tls', 'testEndpointTls']];
   }
+  for (const [field, label] of [['roaming_allowed', 'roamingAllowed'],
+    ['session_timeouts_disabled', 'sessionTimeoutsDisabled'], ['ocserv_active', 'ocservActive']]) {
+    if (result[field] !== undefined) fields.push([field, label]);
+  }
   $('#diagnostic-list').innerHTML = fields.map(([key, title]) =>
     `<li><span>${escapeHtml(t(title))}${key === 'udp' && result.udp_port ? ' · ' + escapeHtml(result.udp_port) : ''}</span><b data-result="${result[key]}">${escapeHtml(t(result[key] === true ? 'testOk' : result[key] === false ? 'testFail' : 'unknown'))}</b></li>`
   ).join('');
+  for (const [field, label] of [['reconnect_window', 'reconnectWindow'], ['ocserv_restarts', 'ocservRestarts']]) {
+    if (result[field] !== undefined) $('#diagnostic-list').insertAdjacentHTML('beforeend', diagnosticRow(label, result[field]));
+  }
   if (selectedDiagnosticTarget.startsWith('tunnel:')) {
     const pair = (first, second, unit = '') => [first, second].map(value => value == null ? t('unknown') : String(value) + unit).join(' / ');
     const timestamp = value => value ? new Date(value * 1000).toLocaleString(locale()) : t('unknown');

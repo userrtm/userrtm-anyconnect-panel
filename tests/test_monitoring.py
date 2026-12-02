@@ -3,6 +3,7 @@ import importlib.util
 import io
 import json
 import os
+import runpy
 import tarfile
 import tempfile
 import unittest
@@ -92,14 +93,34 @@ class TrafficTests(unittest.TestCase):
         source = "keepalive = 32400 # old\nmobile-dpd = 1800\nroute = 10.1.0.0/16\ndeny-roaming = true\n" + vhost
         result = traffic.recovery_config(source)
         self.assertIn("keepalive = 30 # old", result)
-        self.assertEqual(result.count("mobile-dpd = 1800"), 2)
+        self.assertEqual(result.count("mobile-dpd = 1800"), 1)
+        self.assertIn("mobile-dpd = 300", result)
         self.assertIn("switch-to-tcp-timeout = 25\n", result)
         self.assertIn("route = 10.1.0.0/16\ndeny-roaming = true", result)
         self.assertTrue(result.endswith(vhost))
-        self.assertEqual(traffic.recovery_checks(result), {"keepalive": True, "mobile_dpd": True, "tcp_fallback": True})
+        self.assertEqual(traffic.recovery_checks(result), {"keepalive": True, "mobile_dpd": True, "tcp_fallback": True,
+                                                           "roaming_allowed": False, "session_timeouts_disabled": True,
+                                                           "reconnect_window": 300})
         self.assertEqual(traffic.recovery_config(result), result)
         override = "keepalive = 47\nmobile-dpd = 90\nswitch-to-tcp-timeout = 49\n"
-        self.assertEqual(traffic.recovery_config(override), override + "mtu = 1320\n")
+        self.assertTrue(traffic.recovery_config(override).startswith(override))
+
+    def test_ingress_migration_is_identical_to_hub_rendering(self):
+        project = Path(__file__).resolve().parents[1]
+        hub = runpy.run_path(str(project / "scripts/tunnel-hub.py"))
+        domain = "relay.example.test"
+        initial = ("auth = plain\nudp-port = 443\nkeepalive = 30\ndpd = 90\n"
+                   "mobile-dpd = 1800\nidle-timeout = 600\nmobile-idle-timeout = 900\n"
+                   "session-timeout = 10000\nmtu = 1320\ndns = 1.1.1.1\n")
+        original = hub["vhost_config"](initial, {domain}, copy_legacy_udp=True)
+        changed = traffic.recovery_config(original)
+        self.assertEqual(changed.count("session-timeout = 0"), 2)
+        self.assertEqual(changed.count("mobile-dpd = 300"), 2)
+        self.assertEqual(changed.count("udp-port = 443"), 2)
+        self.assertEqual(traffic.recovery_config(changed), changed)
+        self.assertEqual(hub["vhost_config"](changed, {domain}, copy_legacy_udp=True), changed)
+        self.assertTrue(hub["reloadable_vhost_change"](original, changed))
+        self.assertFalse(hub["reloadable_vhost_change"](original, initial))
 
     def test_mtu_normalization_preserves_discovery_and_virtual_hosts(self):
         source = "try-mtu-discovery = false\n#mtu = 1420\nmtu = 1472\n[vhost:test.example]\nmtu = 1434\nroute = default\n"
@@ -351,16 +372,52 @@ class UpdateTests(unittest.TestCase):
             stages = []
             def replace(destination, content, *_):
                 destination.write_bytes(content)
+            send_hup = ("systemctl", "kill", "--kill-who=main", "--signal=HUP", "ocserv.service")
             with patch.multiple(update_panel, APP=mock_app, CONFIG=config, FILES=installed), \
                     patch.object(update_panel, "replace_file", side_effect=replace), \
-                    patch.object(update_panel, "command"), \
+                    patch.object(update_panel, "managed_service_changes", return_value={}), \
+                    patch.object(update_panel, "command", return_value=SimpleNamespace(returncode=0)) as command, \
                     patch.object(update_panel, "wait_for_panel", side_effect=blocked):
                 with self.assertRaisesRegex(RuntimeError, "health failed"):
                     update_panel.upgrade(root, report=stages.append)
+            commands = [item.args for item in command.call_args_list]
+            self.assertEqual(commands.count(send_hup), 2)
+            self.assertNotIn(("systemctl", "restart", "ocserv.service"), commands)
             self.assertEqual(installed["VERSION"].read_text(), "1.4.0\n")
             self.assertEqual(installed["app.py"].read_bytes(), b"old")
             self.assertEqual(config.read_text(), original_config)
             self.assertEqual(stages, ["installing", "restarting", "health", "rollback"])
+
+    def test_certbot_hook_migrates_generated_hook_and_preserves_custom_hook(self):
+        root = Path(__file__).resolve().parents[1]
+        installer = root / "scripts" / "install-core.sh"
+        original = installer.read_text().split("<<HOOK\n", 1)[1].split("\nHOOK\n", 1)[0] + "\n"
+        original = original.replace(r"\$", "$").replace("${DOMAIN}", "vpn.example.test")
+        with tempfile.TemporaryDirectory() as directory:
+            hook = Path(directory) / "renew-hook"
+            hook.write_text(original)
+            with patch.object(update_panel, "CERT_HOOK", hook):
+                self.assertIn(b"--renew-certificate vpn.example.test", update_panel.managed_cert_hook())
+                hook.write_text(original + "# custom behavior\n")
+                self.assertIsNone(update_panel.managed_cert_hook())
+
+    def test_primary_renewal_reloads_ocserv_and_only_restarts_web_panel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            lineage = root / "example.test"
+            config = root / "ocserv.conf"
+            config.write_text(f"server-cert = {lineage}/fullchain.pem\n")
+            with patch.multiple(update_panel, CONFIG=config, CONFIG_LOCK=root / "lock", CERT_DIR=root), \
+                    patch.dict(os.environ, {"RENEWED_LINEAGE": str(root / "other.example.test")}), \
+                    patch.object(update_panel, "command") as command:
+                update_panel.renew_certificate("example.test")
+                command.assert_not_called()
+                with patch.dict(os.environ, {"RENEWED_LINEAGE": str(lineage)}):
+                    update_panel.renew_certificate("example.test")
+            calls = [item.args for item in command.call_args_list]
+            self.assertIn(("systemctl", "kill", "--kill-who=main", "--signal=HUP", "ocserv.service"), calls)
+            self.assertIn(("systemctl", "restart", "ocserv-panel.service"), calls)
+            self.assertNotIn(("systemctl", "restart", "ocserv.service"), calls)
 
     def test_status_marks_a_stale_running_job_interrupted(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -230,6 +230,12 @@ class PanelRouteTests(unittest.TestCase):
             response = self.client.get("/customer-profile/" + "A" * 43 + ".xml", base_url=self.base)
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"vpn.example.com", response.data)
+        namespace = {"a": "http://schemas.xmlsoap.org/encoding/"}
+        profile_xml = panel.ET.fromstring(response.data)
+        reconnect = profile_xml.find("a:ClientInitialization/a:AutoReconnect", namespace)
+        self.assertEqual(reconnect.text, "true")
+        self.assertEqual(reconnect.find("a:AutoReconnectBehavior", namespace).text, "ReconnectAfterResume")
+        self.assertIsNone(profile_xml.find(".//a:AlwaysOn", namespace))
         self.assertEqual(response.headers["Cache-Control"], "no-store, private")
 
     def test_create_and_copy_use_the_primary_subscription_url_even_after_switching_vpn(self):

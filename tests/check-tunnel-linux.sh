@@ -144,6 +144,7 @@ import os
 import runpy
 from pathlib import Path
 module = runpy.run_path('scripts/tunnel-hub.py')
+recovery = runpy.run_path('helper/panel-traffic')['recovery_config']
 test = Path(os.environ['USERRTM_TEST_DIR'])
 domain = 'relay.example.test'
 config = f'''auth = "plain[passwd={test}/ocpasswd]"
@@ -166,6 +167,11 @@ lineage.mkdir()
 for name in ('privkey.pem', 'fullchain.pem'):
     (lineage / name).symlink_to(test / name)
 result = test / 'ocserv.conf'
-result.write_text(renderer(config, {domain}, copy_legacy_udp=module['legacy_vhost_udp']()))
+config = recovery(config)
+rendered = renderer(config, {domain}, copy_legacy_udp=module['legacy_vhost_udp']())
+assert recovery(rendered) == rendered
+assert rendered.count('session-timeout = 0') == 2
+assert rendered.count('mobile-dpd = 300') == 2
+result.write_text(rendered)
 module['command']('ocserv', '-t', '-c', str(result))
 PY
