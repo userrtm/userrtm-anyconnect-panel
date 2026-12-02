@@ -691,12 +691,54 @@ const dashboardWords = {
     nodeTest:'Диагностика', nodeRam:'ОЗУ', nodeCpu:'ЦП', nodeTraffic:'Трафик VPN', nodeSessions:'Открытые сессии' },
 };
 for (const [code, entries] of Object.entries(nodeWords)) Object.assign(words[code], entries, dashboardWords[code]);
+const tunnelDiagnosticWords = {
+  detailedSpeedTest: ['Detaylı hız testi', 'Detailed speed test', 'Подробный тест скорости', 'Giňişleýin tizlik synagy'],
+  speedHint: ['WireGuard hattı · Telefonda ölçülen VPN hızından ayrı', 'WireGuard link · Does not measure phone VPN speeds', 'Канал WireGuard · Без измерения скорости телефона', 'WireGuard kanaly · Telefonyň VPN tizligini ölçemeýär'],
+  speedUntested: ['Test edilmedi', 'Not tested', 'Тест не проводился', 'Barlanmady'],
+  speedQueued: ['Ağ geçidi bekleniyor…', 'Waiting for the gateway…', 'Ожидание шлюза…', 'Şlýuza garaşylýar…'],
+  speedRunning: ['WireGuard hattı ölçülüyor…', 'Measuring the WireGuard link…', 'Измерение канала WireGuard…', 'WireGuard kanaly ölçenýär…'],
+  speedComplete: ['Hız testi tamamlandı', 'Speed test complete', 'Тест скорости завершён', 'Tizlik synagy tamamlandy'],
+  speedFailed: ['Hız testi tamamlanamadı', 'Speed test did not complete', 'Тест скорости не завершён', 'Tizlik synagy tamamlanmady'],
+  speedLastSuccess: ['Son başarılı ölçüm', 'Last completed measurement', 'Последнее успешное измерение', 'Soňky üstünlikli ölçeg'],
+  gatewayReport: ['Son gateway raporu', 'Last gateway report', 'Последний отчёт шлюза', 'Şlýuzyň soňky hasabaty'],
+  gatewayRoute: ['Gateway rotası', 'Gateway route', 'Маршрут шлюза', 'Şlýuzyň ugry'],
+  gatewayNat: ['Gateway NAT kuralları', 'Gateway NAT rules', 'Правила NAT шлюза', 'Şlýuzyň NAT düzgünleri'],
+  hubReturnRoute: ['Ana VPS dönüş rotası', 'Hub return route', 'Обратный маршрут сервера', 'Esasy VPS-iň yzyna ugry'],
+  legacyInterface: ['Ana VPS’te eski WireGuard arayüzü', 'Older WireGuard interface on hub', 'Старый интерфейс WireGuard на сервере', 'Esasy VPS-de öňki WireGuard interfeýsi'],
+  interfacePresent: ['Var', 'Present', 'Есть', 'Bar'],
+  interfaceAbsent: ['Yok', 'Absent', 'Нет', 'Ýok'],
+  wgHandshake: ['Son WireGuard el sıkışması', 'Last WireGuard handshake', 'Последнее рукопожатие WireGuard', 'WireGuard-yň soňky baglanyşygy'],
+  wgTransfer: ['WireGuard aktarımı (alınan / gönderilen)', 'WireGuard transfer (received / sent)', 'Трафик WireGuard (приём / передача)', 'WireGuard traffigi (kabul / iberiş)'],
+  gatewayResources: ['Gateway CPU / RAM', 'Gateway CPU / RAM', 'ЦП / ОЗУ шлюза', 'Şlýuzyň CPU / RAM ulanyşy'],
+  gatewayErrors: ['Arayüz hataları (alınan / gönderilen)', 'Interface errors (RX / TX)', 'Ошибки интерфейса (RX / TX)', 'Interfeýs ýalňyşlary (RX / TX)'],
+  gatewayDrops: ['Düşen arayüz paketleri (alınan / gönderilen)', 'Interface drops (RX / TX)', 'Потери интерфейса (RX / TX)', 'Interfeýsde ýiten paketler (RX / TX)'],
+  liveTcp: ['443/TCP son örnek (giriş / çıkış)', '443/TCP last sample (ingress / egress)', '443/TCP последний замер (вход / выход)', '443/TCP soňky ölçeg (giriş / çykyş)'],
+  liveUdp: ['443/UDP son örnek (giriş / çıkış)', '443/UDP last sample (ingress / egress)', '443/UDP последний замер (вход / выход)', '443/UDP soňky ölçeg (giriş / çykyş)'],
+  activeTransports: ['Oturumlar (DTLS / TLS)', 'Sessions (DTLS / TLS)', 'Сеансы (DTLS / TLS)', 'Sessiýalar (DTLS / TLS)'],
+  mtuTarget: ['Hedef ocserv MTU', 'Target ocserv MTU', 'Целевой MTU ocserv', 'Maksatlaýyn ocserv MTU'],
+  mtuConfig: ['Yapılandırma MTU', 'Configured MTU', 'Настроенный MTU', 'Sazlanan MTU'],
+  mtuActive: ['Aktif VPN arayüzleri MTU', 'Active VPN interface MTUs', 'MTU активных интерфейсов VPN', 'Işjeň VPN interfeýsleriniň MTU-sy'],
+  mtuFit: ['MTU uyumu', 'MTU compatibility', 'Совместимость MTU', 'MTU laýyklygy'],
+  speedTcpUp: ['TCP · Gateway → Ana VPS', 'TCP · Gateway → Hub', 'TCP · Шлюз → Сервер', 'TCP · Şlýuz → Esasy VPS'],
+  speedTcpDown: ['TCP · Ana VPS → Gateway', 'TCP · Hub → Gateway', 'TCP · Сервер → Шлюз', 'TCP · Esasy VPS → Şlýuz'],
+  speedUdpUp: ['UDP · Gateway → Ana VPS', 'UDP · Gateway → Hub', 'UDP · Шлюз → Сервер', 'UDP · Şlýuz → Esasy VPS'],
+  speedUdpDown: ['UDP · Ana VPS → Gateway', 'UDP · Hub → Gateway', 'UDP · Сервер → Шлюз', 'UDP · Esasy VPS → Şlýuz'],
+  speedPing: ['WireGuard ping', 'WireGuard ping', 'Пинг WireGuard', 'WireGuard ping'],
+  speedLoadedPing: ['İndirme yükü altında ping', 'Ping during download', 'Пинг при загрузке', 'Ýüklenende ping'],
+  speedLoss: ['kayıp', 'loss', 'потерь', 'ýitgi'],
+  speedRetries: ['yeniden iletim', 'retransmissions', 'повторных передач', 'gaýtadan iberiş'],
+};
+for (const [index, code] of ['tr', 'en', 'ru', 'tk'].entries()) {
+  words[code] ||= {};
+  for (const [key, translations] of Object.entries(tunnelDiagnosticWords)) words[code][key] = translations[index];
+}
 let nodeRouting = null;
 let nodeRequest = null;
 let nodeMutation = false;
 let diagnosticTargets = null;
 let selectedDiagnosticTarget = 'local';
 let diagnosticTargetRequest = null;
+let speedPollTarget = null;
 let language = localStorage.getItem('oc-language') || 'tr';
 const t = (key) => (words[language] && words[language][key]) || words.tr[key] || key;
 const fill = (key, values = {}) => Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, value), t(key));
@@ -2247,6 +2289,7 @@ function renderDiagnostics() {
   if (!diagnosticsReport) {
     $('#diagnostic-list').replaceChildren();
     $('#resolver-list').replaceChildren();
+    renderTunnelSpeed();
     for (const selector of ['#repair-network', '#repair-dns', '#dns-repair-hint']) $(selector).classList.add('hidden');
     return;
   }
@@ -2256,24 +2299,40 @@ function renderDiagnostics() {
     ['dns', 'testDns'], ['https', 'testHttps'], ['udp', 'testUdp'], ['endpoint_dns', 'testEndpointDns'],
     ['endpoint_tcp', 'testEndpointTcp'], ['endpoint_tls', 'testEndpointTls']];
   if (selectedDiagnosticTarget.startsWith('tunnel:')) {
-    note.textContent = 'WireGuard gateway / ingress · ocserv settings: VPN exit';
-    fields = [['gateway_report_fresh', 'Gateway report'], ['forwarding', 'testForwarding'], ['public_route', 'Gateway route'], ['relay_rules', 'Relay NAT rules present'], ['wg_handshake', 'WireGuard handshake (180s)'], ['endpoint_dns', 'testEndpointDns'], ['endpoint_tcp', 'testEndpointTcp'], ['endpoint_tls', 'testEndpointTls']];
+    note.textContent = t('speedHint');
+    fields = [['forwarding', 'testForwarding'], ['public_route', 'gatewayRoute'], ['relay_rules', 'gatewayNat'],
+      ['hub_return_route', 'hubReturnRoute'], ['endpoint_dns', 'testEndpointDns'],
+      ['endpoint_tcp', 'testEndpointTcp'], ['endpoint_tls', 'testEndpointTls']];
   }
   $('#diagnostic-list').innerHTML = fields.map(([key, title]) =>
     `<li><span>${escapeHtml(t(title))}${key === 'udp' && result.udp_port ? ' · ' + escapeHtml(result.udp_port) : ''}</span><b data-result="${result[key]}">${escapeHtml(t(result[key] === true ? 'testOk' : result[key] === false ? 'testFail' : 'unknown'))}</b></li>`
   ).join('');
   if (selectedDiagnosticTarget.startsWith('tunnel:')) {
-    const row = (label, value) => `<li><span>${escapeHtml(label)}</span><b>${escapeHtml(String(value))}</b></li>`;
-    $('#diagnostic-list').insertAdjacentHTML('beforeend', row('WireGuard MTU', result.wg_mtu ?? t('unknown')) + row('Last gateway report', result.gateway_report_at ? new Date(result.gateway_report_at * 1000).toLocaleString() : t('unknown')));
+    const pair = (first, second, unit = '') => [first, second].map(value => value == null ? t('unknown') : String(value) + unit).join(' / ');
+    const timestamp = value => value ? new Date(value * 1000).toLocaleString(locale()) : t('unknown');
+    const mib = value => value == null ? null : (value / 1048576).toFixed(2);
+    const entries = [
+      ['WireGuard MTU', result.wg_mtu ?? t('unknown')],
+      ['gatewayReport', timestamp(result.gateway_report_at)],
+      ['wgHandshake', timestamp(result.wg_handshake_at)],
+      ['wgTransfer', pair(mib(result.wg_rx), mib(result.wg_tx), ' MiB')],
+      ['gatewayResources', pair(result.cpu_pct, result.ram_pct, '%')],
+      ['gatewayErrors', pair(result.rx_errors, result.tx_errors)],
+      ['gatewayDrops', pair(result.rx_dropped, result.tx_dropped)],
+      ['liveTcp', pair(result.tcp_rx_mbps, result.tcp_tx_mbps, ' Mbps')],
+      ['liveUdp', pair(result.udp_rx_mbps, result.udp_tx_mbps, ' Mbps')],
+      ['activeTransports', pair(result.sessions_dtls, result.sessions_tls)],
+      ['legacyInterface', result.legacy_interface_present == null ? t('unknown') : t(result.legacy_interface_present ? 'interfacePresent' : 'interfaceAbsent')],
+    ];
+    $('#diagnostic-list').insertAdjacentHTML('beforeend', entries.map(([label, value]) => diagnosticRow(label, value)).join(''));
   }
   if (selectedDiagnosticTarget === 'local' || selectedDiagnosticTarget.startsWith('tunnel:')) {
-    const mtuRow = (label, value, ok) => `<li><span>${escapeHtml(label)}</span><b data-result="${ok}">${escapeHtml(String(value))}</b></li>`;
     const unknown = t('unknown');
-    let rows = mtuRow('Hedef ocserv MTU', 1320, null)
-      + mtuRow('Yapılandırma MTU', result.mtu_config ?? unknown, result.mtu_policy_ok)
-      + mtuRow('Aktif vpns MTU', result.mtu_sessions ? Object.entries(result.mtu_sessions).map(([name, mtu]) => `${name}: ${mtu}`).join(', ') || 'Aktif oturum yok' : unknown, null);
+    let rows = diagnosticRow('mtuTarget', result.mtu_target ?? unknown)
+      + diagnosticRow('mtuConfig', result.mtu_config ?? unknown, result.mtu_policy_ok)
+      + diagnosticRow('mtuActive', result.mtu_sessions ? Object.entries(result.mtu_sessions).map(([name, mtu]) => name + ': ' + mtu).join(', ') || '—' : unknown);
     if (selectedDiagnosticTarget.startsWith('tunnel:')) {
-      rows += mtuRow('MTU uyumu', result.mtu_compatible === false ? 'MTU uyumsuzluğu' : result.mtu_compatible === true ? t('testOk') : unknown, result.mtu_compatible);
+      rows += diagnosticRow('mtuFit', result.mtu_compatible === false ? t('testFail') : result.mtu_compatible === true ? t('testOk') : unknown, result.mtu_compatible);
     }
     $('#diagnostic-list').insertAdjacentHTML('beforeend', rows);
   }
@@ -2286,7 +2345,68 @@ function renderDiagnostics() {
   ).join('');
   $('#repair-dns').classList.toggle('hidden', !local || result.dns !== false);
   $('#dns-repair-hint').classList.toggle('hidden', !local || result.dns !== false);
+  renderTunnelSpeed();
 }
+
+function diagnosticRow(label, value, ok = null) {
+  return '<li><span>' + escapeHtml(t(label)) + '</span><b data-result="' + ok + '">' + escapeHtml(String(value)) + '</b></li>';
+}
+
+function renderTunnelSpeed() {
+  const button = $('#run-tunnel-speed');
+  const status = $('#tunnel-speed-status');
+  const list = $('#tunnel-speed-list');
+  const visible = Boolean(diagnosticsReport?.automatic_gateway);
+  button.classList.toggle('hidden', !visible);
+  status.hidden = !visible;
+  list.replaceChildren();
+  if (!visible) return;
+  const job = diagnosticsReport.speed_test || {};
+  button.disabled = Boolean(speedPollTarget) || ['queued', 'running'].includes(job.phase);
+  const title = {queued:'speedQueued', running:'speedRunning', complete:'speedComplete', failed:'speedFailed'}[job.phase] || 'speedUntested';
+  status.textContent = t(title) + (job.error ? ' · ' + job.error : '');
+  const rows = [
+    ['idle_ping', 'speedPing'], ['loaded_ping', 'speedLoadedPing'],
+    ['tcp_up', 'speedTcpUp'], ['tcp_down', 'speedTcpDown'],
+    ['udp_up', 'speedUdpUp'], ['udp_down', 'speedUdpDown'],
+  ].map(([key, title]) => {
+    const measurement = job.results?.[key] || {};
+    const values = [];
+    if (measurement.mbps != null) values.push(measurement.mbps + ' Mbps');
+    if (measurement.latency_ms != null) values.push(measurement.latency_ms + ' ms');
+    if (measurement.jitter_ms != null) values.push('Jitter ' + measurement.jitter_ms + ' ms');
+    if (measurement.loss_pct != null) values.push(measurement.loss_pct + '% ' + t('speedLoss'));
+    if (measurement.retransmits != null) values.push(measurement.retransmits + ' ' + t('speedRetries'));
+    return diagnosticRow(title, measurement.error || values.join(' · ') || t('speedUntested'));
+  });
+  if (job.last_success_at) rows.push(diagnosticRow('speedLastSuccess', new Date(job.last_success_at * 1000).toLocaleString(locale())));
+  list.innerHTML = rows.join('');
+}
+
+async function pollTunnelSpeed(target, start = false) {
+  if (speedPollTarget) return;
+  speedPollTarget = target;
+  renderTunnelSpeed();
+  const path = '/api/diagnostics/tunnel-speed?gateway=' + encodeURIComponent(target.slice('tunnel:'.length));
+  try {
+    let job = await api(path, start ? 'POST' : 'GET', start ? {} : undefined);
+    for (let attempt = 0; attempt < 48; attempt += 1) {
+      if (diagnosticsReport && selectedDiagnosticTarget === target) {
+        diagnosticsReport.speed_test = job;
+        renderTunnelSpeed();
+      }
+      if (!['queued', 'running'].includes(job.phase)) break;
+      await new Promise(resolve => setTimeout(resolve, 2200));
+      job = await api(path);
+    }
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    speedPollTarget = null;
+    renderTunnelSpeed();
+  }
+}
+$('#run-tunnel-speed').onclick = () => pollTunnelSpeed(selectedDiagnosticTarget, true);
 
 async function testConnection() {
   const button = $('#run-diagnostics');
@@ -2295,7 +2415,11 @@ async function testConnection() {
   setBusy(button, true);
   try {
     const report = await api(`/api/diagnostics?target=${encodeURIComponent(target)}`);
-    if (selectedDiagnosticTarget === target) { diagnosticsReport = report; renderDiagnostics(); }
+    if (selectedDiagnosticTarget === target) {
+      diagnosticsReport = report;
+      renderDiagnostics();
+      if (['queued', 'running'].includes(report.speed_test?.phase)) pollTunnelSpeed(target);
+    }
   }
   catch (error) { toast(error.message, true); }
   finally { setBusy(button, false); }

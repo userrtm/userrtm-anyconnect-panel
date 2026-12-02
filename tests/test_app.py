@@ -53,6 +53,16 @@ class PanelRouteTests(unittest.TestCase):
         self.assertIn(b"M\xc3\xbc\xc5\x9fteriler", response.data)
         self.assertTrue(csrf)
 
+    def test_speed_test_job_requires_admin_and_csrf(self):
+        path = "/api/diagnostics/tunnel-speed?gateway=relay.example.test"
+        self.assertEqual(self.client.get(path, base_url=self.base).status_code, 401)
+        csrf = self.sign_in()
+        self.assertEqual(self.client.post(path, base_url=self.base, json={}).status_code, 400)
+        with patch.object(panel, "helper", return_value={"phase": "queued"}) as helper:
+            response = self.client.post(path, base_url=self.base, json={}, headers={"X-CSRF-Token": csrf})
+            self.assertEqual(response.get_json(), {"phase": "queued"})
+            helper.assert_called_once_with({"op": "tunnel_speed_start", "gateway": "relay.example.test"})
+
     def test_manual_update_check_bypasses_the_cached_github_version(self):
         self.sign_in()
         panel.available_release.cache_clear()

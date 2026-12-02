@@ -20,6 +20,8 @@ WG = 'userrtm-hub'
 HUB = '10.78.0.1'
 ACME_PORT = 18080
 WIREGUARD_PORT = 51821
+SPEED_PORT = 5202
+FIREWALL_LOCK = Path('/run/userrtm-hub-firewall.lock')
 LE = Path('/etc/letsencrypt/live')
 BEGIN = '# BEGIN UserrTM ingress vhosts'
 END = '# END UserrTM ingress vhosts'
@@ -60,7 +62,9 @@ def vpn_ports(helper):
 
 
 def initialize(helper, endpoint):
-    value = helper['validate_endpoint_host'](endpoint or helper['VPN_DOMAIN'].read_text().strip())
+    installed = helper['read_tunnel_hub']() or {}
+    configured_host = installed.get('endpoint', '').rpartition(':')[0]
+    value = helper['validate_endpoint_host'](endpoint or configured_host or helper['VPN_DOMAIN'].read_text().strip())
     if ':' in value:
         raise ValueError('Use a public IPv4 address or DNS name for the main VPN server.')
     tcp, udp = vpn_ports(helper)
@@ -78,11 +82,19 @@ def initialize(helper, endpoint):
 
 def access_rules(tcp, udp):
     return f'''table ip userrtm_hub {{
+    set registered_peers {{ type ipv4_addr; }}
+    set speed_peer {{ type ipv4_addr; flags timeout; }}
     chain input {{
         type filter hook input priority -5; policy accept;
         iifname "{WG}" ip daddr {HUB} tcp dport {{ {tcp}, {ACME_PORT} }} accept
         iifname "{WG}" ip daddr {HUB} udp dport {udp} accept
-        iifname "{WG}" drop
+        iifname "{WG}" ip saddr @registered_peers ip daddr {HUB} icmp type echo-request limit rate 10/second accept
+        iifname "{WG}" ip saddr @registered_peers ip daddr {HUB} icmp type destination-unreachable icmp code 4 ct state related accept
+        iifname "{WG}" ip saddr @registered_peers ip saddr @speed_peer ip daddr {HUB} tcp dport {SPEED_PORT} accept
+        iifname "{WG}" ip saddr @registered_peers ip saddr @speed_peer ip daddr {HUB} udp dport {SPEED_PORT} accept
+        iifname "{WG}" drop comment "userrtm-hub-v2/{tcp}/{udp}"
+        ip daddr {HUB} tcp dport {SPEED_PORT} drop
+        ip daddr {HUB} udp dport {SPEED_PORT} drop
     }}
     chain forward {{
         type filter hook forward priority -5; policy accept;
@@ -90,6 +102,92 @@ def access_rules(tcp, udp):
     }}
 }}
 '''
+
+
+def reconcile_firewall(tcp, udp, addresses):
+    with FIREWALL_LOCK.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        current = command('nft', 'list', 'table', 'ip', 'userrtm_hub', check=False)
+        marker = f'comment "userrtm-hub-v2/{tcp}/{udp}"'
+        if current.returncode or marker not in current.stdout:
+            rules = ('delete table ip userrtm_hub\n' if current.returncode == 0 else '') + access_rules(tcp, udp)
+        else:
+            rules = 'flush set ip userrtm_hub registered_peers\n'
+        if addresses:
+            entries = ', '.join(sorted({str(ipaddress.IPv4Address(address)) for address in addresses}))
+            rules += f'add element ip userrtm_hub registered_peers {{ {entries} }}\n'
+        command('nft', '-c', '-f', '-', data=rules)
+        command('nft', '-f', '-', data=rules)
+
+
+def speed_lease(address, *, open_port):
+    with FIREWALL_LOCK.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if open_port:
+            command('nft', '-f', '-', data=f'add element ip userrtm_hub speed_peer {{ {address} timeout 85s }}\n')
+        else:
+            command('nft', '-f', '-', check=False,
+                    data=f'delete element ip userrtm_hub speed_peer {{ {address} }}\n')
+
+
+def speed_job(helper, domain, job_id):
+    def job(phase=None, error=None):
+        with helper['CUSTOMER_LOCK'].open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            registry = helper['load_tunnels']()
+            state = registry['gateways'].get(domain, {})
+            saved = state.get('speed_test') or {}
+            if saved.get('id') != job_id or state.get('removing'):
+                return {}, None
+            if phase and saved['phase'] in ('queued', 'running'):
+                saved['phase'] = phase
+                if error:
+                    saved.update(error=error, finished_at=int(time.time()))
+                helper['save_tunnels'](registry)
+            return saved, state.get('hub_address')
+
+    saved, address = job()
+    if not address or saved['phase'] != 'queued' or saved['expires_at'] <= time.time():
+        return
+    address = str(ipaddress.IPv4Address(address))
+    listener = None
+    granted = False
+    try:
+        tcp, udp = vpn_ports(helper)
+        if SPEED_PORT in (tcp, udp):
+            raise ValueError('The VPN port conflicts with the private speed-test port.')
+        registry = helper['load_tunnels']()
+        reconcile_firewall(tcp, udp, peers(registry).values())
+        route = command('ip', '-4', '-j', 'route', 'get', address)
+        if json.loads(route.stdout)[0].get('dev') != WG:
+            raise ValueError('The gateway address does not route over userrtm-hub.')
+        listener = subprocess.Popen(
+            ['iperf3', '-s', '-B', HUB, '-p', str(SPEED_PORT), '--server-bitrate-limit', '80M'],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, user='nobody', group='nogroup')
+        time.sleep(0.25)
+        if listener.poll() is not None:
+            raise ValueError((listener.stderr.read() or 'Could not start iperf3.').strip()[:240])
+        speed_lease(address, open_port=True)
+        granted = True
+        current, _ = job('running')
+        while current.get('phase') == 'running' and time.time() < current['expires_at']:
+            if listener.poll() is not None:
+                raise ValueError('The private iperf3 listener stopped unexpectedly.')
+            time.sleep(1)
+            current, _ = job()
+        if current.get('phase') == 'running':
+            job('failed', 'The gateway did not finish the test before the deadline.')
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        message = error.stderr if isinstance(error, subprocess.CalledProcessError) else str(error)
+        job('failed', (message or 'The private speed test could not start.').strip()[:240])
+    finally:
+        if listener is not None:
+            if listener.poll() is None:
+                listener.kill()
+            listener.wait()
+            listener.stderr.close()
+        if granted:
+            speed_lease(address, open_port=False)
 
 
 def peers(registry):
@@ -137,7 +235,16 @@ def cert_request(domain, email):
             '--agree-tos', '--email', email, '-d', domain, timeout=120)
 
 
-def vhost_config(original, domains):
+def legacy_vhost_udp():
+    version = command('ocserv', '--version', check=False)
+    match = re.search(r'(?im)^(?:OpenConnect VPN Server|ocserv)\s+(\d+)\.(\d+)\.(\d+)',
+                      version.stdout + '\n' + version.stderr)
+    # Older parsers copy the global UDP port only when they see it in the vhost.
+    # Starting with 1.4.2 the directive is rejected inside a vhost.
+    return match is not None and tuple(map(int, match.groups())) < (1, 4, 2)
+
+
+def vhost_config(original, domains, *, copy_legacy_udp=False):
     managed = re.compile(r'^' + re.escape(BEGIN) + r'\n.*?^' + re.escape(END) + r'\n?', re.M | re.S)
     stripped = managed.sub('', original).rstrip()
     if not domains:
@@ -146,8 +253,12 @@ def vhost_config(original, domains):
     if own.intersection(domains):
         raise ValueError('An existing ocserv virtual host already uses this ingress domain.')
     global_config = re.split(r'(?m)^\s*\[', stripped, maxsplit=1)[0]
+    allowed_settings = VHOST_SETTINGS | {'udp-port'} if copy_legacy_udp else VHOST_SETTINGS
     settings = [line for line in global_config.splitlines()
-                if line.partition('=')[0].strip() in VHOST_SETTINGS]
+                if line.partition('=')[0].strip() in allowed_settings]
+    recovery_defaults = {'keepalive': 30, 'dpd': 90, 'mobile-dpd': 300, 'switch-to-tcp-timeout': 25}
+    defined = {line.partition('=')[0].strip() for line in settings}
+    settings.extend(f'{name} = {value}' for name, value in recovery_defaults.items() if name not in defined)
     sections = []
     for domain in sorted(domains):
         cert = lineage(domain)
@@ -163,7 +274,8 @@ def reconcile_vhosts(helper, domains):
     with Path('/run/ocserv-panel-update.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         original = config.read_text()
-        updated = helper['enforce_mtu'](vhost_config(helper['enforce_mtu'](original), domains))
+        updated = helper['enforce_mtu'](vhost_config(helper['enforce_mtu'](original), domains,
+                                                    copy_legacy_udp=bool(domains) and legacy_vhost_udp()))
         if updated == original:
             return
         with tempfile.NamedTemporaryFile(dir=config.parent, mode='w') as staged:
@@ -172,6 +284,7 @@ def reconcile_vhosts(helper, domains):
             helper['config_check'](Path(staged.name))
         owner = config.stat()
         write_config = helper['write_config_file']
+        write_config(config.with_name(config.name + '.userrtm-previous'), original.encode(), 0o600)
         write_config(config, updated.encode(), owner.st_mode & 0o777, (owner.st_uid, owner.st_gid))
         try:
             command('systemctl', 'restart', 'ocserv.service', timeout=35)
@@ -206,13 +319,12 @@ def synchronize_hub(helper):
         if not hub:
             return
         tcp, udp = vpn_ports(helper)
-        present = command('nft', 'list', 'table', 'ip', 'userrtm_hub', check=False).returncode == 0
-        rules = ('delete table ip userrtm_hub\n' if present else '') + access_rules(tcp, udp)
-        command('nft', '-f', '-', data=rules)
         with helper['CUSTOMER_LOCK'].open('a') as customers:
             fcntl.flock(customers, fcntl.LOCK_EX)
             registry = helper['load_tunnels']()
-            reconcile_peers(peers(registry))
+            expected = peers(registry)
+            reconcile_firewall(tcp, udp, expected.values())
+            reconcile_peers(expected)
             if (tcp, udp) != (hub['tcp_port'], hub['udp_port']):
                 hub.update(tcp_port=tcp, udp_port=udp)
                 helper['write_config_file'](helper['HUB_CONFIG'], json.dumps(hub).encode(), 0o600)
@@ -267,12 +379,15 @@ def synchronize_hub(helper):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=('init', 'sync'))
+    parser.add_argument('action', choices=('init', 'sync', 'speed'))
     parser.add_argument('endpoint', nargs='?')
+    parser.add_argument('job_id', nargs='?')
     options = parser.parse_args()
     helper = runpy.run_path(str(HELPER))
     if options.action == 'init':
         initialize(helper, options.endpoint)
+    elif options.action == 'speed':
+        speed_job(helper, options.endpoint, options.job_id)
     else:
         synchronize_hub(helper)
 

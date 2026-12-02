@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# Run only on a Linux test host with root and network namespace support.
+set -Eeuo pipefail
+tmp_dir="$(mktemp -d)"
+hub_namespace=userrtm-test-hub
+relay_namespace=userrtm-test-relay
+created_hub=0
+created_relay=0
+listener=
+transport=
+cleanup() {
+  if [[ -n "$listener" ]]; then kill "$listener" 2>/dev/null || true; fi
+  if [[ -n "$transport" ]]; then kill "$transport" 2>/dev/null || true; fi
+  if (( created_relay )); then ip netns del "$relay_namespace"; fi
+  if (( created_hub )); then ip netns del "$hub_namespace"; fi
+  rm -r "$tmp_dir"
+}
+trap cleanup EXIT
+hub() { ip netns exec "$hub_namespace" "$@"; }
+relay() { ip netns exec "$relay_namespace" "$@"; }
+
+ip netns add "$hub_namespace"
+created_hub=1
+ip netns add "$relay_namespace"
+created_relay=1
+ip link add hub-wan netns "$hub_namespace" type veth peer name relay-wan netns "$relay_namespace"
+hub ip addr add 192.0.2.1/24 dev hub-wan
+relay ip addr add 192.0.2.2/24 dev relay-wan
+hub ip link set hub-wan up
+relay ip link set relay-wan up
+hub ip link set lo up
+relay ip link set lo up
+hub ip link add userrtm-hub type wireguard
+relay ip link add userrtm type wireguard
+(umask 077; wg genkey > "$tmp_dir/hub.key"; wg genkey > "$tmp_dir/relay.key")
+hub_pub="$(wg pubkey < "$tmp_dir/hub.key")"
+relay_pub="$(wg pubkey < "$tmp_dir/relay.key")"
+hub wg set userrtm-hub private-key "$tmp_dir/hub.key" listen-port 51821 peer "$relay_pub" allowed-ips 10.78.0.2/32
+relay wg set userrtm private-key "$tmp_dir/relay.key" peer "$hub_pub" \
+  allowed-ips 10.78.0.1/32 endpoint 192.0.2.1:51821 persistent-keepalive 25
+hub ip addr add 10.78.0.1/24 dev userrtm-hub
+relay ip addr add 10.78.0.2/32 dev userrtm
+hub ip link set userrtm-hub mtu 1420 up
+relay ip link set userrtm mtu 1420 up
+relay ip route add 10.78.0.1/32 dev userrtm
+relay sysctl -qw net.ipv4.ip_forward=1
+
+# Test the production rules in the two disposable namespaces.
+hub python3 - <<'PY'
+import runpy
+module = runpy.run_path('scripts/tunnel-hub.py')
+module['reconcile_firewall'](443, 443, [])
+PY
+relay python3 - <<'PY'
+import runpy
+module = runpy.run_path('scripts/tunnel-agent.py')
+rules = module['hub_rules']('relay-wan', {'address': '10.78.0.2', 'tcp_port': 443, 'udp_port': 443}, 1420)
+module['command']('nft', '-c', '-f', '-', text=rules)
+module['command']('nft', '-f', '-', text=rules)
+PY
+if relay ping -n -W 1 -c 1 10.78.0.1; then
+  echo 'An unregistered peer reached private ping.' >&2
+  exit 1
+fi
+hub python3 - <<'PY'
+import runpy
+module = runpy.run_path('scripts/tunnel-hub.py')
+module['reconcile_firewall'](443, 443, ['10.78.0.2'])
+PY
+relay ping -n -W 1 -c 2 10.78.0.1
+
+ip netns exec "$hub_namespace" python3 - <<'PY' &
+import socket
+from concurrent.futures import ThreadPoolExecutor
+
+def echo(kind):
+    with socket.socket(type=kind) as listener:
+        listener.bind(('10.78.0.1', 443))
+        listener.settimeout(8)
+        if kind == socket.SOCK_STREAM:
+            listener.listen()
+            connection, _ = listener.accept()
+            with connection:
+                connection.sendall(connection.recv(32))
+        else:
+            data, client = listener.recvfrom(32)
+            listener.sendto(data, client)
+
+with ThreadPoolExecutor() as pool:
+    list(pool.map(echo, (socket.SOCK_STREAM, socket.SOCK_DGRAM)))
+PY
+transport=$!
+sleep 1
+hub python3 - <<'PY'
+import socket
+for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+    with socket.socket(type=kind) as connection:
+        connection.settimeout(3)
+        connection.connect(('192.0.2.2', 443))
+        connection.sendall(b'UserrTM test')
+        assert connection.recv(32) == b'UserrTM test'
+PY
+wait "$transport"
+transport=
+
+ip netns exec "$hub_namespace" iperf3 -s -B 10.78.0.1 -p 5202 --server-bitrate-limit 80M > "$tmp_dir/iperf.log" 2>&1 &
+listener=$!
+sleep 1
+kill -0 "$listener"
+if relay iperf3 -c 10.78.0.1 -p 5202 --connect-timeout 900 -t 1; then
+  echo 'The speed port accepted a connection without a diagnostic lease.' >&2
+  exit 1
+fi
+hub python3 - <<'PY'
+import runpy
+module = runpy.run_path('scripts/tunnel-hub.py')
+module['speed_lease']('10.78.0.2', open_port=True)
+module['reconcile_firewall'](443, 443, ['10.78.0.2'])
+PY
+relay python3 - <<'PY'
+import runpy
+module = runpy.run_path('scripts/tunnel-agent.py')
+for udp in (False, True):
+    for reverse in (False, True):
+        sample = module['measure_iperf']('10.78.0.2', udp=udp, reverse=reverse)
+        print(udp, reverse, sample)
+        assert sample['mbps'] > 1, sample
+PY
+hub python3 - <<'PY'
+import runpy
+runpy.run_path('scripts/tunnel-hub.py')['speed_lease']('10.78.0.2', open_port=False)
+PY
+if relay iperf3 -c 10.78.0.1 -p 5202 --connect-timeout 900 -t 1; then
+  echo 'The speed port remained accessible after revocation.' >&2
+  exit 1
+fi
+
+export USERRTM_TEST_DIR="$tmp_dir"
+openssl req -x509 -nodes -newkey rsa:2048 -subj /CN=relay.example.test -days 1 \
+  -keyout "$tmp_dir/privkey.pem" -out "$tmp_dir/fullchain.pem" 2>/dev/null
+touch "$tmp_dir/ocpasswd"
+hub python3 - <<'PY'
+import os
+import runpy
+from pathlib import Path
+module = runpy.run_path('scripts/tunnel-hub.py')
+test = Path(os.environ['USERRTM_TEST_DIR'])
+domain = 'relay.example.test'
+config = f'''auth = "plain[passwd={test}/ocpasswd]"
+tcp-port = 443
+udp-port = 443
+run-as-user = nobody
+run-as-group = nogroup
+socket-file = {test}/ocserv-socket
+server-cert = {test}/fullchain.pem
+server-key = {test}/privkey.pem
+device = vpns
+ipv4-network = 192.168.10.0/24
+mtu = 1320
+route = default
+'''
+renderer = module['vhost_config']
+renderer.__globals__['LE'] = test
+lineage = module['lineage'](domain)
+lineage.mkdir()
+for name in ('privkey.pem', 'fullchain.pem'):
+    (lineage / name).symlink_to(test / name)
+result = test / 'ocserv.conf'
+result.write_text(renderer(config, {domain}, copy_legacy_udp=module['legacy_vhost_udp']()))
+module['command']('ocserv', '-t', '-c', str(result))
+PY

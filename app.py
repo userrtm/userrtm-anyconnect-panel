@@ -602,6 +602,18 @@ def api_diagnostic_targets():
     return api_operation({"op": "diagnostic_targets"})
 
 
+@app.route("/api/diagnostics/tunnel-speed", methods=["GET", "POST"])
+@login_required
+def api_tunnel_speed():
+    if not request.is_secure:
+        return jsonify(error="Tunnel diagnostics require HTTPS."), 403
+    gateway = request.args.get("gateway")
+    if not gateway:
+        return jsonify(error="Choose a VPN gateway."), 400
+    return api_operation({"op": "tunnel_speed_start" if request.method == "POST" else "tunnel_speed_status",
+                          "gateway": gateway})
+
+
 @app.post("/api/diagnostics/repair")
 @login_required
 def api_repair_diagnostics():
@@ -973,14 +985,16 @@ def api_tunnel_sync():
     match = re.fullmatch(r"Bearer ([A-Za-z0-9_-]{43})", request.headers.get("Authorization", ""))
     if not request.is_secure or not match:
         return jsonify(error="Invalid gateway credentials."), 401
-    if not request.content_length or request.content_length > 512:
+    if not request.content_length or request.content_length > 4096:
         return jsonify(error="Invalid gateway report."), 400
-    request.max_content_length = 512
+    request.max_content_length = 4096
     try:
         body = json_body()
         report = {key: body.get(key) for key in ("applied", "attempt", "error", "peer_config", "wireguard_key", "forwarding_ready")}
         if "checks" in body:
             report["checks"] = body["checks"]
+        if "speed_result" in body:
+            report["speed_result"] = body["speed_result"]
         result = helper({"op": "tunnel_sync", "key": match[1], **report})
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
         return jsonify(error="Gateway synchronization unavailable."), 503

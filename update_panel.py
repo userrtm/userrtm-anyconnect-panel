@@ -2,6 +2,7 @@
 import argparse
 import fcntl
 import http.client
+import io
 import json
 import os
 import re
@@ -274,6 +275,13 @@ def upgrade(source, *, report=ignore_progress):
         if target.exists():
             stat = target.stat()
             backup[target] = (target.read_bytes(), stat.st_mode & 0o777, (stat.st_uid, stat.st_gid))
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w:gz") as snapshot:
+        for target, (contents, mode, owner) in backup.items():
+            member = tarfile.TarInfo(str(target).lstrip("/"))
+            member.mode, member.uid, member.gid, member.size = mode, *owner, len(contents)
+            snapshot.addfile(member, io.BytesIO(contents))
+    replace_file(CONFIG.with_name("userrtm-panel-update-backup.tar.gz"), archive.getvalue(), 0o600)
     network_attempted = False
     try:
         report("installing")
