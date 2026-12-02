@@ -542,6 +542,22 @@ def reload_renewed_certificate():
         command('systemctl', 'try-restart', 'ocserv.service', timeout=35)
 
 
+def enforce_mtu(text):
+    """Normalize MTU in global and virtual-host sections, preserving other settings."""
+    parts = re.split(r"(?m)(^[ \t]*\[[^\n]+\][^\n]*\n)", text)
+    for index in range(0, len(parts), 2):
+        part = parts[index]
+        pattern = r"(?m)^[ \t]*#?[ \t]*mtu[ \t]*=[^\n]*(?:\n|$)"
+        matches = list(re.finditer(pattern, part))
+        if matches:
+            first = matches[0]
+            part = part[:first.start()] + "mtu = 1320\n" + re.sub(pattern, "", part[first.end():])
+        elif index == 0:
+            part = part.rstrip("\n") + "\nmtu = 1320\n"
+        parts[index] = part
+    return "".join(parts)
+
+
 def attach_certificate(domain, fullchain, private_key, *, restart=False):
     domain = hostname(domain)
     cert, key = str(Path(fullchain).absolute()), str(Path(private_key).absolute())
@@ -565,7 +581,7 @@ def attach_certificate(domain, fullchain, private_key, *, restart=False):
             config, count = re.subn(rf'(?m)^[ \t]*{name}[ \t]*=[^\n]*', f'{name} = {path}', config)
             if count != 1:
                 raise ValueError('This VPN configuration needs a single global certificate and key.')
-        updated = config + original[end:]
+        updated = enforce_mtu(config + original[end:])
         if updated == original and not restart:
             return
         with tempfile.NamedTemporaryFile(dir=OCSERV.parent, mode='w') as staged:

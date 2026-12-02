@@ -35,7 +35,7 @@ class HelperTests(unittest.TestCase):
         helper.CONFIG.write_text(
             "server-cert = /etc/letsencrypt/live/vpn.example.com/fullchain.pem\n"
             "server-key = /etc/letsencrypt/live/vpn.example.com/privkey.pem\n"
-            "tcp-port = 443\ndns = 1.1.1.1\nroute = default\n",
+            "tcp-port = 443\ndns = 1.1.1.1\nroute = default\nmtu = 1320\n",
             encoding="utf-8",
         )
         self.original_run = helper.run
@@ -261,6 +261,17 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(helper.action({"op": "expire"})["expired"], ["monthly"])
         self.assertIn("!testhash", helper.PASSWD.read_text())
         self.assertEqual(helper.snapshot(helper.load_meta())[0]["status"], "expired")
+
+    def test_dns_change_restores_missing_mtu(self):
+        helper.CONFIG.write_text(helper.CONFIG.read_text().replace('mtu = 1320', '#mtu = 1420'))
+        helper.action({'op': 'save_dns', 'dns': ['8.8.8.8']})
+        self.assertIn('mtu = 1320\n', helper.CONFIG.read_text())
+        self.assertNotIn('#mtu = 1420', helper.CONFIG.read_text())
+
+    def test_mtu_comparison_uses_real_session_values(self):
+        self.assertFalse(helper.mtu_comparison({'wg_mtu': 1420, 'mtu_config_values': [1320], 'mtu_sessions': {'vpns0': 1434}}))
+        self.assertTrue(helper.mtu_comparison({'wg_mtu': 1420, 'mtu_config_values': [1320], 'mtu_sessions': {'vpns0': 1320}}))
+        self.assertIsNone(helper.mtu_comparison({'wg_mtu': 1420}))
 
     def test_invalid_dns_does_not_change_config(self):
         original = helper.CONFIG.read_text()

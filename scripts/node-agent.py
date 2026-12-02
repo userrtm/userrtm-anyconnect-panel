@@ -148,7 +148,23 @@ def local_health(config):
     recovery_checks = runpy.run_path(TRAFFIC)['recovery_checks'](config_text)
     return {'certificate_expires': expires,
             'vpn_ready': bool(expires) and service.returncode == 0 and all(network_checks.values()),
-            'checks': {**network_checks, **recovery_checks}}
+            'checks': {**network_checks, **recovery_checks, **runpy.run_path(CONNECTIVITY)['mtu_diagnostics'](config_text)}}
+
+
+def enforce_mtu(text):
+    """Normalize MTU in global and virtual-host sections, preserving other settings."""
+    parts = re.split(r"(?m)(^[ \t]*\[[^\n]+\][^\n]*\n)", text)
+    for index in range(0, len(parts), 2):
+        part = parts[index]
+        pattern = r"(?m)^[ \t]*#?[ \t]*mtu[ \t]*=[^\n]*(?:\n|$)"
+        matches = list(re.finditer(pattern, part))
+        if matches:
+            first = matches[0]
+            part = part[:first.start()] + "mtu = 1320\n" + re.sub(pattern, "", part[first.end():])
+        elif index == 0:
+            part = part.rstrip("\n") + "\nmtu = 1320\n"
+        parts[index] = part
+    return "".join(parts)
 
 
 def repair_transport():
@@ -212,7 +228,7 @@ def enable_telemetry():
         pattern = r'(?m)^\s*disconnect-script\s*='
         if re.search(pattern, config):
             return
-        config = config.rstrip() + f'\ndisconnect-script = {TRAFFIC}\n'
+        config = enforce_mtu(config.rstrip() + f'\ndisconnect-script = {TRAFFIC}\n')
         with tempfile.NamedTemporaryFile(dir=OCSERV.parent) as staged:
             staged.write(config.encode())
             staged.flush()
@@ -396,6 +412,7 @@ tunnel-all-dns = true
 use-occtl = true
 disconnect-script = {TRAFFIC}
 """
+    text = enforce_mtu(text)
     prepare_runtime()
     with tempfile.NamedTemporaryFile(dir=OCSERV.parent) as stream:
         stream.write(text.encode())

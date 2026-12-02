@@ -163,7 +163,7 @@ def reconcile_vhosts(helper, domains):
     with Path('/run/ocserv-panel-update.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         original = config.read_text()
-        updated = vhost_config(original, domains)
+        updated = helper['enforce_mtu'](vhost_config(helper['enforce_mtu'](original), domains))
         if updated == original:
             return
         with tempfile.NamedTemporaryFile(dir=config.parent, mode='w') as staged:

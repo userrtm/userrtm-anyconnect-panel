@@ -773,10 +773,23 @@ def node_report(req):
             'traffic': bounded_number(metrics.get('traffic'), 2**63 - 1),
             'sessions': bounded_number(metrics.get('sessions'), 1000000),
         }
-    return telemetry, {
+    clean = {
         key: checks[key] for key in ('forwarding', 'routing', 'nat', 'udp', 'dns', 'https', 'keepalive', 'mobile_dpd', 'tcp_fallback')
         if isinstance(checks, dict) and type(checks.get(key)) is bool
     }
+    if isinstance(checks, dict):
+        valid = lambda v: type(v) is int and 68 <= v <= 65535
+        values = checks.get('mtu_config_values')
+        sessions = checks.get('mtu_sessions')
+        if isinstance(values, list) and len(values) <= 256 and all(valid(v) for v in values):
+            clean['mtu_config_values'] = values
+        if isinstance(sessions, dict) and len(sessions) <= 2048:
+            clean['mtu_sessions'] = {k: v for k, v in sessions.items() if re.fullmatch(r'vpns[0-9]+', k) and valid(v)}
+        if valid(checks.get('mtu_config')):
+            clean['mtu_config'] = checks['mtu_config']
+        if type(checks.get('mtu_policy_ok')) is bool:
+            clean['mtu_policy_ok'] = checks['mtu_policy_ok']
+    return telemetry, clean
 
 
 def authenticated_node(nodes, key):
@@ -1214,6 +1227,22 @@ def customer_setup(token):
     }
 
 
+def enforce_mtu(text):
+    """Normalize MTU in global and virtual-host sections, preserving other settings."""
+    parts = re.split(r"(?m)(^[ \t]*\[[^\n]+\][^\n]*\n)", text)
+    for index in range(0, len(parts), 2):
+        part = parts[index]
+        pattern = r"(?m)^[ \t]*#?[ \t]*mtu[ \t]*=[^\n]*(?:\n|$)"
+        matches = list(re.finditer(pattern, part))
+        if matches:
+            first = matches[0]
+            part = part[:first.start()] + "mtu = 1320\n" + re.sub(pattern, "", part[first.end():])
+        elif index == 0:
+            part = part.rstrip("\n") + "\nmtu = 1320\n"
+        parts[index] = part
+    return "".join(parts)
+
+
 def global_config_lines(text):
     lines = text.splitlines(keepends=True)
     end = next((i for i, line in enumerate(lines) if re.match(r'^\s*\[', line)), len(lines))
@@ -1386,7 +1415,7 @@ def configure_web_login(enabled):
         if enabled:
             selected_auth = DEFAULT_WEB_AUTH if current_default else NAMED_WEB_AUTH
         global_lines[index] = selected_auth + '\n'
-        candidate = ''.join(global_lines + vhosts).encode()
+        candidate = enforce_mtu(''.join(global_lines + vhosts)).encode()
         try:
             validate_web_login_config(candidate)
         except RuntimeError as exc:
@@ -1394,7 +1423,7 @@ def configure_web_login(enabled):
                 raise
             selected_auth = DEFAULT_WEB_AUTH
             global_lines[index] = selected_auth + '\n'
-            candidate = ''.join(global_lines + vhosts).encode()
+            candidate = enforce_mtu(''.join(global_lines + vhosts)).encode()
             validate_web_login_config(candidate)
         stat = CONFIG.stat()
         mode = stat.st_mode & 0o777
@@ -1486,7 +1515,7 @@ def save_dns(values, mode='manual'):
         with tempfile.NamedTemporaryFile(dir=CONFIG.parent, prefix='.dns-', delete=False) as staged:
             candidate = Path(staged.name)
             try:
-                staged.write(''.join(global_lines + additional_hosts).encode('utf-8'))
+                staged.write(enforce_mtu(''.join(global_lines + additional_hosts)).encode('utf-8'))
                 staged.flush()
                 shutil.copystat(CONFIG, candidate)
                 stat = CONFIG.stat()
@@ -1541,6 +1570,28 @@ def check_connectivity(content):
     return {'dns': any(item['ok'] for item in resolvers), 'dns_resolvers': resolvers, 'https': web.result()}
 
 
+def mtu_diagnostics(content=None):
+    content = CONFIG.read_text(encoding='utf-8') if content is None else content
+    values = [int(value) for value in re.findall(r'(?m)^[ \t]*mtu[ \t]*=[ \t]*(\d+)\b', content)]
+    interfaces = {}
+    for path in Path('/sys/class/net').glob('vpns*/mtu'):
+        try:
+            interfaces[path.parent.name] = int(path.read_text().strip())
+        except (OSError, ValueError):
+            continue
+    global_lines, _ = global_config_lines(content)
+    configured = re.findall(r'(?m)^[ \t]*mtu[ \t]*=[ \t]*(\d+)\b', ''.join(global_lines))
+    return {'mtu_target': 1320, 'mtu_config': int(configured[-1]) if configured else None,
+            'mtu_config_values': values, 'mtu_sessions': interfaces,
+            'mtu_policy_ok': bool(configured and all(v == 1320 for v in values))}
+
+
+def mtu_comparison(report):
+    wg = report.get('wg_mtu')
+    values = report.get('mtu_config_values', []) + list(report.get('mtu_sessions', {}).values())
+    return None if type(wg) is not int or not values else max(values) <= wg
+
+
 def diagnostics():
     content = CONFIG.read_text(encoding='utf-8')
     global_lines, _ = global_config_lines(content)
@@ -1561,10 +1612,38 @@ def diagnostics():
         'nat_detail': (firewall.stdout or firewall.stderr).strip()[:240],
         'udp': bool(udp_listener and udp_listener.returncode == 0 and 'ocserv' in udp_listener.stdout),
         'udp_port': udp_port,
+        **mtu_diagnostics(content),
         'transport_update': transport['recovery_config'](content) != content,
         **transport['recovery_checks'](content),
         **check_connectivity(content),
     }
+
+
+def restart_with_mtu():
+    with CONFIG_LOCK.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        original = CONFIG.read_bytes()
+        candidate = enforce_mtu(original.decode()).encode()
+        stat = CONFIG.stat()
+        owner = (stat.st_uid, stat.st_gid)
+        mode = stat.st_mode & 0o777
+        changed = candidate != original
+        if changed:
+            with tempfile.NamedTemporaryFile(dir=CONFIG.parent) as staged:
+                staged.write(candidate)
+                staged.flush()
+                config_check(Path(staged.name))
+            write_config_file(CONFIG.with_name(f'{CONFIG.name}.mtu-backup.{time.time_ns()}'), original, 0o600, owner)
+            write_config_file(CONFIG, candidate, mode, owner)
+        try:
+            config_check()
+            restart_web_login_service()
+        except Exception:
+            if changed:
+                write_config_file(CONFIG, original, mode, owner)
+                run(['systemctl', 'restart', 'ocserv'], timeout=25)
+            raise
+        return {'message': 'ocserv restarted.'}
 
 
 def repair_connection():
@@ -1665,6 +1744,14 @@ def diagnose_target(identifier):
         internal = {'gateway_report_fresh': fresh, 'gateway_report_at': stamp}
         if fresh:
             internal.update(gateway.get('diagnostic_checks') or {})
+        exit_id = (gateway.get('applied') or {}).get('target')
+        if exit_id == 'local':
+            internal.update(mtu_diagnostics())
+        elif exit_id:
+            exit_node = load_nodes()['nodes'].get(exit_id, {})
+            if 0 <= time.time() - exit_node.get('last_seen', 0) <= NODE_HEARTBEAT_MAX_AGE:
+                internal.update({k: v for k, v in (exit_node.get('checks') or {}).items() if k.startswith('mtu_')})
+        internal['mtu_compatible'] = mtu_comparison(internal)
     return {**internal, **public_endpoint_checks(target['host'], target['port']),
             'target': identifier, 'host': target['host'], 'port': target['port']}
 
@@ -1866,11 +1953,7 @@ def action(req):
     if op == 'save_dns':
         return save_dns(req.get('dns', []))
     if op == 'restart':
-        config_check()
-        p = run(['systemctl', 'restart', 'ocserv'])
-        if p.returncode:
-            raise RuntimeError((p.stderr or p.stdout or 'ocserv restart failed').strip())
-        return {'message': 'ocserv restarted.'}
+        return restart_with_mtu()
     if op == 'check':
         return {'message': config_check()}
     raise ValueError('Unsupported operation.')

@@ -200,6 +200,22 @@ def save_session():
             """, (user, session_id, connected_at, now, client["model"], client["platform"], client["agent"]))
 
 
+def enforce_mtu(text):
+    """Normalize MTU in global and virtual-host sections, preserving other settings."""
+    parts = re.split(r"(?m)(^[ \t]*\[[^\n]+\][^\n]*\n)", text)
+    for index in range(0, len(parts), 2):
+        part = parts[index]
+        pattern = r"(?m)^[ \t]*#?[ \t]*mtu[ \t]*=[^\n]*(?:\n|$)"
+        matches = list(re.finditer(pattern, part))
+        if matches:
+            first = matches[0]
+            part = part[:first.start()] + "mtu = 1320\n" + re.sub(pattern, "", part[first.end():])
+        elif index == 0:
+            part = part.rstrip("\n") + "\nmtu = 1320\n"
+        parts[index] = part
+    return "".join(parts)
+
+
 def recovery_config(content):
     section = re.search(r"(?m)^[ \t]*\[", content)
     end = section.start() if section else len(content)
@@ -214,9 +230,7 @@ def recovery_config(content):
                 global_config = global_config[:last.start(2)] + value + global_config[last.end(2):]
         else:
             global_config = global_config.rstrip("\n") + f"\n{key} = {value}\n"
-    global_config = re.sub(r"(?m)^[ \t]*mtu[ \t]*=[^\n]*(?:\n|$)", "", global_config)
-    global_config = global_config.rstrip("\n") + "\nmtu = 1320\n"
-    return global_config + vhosts
+    return enforce_mtu(global_config + vhosts)
 
 
 def recovery_checks(content):

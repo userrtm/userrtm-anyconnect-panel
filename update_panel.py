@@ -163,10 +163,54 @@ def command(*args, check=True, timeout=35):
     return subprocess.run(args, check=check, timeout=timeout, text=True, capture_output=True)
 
 
+MTU_UNIT = Path('/etc/systemd/system/ocserv.service.d/90-userrtm-mtu.conf')
+MTU_UNIT_TEXT = "[Service]\nExecStartPre=/usr/bin/python3 -I /opt/ocserv-panel/update_panel.py --mtu-guard\n"
+
+
+def mtu_guard():
+    original = CONFIG.read_bytes()
+    candidate = enforce_mtu(original.decode()).encode()
+    if candidate == original:
+        return
+    stat = CONFIG.stat()
+    owner = (stat.st_uid, stat.st_gid)
+    with tempfile.NamedTemporaryFile(dir=CONFIG.parent) as staged:
+        staged.write(candidate)
+        staged.flush()
+        command('ocserv', '-t', '-c', staged.name)
+    backup = CONFIG.with_name(f'{CONFIG.name}.mtu-backup.{time.time_ns()}')
+    replace_file(backup, original, 0o600, owner)
+    replace_file(CONFIG, candidate, stat.st_mode & 0o777, owner)
+    try:
+        command('ocserv', '-t', '-c', str(CONFIG))
+    except Exception:
+        replace_file(CONFIG, original, stat.st_mode & 0o777, owner)
+        raise
+
+
 def setup_unit():
+    MTU_UNIT.parent.mkdir(parents=True, exist_ok=True)
+    if not MTU_UNIT.exists() or MTU_UNIT.read_text() != MTU_UNIT_TEXT:
+        replace_file(MTU_UNIT, MTU_UNIT_TEXT.encode(), 0o644)
     if not UNIT.exists() or UNIT.read_text() != UNIT_TEXT:
         replace_file(UNIT, UNIT_TEXT.encode(), 0o644)
     command("systemctl", "daemon-reload")
+
+
+def enforce_mtu(text):
+    """Normalize MTU in global and virtual-host sections, preserving other settings."""
+    parts = re.split(r"(?m)(^[ \t]*\[[^\n]+\][^\n]*\n)", text)
+    for index in range(0, len(parts), 2):
+        part = parts[index]
+        pattern = r"(?m)^[ \t]*#?[ \t]*mtu[ \t]*=[^\n]*(?:\n|$)"
+        matches = list(re.finditer(pattern, part))
+        if matches:
+            first = matches[0]
+            part = part[:first.start()] + "mtu = 1320\n" + re.sub(pattern, "", part[first.end():])
+        elif index == 0:
+            part = part.rstrip("\n") + "\nmtu = 1320\n"
+        parts[index] = part
+    return "".join(parts)
 
 
 def ocserv_configuration(text):
@@ -179,9 +223,7 @@ def ocserv_configuration(text):
     for name in ("connect-script", "disconnect-script"):
         if not re.search(rf"(?m)^[ \t]*{name}[ \t]*=", global_config):
             global_config = global_config.rstrip() + f"\n{name} = {HOOK}\n"
-    global_config = re.sub(r"(?m)^[ \t]*mtu[ \t]*=[^\n]*(?:\n|$)", "", global_config)
-    global_config = global_config.rstrip("\n") + "\nmtu = 1320\n"
-    return global_config + vhosts
+    return enforce_mtu(global_config + vhosts)
 
 
 def wait_for_panel(version):
@@ -340,6 +382,7 @@ def main():
     source.add_argument("--online", action="store_true")
     source.add_argument("--local", type=Path)
     source.add_argument("--setup", action="store_true")
+    source.add_argument("--mtu-guard", action="store_true")
     source.add_argument("--node-local", type=Path)
     source.add_argument("--node-online", action="store_true")
     options = parser.parse_args()
@@ -352,6 +395,9 @@ def main():
             link_node_release(options.node_local.resolve())
         else:
             update_node_online()
+        return
+    if options.mtu_guard:
+        mtu_guard()
         return
     if options.setup:
         setup_unit()

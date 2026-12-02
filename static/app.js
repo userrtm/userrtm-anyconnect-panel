@@ -2266,6 +2266,17 @@ function renderDiagnostics() {
     const row = (label, value) => `<li><span>${escapeHtml(label)}</span><b>${escapeHtml(String(value))}</b></li>`;
     $('#diagnostic-list').insertAdjacentHTML('beforeend', row('WireGuard MTU', result.wg_mtu ?? t('unknown')) + row('Last gateway report', result.gateway_report_at ? new Date(result.gateway_report_at * 1000).toLocaleString() : t('unknown')));
   }
+  if (selectedDiagnosticTarget === 'local' || selectedDiagnosticTarget.startsWith('tunnel:')) {
+    const mtuRow = (label, value, ok) => `<li><span>${escapeHtml(label)}</span><b data-result="${ok}">${escapeHtml(String(value))}</b></li>`;
+    const unknown = t('unknown');
+    let rows = mtuRow('Hedef ocserv MTU', 1320, null)
+      + mtuRow('Yapılandırma MTU', result.mtu_config ?? unknown, result.mtu_policy_ok)
+      + mtuRow('Aktif vpns MTU', result.mtu_sessions ? Object.entries(result.mtu_sessions).map(([name, mtu]) => `${name}: ${mtu}`).join(', ') || 'Aktif oturum yok' : unknown, null);
+    if (selectedDiagnosticTarget.startsWith('tunnel:')) {
+      rows += mtuRow('MTU uyumu', result.mtu_compatible === false ? 'MTU uyumsuzluğu' : result.mtu_compatible === true ? t('testOk') : unknown, result.mtu_compatible);
+    }
+    $('#diagnostic-list').insertAdjacentHTML('beforeend', rows);
+  }
   $('#diagnostic-list').title = result.nat_detail || '';
   const local = selectedDiagnosticTarget === 'local';
   const repairable = result.forwarding === false || result.nat === false || result.transport_update === true;

@@ -101,6 +101,13 @@ class TrafficTests(unittest.TestCase):
         override = "keepalive = 47\nmobile-dpd = 90\nswitch-to-tcp-timeout = 49\n"
         self.assertEqual(traffic.recovery_config(override), override + "mtu = 1320\n")
 
+    def test_mtu_normalization_preserves_discovery_and_virtual_hosts(self):
+        source = "try-mtu-discovery = false\n#mtu = 1420\nmtu = 1472\n[vhost:test.example]\nmtu = 1434\nroute = default\n"
+        expected = "try-mtu-discovery = false\nmtu = 1320\n[vhost:test.example]\nmtu = 1320\nroute = default\n"
+        for normalize in (traffic.enforce_mtu, update_panel.enforce_mtu):
+            self.assertEqual(normalize(source), expected)
+            self.assertEqual(normalize(expected), expected)
+
     def test_device_model_disconnect_and_memory_are_reported(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
