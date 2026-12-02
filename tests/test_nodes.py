@@ -305,6 +305,90 @@ class NodeTests(unittest.TestCase):
         self.assertNotIn('dport 8443', rules)
         self.assertIn('iifname "userrtm-hub" drop', tunnel_hub.access_rules(443, 4443))
 
+    def test_gateway_speed_job_is_single_use_and_bound_to_registered_gateway(self):
+        helper.HUB_CONFIG.write_text(json.dumps({'endpoint': 'exit.example.test:51821',
+                                                 'public_key': 'C' * 43 + '=',
+                                                 'tcp_port': 443, 'udp_port': 443}))
+        domain, other = 'relay.example.test', 'backup.example.test'
+        keys = {}
+        for index, name in enumerate((domain, other), 1):
+            token = self.panel('tunnel_enroll', domain=name, automatic=True, public_ip=f'8.8.8.{index}')['key']
+            public = chr(64 + index) * 43 + '='
+            keys[name] = (token, public)
+            self.panel('tunnel_sync', key=token, wireguard_key=public, forwarding_ready=True,
+                       checks={'speed_ready': True, 'wg_mtu': 1420})
+
+        with patch.object(helper.shutil, 'which', return_value='/usr/bin/iperf3'), \
+                patch.object(helper, 'run', return_value=SimpleNamespace(returncode=0)) as system:
+            job = self.panel('tunnel_speed_start', gateway=domain)
+            self.assertEqual(job['phase'], 'queued')
+            self.assertEqual(system.call_args.args[0][-2:], [domain, job['id']])
+            with self.assertRaisesRegex(ValueError, 'already running'):
+                self.panel('tunnel_speed_start', gateway=other)
+
+        registry = helper.load_tunnels()
+        registry['gateways'][domain]['speed_test']['phase'] = 'running'
+        helper.save_tunnels(registry)
+        measurements = {kind: {'mbps': 32.5} for kind in ('tcp_up', 'tcp_down', 'udp_up', 'udp_down')}
+        measurements['loaded_ping'] = {'latency_ms': float('nan'), 'loss_pct': 0}
+        report = {'id': job['id'], 'results': measurements}
+        response = self.panel('tunnel_sync', key=keys[other][0], wireguard_key=keys[other][1],
+                              speed_result=report)
+        self.assertNotIn('speed_job', response)
+        self.assertEqual(self.panel('tunnel_speed_status', gateway=domain)['phase'], 'running')
+        self.panel('tunnel_sync', key=keys[domain][0], wireguard_key=keys[domain][1], speed_result=report)
+        finished = self.panel('tunnel_speed_status', gateway=domain)
+        self.assertEqual(finished['phase'], 'complete')
+        self.assertEqual(finished['finished_at'], finished['last_success_at'])
+        self.assertEqual(finished['results']['loaded_ping'], {'loss_pct': 0})
+
+    def test_hub_sync_keeps_live_speed_leases_and_checks_private_diagnostics_rules(self):
+        rendered = tunnel_hub.access_rules(443, 443)
+        for rule in ('ip saddr @registered_peers ip daddr 10.78.0.1 icmp type echo-request',
+                     'ip saddr @registered_peers ip saddr @speed_peer ip daddr 10.78.0.1 tcp dport 5202 accept',
+                     'ip saddr @registered_peers ip saddr @speed_peer ip daddr 10.78.0.1 udp dport 5202 accept'):
+            self.assertIn(rule, rendered)
+        with patch.object(tunnel_hub, 'FIREWALL_LOCK', self.root / 'firewall.lock'), \
+                patch.object(tunnel_hub, 'command', return_value=SimpleNamespace(returncode=0, stdout=rendered)) as nft:
+            tunnel_hub.reconcile_firewall(443, 443, ['10.78.0.2'])
+            for attempt in nft.call_args_list[1:]:
+                rules = attempt.kwargs['data']
+                self.assertIn('registered_peers', rules)
+                self.assertNotIn('delete table', rules)
+                self.assertNotIn('speed_peer', rules)
+            tunnel_hub.speed_lease('10.78.0.2', open_port=True)
+            self.assertIn('speed_peer { 10.78.0.2 timeout 85s }', nft.call_args.kwargs['data'])
+
+    def test_ingress_mss_and_counters_are_scoped_to_the_vpn(self):
+        settings = {'address': '10.78.0.2', 'tcp_port': 443, 'udp_port': 443}
+        rules = tunnel_agent.hub_rules('eth0', settings, mtu=1340)
+        self.assertEqual(rules.count('tcp option maxseg size > 1300 tcp option maxseg size set 1300'), 2)
+        for name in ('tcp_rx', 'tcp_tx', 'udp_rx', 'udp_tx'):
+            self.assertIn(f'counter name "{name}" accept', rules)
+        self.assertNotIn('5202', rules)
+
+    def test_iperf_uses_receiver_throughput_loss_and_jitter(self):
+        payload = {'end': {'sum_received': {'bits_per_second': 25e6, 'lost_percent': 2, 'jitter_ms': .51},
+                           'sum_sent': {'bits_per_second': 35e6, 'retransmits': 7}}}
+        with patch.object(tunnel_agent, 'command',
+                          return_value=SimpleNamespace(stdout=json.dumps(payload), returncode=0)) as iperf:
+            self.assertEqual(tunnel_agent.measure_iperf('10.78.0.2', udp=True, reverse=True),
+                             {'mbps': 25.0, 'loss_pct': 2, 'jitter_ms': .51})
+            self.assertIn('-R', iperf.call_args.args)
+            self.assertEqual(tunnel_agent.measure_iperf('10.78.0.2'),
+                             {'mbps': 25.0, 'retransmits': 7})
+
+    def test_older_ocserv_ingress_inherits_udp_without_changing_primary_config(self):
+        original = 'udp-port = 443\nmtu = 1320\nmobile-dpd = 480\n'
+        domain = 'relay.example.test'
+        current = tunnel_hub.vhost_config(original, {domain})
+        legacy = tunnel_hub.vhost_config(original, {domain}, copy_legacy_udp=True)
+        self.assertTrue(legacy.startswith(original))
+        self.assertEqual(legacy.count('udp-port = 443\n'), 2)
+        self.assertEqual(current.count('udp-port = 443\n'), 1)
+        self.assertEqual(legacy.count('mtu = 1320\n'), 2)
+        self.assertEqual(legacy.count('mobile-dpd = 480\n'), 2)
+
     def test_ingress_certificates_get_separate_virtual_hosts_and_acme_names(self):
         one, two = 'one.example.test', 'two.example.test'
         config = (
