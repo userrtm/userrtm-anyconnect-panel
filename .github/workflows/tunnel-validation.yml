@@ -3,7 +3,7 @@ name: Tunnel validation
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, anyconnect-1.7.16-validation]
 
 permissions:
   contents: read
