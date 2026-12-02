@@ -142,6 +142,9 @@
           <ul id="resolver-list" class="diagnostic-list resolver-list"></ul>
           <p id="dns-repair-hint" class="muted hidden" data-i18n="dnsRepairHint">VPN DNS’leri yanıt vermiyor. Onarım, VPS’ten yanıt veren genel DNS adreslerini kaydeder ve VPN’i yeniden başlatır.</p>
           <button id="run-diagnostics" type="button" class="button ghost" data-i18n="runDiagnostics">Bağlantıyı test et</button>
+          <button id="run-tunnel-speed" type="button" class="button ghost hidden" data-i18n="detailedSpeedTest">Detaylı hız testi</button>
+          <p id="tunnel-speed-status" class="muted" role="status" hidden></p>
+          <ul id="tunnel-speed-list" class="diagnostic-list" aria-live="polite"></ul>
           <button id="repair-network" type="button" class="button ghost hidden" data-i18n="repairNetwork">Yönlendirmeyi onar</button>
           <button id="repair-dns" type="button" class="button ghost hidden" data-i18n="repairDns">VPN DNS’ini onar</button>
         </article>
