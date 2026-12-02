@@ -1,6 +1,6 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.7.15**
+**Sürüm: 1.7.16**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
@@ -30,6 +30,14 @@ Ana panel, birincil VPN VPS’i erişilemez olduğunda da kullanılacaksa paneli
 Node yaklaşık 15 saniye arayla müşteri adı, parola özeti, hesap süresi ve bağlantı sınırını eşitler. Panelde **Hazır**, node’un son bildirdiği TLS kontrolünü, NAT kurallarını ve hesap eşitlemesini ifade eder. Hedef ağdan erişimi bir müşteri cihazında dene. Bir node panele 10 dakika ulaşamazsa eşitleme yeniden kurulana kadar VPN hesaplarını devre dışı bırakır. Node’lar cihaz sınırını kendi VPN oturumlarına uygular.
 
 Node’da eşitleme günlüğünü `sudo journalctl -u userrtm-node-sync.service -n 40` ile kontrol edebilirsin.
+
+## Sürüm 1.7.16
+
+- Ana VPS’te v1.7.16 güncelleme betiğinin `--apply` seçeneğini kullan. Betik mevcut ocserv yapılandırmasını doğrular, değişen dosyaları root erişimli bir arşive yedekler ve panel sağlık kontrolü başarısız olursa önceki dosyaları geri yükler. v1.7.15 içindeki güncelleme düğmesi eski güncelleyiciyi çalıştırır. Yeni servis ayarlarını ve Certbot geçişini ilk kurulumda uygulamak için bu sürümün betiğini kullan.
+- Varsayılan ocserv ve yönetilen giriş profillerinde boşta kalma ile toplam oturum süresi sınırları kaldırıldı. Eski 1800 saniyelik mobil DPD 300 saniyeye iner. UDP durduğunda TCP’ye geçiş, mevcut 1320 MTU koruması ve kısa bağlantı kesintilerinden dönüş için oturum çerezi korunur. Özel kullanıcı/grup politikaları ve kayıtlı hesap süreleri uygulanmaya devam eder.
+- DNS değişiklikleri ve mevcut panelin yönettiği sertifika yenilemeleri ocserv’e yeniden yükleme sinyali gönderir. Yeni tünel alan adı eklendiğinde veya kimlik doğrulama değiştiğinde servis yeniden başlatılması gerekebilir. ocserv hata ile kapanırsa systemd tekrar başlatmayı dener.
+- Cisco Secure Client’a mevcut abonelik linkindeki **XML profili** yeniden içe aktar. Profil ağ kaybı ve uyku dönüşünde otomatik yeniden bağlanmayı ister. İstemcinin yeniden bağlanabilmesi için ağ erişiminin geri gelmesi ve oturumun hâlâ geçerli olması gerekir. Telefon uygulamayı zorla kapatırsa veya yeniden giriş gerekiyorsa kullanıcı müdahalesi gerekebilir.
+- **VPN bağlantı teşhisi** ekranı yapılandırılmış yeniden bağlanma süresini, ağ değişiminde dolaşım ayarını, varsayılan oturum sınırlarını ve ana ocserv servisinin otomatik yeniden başlatma sayısını gösterir.
 
 ## Sürüm 1.7.15
 

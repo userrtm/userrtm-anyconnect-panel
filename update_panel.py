@@ -166,6 +166,58 @@ def command(*args, check=True, timeout=35):
 
 MTU_UNIT = Path('/etc/systemd/system/ocserv.service.d/90-userrtm-mtu.conf')
 MTU_UNIT_TEXT = "[Service]\nExecStartPre=/usr/bin/python3 -I /opt/ocserv-panel/update_panel.py --mtu-guard\n"
+RECOVERY_UNIT = MTU_UNIT.with_name('40-userrtm-recovery.conf')
+RECOVERY_UNIT_TEXT = "[Service]\nRestart=on-failure\nRestartSec=5s\n"
+CERT_HOOK = Path('/etc/letsencrypt/renewal-hooks/deploy/restart-ocserv-services')
+CERT_DIR = Path('/etc/letsencrypt/live')
+CONFIG_LOCK = Path('/run/ocserv-panel-update.lock')
+
+
+def managed_cert_hook():
+    if not CERT_HOOK.is_file() or CERT_HOOK.is_symlink():
+        return None
+    content = CERT_HOOK.read_text()
+    pattern = (r'#!/bin/sh\nset -eu\nif \[ "\$\{RENEWED_LINEAGE:-\}" = '
+               r'"/etc/letsencrypt/live/([A-Za-z0-9.-]+)" \]; then\n'
+               r'  /usr/local/sbin/ocserv-panel-sync-cert "\$RENEWED_LINEAGE"\nfi\n'
+               r'systemctl restart ocserv.service ocserv-panel.service\n')
+    match = re.fullmatch(pattern, content)
+    if match:
+        return (f'#!/bin/sh\nexec /usr/bin/python3 -I /opt/ocserv-panel/update_panel.py '
+                f'--renew-certificate {match[1]}\n').encode()
+    return None
+
+
+def managed_service_changes():
+    changes = {MTU_UNIT: (MTU_UNIT_TEXT.encode(), 0o644), UNIT: (UNIT_TEXT.encode(), 0o644),
+               RECOVERY_UNIT: (RECOVERY_UNIT_TEXT.encode(), 0o644)}
+    hook = managed_cert_hook()
+    if hook:
+        changes[CERT_HOOK] = (hook, 0o755)
+    return {path: desired for path, desired in changes.items()
+            if not path.is_file() or path.read_bytes() != desired[0]}
+
+
+def reload_ocserv():
+    command('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service', timeout=10)
+    command('systemctl', 'is-active', '--quiet', 'ocserv.service', timeout=5)
+
+
+def renew_certificate(primary):
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', primary):
+        raise ValueError('Invalid primary certificate lineage.')
+    lineage = Path(os.environ.get('RENEWED_LINEAGE', '/'))
+    if lineage.parent != CERT_DIR:
+        return
+    with CONFIG_LOCK.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        paths = re.findall(r'(?m)^\s*server-cert\s*=\s*"?([^"\s#;]+)', CONFIG.read_text())
+        if str(lineage / 'fullchain.pem') in paths:
+            command('ocserv', '-t', '-c', str(CONFIG))
+            reload_ocserv()
+        if lineage.name == primary:
+            command('/usr/local/sbin/ocserv-panel-sync-cert', str(lineage))
+            command('systemctl', 'restart', 'ocserv-panel.service')
 
 
 def mtu_guard():
@@ -190,11 +242,9 @@ def mtu_guard():
 
 
 def setup_unit():
-    MTU_UNIT.parent.mkdir(parents=True, exist_ok=True)
-    if not MTU_UNIT.exists() or MTU_UNIT.read_text() != MTU_UNIT_TEXT:
-        replace_file(MTU_UNIT, MTU_UNIT_TEXT.encode(), 0o644)
-    if not UNIT.exists() or UNIT.read_text() != UNIT_TEXT:
-        replace_file(UNIT, UNIT_TEXT.encode(), 0o644)
+    for path, (content, mode) in managed_service_changes().items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        replace_file(path, content, mode)
     command("systemctl", "daemon-reload")
 
 
@@ -215,7 +265,7 @@ def enforce_mtu(text):
 
 
 def ocserv_configuration(text):
-    section = re.search(r"(?m)^[ \t]*\[", text)
+    section = re.search(r"(?m)^(?:[ \t]*\[|# BEGIN UserrTM ingress vhosts$)", text)
     end = section.start() if section else len(text)
     global_config, vhosts = text[:end], text[end:]
     global_config, count = re.subn(r"(?m)^[ \t]*use-occtl[ \t]*=[^\n]*$", "use-occtl = true", global_config)
@@ -264,12 +314,22 @@ def upgrade(source, *, report=ignore_progress):
         command("bash", "-n", str(source / name))
     changed = {target: ((source / name).read_bytes(), 0o755 if name.startswith(("helper/", "scripts/")) else 0o644)
                for name, target in FILES.items()}
+    changed = {path: value for path, value in changed.items()
+               if not path.is_file() or path.read_bytes() != value[0]}
+    services = managed_service_changes()
+    changed.update(services)
     original_config = CONFIG.read_bytes()
     transport = runpy.run_path(str(source / "helper/panel-traffic"))["recovery_config"]
     configure = runpy.run_path(str(source / "update_panel.py"))["ocserv_configuration"]
     config = transport(configure(original_config.decode())).encode()
     if config != original_config:
         changed[CONFIG] = (config, CONFIG.stat().st_mode & 0o777)
+        with tempfile.NamedTemporaryFile(dir=CONFIG.parent) as staged:
+            staged.write(config)
+            staged.flush()
+            command("ocserv", "-t", "-c", staged.name)
+    else:
+        command("ocserv", "-t", "-c", str(CONFIG))
     backup = {}
     for target in changed:
         if target.exists():
@@ -281,39 +341,58 @@ def upgrade(source, *, report=ignore_progress):
             member = tarfile.TarInfo(str(target).lstrip("/"))
             member.mode, member.uid, member.gid, member.size = mode, *owner, len(contents)
             snapshot.addfile(member, io.BytesIO(contents))
-    replace_file(CONFIG.with_name("userrtm-panel-update-backup.tar.gz"), archive.getvalue(), 0o600)
+    backup_path = CONFIG.with_name(f"userrtm-panel-update-backup-{time.time_ns()}.tar.gz")
+    replace_file(backup_path, archive.getvalue(), 0o600)
+    print(f"Update backup: {backup_path}", flush=True)
     network_attempted = False
+    reload_attempted = False
+    panel_restart_attempted = False
+    units_changed = any(path in services for path in (MTU_UNIT, UNIT, RECOVERY_UNIT))
+    nat = FILES["scripts/ocserv-nat"]
     try:
         report("installing")
         for target, (contents, mode) in changed.items():
             owner = backup[target][2] if target in backup else (0, 0)
+            target.parent.mkdir(parents=True, exist_ok=True)
             replace_file(target, contents, mode, owner)
-        command("ocserv", "-t", "-c", str(CONFIG))
-        network_attempted = True
-        command("systemctl", "restart", "ocserv-nat.service")
-        if CONFIG in changed:
-            command("systemctl", "restart", "ocserv.service")
+        if units_changed:
+            command("systemctl", "daemon-reload")
+        if nat in changed or command(str(nat), "--check", check=False).returncode:
+            network_attempted = True
+            command("systemctl", "restart", "ocserv-nat.service")
+        if CONFIG in changed and command("systemctl", "is-active", "--quiet", "ocserv.service", check=False).returncode == 0:
+            reload_attempted = True
+            reload_ocserv()
         report("restarting")
-        command("systemctl", "restart", "ocserv-panel.service")
+        if any(path.is_relative_to(APP) for path in changed):
+            panel_restart_attempted = True
+            command("systemctl", "restart", "ocserv-panel.service")
         report("health")
         wait_for_panel(version)
-    except Exception:
+    except (Exception, KeyboardInterrupt):
         try:
             report("rollback")
         except OSError:
             pass
         try:
             if network_attempted:
-                command(str(FILES["scripts/ocserv-nat"]), "--remove", check=False, timeout=30)
+                command(str(nat), "--remove", check=False, timeout=30)
             for target in changed:
                 if target in backup:
                     replace_file(target, *backup[target])
                 else:
                     target.unlink(missing_ok=True)
-            command("systemctl", "restart", "ocserv-nat.service")
-            if CONFIG in changed:
-                command("systemctl", "restart", "ocserv.service")
-            command("systemctl", "restart", "ocserv-panel.service")
+            if units_changed:
+                command("systemctl", "daemon-reload")
+            if network_attempted:
+                command("systemctl", "restart", "ocserv-nat.service")
+            if reload_attempted:
+                if command("systemctl", "is-active", "--quiet", "ocserv.service", check=False).returncode == 0:
+                    reload_ocserv()
+                else:
+                    command("systemctl", "start", "ocserv.service")
+            if panel_restart_attempted:
+                command("systemctl", "restart", "ocserv-panel.service")
         except (OSError, subprocess.SubprocessError) as rollback:
             raise RuntimeError("Update failed and service rollback needs a VPS check.") from rollback
         raise
@@ -391,6 +470,7 @@ def main():
     source.add_argument("--local", type=Path)
     source.add_argument("--setup", action="store_true")
     source.add_argument("--mtu-guard", action="store_true")
+    source.add_argument("--renew-certificate", metavar="PRIMARY_LINEAGE")
     source.add_argument("--node-local", type=Path)
     source.add_argument("--node-online", action="store_true")
     options = parser.parse_args()
@@ -407,10 +487,13 @@ def main():
     if options.mtu_guard:
         mtu_guard()
         return
+    if options.renew_certificate:
+        renew_certificate(options.renew_certificate)
+        return
     if options.setup:
         setup_unit()
         return
-    with open("/run/ocserv-panel-update.lock", "a") as lock:
+    with CONFIG_LOCK.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         version = ""
         run_id = secrets.token_hex(12)
@@ -435,9 +518,8 @@ def main():
                 version = (local / "VERSION").read_text().strip()
                 report("validating")
                 version = upgrade(local, report=report)
-            setup_unit()
             update_status("installed", version, run_id=run_id)
-        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, tarfile.TarError) as exc:
+        except (OSError, ValueError, RuntimeError, SyntaxError, subprocess.SubprocessError, tarfile.TarError, KeyboardInterrupt) as exc:
             update_status("failed", version, str(exc)[:400], run_id=run_id)
             raise
 

@@ -877,10 +877,14 @@ def node_report(req):
             'sessions': bounded_number(metrics.get('sessions'), 1000000),
         }
     clean = {
-        key: checks[key] for key in ('forwarding', 'routing', 'nat', 'udp', 'dns', 'https', 'keepalive', 'mobile_dpd', 'tcp_fallback')
+        key: checks[key] for key in ('forwarding', 'routing', 'nat', 'udp', 'dns', 'https', 'keepalive',
+                                     'mobile_dpd', 'tcp_fallback', 'roaming_allowed', 'session_timeouts_disabled')
         if isinstance(checks, dict) and type(checks.get(key)) is bool
     }
     if isinstance(checks, dict):
+        reconnect_window = checks.get('reconnect_window')
+        if type(reconnect_window) is int and 0 <= reconnect_window <= 9_999_999:
+            clean['reconnect_window'] = reconnect_window
         valid = lambda v: type(v) is int and 68 <= v <= 65535
         values = checks.get('mtu_config_values')
         sessions = checks.get('mtu_sessions')
@@ -1478,6 +1482,13 @@ def restart_web_login_service():
         raise RuntimeError('The VPN service is not running with the new authentication settings.')
 
 
+def reload_vpn_settings():
+    if run(['systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service'], timeout=10).returncode:
+        raise RuntimeError('The VPN service could not reload its configuration.')
+    if run(['systemctl', 'is-active', '--quiet', 'ocserv.service'], timeout=5).returncode:
+        raise RuntimeError('The VPN service is not running after reloading.')
+
+
 def configure_web_login(enabled):
     with CONFIG_LOCK.open('a') as lock:
         try:
@@ -1629,16 +1640,14 @@ def save_dns(values, mode='manual'):
                 os.chown(backup, stat.st_uid, stat.st_gid)
                 os.replace(candidate, CONFIG)
                 try:
-                    result = run(['systemctl', 'restart', 'ocserv'], timeout=12)
-                    if result.returncode:
-                        raise RuntimeError('Could not restart the VPN service. The previous DNS settings were restored.')
+                    reload_vpn_settings()
                 except (RuntimeError, OSError, subprocess.SubprocessError):
                     os.replace(backup, CONFIG)
-                    run(['systemctl', 'restart', 'ocserv'], timeout=7)
+                    reload_vpn_settings()
                     raise
             finally:
                 candidate.unlink(missing_ok=True)
-        return {'dns': addresses, 'changed': True, 'message': 'DNS settings saved and ocserv restarted.'}
+        return {'dns': addresses, 'changed': True, 'message': 'DNS settings saved and ocserv reloaded.'}
 
 
 def responds_to_dns(resolver):
@@ -1716,10 +1725,28 @@ def diagnostics():
         'udp': bool(udp_listener and udp_listener.returncode == 0 and 'ocserv' in udp_listener.stdout),
         'udp_port': udp_port,
         **mtu_diagnostics(content),
+        **vpn_service_checks(),
         'transport_update': transport['recovery_config'](content) != content,
         **transport['recovery_checks'](content),
         **check_connectivity(content),
     }
+
+
+def vpn_service_checks():
+    try:
+        values = run(['systemctl', 'show', '-p', 'ActiveState', '-p', 'NRestarts', 'ocserv.service'], timeout=5)
+        if values.returncode:
+            return {}
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    fields = dict(line.split('=', 1) for line in values.stdout.splitlines() if '=' in line)
+    result = {}
+    if 'ActiveState' in fields:
+        result['ocserv_active'] = fields['ActiveState'] == 'active'
+    restarts = fields.get('NRestarts', '')
+    if restarts.isascii() and restarts.isdecimal() and len(restarts) <= 9:
+        result['ocserv_restarts'] = int(restarts)
+    return result
 
 
 def restart_with_mtu():
@@ -1771,12 +1798,12 @@ def repair_connection():
             if nat.returncode:
                 raise RuntimeError('VPN forwarding rules could not be applied. Check ocserv-nat.service.')
             if changed:
-                restart_web_login_service()
+                reload_vpn_settings()
         except Exception:
             if changed:
                 stat = CONFIG.stat()
                 write_config_file(CONFIG, original, stat.st_mode & 0o777, (stat.st_uid, stat.st_gid))
-                run(['systemctl', 'restart', 'ocserv'], timeout=25)
+                reload_vpn_settings()
             raise
         return {'changed': changed, 'message': 'VPN traffic recovery settings applied.'}
 
@@ -1861,6 +1888,14 @@ def diagnose_target(identifier):
         exit_id = (gateway.get('applied') or {}).get('target')
         if exit_id == 'local':
             internal.update(mtu_diagnostics())
+            internal.update(vpn_service_checks())
+            if gateway.get('hub_address'):
+                content = CONFIG.read_text(encoding='utf-8')
+                recovery = runpy.run_path(TRAFFIC)['recovery_checks']
+                section = re.search(r'(?m)^\[vhost:' + re.escape(identifier.split(':', 1)[1]) + r'\]\s*$', content)
+                if section:
+                    following = re.split(r'(?m)^\s*\[', content[section.end():], maxsplit=1)[0]
+                    internal.update(recovery(following))
             try:
                 traffic = runpy.run_path(TRAFFIC)
                 active = traffic['live_sessions']()

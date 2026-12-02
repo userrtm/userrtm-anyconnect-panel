@@ -27,6 +27,10 @@ BEGIN = '# BEGIN UserrTM ingress vhosts'
 END = '# END UserrTM ingress vhosts'
 LOCK = Path('/run/userrtm-hub.lock')
 RETRIES = Path('/run/userrtm-hub-acme.json')
+RECOVERY_OPTIONS = {
+    'keepalive', 'dpd', 'mobile-dpd', 'switch-to-tcp-timeout', 'idle-timeout',
+    'mobile-idle-timeout', 'session-timeout', 'cookie-timeout', 'persistent-cookies', 'deny-roaming',
+}
 
 # Older ocserv releases require authentication and a VPN subnet in each vhost.
 # Carry over vhost settings that affect authentication, connectivity and user policy.
@@ -38,11 +42,9 @@ VHOST_SETTINGS = {
     'dns', 'ipv4-dns', 'ipv6-dns', 'split-dns', 'default-domain', 'tunnel-all-dns',
     'route', 'no-route', 'append-routes', 'restrict-user-to-routes', 'restrict-user-to-ports',
     'cisco-client-compat', 'cisco-svc-client-compat', 'dtls-legacy', 'match-tls-dtls-ciphers',
-    'tls-priorities', 'mtu', 'predictable-ips', 'keepalive', 'dpd', 'mobile-dpd',
-    'switch-to-tcp-timeout', 'idle-timeout', 'mobile-idle-timeout', 'session-timeout',
-    'cookie-timeout', 'persistent-cookies', 'deny-roaming', 'rekey-time', 'rekey-method',
+    'tls-priorities', 'mtu', 'predictable-ips', 'rekey-time', 'rekey-method',
     'rx-data-per-sec', 'tx-data-per-sec',
-}
+} | RECOVERY_OPTIONS
 
 
 def command(*args, check=True, data=None, timeout=15):
@@ -259,6 +261,7 @@ def vhost_config(original, domains, *, copy_legacy_udp=False):
     recovery_defaults = {'keepalive': 30, 'dpd': 90, 'mobile-dpd': 300, 'switch-to-tcp-timeout': 25}
     defined = {line.partition('=')[0].strip() for line in settings}
     settings.extend(f'{name} = {value}' for name, value in recovery_defaults.items() if name not in defined)
+    settings.sort(key=lambda line: line.partition('=')[0].strip() in RECOVERY_OPTIONS)
     sections = []
     for domain in sorted(domains):
         cert = lineage(domain)
@@ -267,6 +270,12 @@ def vhost_config(original, domains, *, copy_legacy_udp=False):
             f'server-cert = {cert}/fullchain.pem', f'server-key = {cert}/privkey.pem',
         ]))
     return stripped + '\n\n' + BEGIN + '\n' + '\n\n'.join(sections) + '\n' + END + '\n'
+
+
+def reloadable_vhost_change(original, updated):
+    names = '|'.join(sorted(RECOVERY_OPTIONS | {'dns', 'mtu'}))
+    pattern = rf'(?m)^[ \t]*(?:{names})[ \t]*=[^\n]*\n'
+    return re.sub(pattern, '', original) == re.sub(pattern, '', updated)
 
 
 def reconcile_vhosts(helper, domains):
@@ -286,12 +295,14 @@ def reconcile_vhosts(helper, domains):
         write_config = helper['write_config_file']
         write_config(config.with_name(config.name + '.userrtm-previous'), original.encode(), 0o600)
         write_config(config, updated.encode(), owner.st_mode & 0o777, (owner.st_uid, owner.st_gid))
+        reload_only = reloadable_vhost_change(original, updated)
+        apply = ('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service') if reload_only else ('systemctl', 'restart', 'ocserv.service')
         try:
-            command('systemctl', 'restart', 'ocserv.service', timeout=35)
+            command(*apply, timeout=35)
             command('systemctl', 'is-active', '--quiet', 'ocserv.service')
         except (OSError, subprocess.SubprocessError):
             write_config(config, original.encode(), owner.st_mode & 0o777, (owner.st_uid, owner.st_gid))
-            command('systemctl', 'restart', 'ocserv.service', check=False, timeout=35)
+            command(*apply, check=False, timeout=35)
             raise
 
 
