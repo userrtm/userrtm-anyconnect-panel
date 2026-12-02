@@ -1,0 +1,30 @@
+name: Tunnel validation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install Flask==3.1.3 pytest
+      - run: python3 -m pytest -q
+      - run: |
+          python3 -m py_compile app.py update_panel.py helper/ocserv-panel-helper helper/panel-traffic scripts/*.py
+          node --check static/app.js
+          for script in install.sh scripts/*.sh scripts/ocserv-nat tests/check-tunnel-linux.sh; do bash -n "$script" || exit; done
+      - run: |
+          printf 'iperf3 iperf3/start_daemon boolean false\n' | sudo debconf-set-selections
+          sudo apt-get -q update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y nftables wireguard-tools iperf3 iputils-ping ocserv
+          sudo bash tests/check-tunnel-linux.sh
