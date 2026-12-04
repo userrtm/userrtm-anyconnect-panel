@@ -1,3 +1,4 @@
+import hmac
 import importlib.machinery
 import importlib.util
 import json
@@ -24,6 +25,7 @@ class HelperTests(unittest.TestCase):
         helper.PASSWD = root / "ocpasswd"
         helper.USER_CONFIG_DIR = root / "config-per-user"
         helper.NETWORK = root / "panel" / "network.json"
+        helper.PANEL_CERTIFICATE = root / "panel-certificate.pem"
         helper.META = root / "panel" / "users.json"
         helper.SECRET_KEY = root / "secret_key"
         helper.SECRET_KEY.write_text("test-panel-secret")
@@ -131,6 +133,60 @@ class HelperTests(unittest.TestCase):
     def test_empty_password_is_rejected(self):
         with self.assertRaises(ValueError):
             helper.action({"op": "add_user", "username": "simple", "password": "", "days": None})
+
+    def test_proxy_subscription_verifies_https_origin_before_saving(self):
+        helper.PANEL_CERTIFICATE.touch()
+        challenge = "1" * 32
+        signature = hmac.new(helper.SECRET_KEY.read_bytes(), ("subscription-origin:" + challenge).encode(),
+                             "sha256").hexdigest()
+        answers = [
+            SimpleNamespace(returncode=1, stdout=""),
+            SimpleNamespace(returncode=0, stdout="127.0.0.1 STREAM\n1.1.1.1 STREAM\n1.1.1.1 DGRAM\n"),
+            SimpleNamespace(returncode=0, stdout=signature),
+        ]
+        payload = {"primary_host": "vpn.example.com", "subscription_base_url": "https://sub.example.com/"}
+        with patch.object(helper, "run", side_effect=answers) as commands, \
+                patch.object(helper.secrets, "token_hex", return_value=challenge):
+            settings = helper.save_network_settings(payload)
+        curl = commands.call_args.args[0]
+        self.assertEqual(curl[-2:], ["sub.example.com:443:1.1.1.1",
+                                     f"https://sub.example.com/profile.xml?verify_subscription={challenge}"])
+        self.assertNotIn("--insecure", curl)
+        self.assertNotIn("--location", curl)
+        self.assertEqual(settings["subscription_base_url"], "https://sub.example.com")
+        self.assertEqual(settings["primary_host"], "vpn.example.com")
+        with patch.object(helper, "verify_subscription_origin") as verify:
+            helper.save_network_settings({**payload, "primary_host": "backup.example.com"})
+        verify.assert_not_called()
+
+    def test_failed_proxy_verification_retains_previous_network_settings(self):
+        payload = {"primary_host": "vpn.example.com", "subscription_base_url": "https://sub.example.com"}
+        with patch.object(helper, "verify_subscription_origin"):
+            helper.save_network_settings(payload)
+        previous = helper.NETWORK.read_bytes()
+        changed = {**payload, "subscription_base_url": "https://wrong.example.com"}
+        public = SimpleNamespace(returncode=0, stdout="1.1.1.1 STREAM\n")
+        for reply in (SimpleNamespace(returncode=60, stdout=""),
+                      SimpleNamespace(returncode=0, stdout="0" * 64)):
+            with patch.object(helper, "run", side_effect=[public, reply]), \
+                    self.assertRaisesRegex(ValueError, "Could not verify"):
+                helper.save_network_settings(changed)
+            self.assertEqual(helper.NETWORK.read_bytes(), previous)
+        private = SimpleNamespace(returncode=0, stdout="::ffff:127.0.0.1 STREAM\n10.10.0.1 STREAM\n")
+        with patch.object(helper, "run", return_value=private) as commands, \
+                self.assertRaisesRegex(ValueError, "public IP"):
+            helper.save_network_settings(changed)
+        commands.assert_called_once()
+        self.assertEqual(helper.NETWORK.read_bytes(), previous)
+
+    def test_direct_subscription_can_use_existing_panel_certificate(self):
+        helper.PANEL_CERTIFICATE.touch()
+        with patch.object(helper, "run", return_value=SimpleNamespace(returncode=0)) as commands:
+            settings = helper.save_network_settings({"primary_host": "vpn.example.com",
+                                                     "subscription_base_url": "https://panel.example.com:8443"})
+        self.assertEqual(settings["subscription_base_url"], "https://panel.example.com:8443")
+        self.assertEqual(commands.call_args.args[0][-2:], ["-checkhost", "panel.example.com"])
+        commands.assert_called_once()
 
     def test_web_login_codes_are_local_single_use_and_do_not_replace_the_vpn_password(self):
         password = "manual-test-password"

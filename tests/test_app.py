@@ -1,3 +1,4 @@
+import hmac
 import importlib
 import json
 import os
@@ -248,6 +249,10 @@ class PanelRouteTests(unittest.TestCase):
         vpn_host = "vpn-primary.example.test"
 
         def helper(payload):
+            nonlocal sub_base
+            if payload["op"] == "save_network":
+                sub_base = payload["subscription_base_url"]
+                return {"settings": {"subscription_base_url": sub_base}}
             if payload["op"] == "network":
                 return {"subscription_base_url": sub_base}
             if payload["op"] == "add_user":
@@ -306,6 +311,30 @@ class PanelRouteTests(unittest.TestCase):
             result = self.client.get(profile_path, base_url=sub_base)
             self.assertEqual(result.status_code, 200)
             self.assertIn(b"vpn-backup.example.test", result.data)
+
+            new_base = "https://subscriptions.example.test"
+            updated = self.client.post("/api/profile-settings", base_url=self.base,
+                                       headers={"X-CSRF-Token": csrf},
+                                       json={"subscription_base_url": new_base})
+            self.assertEqual(updated.status_code, 200)
+            state = self.client.get("/api/state", base_url=self.base).get_json()
+            self.assertEqual(state["shared_setup_url"], new_base + "/setup")
+            self.assertEqual(state["users"][0]["setup_url"], new_base + "/setup/" + setup_tokens["alice"])
+            self.assertEqual(state["users"][0]["profile_url"], new_base + profile_path)
+
+    def test_public_profile_origin_challenge_does_not_read_customer_data(self):
+        nonce = "1" * 32
+        key = panel.app.secret_key.encode()
+        expected = hmac.new(key, ("subscription-origin:" + nonce).encode(), "sha256").hexdigest().encode()
+        with patch.object(panel, "helper") as helper:
+            response = self.client.get("/profile.xml", base_url=self.base,
+                                       query_string={"verify_subscription": nonce})
+            malformed = self.client.get("/profile.xml?verify_subscription=invalid", base_url=self.base)
+            helper.assert_not_called()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, expected)
+        self.assertEqual(response.headers["Cache-Control"], "no-store, private")
+        self.assertEqual(malformed.status_code, 400)
 
     def test_setup_pages_link_to_the_correct_xml_and_only_personal_pages_show_credentials(self):
         network = {"subscription_base_url": "https://sub.example.test:8443"}

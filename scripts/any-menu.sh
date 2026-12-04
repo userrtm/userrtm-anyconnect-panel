@@ -93,16 +93,10 @@ rotate_api_token() {
 show_api_token() {
   if [[ ! -s $API_TOKEN ]]; then echo "API token bulunamadı."; return 1; fi
   echo "API token: $(cat "$API_TOKEN")"
-  local base
-  base="$(python3 - "$NETWORK" "$(cat /etc/ocserv-panel/vpn-domain 2>/dev/null || hostname)" "$(panel_port)" <<'PY'
-import json,sys
-from pathlib import Path
-try: d=json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
-except Exception: d={}
-print(d.get('subscription_base_url') or f'https://{sys.argv[2]}:{sys.argv[3]}')
-PY
-)"
-  echo "API temel adresi: ${base%/}/api/v1"
+  local host port
+  host="$(cat /etc/ocserv-panel/vpn-domain 2>/dev/null || hostname)"
+  port="$(panel_port)"
+  echo "API temel adresi: https://${host}:${port}/api/v1"
 }
 ensure_subscription_cert() {
   local base="$1" host vpn_domain email
@@ -136,7 +130,7 @@ PY
   systemctl restart ocserv.service ocserv-panel.service
 }
 save_network() {
-  local primary_host primary_port backup_host backup_port active base payload result
+  local primary_host primary_port backup_host backup_port active base payload result provision
   read -rp "Birincil VPN domain/IP: " primary_host
   read -rp "Birincil VPN portu [443]: " primary_port; primary_port=${primary_port:-443}
   read -rp "Yedek VPN domain/IP (boş bırakılabilir): " backup_host
@@ -144,17 +138,19 @@ save_network() {
   read -rp "Profilde önce gösterilecek uç (primary/backup) [primary]: " active; active=${active:-primary}
   read -rp "Ana HTTPS abonelik adresi: " base
   [[ -n $base ]] || { echo "Ana abonelik adresini gir."; return 1; }
-  ensure_subscription_cert "$base" || return 1
   payload="$(python3 - "$primary_host" "$primary_port" "$backup_host" "$backup_port" "$active" "$base" <<'PY'
 import json, sys
 print(json.dumps({'op':'save_network','primary_host':sys.argv[1],'primary_port':int(sys.argv[2]),'backup_host':sys.argv[3],'backup_port':int(sys.argv[4]),'active_endpoint':sys.argv[5],'subscription_base_url':sys.argv[6]}))
 PY
 )"
-  result="$(printf '%s' "$payload" | /usr/local/sbin/ocserv-panel-helper)"
-  echo "$result" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("data",{}).get("message") or d.get("error"))'
-  if [[ $base == https://* ]]; then
-    echo "Not: Sabit abonelik alan adının DNS'i bu panel VPS'ine yönlenmeli; TLS sertifikası bu adı içermeli."
+  if ! result="$(printf '%s' "$payload" | /usr/local/sbin/ocserv-panel-helper)"; then
+    echo "$result" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("error","Ayarlar kaydedilemedi."))'
+    read -rp "Bu alan adı doğrudan bu VPS'e yönleniyorsa yerel sertifika almayı denemek ister misin? [e/H] " provision
+    [[ $provision == [eE] ]] || return 1
+    ensure_subscription_cert "$base" || return 1
+    result="$(printf '%s' "$payload" | /usr/local/sbin/ocserv-panel-helper)"
   fi
+  echo "$result" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("data",{}).get("message") or d.get("error"))'
 }
 change_panel_port() {
   local old new

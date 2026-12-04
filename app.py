@@ -1,4 +1,5 @@
 """Web administration UI for an ocserv server."""
+import hmac
 import json
 import os
 import re
@@ -398,6 +399,14 @@ def login():
 @app.get("/profile.xml")
 def client_profile():
     """Serve Cisco Secure Client connection and reconnect preferences."""
+    challenge = request.args.get("verify_subscription")
+    if challenge is not None:
+        headers = {"Cache-Control": "no-store, private"}
+        if not re.fullmatch(r"[a-f0-9]{32}", challenge):
+            return Response("", status=400, headers=headers)
+        key = app.secret_key.encode() if isinstance(app.secret_key, str) else app.secret_key
+        proof = hmac.new(key, b"subscription-origin:" + challenge.encode(), sha256).hexdigest()
+        return Response(proof, mimetype="text/plain", headers=headers)
     try:
         details = helper({"op": "profile"})
         body = build_profile(details["endpoints"])

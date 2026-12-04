@@ -254,6 +254,11 @@ Takvimde seçilen tarih, paneli açan yöneticinin yerel saatine göre o günün
 - `sudo any` terminal menüsü: durum, uç/abonelik ayarları, panel yönetici adı/şifresi, web portu, API tokenı ve kaldırma.
 - Panel sürümü arayüzde ve `VERSION` dosyasında tutulur.
 
+## Sürüm 1.7.18
+
+- Abonelik alan adı, Fly.io gibi bir HTTPS ters proxy üzerinden aynı panele yönlenebilir. Panel, dış sertifikayı ve profil isteğinin bu panele ulaştığını doğrular.
+- Ana abonelik adresi, ortak ve kişisel kurulum bağlantılarına ve XML adreslerine uygulanır. Müşteri anahtarları ile VPN uçları korunur.
+
 ## Sabit abonelik ve yedek VPN
 
 Web panelinde **Ayarlar → Sabit abonelik ve VPN sunucuları** bölümünde şunları gir:
@@ -262,9 +267,11 @@ Web panelinde **Ayarlar → Sabit abonelik ve VPN sunucuları** bölümünde şu
 - Birincil ve yedek VPN domain/IP ve portları
 - Profilde önce gösterilecek aktif uç
 
-Sabit abonelik domain'i profil XML'ini sunan bu panele gitmeli. Alan adının TLS sertifikasında yoksa `sudo any` menüsünde **Birincil/yedek VPN ve abonelik URL ayarla** seçeneği sertifikayı Let's Encrypt ile genişletir; DNS kaydı önce bu VPS'e yönlenmeli ve doğrulama sırasında TCP 80 boş olmalı.
+Sabit abonelik adresi, doğrudan paneli veya geçerli HTTPS sertifikası olan bir ters proxy’yi gösterebilir. Proxy, `/setup`, `/setup/<anahtar>`, `/profile.xml` ve `/customer-profile/<anahtar>.xml` isteklerini aynı panele iletmelidir. Panel, `/profile.xml` üzerindeki sorgu parametresiyle yönlendirmeyi doğrular. Doğrudan bu VPS’e yönlenen yeni bir alan adı için `sudo any` menüsünden yerel sertifika almayı seçebilirsin.
 
 Panel **Ortak kurulum linki** alanında kayıtlı ana abonelik adresine `/setup` ekler. Örneğin `https://userrtm.sub.com:8443/setup` bütün müşterilere verilir. Adres kaydedilene kadar yeni müşteri oluşturulamaz.
+
+Abonelik alan adını değiştirdiğinde paneldeki ortak ve kişisel bağlantıların alan adı güncellenir. Daha önce müşteriye gönderilmiş bağlantının yeni alan adını kullanması için güncel bağlantıyı paylaş.
 
 VPN ucu değiştiğinde ortak link sabit kalır. Link açıldığında XML en son kayıtlı aktif VPN ucunu ve varsa yedek ucu gösterir. Aktif ucu panelden değiştirdikten sonra müşteri aynı URL'yi yeniden içe aktarmalıdır. Profilde iki sunucu da önceden varsa müşteri AnyConnect sunucu listesinden yedeği seçebilir.
 

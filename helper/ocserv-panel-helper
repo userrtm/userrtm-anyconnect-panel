@@ -4,6 +4,7 @@ import base64
 import ctypes
 import fcntl
 import hashlib
+import hmac
 import ipaddress
 import json
 import math
@@ -30,6 +31,7 @@ SECRET_KEY = Path('/etc/ocserv-panel/secret_key')
 CUSTOMER_LOCK = Path('/etc/ocserv-panel/users.lock')
 NETWORK = Path('/var/lib/ocserv-panel/network.json')
 VPN_DOMAIN = Path('/etc/ocserv-panel/vpn-domain')
+PANEL_CERTIFICATE = Path('/etc/ocserv-panel/tls/fullchain.pem')
 ACME_EMAIL_FILE = Path('/etc/userrtm-acme-email')
 ACME_EMAIL_DEFAULT = ''
 NODES = Path('/etc/ocserv-panel/nodes.json')
@@ -391,6 +393,54 @@ def profile_details():
     return {'endpoints': endpoints, 'network': network}
 
 
+def verify_subscription_origin(base):
+    endpoint = urlsplit(base)
+    host, port = endpoint.hostname, endpoint.port or 443
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+
+    if PANEL_CERTIFICATE.is_file():
+        name_check = '-checkip' if literal else '-checkhost'
+        check = run(['openssl', 'x509', '-in', str(PANEL_CERTIFICATE), '-noout', name_check, host], timeout=3)
+        if check.returncode == 0:
+            return
+
+    try:
+        addresses = [literal] if literal else list(dict.fromkeys(
+            ipaddress.ip_address(line.split()[0])
+            for line in run(['getent', 'ahosts', host], timeout=4).stdout.splitlines() if line.strip()
+        ))
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        addresses = []
+    addresses = [getattr(address, 'ipv4_mapped', None) or address for address in addresses]
+    addresses = [address for address in addresses
+                 if address.is_global and not address.is_multicast and not address.is_reserved]
+    if not addresses:
+        raise ValueError('The subscription hostname must resolve to a public IP address.')
+
+    challenge = secrets.token_hex(16)
+    expected = hmac.new(SECRET_KEY.read_bytes().strip(), b'subscription-origin:' + challenge.encode(),
+                        hashlib.sha256).hexdigest()
+    url = f'{base}/profile.xml?verify_subscription={challenge}'
+    for address in addresses[:3]:
+        # Pin the resolved address while keeping the URL hostname for SNI and TLS verification.
+        options = ['curl', '-q', '--silent', '--fail', '--noproxy', '*', '--proto', '=https',
+                   '--connect-timeout', '3', '--max-time', '5', '--max-filesize', '128']
+        if not literal:
+            resolved_ip = f'[{address}]' if address.version == 6 else str(address)
+            options.extend(['--resolve', f'{host}:{port}:{resolved_ip}'])
+        try:
+            check = run([*options, url], timeout=6)
+            if check.returncode == 0 and hmac.compare_digest(check.stdout.strip().encode(), expected.encode()):
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+    raise ValueError('Could not verify this subscription URL. Use a valid HTTPS certificate and forward '
+                     '/profile.xml (including its query string) and /setup to this panel.')
+
+
 def save_network_settings(req):
     primary_host = validate_endpoint_host(req.get('primary_host', ''))
     primary_port = validate_endpoint_port(req.get('primary_port', 443))
@@ -399,18 +449,15 @@ def save_network_settings(req):
     active_endpoint = req.get('active_endpoint', 'primary')
     if active_endpoint not in ('primary', 'backup') or (active_endpoint == 'backup' and not backup_host):
         raise ValueError('Choose a configured primary or backup VPN endpoint.')
+    current_subscription_url = network_settings()['subscription_base_url']
     if 'subscription_base_url' in req:
         subscription_base_url = validate_subscription_url(req['subscription_base_url'])
         if not subscription_base_url:
             raise ValueError('Enter the primary HTTPS subscription URL.')
-        subscription_host = urlsplit(subscription_base_url).hostname or ''
-        panel_cert = Path('/etc/ocserv-panel/tls/fullchain.pem')
-        if panel_cert.is_file():
-            check = run(['openssl', 'x509', '-in', str(panel_cert), '-noout', '-checkhost', subscription_host])
-            if check.returncode:
-                raise ValueError('The panel TLS certificate does not cover this subscription hostname. Set it through sudo any first, after its DNS points to this VPS.')
+        if subscription_base_url != current_subscription_url:
+            verify_subscription_origin(subscription_base_url)
     else:
-        subscription_base_url = network_settings()['subscription_base_url']
+        subscription_base_url = current_subscription_url
     payload = {
         'primary_host': primary_host,
         'primary_port': primary_port,
