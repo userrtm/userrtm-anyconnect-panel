@@ -4,6 +4,22 @@
 <body class="login-page setup-page" data-theme="dark">
   <main class="login-card setup-card">
     <div class="setup-card-header">
+      {% if setup.connect_uri %}
+      <div class="setup-stores">
+        {% if setup_platform != 'ios' %}
+        <a class="setup-store setup-store-play" href="https://play.google.com/store/apps/details?id=com.cisco.anyconnect.vpn.android.avf" rel="noreferrer">
+          <span class="setup-store-icon" aria-hidden="true"></span>
+          <span class="setup-store-label"><small>{{ setup_copy.download }}</small><strong>Google Play</strong></span>
+        </a>
+        {% endif %}
+        {% if setup_platform != 'android' %}
+        <a class="setup-store setup-store-ios" href="https://apps.apple.com/app/id1135064690" rel="noreferrer">
+          <span class="setup-store-icon" aria-hidden="true"></span>
+          <span class="setup-store-label"><small>{{ setup_copy.download }}</small><strong>App Store</strong></span>
+        </a>
+        {% endif %}
+      </div>
+      {% endif %}
       <details class="setup-language">
         <summary aria-label="{{ setup_copy.language }}: {{ setup_copy.name }}">{{ setup_copy.name }}</summary>
         <ul aria-label="{{ setup_copy.language }}">

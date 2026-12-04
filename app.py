@@ -35,6 +35,7 @@ SETUP_LANGUAGES = {
     "ru": {
         "name": "Русский",
         "language": "Язык",
+        "download": "Скачать в",
         "title": "Настройка AnyConnect",
         "connect": "Подключиться через AnyConnect",
         "connect_label": "Подключиться",
@@ -67,6 +68,7 @@ SETUP_LANGUAGES = {
     "en": {
         "name": "English",
         "language": "Language",
+        "download": "Download on",
         "title": "AnyConnect setup",
         "connect": "Connect with AnyConnect",
         "connect_label": "Connect",
@@ -99,6 +101,7 @@ SETUP_LANGUAGES = {
     "tr": {
         "name": "Türkçe",
         "language": "Dil",
+        "download": "İndir",
         "title": "AnyConnect kurulumu",
         "connect": "AnyConnect’e bağlan",
         "connect_label": "Bağlan",
@@ -131,6 +134,7 @@ SETUP_LANGUAGES = {
     "tk": {
         "name": "Türkmençe",
         "language": "Dil",
+        "download": "Ýükläp al",
         "title": "AnyConnect gurnamasy",
         "connect": "AnyConnect-e birik",
         "connect_label": "Birik",

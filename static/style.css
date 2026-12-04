@@ -203,8 +203,33 @@ body:has(dialog.modal[open]){overflow:hidden}
 
 .setup-page{padding:16px}
 .setup-card{padding:clamp(20px,6vw,34px);width:min(100%,456px)}
-.setup-card-header{display:flex;justify-content:flex-end}
-.setup-language{position:relative;text-align:left}
+.setup-card-header{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.setup-stores{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.setup-store{
+  display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:4px 8px;
+  border:1px solid var(--border);border-radius:9px;background:var(--surface-2);
+  color:var(--text);text-align:left;text-decoration:none;
+}
+.setup-store:hover,.setup-store:focus-visible{border-color:var(--accent)}
+.setup-store:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.setup-store-label{display:grid;gap:2px;line-height:1.05;white-space:nowrap}
+.setup-store-label small{color:var(--muted);font-size:10px}
+.setup-store-label strong{font-size:12px;font-weight:700}
+.setup-store-icon{
+  position:relative;display:grid;place-items:center;flex:none;width:22px;height:22px;
+  border-radius:6px;background:#b394ff17;color:var(--accent);
+}
+.setup-store-play .setup-store-icon::before{
+  content:"";width:11px;height:12px;background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%);
+}
+.setup-store-ios .setup-store-icon::before{
+  content:"";position:absolute;top:4px;left:10px;width:2px;height:9px;border-radius:1px;background:currentColor;
+}
+.setup-store-ios .setup-store-icon::after{
+  content:"";width:6px;height:6px;margin-top:1px;border:solid currentColor;
+  border-width:0 2px 2px 0;transform:rotate(45deg);
+}
+.setup-language{position:relative;margin-inline-start:auto;text-align:left}
 .setup-language summary{display:flex;align-items:center;gap:9px;min-height:38px;padding:7px 11px;border:1px solid var(--border);border-radius:9px;list-style:none;font-size:13px;cursor:pointer}
 .setup-language summary::-webkit-details-marker{display:none}
 .setup-language summary::after{content:"";width:6px;height:6px;border:solid var(--muted);border-width:0 1px 1px 0;transform:rotate(45deg);margin-top:-3px}

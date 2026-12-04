@@ -420,6 +420,38 @@ class PanelRouteTests(unittest.TestCase):
         self.assertIn(b'id="setup-copy-password" disabled', missing_password.data)
         self.assertIn('placeholder="Parola kaydı yok"', missing_password.get_data(as_text=True))
 
+    def test_setup_store_links_follow_device_and_language(self):
+        setup = {
+            "network": {"subscription_base_url": self.base},
+            "endpoints": [{"host": "vpn.example.test", "port": 443}],
+            "username": "alice", "password": "test-password", "profile_token": "P" * 43,
+        }
+        cases = (
+            ("Linux; Android 16", "tr", "İndir", ("Google Play",), "/setup"),
+            ("iPhone", "ru", "Скачать в", ("App Store",), "/setup/" + "S" * 43),
+            ("iPad", "tk", "Ýükläp al", ("App Store",), "/setup"),
+            ("Windows NT", "en", "Download on", ("Google Play", "App Store"), "/setup"),
+        )
+        stores = {
+            "Google Play": "https://play.google.com/store/apps/details?id=com.cisco.anyconnect.vpn.android.avf",
+            "App Store": "https://apps.apple.com/app/id1135064690",
+        }
+        with patch.object(panel, "helper", return_value=setup):
+            for device, language, label, expected_stores, path in cases:
+                with self.subTest(device=device, language=language):
+                    response = self.client.get(path, base_url=self.base, headers={
+                        "User-Agent": f"Mozilla/5.0 ({device})", "Accept-Language": language,
+                    })
+                    self.assertEqual(response.status_code, 200)
+                    markup = response.get_data(as_text=True)
+                    header = markup.split('<div class="setup-card-header">', 1)[1]
+                    downloads = header.split('<details class="setup-language">', 1)[0]
+                    self.assertEqual(downloads.count(f"<small>{label}</small>"), len(expected_stores))
+                    for store, url in stores.items():
+                        link = f'href="{url}" rel="noreferrer"'
+                        self.assertEqual(link in downloads, store in expected_stores)
+                    self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
+
     def test_invalid_personal_setup_link_shows_no_credentials(self):
         with patch.object(panel, "helper", side_effect=panel.CustomerProfileNotFound()):
             response = self.client.get("/setup/expired-link", base_url=self.base)
