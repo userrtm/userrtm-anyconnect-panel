@@ -1,6 +1,6 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.7.16**
+**Sürüm: 1.7.17**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
@@ -30,6 +30,12 @@ Ana panel, birincil VPN VPS’i erişilemez olduğunda da kullanılacaksa paneli
 Node yaklaşık 15 saniye arayla müşteri adı, parola özeti, hesap süresi ve bağlantı sınırını eşitler. Panelde **Hazır**, node’un son bildirdiği TLS kontrolünü, NAT kurallarını ve hesap eşitlemesini ifade eder. Hedef ağdan erişimi bir müşteri cihazında dene. Bir node panele 10 dakika ulaşamazsa eşitleme yeniden kurulana kadar VPN hesaplarını devre dışı bırakır. Node’lar cihaz sınırını kendi VPN oturumlarına uygular.
 
 Node’da eşitleme günlüğünü `sudo journalctl -u userrtm-node-sync.service -n 40` ile kontrol edebilirsin.
+
+## Sürüm 1.7.17
+
+- Gateway kurulumu panelden HTTP 403 alırsa terminalde ana panel VPS’inin IPv4 adresini sorar. IP’yi girince gateway HTTPS isteğini doğrudan o adrese yollar, sertifikayı komuttaki panel alan adına göre doğrular. IP yalnızca başarılı eşitlemeden sonra gateway’e kaydedilir. Bu ayar panelin genel DNS kaydını ve `/etc/hosts` dosyasını değiştirmez.
+- Otomatik kurulumda `install.sh --gateway https://panel.example.com:8443 --panel-ip ANA_PANEL_IPV4` kullanabilirsin. WireGuard uç alan adı panel alan adıyla aynıysa gateway, WireGuard için de bu IP’yi kullanır. Ana VPS IPv4 adresi değişirse aynı komutla yeni adresi doğrula ve kaydet. Normal DNS çözümlemesine dönmek için `--panel-dns` kullan. Önceden elle eklediğin bir `/etc/hosts` kaydı varsa normal DNS’e dönmeden önce o satırı kaldır.
+- Mevcut gateway’de resmi betiği `--gateway` ile tekrar çalıştır. Geçerli kayıt anahtarı ve WireGuard özel anahtarı kullanılır. HTTP 403 mesajı, varsa Cloudflare Ray kimliğini içerir. Paketi kurulu giriş VPS’ine uygulamak için gateway betiğini o sunucuda çalıştır.
 
 ## Sürüm 1.7.16
 
