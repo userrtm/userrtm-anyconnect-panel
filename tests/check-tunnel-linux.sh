@@ -174,4 +174,13 @@ assert rendered.count('session-timeout = 0') == 2
 assert rendered.count('mobile-dpd = 300') == 2
 result.write_text(rendered)
 module['command']('ocserv', '-t', '-c', str(result))
+helper = runpy.run_path('helper/ocserv-panel-helper')
+set_routes = helper['set_local_routes']
+set_routes.__globals__.update(CONFIG=result, CONFIG_LOCK=test / 'config.lock',
+                              reload_vpn_settings=lambda: None)
+expected = len(helper['LOCAL_DIRECT_RANGES'])
+assert set_routes(True)['count'] == expected
+assert result.read_text().count('no-route = ') == expected * 2
+assert set_routes(False)['changed']
+assert 'no-route = ' not in result.read_text()
 PY

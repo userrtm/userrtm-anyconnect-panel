@@ -211,6 +211,8 @@ EVENT_LABELS = {
     "reset_password": "VPN parolası yenilendi",
     "save_dns": "DNS ayarları değiştirildi",
     "repair_dns": "VPN DNS ayarları düzeltildi",
+    "repair_whatsapp_dns": "WhatsApp medya DNS’i kontrol edildi",
+    "local_routes": "Doğrudan IPv4 rotaları güncellendi",
     "default_dns": "Varsayılan VPN DNS adresleri uygulandı",
     "restart": "VPN servisi yeniden başlatıldı",
     "save_network": "Abonelik ve VPN uçları güncellendi",
@@ -642,6 +644,21 @@ def api_repair_diagnostics():
 @login_required
 def api_repair_dns():
     return api_operation({"op": "repair_dns"})
+
+
+@app.post("/api/diagnostics/repair-whatsapp-dns")
+@login_required
+def api_repair_whatsapp_dns():
+    return api_operation({"op": "repair_whatsapp_dns"})
+
+
+@app.post("/api/local-routes")
+@login_required
+def api_local_routes():
+    try:
+        return api_operation({"op": "local_routes", "enabled": json_body().get("enabled")})
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
 
 
 @app.post("/api/dns/defaults")

@@ -114,6 +114,7 @@ import sys
 path = Path(sys.argv[1])
 domain = sys.argv[2]
 lines = path.read_text(encoding='utf-8').splitlines()
+keep_direct_routes = '# BEGIN UserrTM direct IPv4 routes' in lines
 settings = {
     'auth': 'auth = "plain[passwd=/etc/ocserv/ocpasswd]"',
     'server-cert': f'server-cert = /etc/letsencrypt/live/{domain}/fullchain.pem',
@@ -127,6 +128,8 @@ for index, line in enumerate(lines):
     if match:
         key = match.group(1)
         if key in ('route', 'no-route'):
+            if key == 'no-route' and keep_direct_routes:
+                continue
             # Existing split routes bypass ordinary Internet traffic.
             lines[index] = ''
         elif key not in found:

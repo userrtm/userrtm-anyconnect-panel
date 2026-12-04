@@ -68,7 +68,15 @@ const words = {
     checkedAt: "Son kontrol: {time}",
     dnsNoResponse: "Yanıt yok",
     repairDns: "VPN DNS’ini onar",
-    dnsRepairHint: "VPN DNS’leri yanıt vermiyor. Onarım, VPS’ten yanıt veren genel DNS adreslerini kaydeder ve VPN’i yeniden başlatır.",
+    dnsRepairHint: "En az bir VPN DNS adresi yanıt vermiyor. Onarım yanıt veren adresleri kaydeder. Ardından VPN’e yeniden bağlan.",
+    repairWhatsAppDns: "WhatsApp medya DNS’ini onar",
+    whatsappDns: "WhatsApp medya DNS’i",
+    whatsappTls: "WhatsApp medya TLS erişimi · VPS",
+    localRoutes: "Türkmenistan ve yerel IPv4 trafiği",
+    localRoutesOff: "VPN üzerinden",
+    localRoutesOn: "Listedeki IP’lere doğrudan",
+    localRoutesHint: "{count} IPv4 aralığı. Doğrudan seçilirse bu adreslere telefonun kendi bağlantısıyla erişilir. Değişiklik yeniden bağlanınca uygulanır.",
+    localRoutesSaved: "IPv4 rotaları kaydedildi. VPN’e yeniden bağlan.",
     dnsRepaired: "Çalışan DNS kaydedildi: {servers}. VPN’e yeniden bağlan.",
     dnsAlreadyWorks: "Mevcut DNS yanıt veriyor: {servers}.",
     dnsUnchanged: "DNS adresleri zaten kayıtlı.",
@@ -187,7 +195,15 @@ const words = {
     checkedAt: "Последняя проверка: {time}",
     dnsNoResponse: "Нет ответа",
     repairDns: "Исправить DNS VPN",
-    dnsRepairHint: "DNS-серверы VPN не ответили. При исправлении сохраняются публичные DNS-серверы, доступные с VPS, а VPN перезапускается.",
+    dnsRepairHint: "Один или несколько DNS-серверов VPN не отвечают. Исправление сохраняет рабочие адреса. Затем переподключитесь к VPN.",
+    repairWhatsAppDns: "Исправить DNS для медиа WhatsApp",
+    whatsappDns: "DNS медиа WhatsApp",
+    whatsappTls: "TLS для медиа WhatsApp · VPS",
+    localRoutes: "Трафик Туркменистана и локальный IPv4",
+    localRoutesOff: "Через VPN",
+    localRoutesOn: "Прямой доступ к IP из списка",
+    localRoutesHint: "{count} диапазонов IPv4. Прямой доступ использует сеть телефона. Изменения вступят в силу после переподключения.",
+    localRoutesSaved: "Маршруты IPv4 сохранены. Переподключитесь к VPN.",
     dnsRepaired: "Рабочие DNS сохранены: {servers}. Переподключитесь к VPN.",
     dnsAlreadyWorks: "Текущий DNS отвечает: {servers}.",
     dnsUnchanged: "Эти DNS-адреса уже сохранены.",
@@ -306,7 +322,15 @@ const words = {
     checkedAt: "Last checked: {time}",
     dnsNoResponse: "No response",
     repairDns: "Repair VPN DNS",
-    dnsRepairHint: "The VPN resolvers did not respond. Repair saves public DNS addresses that respond from the VPS and restarts the VPN.",
+    dnsRepairHint: "At least one VPN DNS resolver did not respond. Repair saves working resolvers. Reconnect to the VPN afterwards.",
+    repairWhatsAppDns: "Repair WhatsApp media DNS",
+    whatsappDns: "WhatsApp media DNS",
+    whatsappTls: "WhatsApp media TLS · VPS",
+    localRoutes: "Turkmenistan and local IPv4 traffic",
+    localRoutesOff: "Through the VPN",
+    localRoutesOn: "Direct to listed IPs",
+    localRoutesHint: "{count} IPv4 ranges. Direct traffic uses the phone’s own connection. Reconnect to apply changes.",
+    localRoutesSaved: "IPv4 routes saved. Reconnect to the VPN.",
     dnsRepaired: "Working DNS saved: {servers}. Reconnect to the VPN.",
     dnsAlreadyWorks: "The configured DNS responds: {servers}.",
     dnsUnchanged: "These DNS addresses are already saved.",
@@ -1186,6 +1210,8 @@ function renderState(data) {
   $('#auth-warning').classList.toggle('hidden', !authMissing);
   $('#auth-path').textContent = settings.auth_passwd || 'ocserv';
   $('#dns-input').value = (settings.dns || []).join('\n');
+  $('#local-routes').value = settings.local_routes_enabled ? 'on' : 'off';
+  $('#local-routes-hint').textContent = fill('localRoutesHint', { count:settings.local_routes_count ?? 0 });
   $('#subscription-base').value = settings.subscription_base_url || '';
   $('#subscription-warning').classList.toggle('hidden', Boolean(settings.subscription_base_url));
   $('#shared-profile').hidden = !data.shared_setup_url;
@@ -2055,6 +2081,22 @@ $('#save-profile-settings').onclick = async (event) => {
   finally { setBusy(button, false); }
 };
 
+$('#save-local-routes').onclick = async (event) => {
+  const button = event.currentTarget;
+  const select = $('#local-routes');
+  setBusy(button, true);
+  select.disabled = true;
+  try {
+    const result = await api('/api/local-routes', 'POST', { enabled:select.value === 'on' });
+    toast(t(result.changed ? 'localRoutesSaved' : 'done'));
+    await load();
+  } catch (error) { toast(error.message, true); }
+  finally {
+    select.disabled = false;
+    setBusy(button, false);
+  }
+};
+
 $('#check-config').onclick = async (event) => {
   const button = event.currentTarget;
   setBusy(button, true);
@@ -2311,7 +2353,8 @@ function renderDiagnostics() {
       ['endpoint_tcp', 'testEndpointTcp'], ['endpoint_tls', 'testEndpointTls']];
   }
   for (const [field, label] of [['roaming_allowed', 'roamingAllowed'],
-    ['session_timeouts_disabled', 'sessionTimeoutsDisabled'], ['ocserv_active', 'ocservActive']]) {
+    ['session_timeouts_disabled', 'sessionTimeoutsDisabled'], ['ocserv_active', 'ocservActive'],
+    ['whatsapp_dns', 'whatsappDns'], ['whatsapp_tls', 'whatsappTls']]) {
     if (result[field] !== undefined) fields.push([field, label]);
   }
   $('#diagnostic-list').innerHTML = fields.map(([key, title]) =>
@@ -2356,8 +2399,9 @@ function renderDiagnostics() {
   $('#resolver-list').innerHTML = (result.dns_resolvers || []).map(({address, ok}) =>
     `<li><span>${escapeHtml(address)}</span><b data-result="${ok === true}">${escapeHtml(t(ok ? 'testOk' : 'dnsNoResponse'))}</b></li>`
   ).join('');
-  $('#repair-dns').classList.toggle('hidden', !local || result.dns !== false);
-  $('#dns-repair-hint').classList.toggle('hidden', !local || result.dns !== false);
+  const dnsNeedsRepair = result.dns === false || (result.dns_resolvers || []).some(resolver => !resolver.ok);
+  $('#repair-dns').classList.toggle('hidden', !local || !dnsNeedsRepair);
+  $('#dns-repair-hint').classList.toggle('hidden', !local || !dnsNeedsRepair);
   renderTunnelSpeed();
 }
 
@@ -2439,7 +2483,7 @@ async function testConnection() {
 }
 $('#run-diagnostics').onclick = testConnection;
 async function applyTestedDns(button, path) {
-  const controls = ['#repair-dns', '#default-dns', '#save-dns'].map(selector => $(selector));
+  const controls = ['#repair-dns', '#repair-whatsapp-dns', '#default-dns', '#save-dns'].map(selector => $(selector));
   for (const control of controls) control.disabled = true;
   setBusy(button, true);
   try {
@@ -2455,6 +2499,7 @@ async function applyTestedDns(button, path) {
   }
 }
 $('#repair-dns').onclick = (event) => applyTestedDns(event.currentTarget, '/api/diagnostics/repair-dns');
+$('#repair-whatsapp-dns').onclick = (event) => applyTestedDns(event.currentTarget, '/api/diagnostics/repair-whatsapp-dns');
 $('#default-dns').onclick = (event) => applyTestedDns(event.currentTarget, '/api/dns/defaults');
 $('#repair-network').onclick = async (event) => {
   const button = event.currentTarget;

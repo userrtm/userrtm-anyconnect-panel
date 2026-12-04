@@ -254,6 +254,12 @@ Takvimde seçilen tarih, paneli açan yöneticinin yerel saatine göre o günün
 - `sudo any` terminal menüsü: durum, uç/abonelik ayarları, panel yönetici adı/şifresi, web portu, API tokenı ve kaldırma.
 - Panel sürümü arayüzde ve `VERSION` dosyasında tutulur.
 
+## Sürüm 1.7.20
+
+- **Ayarlar → Türkmenistan ve yerel IPv4 trafiği** bölümünde paylaşılan 84 IPv4 aralığını telefonun kendi bağlantısına yönlendirebilirsin. Ayar ana sunucu ile ana sunucuda sonlanan yönetilen giriş tünellerine uygulanır. Değişikliği almak için VPN’e yeniden bağlan.
+- **WhatsApp medya DNS’ini onar** düğmesi VPS’ten hem genel DNS çözümlemesini hem WhatsApp medya alan adını sınar. Çalışan adresleri korur, yanıt vermeyenleri çıkarır ve uygun yedek adresleri ekler. DNS değişikliği yönetilen giriş tünellerine de uygulanır.
+- VPN bağlantı teşhisi, WhatsApp medya adresinin DNS çözümlemesini ve VPS’ten TLS erişimini gösterir. Sesli mesaj yükleme süresini telefonda ölç.
+
 ## Sürüm 1.7.18
 
 - Abonelik alan adı, Fly.io gibi bir HTTPS ters proxy üzerinden aynı panele yönlenebilir. Panel, dış sertifikayı ve profil isteğinin bu panele ulaştığını doğrular.

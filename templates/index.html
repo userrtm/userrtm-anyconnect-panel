@@ -140,7 +140,7 @@
           <p id="diagnostic-note" class="muted" hidden></p>
           <ul id="diagnostic-list" class="diagnostic-list" aria-live="polite"></ul>
           <ul id="resolver-list" class="diagnostic-list resolver-list"></ul>
-          <p id="dns-repair-hint" class="muted hidden" data-i18n="dnsRepairHint">VPN DNS’leri yanıt vermiyor. Onarım, VPS’ten yanıt veren genel DNS adreslerini kaydeder ve VPN’i yeniden başlatır.</p>
+          <p id="dns-repair-hint" class="muted hidden" data-i18n="dnsRepairHint">Bazı VPN DNS adresleri yanıt vermiyor. Onarım yanıt veren DNS’leri kaydeder. Değişikliği almak için VPN’e yeniden bağlan.</p>
           <button id="run-diagnostics" type="button" class="button ghost" data-i18n="runDiagnostics">Bağlantıyı test et</button>
           <button id="run-tunnel-speed" type="button" class="button ghost hidden" data-i18n="detailedSpeedTest">Detaylı hız testi</button>
           <p id="tunnel-speed-status" class="muted" role="status" hidden></p>
@@ -150,10 +150,18 @@
         </article>
         <div class="setting-block profile-settings"><h3 data-i18n="subscriptionAndServers">Sabit abonelik ve VPN sunucuları</h3><p class="muted" data-i18n="subscriptionNote">Bu adres ortak ve kişisel kurulum linklerinde kullanılır. XML, seçtiğin aktif VPN sunucusunu önce, yedeği sonra gösterir.</p><label><span data-i18n="subscriptionBase">Ana abonelik adresi</span><small data-i18n="subscriptionExample">Örnek: https://sub.example.com. HTTPS kullanan Fly.io gibi bir ters proxy adresi de girebilirsin.</small><input id="subscription-base" type="url" required placeholder="https://sub.example.com" autocomplete="url"></label><div class="endpoint-grid"><label><span data-i18n="primaryVpn">Birincil VPN domain/IP</span><input id="primary-host" placeholder="vpn.example.com or IP" data-i18n-placeholder="hostPlaceholder" autocomplete="off"></label><label><span data-i18n="port">Port</span><input id="primary-port" type="number" min="1" max="65535" value="443"></label><label><span data-i18n="backupVpn">Yedek VPN domain/IP</span><input id="backup-host" placeholder="Backup domain or IP" data-i18n-placeholder="backupPlaceholder" autocomplete="off"></label><label><span data-i18n="backupPort">Yedek port</span><input id="backup-port" type="number" min="1" max="65535" value="443"></label></div><label><span data-i18n="activeServer">Profilde ilk gösterilecek sunucu</span><select id="active-endpoint"><option value="primary" data-i18n="primary">Birincil</option><option value="backup" data-i18n="backup">Yedek</option></select></label><button id="save-profile-settings" class="button primary" type="button" data-i18n="saveServers">Abonelik ve sunucuları kaydet</button></div>
         <div class="setting-block">
+          <label><span data-i18n="localRoutes">Türkmenistan ve yerel IPv4 trafiği</span>
+            <select id="local-routes"><option value="off" data-i18n="localRoutesOff">VPN üzerinden</option><option value="on" data-i18n="localRoutesOn">Listedeki IP’lere doğrudan</option></select>
+          </label>
+          <p id="local-routes-hint" class="muted"></p>
+          <button id="save-local-routes" class="button primary" type="button" data-i18n="save">Kaydet</button>
+        </div>
+        <div class="setting-block">
           <label><span data-i18n="dnsServers">DNS sunucuları</span><small data-i18n="dnsHelp">Her satıra bir IPv4 veya IPv6 adresi yaz</small><textarea id="dns-input" rows="3" spellcheck="false"></textarea></label>
           <button id="save-dns" class="button primary" type="button" data-i18n="saveDns">DNS ayarını kaydet</button>
           <button id="default-dns" class="button ghost" type="button" data-i18n="defaultDns">Varsayılan VPN DNS’ini uygula</button>
           <p class="muted dns-default-help" data-i18n="defaultDnsHelp">1.1.1.1 ve 8.8.8.8 VPS’ten test edilir. Yalnızca yanıt veren adresler kaydedilir.</p>
+          <button id="repair-whatsapp-dns" class="button ghost" type="button" data-i18n="repairWhatsAppDns">WhatsApp medya DNS’ini onar</button>
         </div>
         <div class="setting-block"><label data-i18n="vpnService">VPN servisi</label><p class="muted" data-i18n="serviceCheckNote">Yeniden başlatmadan önce yapılandırmayı kontrol edebilirsin.</p><div class="button-row"><button id="check-config" class="button ghost" type="button" data-i18n="checkConfig">Yapılandırmayı kontrol et</button><button id="restart-service" class="button danger" type="button" data-i18n="restartVpn">VPN’i yeniden başlat</button></div></div>
         <form id="admin-password-form" class="setting-block"><label><span data-i18n="changePanelPassword">Panel şifresini değiştir</span><input name="current" type="password" placeholder="Mevcut panel şifresi" data-i18n-placeholder="currentPassword" required autocomplete="current-password"></label><label><span data-i18n="newPassword">Yeni şifre</span><input name="new" type="password" placeholder="İstediğin parolayı gir" data-i18n-placeholder="newPasswordPlaceholder" required autocomplete="new-password"></label><button class="button primary" type="submit" data-i18n="updatePanelPassword">Panel şifresini güncelle</button></form>

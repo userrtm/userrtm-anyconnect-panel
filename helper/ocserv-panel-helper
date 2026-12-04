@@ -85,6 +85,34 @@ UPDATER_UNIT = Path('/etc/systemd/system/ocserv-panel-update.service')
 CONFIG_LOCK = Path('/run/ocserv-panel-update.lock')
 FALLBACK_DNS = ('1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4')
 DEFAULT_DNS = ('1.1.1.1', '8.8.8.8')
+WHATSAPP_MEDIA_HOST = 'mmg.whatsapp.net'
+LOCAL_ROUTES_BEGIN = '# BEGIN UserrTM direct IPv4 routes'
+LOCAL_ROUTES_END = '# END UserrTM direct IPv4 routes'
+LOCAL_ROUTE_BLOCK = re.compile(r'^' + LOCAL_ROUTES_BEGIN + r'\n.*?^' + LOCAL_ROUTES_END + r'\n?', re.M | re.S)
+INGRESS_VHOST_BLOCK = re.compile(r'(?ms)(^# BEGIN UserrTM ingress vhosts\n)(.*?)(^# END UserrTM ingress vhosts$)')
+LOCAL_DIRECT_RANGES = tuple(map(ipaddress.IPv4Network, """
+10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.0/8
+45.15.177.4/30 45.15.177.68/30 45.89.99.4/30 45.89.99.68/30
+57.90.150.0/23 69.174.148.88/30 77.83.59.0/24 79.135.105.188/30
+91.202.232.0/23 93.171.174.0/24 93.171.220.0/22 95.85.96.0/19
+103.204.123.0/24 103.220.0.0/22 104.28.13.97/32 104.28.13.98/31
+104.28.22.137/32 104.28.22.138/31 104.28.22.140/30 104.28.38.186/31
+104.28.51.229/32 104.28.51.230/32 104.28.81.22/31 104.28.106.236/31
+104.28.194.142/31 104.28.194.144/30 104.28.194.148/32 104.28.226.142/31
+104.28.226.144/30 104.28.226.148/32 119.235.112.0/20 140.248.37.48/31
+140.248.56.221/32 140.248.57.221/32 140.248.58.221/32 140.248.59.221/32
+140.248.60.221/32 140.248.61.221/32 140.248.62.221/32 140.248.63.221/32
+146.75.162.96/31 146.75.202.12/31 154.30.29.0/26 158.173.246.192/27
+160.25.104.122/32 160.25.105.122/32 162.10.8.105/32 162.10.8.106/32
+162.10.16.35/32 162.10.16.36/32 162.120.216.162/32 162.120.228.80/32
+163.116.167.142/31 163.116.193.160/31 163.116.210.114/31 164.137.60.0/24
+164.137.170.0/24 172.87.19.40/29 172.225.137.112/28 172.225.200.224/28
+172.225.224.48/28 177.93.143.0/24 178.171.66.0/23 185.69.184.0/22
+185.246.72.0/22 192.109.41.240/29 194.50.99.223/32 194.117.52.192/26
+196.48.195.0/24 196.56.195.0/24 196.57.195.0/24 196.58.195.0/24
+196.197.195.0/24 196.198.195.0/24 196.199.195.0/24 216.250.8.0/21
+217.8.117.0/24 217.65.78.0/24 217.138.10.0/25 217.174.224.0/20
+""".split()))
 
 
 def run(args, input_text=None, timeout=30):
@@ -273,6 +301,8 @@ def get_settings():
         'domain': domain,
         'port': one(r'^\s*tcp-port\s*=\s*(\d+)\s*$', '443'),
         'dns': configured_dns(content),
+        'local_routes_enabled': bool(LOCAL_ROUTE_BLOCK.search(content)),
+        'local_routes_count': len(LOCAL_DIRECT_RANGES),
         'auth_passwd': str(auth_file) if auth_file else '',
         'auth_file_exists': bool(auth_file and auth_file.is_file()),
     }
@@ -1399,7 +1429,8 @@ def enforce_mtu(text):
 
 def global_config_lines(text):
     lines = text.splitlines(keepends=True)
-    end = next((i for i, line in enumerate(lines) if re.match(r'^\s*\[', line)), len(lines))
+    end = next((i for i, line in enumerate(lines)
+                if re.match(r'^\s*\[', line) or line.rstrip() == '# BEGIN UserrTM ingress vhosts'), len(lines))
     return lines[:end], lines[end:]
 
 
@@ -1626,9 +1657,108 @@ def pam_web_login():
     return phase == 'account' and verify_web_auth(username)
 
 
+def config_values(text, name):
+    return re.findall(r'(?m)^[ \t]*' + re.escape(name) + r'[ \t]*=[ \t]*([^\s#;]+)', text)
+
+
 def configured_dns(text):
     global_lines, _ = global_config_lines(text)
-    return re.findall(r'(?m)^[ \t]*dns[ \t]*=[ \t]*([^\s#;]+)', ''.join(global_lines))
+    return config_values(''.join(global_lines), 'dns')
+
+
+def replace_config_values(text, name, values):
+    if config_values(text, name) == values:
+        return text
+    pattern = re.compile(r'(?m)^[ \t]*' + re.escape(name) + r'[ \t]*=[^\n]*(?:\n|$)')
+    replacement = ''.join(f'{name} = {value}\n' for value in values)
+    first = pattern.search(text)
+    if first:
+        return text[:first.start()] + replacement + pattern.sub('', text[first.end():])
+    return text.rstrip() + '\n' + replacement
+
+
+def mirror_ingress_values(config, name, values):
+    def replace_section(match):
+        begin, body, end = match.groups()
+        sections = re.split(r'(?m)(?=^\[vhost:)', body)
+        body = sections[0] + ''.join(replace_config_values(part, name, values) for part in sections[1:])
+        return begin + body + end
+
+    return INGRESS_VHOST_BLOCK.sub(replace_section, config)
+
+
+def apply_reloaded_config(original, updated):
+    if original == updated:
+        return False
+    with tempfile.NamedTemporaryFile(dir=CONFIG.parent, prefix='.network-') as staged:
+        staged.write(updated.encode())
+        staged.flush()
+        config_check(Path(staged.name))
+    stat = CONFIG.stat()
+    mode, owner = stat.st_mode & 0o777, (stat.st_uid, stat.st_gid)
+    backup = CONFIG.with_name(f'{CONFIG.name}.backup.{time.time_ns()}')
+    write_config_file(backup, original.encode(), 0o600, owner)
+    write_config_file(CONFIG, updated.encode(), mode, owner)
+    try:
+        reload_vpn_settings()
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        write_config_file(CONFIG, original.encode(), mode, owner)
+        reload_vpn_settings()
+        raise
+    return True
+
+
+def dns_takes_direct_route(value):
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    address = getattr(address, 'ipv4_mapped', None) or address
+    return any(address in network for network in LOCAL_DIRECT_RANGES)
+
+
+def repair_resolvers(current, probe, *, direct_routes=False):
+    if len(current) > 4:
+        raise RuntimeError('Review the DNS configuration manually. It contains more than four resolvers.')
+    candidates = [address for address in current if not (direct_routes and dns_takes_direct_route(address))]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        working = [address for address, ok in zip(candidates, pool.map(probe, candidates)) if ok]
+        if working and working == current:
+            return working
+        if len(working) < 2:
+            fallbacks = [address for address in FALLBACK_DNS if address not in current]
+            verified = [address for address, ok in zip(fallbacks, pool.map(probe, fallbacks)) if ok]
+            working.extend(verified[:2 - len(working)])
+    if not working:
+        raise RuntimeError('No fallback DNS resolver responded. The existing DNS settings were kept.')
+    return working
+
+
+def set_local_routes(enabled):
+    if type(enabled) is not bool:
+        raise ValueError('Choose whether to enable direct IPv4 routes.')
+    with CONFIG_LOCK.open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError('Another panel operation is updating the VPN configuration.') from None
+        original = CONFIG.read_text(encoding='utf-8')
+        global_lines, vhosts = global_config_lines(original)
+        global_config = LOCAL_ROUTE_BLOCK.sub('', ''.join(global_lines))
+        dns = configured_dns(original)
+        if enabled:
+            if any(dns_takes_direct_route(address) for address in dns):
+                dns = repair_resolvers(dns, responds_to_dns, direct_routes=True)
+                global_config = replace_config_values(global_config, 'dns', dns)
+            existing = config_values(global_config, 'no-route')
+            missing = [network for network in LOCAL_DIRECT_RANGES if str(network) not in existing]
+            global_config = global_config.rstrip() + '\n' + LOCAL_ROUTES_BEGIN + '\n' + ''.join(
+                f'no-route = {network}\n' for network in missing) + LOCAL_ROUTES_END + '\n'
+        updated = global_config + ''.join(vhosts)
+        updated = mirror_ingress_values(updated, 'no-route', config_values(global_config, 'no-route'))
+        updated = mirror_ingress_values(updated, 'dns', dns)
+        changed = apply_reloaded_config(original, updated)
+        return {'enabled': enabled, 'count': len(LOCAL_DIRECT_RANGES), 'changed': changed}
 
 
 def save_dns(values, mode='manual'):
@@ -1639,19 +1769,12 @@ def save_dns(values, mode='manual'):
             raise RuntimeError('Another panel operation is updating the VPN configuration.') from None
         original = CONFIG.read_text(encoding='utf-8')
         current = configured_dns(original)
-        if mode == 'repair':
-            if len(current) > 4:
-                raise RuntimeError('Review the DNS configuration manually. It contains more than four resolvers.')
-            if any(responds_to_dns(address) for address in current):
-                return {'dns': current, 'changed': False}
-            values = []
-            for address in FALLBACK_DNS:
-                if responds_to_dns(address):
-                    values.append(address)
-                    if len(values) == 2:
-                        break
-            if not values:
-                raise RuntimeError('No fallback DNS resolver responded. The existing DNS settings were kept.')
+        direct_routes = bool(LOCAL_ROUTE_BLOCK.search(original))
+        if mode in ('repair', 'media'):
+            def probe(address):
+                return responds_to_dns(address) and (mode != 'media' or responds_to_dns(address, WHATSAPP_MEDIA_HOST))
+
+            values = repair_resolvers(current, probe, direct_routes=direct_routes)
         elif mode == 'defaults':
             values = [address for address in DEFAULT_DNS if responds_to_dns(address)]
             if not values:
@@ -1664,44 +1787,22 @@ def save_dns(values, mode='manual'):
             addresses = list(dict.fromkeys(str(ipaddress.ip_address(value.strip())) for value in values))
         except ValueError:
             raise ValueError('DNS entries must be valid IPv4 or IPv6 addresses.') from None
-        if current == addresses:
-            return {'dns': addresses, 'changed': False}
+        if direct_routes and any(dns_takes_direct_route(address) for address in addresses):
+            raise ValueError('A VPN DNS address is inside the direct IPv4 ranges. Use a DNS address that stays in the VPN.')
         global_lines, additional_hosts = global_config_lines(original)
-        dns_line = re.compile(r'^\s*dns\s*=')
-        index = next((i for i, line in enumerate(global_lines) if dns_line.match(line)), len(global_lines))
-        global_lines = [line for line in global_lines if not dns_line.match(line)]
-        if index and not global_lines[index - 1].endswith('\n'):
-            global_lines[index - 1] += '\n'
-        global_lines[index:index] = [f'dns = {address}\n' for address in addresses]
-        with tempfile.NamedTemporaryFile(dir=CONFIG.parent, prefix='.dns-', delete=False) as staged:
-            candidate = Path(staged.name)
-            try:
-                staged.write(enforce_mtu(''.join(global_lines + additional_hosts)).encode('utf-8'))
-                staged.flush()
-                shutil.copystat(CONFIG, candidate)
-                stat = CONFIG.stat()
-                os.fchown(staged.fileno(), stat.st_uid, stat.st_gid)
-                config_check(candidate)
-                backup = CONFIG.with_name(f'{CONFIG.name}.backup.{time.time_ns()}')
-                shutil.copy2(CONFIG, backup)
-                os.chown(backup, stat.st_uid, stat.st_gid)
-                os.replace(candidate, CONFIG)
-                try:
-                    reload_vpn_settings()
-                except (RuntimeError, OSError, subprocess.SubprocessError):
-                    os.replace(backup, CONFIG)
-                    reload_vpn_settings()
-                    raise
-            finally:
-                candidate.unlink(missing_ok=True)
-        return {'dns': addresses, 'changed': True, 'message': 'DNS settings saved and ocserv reloaded.'}
+        updated = replace_config_values(''.join(global_lines), 'dns', addresses) + ''.join(additional_hosts)
+        updated = mirror_ingress_values(updated, 'dns', addresses)
+        changed = updated != original and apply_reloaded_config(original, enforce_mtu(updated))
+        return {'dns': addresses, 'changed': changed}
 
 
-def responds_to_dns(resolver):
+def responds_to_dns(resolver, hostname='example.com'):
     try:
         address = ipaddress.ip_address(resolver)
         transaction = secrets.token_bytes(2)
-        question = b'\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01'
+        labels = (label.encode('ascii') for label in hostname.split('.'))
+        name = b''.join(bytes([len(label)]) + label for label in labels)
+        question = b'\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00' + name + b'\x00\x00\x01\x00\x01'
         family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
         with socket.socket(family, socket.SOCK_DGRAM) as probe:
             probe.settimeout(2)
@@ -1727,6 +1828,19 @@ def check_connectivity(content):
         web = pool.submit(https_available)
         resolvers = [{'address': address, 'ok': ok} for address, ok in zip(addresses, pool.map(responds_to_dns, addresses))]
     return {'dns': any(item['ok'] for item in resolvers), 'dns_resolvers': resolvers, 'https': web.result()}
+
+
+def check_whatsapp_media(content, domain=None):
+    addresses = configured_dns(content)
+    if domain:
+        sections = re.split(r'(?m)(^\[vhost:[^\n]+\]\s*\n)', content)
+        override = next((config_values(section, 'dns') for heading, section in zip(sections[1::2], sections[2::2])
+                         if heading.strip() == f'[vhost:{domain}]'), [])
+        addresses = override or addresses
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        endpoint = pool.submit(public_endpoint_checks, WHATSAPP_MEDIA_HOST, 443, ipv4_only=True)
+        answers = list(pool.map(lambda address: responds_to_dns(address, WHATSAPP_MEDIA_HOST), addresses[:4]))
+    return {'whatsapp_dns': bool(answers) and all(answers), 'whatsapp_tls': endpoint.result()['endpoint_tls']}
 
 
 def mtu_diagnostics(content=None):
@@ -1911,7 +2025,7 @@ def diagnose_target(identifier):
         raise ValueError('Choose a configured VPN server.')
     node = load_nodes()['nodes'].get(identifier) or {}
     seen = node.get('last_seen', 0)
-    internal = diagnostics() if identifier == 'local' else {}
+    internal = {**diagnostics(), **check_whatsapp_media(CONFIG.read_text())} if identifier == 'local' else {}
     if node and seen and time.time() - seen <= NODE_HEARTBEAT_MAX_AGE:
         internal = {**(node.get('checks') or {}), 'udp_port': target['port']}
     if identifier.startswith('tunnel:'):
@@ -1936,8 +2050,9 @@ def diagnose_target(identifier):
         if exit_id == 'local':
             internal.update(mtu_diagnostics())
             internal.update(vpn_service_checks())
+            content = CONFIG.read_text(encoding='utf-8')
+            internal.update(check_whatsapp_media(content, identifier.split(':', 1)[1]))
             if gateway.get('hub_address'):
-                content = CONFIG.read_text(encoding='utf-8')
                 recovery = runpy.run_path(TRAFFIC)['recovery_checks']
                 section = re.search(r'(?m)^\[vhost:' + re.escape(identifier.split(':', 1)[1]) + r'\]\s*$', content)
                 if section:
@@ -2033,6 +2148,10 @@ def action(req):
         return repair_connection()
     if op == 'repair_dns':
         return save_dns([], mode='repair')
+    if op == 'repair_whatsapp_dns':
+        return save_dns([], mode='media')
+    if op == 'local_routes':
+        return set_local_routes(req.get('enabled'))
     if op == 'default_dns':
         return save_dns([], mode='defaults')
     if op == 'start_update':

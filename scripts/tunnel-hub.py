@@ -273,7 +273,7 @@ def vhost_config(original, domains, *, copy_legacy_udp=False):
 
 
 def reloadable_vhost_change(original, updated):
-    names = '|'.join(sorted(RECOVERY_OPTIONS | {'dns', 'mtu'}))
+    names = '|'.join(sorted(RECOVERY_OPTIONS | {'dns', 'mtu', 'no-route'}))
     pattern = rf'(?m)^[ \t]*(?:{names})[ \t]*=[^\n]*\n'
     return re.sub(pattern, '', original) == re.sub(pattern, '', updated)
 

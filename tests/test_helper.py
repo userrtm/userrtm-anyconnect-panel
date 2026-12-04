@@ -351,6 +351,61 @@ class HelperTests(unittest.TestCase):
         self.assertFalse(result["changed"])
         self.assertEqual(helper.CONFIG.read_text(), original)
 
+    def test_whatsapp_repair_removes_media_dns_failure_from_managed_ingress(self):
+        broken = "192.168.1.1"
+        original = helper.CONFIG.read_text().replace("dns = 1.1.1.1", f"dns = {broken}\ndns = 1.1.1.1")
+        managed = ("# BEGIN UserrTM ingress vhosts\n[vhost:entry.example.com]\n"
+                   f"dns = {broken}\ndns = 1.1.1.1\n# END UserrTM ingress vhosts\n")
+        custom = "[vhost:custom.example.com]\ndns = 10.1.0.53\n"
+        helper.CONFIG.write_text(original + custom + managed)
+
+        def replies(address, hostname="example.com"):
+            return address == "1.1.1.1" or (address == broken and hostname == "example.com") or address == "8.8.8.8"
+
+        with patch.object(helper, "responds_to_dns", side_effect=replies):
+            result = helper.action({"op": "repair_whatsapp_dns"})
+        self.assertEqual(result["dns"], ["1.1.1.1", "8.8.8.8"])
+        self.assertTrue(result["changed"])
+        config = helper.CONFIG.read_text()
+        self.assertNotIn(broken, config)
+        self.assertIn(custom, config)
+        self.assertIn("[vhost:entry.example.com]\ndns = 1.1.1.1\ndns = 8.8.8.8", config)
+
+    def test_direct_routes_are_reversible_and_keep_vpn_dns_outside_exclusions(self):
+        original = helper.CONFIG.read_text().replace("dns = 1.1.1.1", "dns = 192.168.1.1\ndns = 1.1.1.1")
+        original += "no-route = 203.0.113.0/24\n"
+        custom = "[vhost:custom.example.com]\nno-route = 203.0.113.0/25\n"
+        original += (custom + "# BEGIN UserrTM ingress vhosts\n[vhost:entry.example.com]\n"
+                     "dns = 192.168.1.1\nno-route = 203.0.113.0/24\n# END UserrTM ingress vhosts\n")
+        helper.CONFIG.write_text(original)
+        with patch.object(helper, "responds_to_dns", side_effect=lambda address: address in ("1.1.1.1", "8.8.8.8")):
+            result = helper.action({"op": "local_routes", "enabled": True})
+        config = helper.CONFIG.read_text()
+        self.assertEqual(result["count"], len(helper.LOCAL_DIRECT_RANGES))
+        global_routes = helper.config_values(''.join(helper.global_config_lines(config)[0]), 'no-route')
+        self.assertEqual(set(global_routes), {"203.0.113.0/24"} | {str(net) for net in helper.LOCAL_DIRECT_RANGES})
+        self.assertEqual(helper.config_values(config.split("[vhost:entry.example.com]", 1)[1], 'no-route'), global_routes)
+        self.assertIn(custom, config)
+        self.assertNotIn("192.168.1.1", config)
+        self.assertEqual(helper.get_settings()["dns"], ["1.1.1.1", "8.8.8.8"])
+        self.assertTrue(helper.get_settings()["local_routes_enabled"])
+        self.assertFalse(helper.action({"op": "local_routes", "enabled": True})["changed"])
+        with self.assertRaisesRegex(ValueError, "inside the direct IPv4 ranges"):
+            helper.action({"op": "save_dns", "dns": ["192.168.1.1"]})
+        self.assertTrue(helper.action({"op": "local_routes", "enabled": False})["changed"])
+        self.assertFalse(helper.get_settings()["local_routes_enabled"])
+        config = helper.CONFIG.read_text()
+        self.assertEqual(config.count("no-route = 203.0.113.0/24"), 2)
+        self.assertIn(custom, config)
+        self.assertNotIn("no-route = 217.174.224.0/20", config)
+
+    def test_direct_route_reload_failure_restores_config(self):
+        original = helper.CONFIG.read_bytes()
+        with patch.object(helper, "reload_vpn_settings", side_effect=[RuntimeError("reload failed"), None]):
+            with self.assertRaisesRegex(RuntimeError, "reload failed"):
+                helper.action({"op": "local_routes", "enabled": True})
+        self.assertEqual(helper.CONFIG.read_bytes(), original)
+
     def test_dns_repair_uses_only_responding_fallbacks_and_preserves_vhosts(self):
         base = helper.CONFIG.read_text().replace("dns = 1.1.1.1", "dns = 192.168.1.1 # old")
         vhost = "[vhost:private.example.com]\ndns = 10.0.0.53\n"
