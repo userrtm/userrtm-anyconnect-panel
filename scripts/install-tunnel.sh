@@ -74,7 +74,7 @@ if [[ "$ROLE" == --tunnel-setup ]]; then
   if (( $# )); then PACKAGES+=(python3-certbot-dns-cloudflare); fi
 fi
 for package in "${PACKAGES[@]}"; do
-  if ! dpkg-query -W -f='\${Status}\n' "$package" 2>/dev/null | grep -Fxq 'install ok installed'; then
+  if ! dpkg-query -W -f='${Status}\n' "$package" 2>/dev/null | grep -Fxq 'install ok installed'; then
     export DEBIAN_FRONTEND=noninteractive
     if [[ "$ROLE" == --gateway ]]; then disable_iperf_package_daemon; fi
     apt-get -o Acquire::Retries=3 update
@@ -82,14 +82,18 @@ for package in "${PACKAGES[@]}"; do
     break
   fi
 done
-install -m 0755 "$SCRIPTS/tunnel-agent.py" /usr/local/sbin/userrtm-tunnel
+agent="$(mktemp /usr/local/sbin/.userrtm-tunnel.XXXXXXXX)"
+trap 'rm -f -- "$agent"' EXIT
+install -m 0755 "$SCRIPTS/tunnel-agent.py" "$agent"
 if [[ "$ROLE" == --gateway ]]; then
-  userrtm-tunnel setup-gateway "$@"
+  "$agent" setup-gateway "$@"
 elif [[ "$ROLE" == --tunnel-setup ]]; then
-  userrtm-tunnel setup-exit "$GATEWAY"
+  "$agent" setup-exit "$GATEWAY"
 else
-  userrtm-tunnel setup-exit
+  "$agent" setup-exit
 fi
+mv -fT -- "$agent" /usr/local/sbin/userrtm-tunnel
+trap - EXIT
 systemctl enable --now wg-quick@userrtm.service
 if [[ "$ROLE" == --gateway ]]; then
   printf 'net.ipv4.ip_forward=1\n' > /etc/sysctl.d/99-userrtm-tunnel.conf
@@ -119,6 +123,7 @@ UNIT
   systemctl daemon-reload
   systemctl enable --now userrtm-tunnel.timer
   systemctl start --no-block userrtm-tunnel.service
+  echo 'Gateway kaydı doğrulandı. Tünel durumunu ana panelde takip edebilirsin.'
   echo 'Otomatik tünel: girişte 80/TCP, 443/TCP ve 443/UDP açık olmalıdır. Önceki WireGuard kurulumu: 51820/UDP.'
 elif [[ "$ROLE" == --tunnel-exit ]]; then
   echo 'On the gateway run: sudo userrtm-tunnel add-peer EXIT_WIREGUARD_IP EXIT_PUBLIC_KEY'

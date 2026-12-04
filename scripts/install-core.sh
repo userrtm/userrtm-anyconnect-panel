@@ -34,7 +34,7 @@ if [[ "$ROLE" == --gateway || "$ROLE" == --tunnel-exit || "$ROLE" == --tunnel-se
   exec bash "$APP_SRC/scripts/install-tunnel.sh" "$ROLE" "$@"
 fi
 if [[ "$ROLE" != --panel ]]; then
-  echo "Usage: install.sh [--panel|--node|--gateway [PANEL_URL]|--tunnel-exit|--tunnel-setup GATEWAY_DOMAIN|--tunnel-hub [MAIN_PUBLIC_ADDRESS]]"
+  echo "Usage: install.sh [--panel|--node|--gateway [PANEL_URL] [--panel-ip IPV4|--panel-dns]|--tunnel-exit|--tunnel-setup GATEWAY_DOMAIN|--tunnel-hub [MAIN_PUBLIC_ADDRESS]]"
   exit 1
 fi
 if [[ -f /etc/userrtm-tunnel/gateway.json ]]; then

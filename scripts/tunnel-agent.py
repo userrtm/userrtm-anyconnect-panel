@@ -3,6 +3,7 @@
 import argparse
 import fcntl
 import getpass
+import http.client
 import ipaddress
 import json
 import os
@@ -15,6 +16,7 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -47,6 +49,10 @@ IDENTIFIER = re.compile(r'[a-f0-9]{24}')
 class NoRedirects(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
+
+
+class GatewayKeyRejected(HTTPError):
+    """The panel itself rejected the enrollment key."""
 
 
 def command(*args, check=True, text=None, timeout=8):
@@ -100,9 +106,31 @@ def exit_address(value):
 def panel_url(value):
     parsed = urlsplit(value)
     host = hostname(parsed.hostname)
-    if parsed.scheme != 'https' or parsed.path not in ('', '/') or parsed.query or parsed.fragment or parsed.username:
+    if (parsed.scheme != 'https' or parsed.path not in ('', '/') or parsed.query or parsed.fragment
+            or parsed.username is not None or parsed.port == 0):
         raise ValueError('Enter the panel HTTPS origin, for example https://panel.example.com:8443.')
     return f'https://{host}' + (f':{parsed.port}' if parsed.port else '')
+
+
+def panel_ipv4(value):
+    address = ipaddress.IPv4Address(value)
+    if address.is_unspecified or address.is_loopback or address.is_multicast or address.is_reserved:
+        raise ValueError('Enter the main panel VPS IPv4 address.')
+    return str(address)
+
+
+def enroll_request(config, report, *, offer_direct):
+    try:
+        return fetch(config, report)
+    except HTTPError as error:
+        if error.code != 403 or config.get('panel_ip') or not offer_direct or not sys.stdin.isatty():
+            raise
+        print(str(error), file=sys.stderr)
+        address = input('Main panel VPS IPv4 for a direct HTTPS connection (Enter to cancel): ').strip()
+        if not address:
+            raise
+        config['panel_ip'] = panel_ipv4(address)
+        return fetch(config, report)
 
 
 def hub_parameters(details):
@@ -116,6 +144,14 @@ def hub_parameters(details):
     if any(type(number) is not int or not 1 <= number <= 65535 for number in ports):
         raise ValueError('Invalid WireGuard hub port.')
     return {**details, 'address': str(addr), 'endpoint': endpoint}
+
+
+def gateway_hub(config, details):
+    if details and config.get('panel_ip'):
+        host, _, port = details['endpoint'].rpartition(':')
+        if host.lower() == urlsplit(config['panel']).hostname:
+            return {**details, 'endpoint': f"{panel_ipv4(config['panel_ip'])}:{port}"}
+    return details
 
 
 def gateway_private_key():
@@ -136,35 +172,56 @@ def gateway_wireguard(private, details):
             f'AllowedIPs = {HUB}/32\nPersistentKeepalive = 25\n')
 
 
-def setup_gateway(origin=None):
+def setup_gateway(origin=None, panel_ip=None):
+    STATE.mkdir(mode=0o700, exist_ok=True)
+    with (STATE / 'sync.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        configure_gateway(origin, panel_ip)
+
+
+def configure_gateway(origin, panel_ip):
     if CONFIG.is_file() != WG_CONFIG.is_file():
         raise ValueError('An incomplete or existing WireGuard gateway configuration was found.')
+    if panel_ip:
+        panel_ip = panel_ipv4(panel_ip)
+    if origin is not None:
+        origin = panel_url(origin)
     installed = CONFIG.is_file()
+    existing = read_json(CONFIG) if installed else {}
+    if existing and origin and origin != existing['panel'] and panel_ip is not None:
+        raise ValueError('Use the registered panel HTTPS address when changing the gateway connection method.')
     private = gateway_private_key()
     public = command('wg', 'pubkey', text=private + '\n').stdout.strip()
     report = {'wireguard_key': public}
+    config = dict(existing)
+    if panel_ip:
+        config['panel_ip'] = panel_ip
+    elif panel_ip == '':
+        config.pop('panel_ip', None)
     if installed:
-        config = read_json(CONFIG)
         try:
-            response = fetch(config, report)
+            response = enroll_request(config, report, offer_direct=panel_ip is None)
             if config.get('hub') and response.get('hub'):
-                updated = gateway_wireguard(private, response['hub'])
+                updated = gateway_wireguard(private, gateway_hub(config, response['hub']))
                 if updated != WG_CONFIG.read_text():
                     command('systemctl', 'stop', f'wg-quick@{WG}.service')
                     write(WG_CONFIG, updated)
+            if config != existing:
+                write(CONFIG, json.dumps(config))
             return
-        except HTTPError as error:
-            if error.code != 401:
-                return
-        except OSError:
-            return
+        except GatewayKeyRejected:
+            if panel_ip is not None:
+                raise
         print('The panel removed this gateway registration. Enter the new registration details.')
-    origin = panel_url(origin or input('Panel HTTPS address: ').strip())
+    origin = origin or existing.get('panel') or panel_url(input('Panel HTTPS address: ').strip())
     token = getpass.getpass('Gateway enrollment key: ').strip()
     if not TOKEN.fullmatch(token):
         raise ValueError('Invalid gateway enrollment key.')
-    config = {'panel': origin, 'key': token}
-    details = fetch(config, report).get('hub')
+    new_config = {'panel': origin, 'key': token}
+    if config.get('panel_ip') and (not existing or origin == existing['panel']):
+        new_config['panel_ip'] = config['panel_ip']
+    config = new_config
+    details = gateway_hub(config, enroll_request(config, report, offer_direct=panel_ip is None).get('hub'))
     settings = gateway_wireguard(private, details)
     config['hub'] = bool(details)
     if installed:
@@ -282,15 +339,59 @@ def gateway_checks():
     return checks
 
 
+def request_panel(config, path, payload, headers):
+    address = config.get('panel_ip')
+    url = config['panel'] + path
+    if not address:
+        request = Request(url, payload, headers)
+        with build_opener(ProxyHandler({}), NoRedirects()).open(request, timeout=6) as response:
+            return response.read(2049)
+    origin = urlsplit(panel_url(config['panel']))
+    port = origin.port or 443
+    connection = http.client.HTTPSConnection(origin.hostname, port, timeout=6)
+    try:
+        context = ssl.create_default_context()
+        with socket.create_connection((panel_ipv4(address), port), timeout=6) as transport:
+            connection.sock = context.wrap_socket(transport, server_hostname=origin.hostname)
+            connection.request('POST', path, body=payload, headers=headers)
+            with connection.getresponse() as response:
+                data = response.read(2049)
+                if response.status != 200:
+                    raise HTTPError(url, response.status, response.reason, response.headers, BytesIO(data))
+                return data
+    finally:
+        connection.close()
+
+
 def fetch(config, report):
-    request = Request(config['panel'] + '/api/tunnel/sync', json.dumps({**report, 'peer_config': True, 'checks': gateway_checks()}).encode(), {
-        'Authorization': f"Bearer {config['key']}", 'Content-Type': 'application/json',
-    })
-    with build_opener(ProxyHandler({}), NoRedirects()).open(request, timeout=6) as response:
-        data = response.read(2049)
+    try:
+        data = request_panel(config, '/api/tunnel/sync',
+                             json.dumps({**report, 'peer_config': True, 'checks': gateway_checks()}).encode(),
+                             {'Authorization': f"Bearer {config['key']}", 'Content-Type': 'application/json'})
+    except HTTPError as error:
+        with error:
+            if error.code == 401:
+                try:
+                    credentials_invalid = json.loads(error.read(2049)) == {'error': 'Invalid gateway credentials.'}
+                except (ValueError, TypeError):
+                    credentials_invalid = False
+                if credentials_invalid:
+                    raise GatewayKeyRejected(error.url, 401, 'The panel rejected the gateway enrollment key.',
+                                             error.headers, None) from None
+            elif error.code == 403:
+                mode = 'direct HTTPS' if config.get('panel_ip') else 'panel hostname'
+                ray = (error.headers or {}).get('CF-Ray', '')
+                ray_details = f' (Cloudflare Ray: {ray})' if re.fullmatch(r'[A-Za-z0-9-]{1,64}', ray) else ''
+                raise HTTPError(error.url, 403, f'Request blocked via {mode}{ray_details}. '
+                                'Check panel access rules or use --panel-ip with the main VPS IPv4.',
+                                error.headers, None) from None
+        raise
     if len(data) > 2048:
         raise ValueError('Gateway synchronization response is too large.')
-    return json.loads(data)
+    result = json.loads(data)
+    if not isinstance(result, dict):
+        raise ValueError('The gateway received an invalid response from the panel.')
+    return result
 
 
 def checked_route(desired):
@@ -563,18 +664,16 @@ def sync_hub_gateway(config):
         report['forwarding_ready'] = (exists() and has_recent_handshake(current['hub']['public_key']))
     try:
         response = fetch(config, report)
-    except HTTPError as error:
-        if error.code == 401:
-            clear_route()
-            return
-        raise
+    except GatewayKeyRejected:
+        clear_route()
+        return
     if not response.get('hub'):
         clear_route()
         desired = response.get('desired')
         if desired and desired['target'] == '':
             fetch(config, {**report, 'applied': desired['id']})
         return
-    hub = hub_parameters(response['hub'])
+    hub = hub_parameters(gateway_hub(config, response['hub']))
     public = interface_to('1.1.1.1')
     mtu = int(Path('/sys/class/net', WG, 'mtu').read_text())
     settings = {'hub': hub, 'version': RELAY_RULES_VERSION, 'public': public, 'mtu': mtu}
@@ -592,10 +691,10 @@ def sync_hub_gateway(config):
 
 
 def synchronize():
-    config = read_json(CONFIG)
     STATE.mkdir(mode=0o700, exist_ok=True)
     with (STATE / 'sync.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        config = read_json(CONFIG)
         if config.get('hub'):
             sync_hub_gateway(config)
             return
@@ -609,10 +708,10 @@ def synchronize():
             report.pop('applied', None)
         try:
             desired = fetch(config, report).get('desired')
+        except GatewayKeyRejected:
+            clear_route()
+            raise
         except HTTPError as error:
-            if error.code == 401:
-                clear_route()
-                raise
             print(f'Panel sync returned HTTP {error.code}; will retry.', file=sys.stderr)
             desired = None
         except (OSError, ValueError) as error:
@@ -755,7 +854,11 @@ def main():
     sub = parser.add_subparsers(dest='operation', required=True)
     for name in ('sync', 'reload-renewed-certificate'):
         sub.add_parser(name)
-    sub.add_parser('setup-gateway').add_argument('origin', nargs='?')
+    gateway = sub.add_parser('setup-gateway')
+    gateway.add_argument('origin', nargs='?')
+    target = gateway.add_mutually_exclusive_group()
+    target.add_argument('--panel-ip', type=panel_ipv4, metavar='IPV4')
+    target.add_argument('--panel-dns', action='store_const', const='', dest='panel_ip')
     sub.add_parser('setup-exit').add_argument('endpoint', nargs='?')
     issue = sub.add_parser('issue-certificate')
     issue.add_argument('domain')
@@ -780,7 +883,7 @@ def main():
     elif args.operation == 'setup-exit':
         setup_exit(args.endpoint)
     elif args.operation == 'setup-gateway':
-        setup_gateway(args.origin)
+        setup_gateway(args.origin, args.panel_ip)
     elif args.operation == 'speed':
         gateway_speed(args.job_id)
     else:
@@ -791,5 +894,5 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, KeyError, EOFError, http.client.HTTPException, subprocess.SubprocessError) as error:
         raise SystemExit(f'VPN tunnel: {error}') from None
