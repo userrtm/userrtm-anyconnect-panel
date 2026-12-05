@@ -700,10 +700,10 @@ const dashboardWords = {
     nodeTest:'Диагностика', nodeRam:'ОЗУ', nodeCpu:'ЦП', nodeTraffic:'Трафик VPN', nodeSessions:'Открытые сессии' },
 };
 for (const [code, entries] of Object.entries(nodeWords)) Object.assign(words[code], entries, dashboardWords[code]);
-Object.assign(words.tr, { adguardOpen:'AdGuard Home panelini aç', adguardCopyCredentials:'Giriş bilgilerini kopyala', adguardCredentialsCopied:'AdGuard giriş bilgileri kopyalandı.' });
-Object.assign(words.en, { adguardOpen:'Open AdGuard Home', adguardCopyCredentials:'Copy login details', adguardCredentialsCopied:'AdGuard login details copied.' });
-Object.assign(words.ru, { adguardOpen:'Открыть панель AdGuard Home', adguardCopyCredentials:'Скопировать данные для входа', adguardCredentialsCopied:'Данные для входа AdGuard скопированы.' });
-Object.assign(words.tk, { adguardOpen:'AdGuard Home panelini aç', adguardCopyCredentials:'Giriş maglumatlaryny göçür', adguardCredentialsCopied:'AdGuard giriş maglumatlary göçürildi.' });
+Object.assign(words.tr, { adguardOpen:'AdGuard Home panelini aç', adguardCopyCredentials:'Giriş bilgilerini kopyala', adguardCredentialsCopied:'AdGuard giriş bilgileri kopyalandı.', adguardReady:'AdGuard Home çalışıyor.' });
+Object.assign(words.en, { adguardOpen:'Open AdGuard Home', adguardCopyCredentials:'Copy login details', adguardCredentialsCopied:'AdGuard login details copied.', adguardReady:'AdGuard Home is running.' });
+Object.assign(words.ru, { adguardOpen:'Открыть панель AdGuard Home', adguardCopyCredentials:'Скопировать данные для входа', adguardCredentialsCopied:'Данные для входа AdGuard скопированы.', adguardReady:'AdGuard Home запущен.' });
+Object.assign(words.tk, { adguardOpen:'AdGuard Home panelini aç', adguardCopyCredentials:'Giriş maglumatlaryny göçür', adguardCredentialsCopied:'AdGuard giriş maglumatlary göçürildi.', adguardReady:'AdGuard Home işleýär.' });
 const tunnelDiagnosticWords = {
   dnsNote: ['DNS değişikliği yeni VPN oturumlarında uygulanır.', 'DNS changes apply to new VPN sessions.', 'Настройки DNS применяются к новым VPN-сеансам.', 'DNS üýtgeşmeleri täze VPN sessiýalarynda ulanylýar.'],
   roamingAllowed: ['Ağ değişiminde oturum devamı', 'Session roaming', 'Сохранение сеанса при смене сети', 'Tor üýtgände sessiýany dowam etdirmek'],
@@ -716,7 +716,7 @@ const tunnelDiagnosticWords = {
   speedUntested: ['Test edilmedi', 'Not tested', 'Тест не проводился', 'Barlanmady'],
   sessionRefreshed: ['Oturum sayfası yenileniyor. İşlemi tekrar deneyin.', 'Refreshing the session page. Try the action again.', 'Страница сеанса обновляется. Повторите действие.', 'Sessiýa sahypasy täzelenýär. Amaly täzeden synanyşyň.'],
   adguardTitle: ['Reklam Engelleyici (AdGuard)', 'Ad blocker (AdGuard)', 'Блокировка рекламы (AdGuard)', 'Mahabat bloklaýjy (AdGuard)'],
-  adguardNote: ['DNS ile engellenebilen reklamları ve takipçileri filtreler. YouTube video içi reklamları bu kapsamın dışında kalır.', 'Filters ads and trackers that DNS can block. YouTube in-video ads are outside this scope.', 'Фильтрует рекламу и трекеры на уровне DNS. Реклама внутри видео YouTube не блокируется.', 'DNS arkaly mahabatlary we yzarlaýjylary süzýär. YouTube wideolarynyň içindäki mahabatlar muňa girmeýär.'],
+  adguardNote: ['VPN DNS trafiği AdGuard Home üzerinden geçer. Filtre listelerini ve koruma ayarlarını AdGuard Home’un kendi panelinden yönet.', 'VPN DNS traffic uses AdGuard Home. Manage filter lists and protection in AdGuard Home’s own panel.', 'DNS-трафик VPN проходит через AdGuard Home. Управляйте списками фильтров и защитой в панели AdGuard Home.', 'VPN DNS traffigi AdGuard Home arkaly geçýär. Süzgüç sanawlaryny we goragy AdGuard Home panelinde dolandyryň.'],
   adguardChecking: ['Durum kontrol ediliyor…', 'Checking status…', 'Проверка состояния…', 'Ýagdaý barlanýar…'],
   adguardUnavailable: ['AdGuard durumuna erişilemedi.', 'AdGuard status is unavailable.', 'Не удалось получить состояние AdGuard.', 'AdGuard ýagdaýyny alyp bolmady.'],
   adguardInstall: ['AdGuard Home’u kur', 'Install AdGuard Home', 'Установить AdGuard Home', 'AdGuard Home-y gurnamak'],
@@ -2105,7 +2105,7 @@ function renderAdguard() {
   $('#adguard-status').textContent = state === undefined ? t('adguardChecking')
     : state === null ? t('adguardUnavailable')
     : state.installing ? t('adguardInstalling')
-    : ready ? t('adguardOn')
+    : ready ? t('adguardReady')
     : t(state.install_failed ? 'adguardInstallFailed' : state.installed ? 'adguardOffline' : 'adguardNotInstalled');
 }
 
