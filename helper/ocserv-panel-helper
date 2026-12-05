@@ -90,30 +90,6 @@ CONFIG_LOCK = Path('/run/ocserv-panel-update.lock')
 FALLBACK_DNS = ('1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4')
 DEFAULT_DNS = ('1.1.1.1', '8.8.8.8')
 WHATSAPP_MEDIA_HOST = 'mmg.whatsapp.net'
-ADGUARD_IP = '10.254.53.1'
-ADGUARD_PORT = 8081
-ADGUARD_VERSION = 'v1.0.1'
-ADGUARD_ARCHIVES = {
-    'x86_64': ('amd64', '5e5fefff5b3126b38d5669d8a3b60b3f65d5ad94ba7464f84dd9737d8c3cc2f4'),
-    'aarch64': ('arm64', '65f64d207757b6335a79cae2c4de5576c61d42baefd09486dab4df8102ffd34e'),
-}
-ADGUARD_USER = 'userrtm-adguard'
-ADGUARD_BINARY = Path('/opt/userrtm-adguard/AdGuardHome')
-ADGUARD_DATA = Path('/var/lib/userrtm-adguard')
-ADGUARD_KEY = Path('/etc/ocserv-panel/adguard-password')
-ADGUARD_INSTALL_STATE = Path('/etc/ocserv-panel/adguard-install.json')
-ADGUARD_AUTO_DNS = Path('/etc/ocserv-panel/adguard-auto-dns')
-ADGUARD_UNIT = Path('/etc/systemd/system/userrtm-adguard.service')
-ADGUARD_INSTALL_UNIT = 'userrtm-adguard-install.service'
-ADGUARD_CHAIN = 'USERRTM_ADGUARD_DNS'
-ADGUARD_FILTER_LOCK = Path('/run/ocserv-panel-adguard-filters.lock')
-ADGUARD_FILTER_CATALOG = {
-    'dns': (1, 'AdGuard DNS filter'),
-    'hagezi': (34, 'HaGeZi Normal Blocklist'),
-    'popup': (59, 'AdGuard DNS Popup Hosts filter'),
-    'urlhaus': (11, 'URLHaus Malicious URL Blocklist'),
-}
-ADGUARD_RULES_MAX_BYTES = 8192
 INGRESS_VHOST_BLOCK = re.compile(r'(?ms)(^# BEGIN UserrTM ingress vhosts\n)(.*?)(^# END UserrTM ingress vhosts$)')
 
 
@@ -1725,306 +1701,6 @@ def repair_resolvers(current, probe):
     return working
 
 
-def adguard_request(path, payload=None, *, timeout=3):
-    token = ADGUARD_KEY.read_bytes().strip()
-    authorization = base64.b64encode(b'panel:' + token).decode('ascii')
-    connection = http.client.HTTPConnection('127.0.0.1', ADGUARD_PORT, timeout=timeout)
-    try:
-        connection.request('GET' if payload is None else 'POST', '/control/' + path,
-                           body=None if payload is None else json.dumps(payload),
-                           headers={'Authorization': 'Basic ' + authorization, 'Content-Type': 'application/json'})
-        response = connection.getresponse()
-        data = response.read(64 * 1024 + 1)
-        if response.status != 200 or len(data) > 64 * 1024:
-            raise RuntimeError(f'AdGuard API returned HTTP {response.status}.')
-        if payload is not None:
-            return None
-        return json.loads(data)
-    finally:
-        connection.close()
-
-
-def adguard_status():
-    result = {'installed': ADGUARD_UNIT.is_file(), 'running': False, 'protection': None,
-              'filter_ready': None, 'dns_ip': ADGUARD_IP,
-              'dns_selected': ADGUARD_IP in configured_dns(CONFIG.read_text())}
-    try:
-        phase = json.loads(ADGUARD_INSTALL_STATE.read_text()).get('phase')
-    except (OSError, ValueError):
-        phase = None
-    process = run(['systemctl', 'is-active', ADGUARD_INSTALL_UNIT], timeout=4)
-    result['installing'] = process.stdout.strip() in ('activating', 'active')
-    result['install_failed'] = not result['installing'] and phase == 'failed'
-    if result['installed'] and ADGUARD_KEY.is_file() and not result['installing']:
-        try:
-            status = adguard_request('status')
-            result.update(running=status['running'] is True, protection=status['protection_enabled'] is True)
-            if result['running'] and result['protection']:
-                filters = adguard_request('filtering/status')
-                result['filter_ready'] = filters['enabled'] is True and any(
-                    item.get('enabled') and item.get('rules_count', 0) > 0 for item in filters.get('filters') or []
-                )
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, http.client.HTTPException):
-            pass
-    return result
-
-
-def adguard_credentials():
-    if not ADGUARD_UNIT.is_file() or not ADGUARD_KEY.is_file():
-        raise RuntimeError('AdGuard Home is not installed.')
-    return {'username': 'panel', 'password': ADGUARD_KEY.read_text(encoding='utf-8').strip()}
-
-
-def adguard_protection(enabled):
-    if type(enabled) is not bool:
-        raise ValueError('Choose whether to enable AdGuard protection.')
-    if not ADGUARD_UNIT.is_file():
-        raise RuntimeError('Install AdGuard Home first.')
-    adguard_request('protection', {'enabled': enabled})
-    status = adguard_status()
-    if not status['running'] or status['protection'] is not enabled:
-        raise RuntimeError('AdGuard did not report the requested protection state.')
-    return status
-
-
-def adguard_filter_settings():
-    current = adguard_request('filtering/status')
-    rules = current.get('user_rules') or []
-    lists = current.get('filters') or []
-    registered = {entry['url'] for entry in lists + (current.get('whitelist_filters') or [])}
-    available = [{'key': key, 'name': name} for key, (number, name) in ADGUARD_FILTER_CATALOG.items()
-                 if adguard_registry_url(number) not in registered]
-    return {
-        'enabled': current['enabled'], 'interval': current['interval'],
-        'rules': '\n'.join(rules), 'revision': adguard_rules_revision(rules), 'catalog': available,
-        'lists': [{key: entry[key] for key in ('id', 'name', 'enabled', 'rules_count')} for entry in lists],
-    }
-
-
-def adguard_registry_url(number):
-    return f'https://adguardteam.github.io/HostlistsRegistry/assets/filter_{number}.txt'
-
-
-def adguard_rules_revision(rules):
-    return hashlib.sha256(json.dumps(rules, ensure_ascii=False).encode()).hexdigest()
-
-
-def update_adguard_filters(req):
-    action = req.get('action')
-    with ADGUARD_FILTER_LOCK.open('a') as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise RuntimeError('Another AdGuard filter change is in progress.') from None
-        current = adguard_request('filtering/status')
-        if action == 'add':
-            preset = ADGUARD_FILTER_CATALOG.get(str(req.get('preset')))
-            if preset is None:
-                raise ValueError('Choose a filter list from the AdGuard catalog.')
-            number, name = preset
-            url = adguard_registry_url(number)
-            subscriptions = (current.get('filters') or []) + (current.get('whitelist_filters') or [])
-            if not any(item['url'] == url for item in subscriptions):
-                adguard_request('filtering/add_url', {'name': name, 'url': url, 'whitelist': False}, timeout=25)
-        elif action == 'toggle':
-            filter_id, enabled = req.get('id'), req.get('enabled')
-            if type(filter_id) is not int or type(enabled) is not bool:
-                raise ValueError('Choose a filter list and its enabled state.')
-            item = next((entry for entry in current.get('filters') or [] if entry['id'] == filter_id), None)
-            if item is None:
-                raise ValueError('That AdGuard filter list is unavailable.')
-            if item['enabled'] != enabled:
-                adguard_request('filtering/set_url', {
-                    'url': item['url'], 'whitelist': False,
-                    'data': {'url': item['url'], 'name': item['name'], 'enabled': enabled},
-                }, timeout=25)
-        elif action == 'interval':
-            interval = req.get('interval')
-            if type(interval) is not int or not 0 <= interval <= 365 * 24:
-                raise ValueError('Enter an AdGuard filter update interval in hours.')
-            adguard_request('filtering/config', {'enabled': current['enabled'], 'interval': interval})
-        elif action == 'refresh':
-            adguard_request('filtering/refresh', {'whitelist': False}, timeout=25)
-        elif action == 'rules':
-            text = req.get('rules')
-            if not isinstance(text, str) or len(text.encode()) > ADGUARD_RULES_MAX_BYTES or '\x00' in text:
-                raise ValueError('Custom rules must be valid text up to 8 KB.')
-            rules = [line.strip() for line in text.splitlines() if line.strip()]
-            if any(re.match(r'!\s*#\s*include\b', rule, re.I) for rule in rules):
-                raise ValueError('Include directives are unsupported in custom rules. Paste the rules directly.')
-            if req.get('revision') != adguard_rules_revision(current.get('user_rules') or []):
-                raise RuntimeError('Custom rules changed in another session. Copy your edits before reloading the page.')
-            adguard_request('filtering/set_rules', {'rules': rules})
-        else:
-            raise ValueError('Choose a supported AdGuard filter action.')
-        return adguard_filter_settings()
-
-
-def adguard_command(args, timeout=20):
-    result = run(args, timeout=timeout)
-    if result.returncode:
-        raise RuntimeError(f'{Path(args[0]).name} failed: {result.stderr.strip()[:300]}')
-    return result.stdout
-
-
-def adguard_network():
-    # Bind DNS to a private address. Block it on every non-VPN, non-loopback interface.
-    iptables = ['iptables', '-w', '5']
-    if run(iptables + ['-S', ADGUARD_CHAIN]).returncode:
-        adguard_command(iptables + ['-N', ADGUARD_CHAIN])
-    for rule in (['-i', 'lo', '-j', 'ACCEPT'], ['-i', 'vpns+', '-j', 'ACCEPT'], ['-j', 'DROP']):
-        if run(iptables + ['-C', ADGUARD_CHAIN, *rule]).returncode:
-            adguard_command(iptables + ['-A', ADGUARD_CHAIN, *rule])
-    for protocol in ('udp', 'tcp'):
-        rule = ['-d', ADGUARD_IP + '/32', '-p', protocol, '--dport', '53', '-j', ADGUARD_CHAIN]
-        if run(iptables + ['-C', 'INPUT', *rule]).returncode:
-            adguard_command(iptables + ['-I', 'INPUT', '1', *rule])
-    adguard_command(['ip', 'address', 'replace', ADGUARD_IP + '/32', 'dev', 'lo'])
-
-
-def adguard_config(password):
-    crypt = ctypes.CDLL('libcrypt.so.1').crypt
-    crypt.argtypes = (ctypes.c_char_p, ctypes.c_char_p)
-    crypt.restype = ctypes.c_char_p
-    alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789./'
-    salt = ''.join(secrets.choice(alphabet) for _ in range(21)) + secrets.choice('.Oeu')
-    encoded = crypt(password, ('$2b$12$' + salt).encode())
-    if not encoded or not encoded.startswith(b'$2b$12$'):
-        raise RuntimeError('The system does not support bcrypt passwords.')
-    return {
-        'schema_version': 35,
-        'http': {'address': f'127.0.0.1:{ADGUARD_PORT}'},
-        'users': [{'name': 'panel', 'password': encoded.decode()}],
-        'auth_attempts': 5,
-        'block_auth_min': 15,
-        'dns': {'bind_hosts': [ADGUARD_IP], 'port': 53,
-                'upstream_dns': ['https://cloudflare-dns.com/dns-query', 'https://dns.google/dns-query'],
-                'bootstrap_dns': ['1.1.1.1', '8.8.8.8']},
-        'filtering': {'protection_enabled': True, 'filtering_enabled': True},
-        'filters': [{'enabled': True, 'id': 1, 'name': 'AdGuard DNS filter',
-                     'url': adguard_registry_url(1)}],
-        'querylog': {'enabled': False},
-        'statistics': {'enabled': False},
-    }
-
-
-def start_adguard_install(auto_dns=False):
-    if auto_dns and not ADGUARD_UNIT.exists():
-        write_config_file(ADGUARD_AUTO_DNS, b'enable\n', 0o600)
-    if ADGUARD_UNIT.exists():
-        state = adguard_status()
-        if state['running'] or state['installing']:
-            return state
-        adguard_command(['systemctl', 'start', '--no-block', ADGUARD_UNIT.name], timeout=10)
-        return {'installing': True}
-    adguard_command(['systemd-run', '--unit=' + ADGUARD_INSTALL_UNIT, '--no-block', '--collect',
-                     '--property=Type=oneshot', '--property=TimeoutStartSec=180',
-                     '/usr/local/sbin/ocserv-panel-helper', '--install-adguard'])
-    return {'installing': True}
-
-
-def install_adguard():
-    if ADGUARD_UNIT.exists():
-        return
-    write_config_file(ADGUARD_INSTALL_STATE, b'{"phase":"installing"}', 0o600)
-    config = ADGUARD_DATA / 'AdGuardHome.yaml'
-    created = []
-    try:
-        architecture = ADGUARD_ARCHIVES.get(platform.machine())
-        if architecture is None:
-            raise RuntimeError('AdGuard installation is supported on amd64 and arm64.')
-        if config.exists() or ADGUARD_BINARY.exists() or ADGUARD_KEY.exists():
-            raise RuntimeError('An existing AdGuard installation needs a VPS check.')
-        if any(not name.startswith('vpns') for name in config_values(CONFIG.read_text(), 'device')):
-            raise RuntimeError('AdGuard requires the panel-managed vpns interfaces.')
-        routes = json.loads(adguard_command(['ip', '-j', '-4', 'route', 'show', 'match', ADGUARD_IP]))
-        if any(route.get('dst') not in ('default', '0.0.0.0/0') for route in routes):
-            raise RuntimeError('The private AdGuard DNS address overlaps an existing network.')
-        arch, digest = architecture
-        url = f'https://github.com/AdguardTeam/AdGuardHome/releases/download/{ADGUARD_VERSION}/AdGuardHome_linux_{arch}.tar.gz'
-        with tempfile.TemporaryDirectory(prefix='userrtm-adguard-') as staged:
-            archive = Path(staged) / 'adguard.tar.gz'
-            adguard_command(['curl', '--fail', '--silent', '--show-error', '--location', '--proto', '=https',
-                             '--proto-redir', '=https', '--max-time', '45', '--max-filesize', '33554432',
-                             '--output', str(archive), url], timeout=48)
-            with archive.open('rb') as downloaded:
-                if hashlib.file_digest(downloaded, 'sha256').hexdigest() != digest:
-                    raise RuntimeError('AdGuard package checksum verification failed.')
-            with tarfile.open(archive, 'r:gz') as package:
-                binary = package.extractfile('./AdGuardHome/AdGuardHome').read()
-        try:
-            account = pwd.getpwnam(ADGUARD_USER)
-        except KeyError:
-            adguard_command(['useradd', '--system', '--user-group', '--home-dir', str(ADGUARD_DATA),
-                             '--shell', '/usr/sbin/nologin', ADGUARD_USER])
-            account = pwd.getpwnam(ADGUARD_USER)
-        owner = account.pw_uid, account.pw_gid
-        ADGUARD_DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.chown(ADGUARD_DATA, *owner)
-        ADGUARD_BINARY.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-        password = secrets.token_urlsafe(36).encode()
-        for path, data, mode, file_owner in (
-            (ADGUARD_BINARY, binary, 0o755, (0, 0)),
-            (config, json.dumps(adguard_config(password)).encode(), 0o600, owner),
-            (ADGUARD_KEY, password + b'\n', 0o600, (0, 0)),
-        ):
-            write_config_file(path, data, mode, file_owner)
-            created.append(path)
-        start = f'{ADGUARD_BINARY} -c {config} -w {ADGUARD_DATA} --web-addr 127.0.0.1:{ADGUARD_PORT}'
-        adguard_command(['runuser', '-u', ADGUARD_USER, '--', *start.split(), '--check-config'])
-        unit = f'''[Unit]
-Description=UserrTM private AdGuard Home DNS
-After=network.target ufw.service
-
-[Service]
-User={ADGUARD_USER}
-Group={ADGUARD_USER}
-WorkingDirectory={ADGUARD_DATA}
-StateDirectory={ADGUARD_USER}
-StateDirectoryMode=0700
-ExecStartPre=+/usr/local/sbin/ocserv-panel-helper --adguard-network
-ExecStart={start} --no-check-update
-Restart=on-failure
-RestartSec=3
-AmbientCapabilities=CAP_NET_BIND_SERVICE
-CapabilityBoundingSet=CAP_NET_BIND_SERVICE
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-
-[Install]
-WantedBy=multi-user.target
-'''
-        write_config_file(ADGUARD_UNIT, unit.encode(), 0o644)
-        created.append(ADGUARD_UNIT)
-        adguard_command(['systemctl', 'daemon-reload'])
-        adguard_command(['systemctl', 'enable', '--now', ADGUARD_UNIT.name])
-        for _ in range(12):
-            try:
-                if adguard_request('status').get('running'):
-                    break
-            except (OSError, ValueError, RuntimeError, http.client.HTTPException):
-                pass
-            time.sleep(1)
-        else:
-            raise RuntimeError('AdGuard did not start its DNS and management listeners.')
-        write_config_file(ADGUARD_INSTALL_STATE, b'{"phase":"installed"}', 0o600)
-        if ADGUARD_AUTO_DNS.is_file():
-            if configured_dns(CONFIG.read_text(encoding='utf-8')) == list(DEFAULT_DNS):
-                save_dns([], mode='adguard')
-            ADGUARD_AUTO_DNS.unlink(missing_ok=True)
-    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, tarfile.TarError):
-        if ADGUARD_UNIT in created:
-            run(['systemctl', 'disable', '--now', ADGUARD_UNIT.name], timeout=15)
-        for path in reversed(created):
-            path.unlink(missing_ok=True)
-        if ADGUARD_UNIT in created:
-            run(['systemctl', 'daemon-reload'], timeout=5)
-        write_config_file(ADGUARD_INSTALL_STATE, b'{"phase":"failed"}', 0o600)
-        raise
-
-
 def save_dns(values, mode='manual'):
     with CONFIG_LOCK.open('a') as lock:
         try:
@@ -2042,10 +1718,6 @@ def save_dns(values, mode='manual'):
             values = [address for address in DEFAULT_DNS if responds_to_dns(address)]
             if not values:
                 raise RuntimeError('The default DNS servers did not respond. The existing DNS settings were kept.')
-        elif mode == 'adguard':
-            if not adguard_status()['running'] or not responds_to_dns(ADGUARD_IP):
-                raise RuntimeError('AdGuard DNS did not respond. The existing DNS settings were kept.')
-            values = [ADGUARD_IP]
         if not isinstance(values, list) or not 1 <= len(values) <= 4:
             raise ValueError('Enter between one and four DNS server IPs.')
         if not all(isinstance(value, str) for value in values):
@@ -2058,11 +1730,6 @@ def save_dns(values, mode='manual'):
         global_config = replace_config_values(''.join(global_lines), 'dns', addresses)
         updated = global_config + ''.join(additional_hosts)
         updated = mirror_ingress_values(updated, 'dns', addresses)
-        if mode == 'adguard':
-            for alias in ('ipv4-dns', 'ipv6-dns'):
-                global_config = replace_config_values(global_config, alias, [])
-                updated = mirror_ingress_values(updated, alias, [])
-            updated = global_config + ''.join(global_config_lines(updated)[1])
         changed = updated != original and apply_reloaded_config(original, enforce_mtu(updated))
         return {'dns': addresses, 'changed': changed}
 
@@ -2421,20 +2088,6 @@ def action(req):
         return save_dns([], mode='repair')
     if op == 'repair_whatsapp_dns':
         return save_dns([], mode='media')
-    if op == 'adguard_status':
-        return adguard_status()
-    if op == 'adguard_credentials':
-        return adguard_credentials()
-    if op == 'adguard_install':
-        return start_adguard_install(req.get('auto_dns') is True)
-    if op == 'adguard_protection':
-        return adguard_protection(req.get('enabled'))
-    if op == 'adguard_dns':
-        return save_dns([], mode='adguard')
-    if op == 'adguard_filters':
-        return adguard_filter_settings()
-    if op == 'adguard_update_filters':
-        return update_adguard_filters(req)
     if op == 'default_dns':
         return save_dns([], mode='defaults')
     if op == 'start_update':
@@ -2632,12 +2285,6 @@ def acme_email(value=None):
 def main():
     if os.geteuid() != 0:
         raise RuntimeError('Helper must run as root.')
-    if sys.argv[1:] == ['--install-adguard']:
-        install_adguard()
-        return
-    if sys.argv[1:] == ['--adguard-network']:
-        adguard_network()
-        return
     if sys.argv[1:2] == ['--acme-email'] and len(sys.argv) <= 3:
         print(acme_email(sys.argv[2] if len(sys.argv) == 3 else None))
         return
