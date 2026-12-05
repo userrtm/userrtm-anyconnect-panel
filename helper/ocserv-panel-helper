@@ -1927,8 +1927,6 @@ def speed_optimization():
     updated = mirror_ingress_values(updated, 'tls-priorities',
                                     ['NORMAL:-CIPHER-ALL:+CHACHA20-POLY1305:+AES-128-GCM:%SERVER_PRECEDENCE'])
     available = Path('/proc/sys/net/ipv4/tcp_available_congestion_control')
-    controls = available.read_text(encoding='ascii').split() if available.exists() else []
-    bbr = 'bbr' in controls
     sysctl_file = Path('/etc/sysctl.d/90-userrtm-speed.conf')
     previous_sysctl = sysctl_file.read_bytes() if sysctl_file.exists() else None
     previous_qdisc = Path('/proc/sys/net/core/default_qdisc').read_text().strip()
@@ -1936,10 +1934,12 @@ def speed_optimization():
     sysctl_job = f'userrtm-speed-sysctl-{secrets.token_hex(6)}'
     apply_sysctl = run(['systemd-run', '--wait', '--collect', '--pipe', '--unit', sysctl_job,
                         '/usr/bin/python3', '-I', '/opt/ocserv-panel/update_panel.py',
-                        '--speed-sysctl', 'bbr' if bbr else 'fq'], timeout=30)
+                        '--speed-sysctl', 'auto'], timeout=30)
     if apply_sysctl.returncode:
         detail = (apply_sysctl.stderr or apply_sysctl.stdout or 'Could not write or apply VPN sysctl settings.').strip()
         raise RuntimeError(detail[:300])
+    controls = available.read_text(encoding='ascii').split() if available.exists() else []
+    bbr = 'bbr' in controls
     config_applied = False
     try:
         changed = apply_reloaded_config(original, enforce_mtu(updated))
