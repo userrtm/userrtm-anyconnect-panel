@@ -116,6 +116,33 @@ class PanelRouteTests(unittest.TestCase):
         self.sign_in()
         response = self.client.post("/api/users", base_url=self.base, json={"username": "valid", "password": "long-password"})
         self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json()["code"], "invalid_csrf")
+
+    def test_expired_login_form_returns_fresh_html_without_authenticating(self):
+        self.client.get("/login", base_url=self.base)
+        with self.client.session_transaction(base_url=self.base) as session:
+            stale_token = session.pop("csrf")
+        form = {"username": "admin", "password": "correct-horse-battery", "csrf": stale_token}
+        response = self.client.post("/login", base_url=self.base, data=form, follow_redirects=True)
+        self.assertEqual(response.history[0].status_code, 303)
+        self.assertEqual(response.request.path, "/login")
+        self.assertIn("Giriş sayfası yenilendi", response.get_data(as_text=True))
+        self.assertEqual(response.headers["Cache-Control"], "no-store, private")
+        self.assertEqual(response.history[0].headers["Cache-Control"], "no-store, private")
+        with self.client.session_transaction(base_url=self.base) as session:
+            self.assertNotIn("admin", session)
+            self.assertNotEqual(session["csrf"], stale_token)
+        self.sign_in()
+        self.assertEqual(self.client.get("/", base_url=self.base).headers["Cache-Control"], "no-store, private")
+
+    def test_stale_logout_form_keeps_session_and_returns_to_panel(self):
+        token = self.sign_in()
+        stale = self.client.post("/logout", base_url=self.base, data={"csrf": "stale"})
+        self.assertEqual(stale.status_code, 303)
+        self.assertEqual(stale.location, "/")
+        self.assertEqual(self.client.get("/", base_url=self.base).status_code, 200)
+        self.client.post("/logout", base_url=self.base, data={"csrf": token})
+        self.assertEqual(self.client.get("/api/state", base_url=self.base).status_code, 401)
 
     def test_node_management_requires_admin_session_and_csrf(self):
         path = "/api/nodes"

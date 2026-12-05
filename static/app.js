@@ -725,6 +725,7 @@ const tunnelDiagnosticWords = {
   detailedSpeedTest: ['Detaylı hız testi', 'Detailed speed test', 'Подробный тест скорости', 'Giňişleýin tizlik synagy'],
   speedHint: ['WireGuard hattı · Telefonda ölçülen VPN hızından ayrı', 'WireGuard link · Does not measure phone VPN speeds', 'Канал WireGuard · Без измерения скорости телефона', 'WireGuard kanaly · Telefonyň VPN tizligini ölçemeýär'],
   speedUntested: ['Test edilmedi', 'Not tested', 'Тест не проводился', 'Barlanmady'],
+  sessionRefreshed: ['Oturum sayfası yenileniyor. İşlemi tekrar deneyin.', 'Refreshing the session page. Try the action again.', 'Страница сеанса обновляется. Повторите действие.', 'Sessiýa sahypasy täzelenýär. Amaly täzeden synanyşyň.'],
   speedQueued: ['Ağ geçidi bekleniyor…', 'Waiting for the gateway…', 'Ожидание шлюза…', 'Şlýuza garaşylýar…'],
   speedRunning: ['WireGuard hattı ölçülüyor…', 'Measuring the WireGuard link…', 'Измерение канала WireGuard…', 'WireGuard kanaly ölçenýär…'],
   speedComplete: ['Hız testi tamamlandı', 'Speed test complete', 'Тест скорости завершён', 'Tizlik synagy tamamlandy'],
@@ -808,6 +809,7 @@ async function api(path, method = 'GET', body) {
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   const data = await response.json().catch(() => ({ error: 'Unexpected server response.' }));
+  if (response.status === 400 && data.code === 'invalid_csrf') { location.reload(); throw new Error(t('sessionRefreshed')); }
   if (response.status === 401) { location.href = '/login'; throw new Error(data.error || 'Session expired.'); }
   if (!response.ok) throw new Error(data.code === 'subscription_not_configured' ? t('subscriptionRequired') : data.error || 'Request failed.');
   return data;

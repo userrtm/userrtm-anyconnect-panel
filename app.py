@@ -305,8 +305,12 @@ def protect_posts():
         supplied = request.headers.get("X-CSRF-Token", "")
         if request.method == "POST" and not supplied:
             supplied = request.form.get("csrf", "")
-        if not expected or not secrets.compare_digest(expected, supplied):
-            return jsonify(error="Invalid request token. Reload the page and try again."), 400
+        if not expected or not supplied.isascii() or not secrets.compare_digest(expected, supplied):
+            if request.endpoint == "login_post":
+                return redirect(url_for("login", retry=1), code=303)
+            if request.endpoint == "logout":
+                return redirect(url_for("index"), code=303)
+            return jsonify(code="invalid_csrf", error="Invalid request token. Reload the page and try again."), 400
 
 
 @app.after_request
@@ -318,7 +322,7 @@ def security_headers(response):
     response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
     if request.is_secure:
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
-    if request.path.startswith("/api/"):
+    if request.path.startswith("/api/") or request.endpoint in {"index", "login", "login_post", "logout"}:
         response.headers["Cache-Control"] = "no-store, private"
         response.headers["Pragma"] = "no-cache"
     if request.endpoint == "setup_page":
@@ -407,7 +411,8 @@ def index():
 def login():
     if session.get("admin"):
         return redirect(url_for("index"))
-    return render_template("login.html", csrf=csrf_token(), panel_version=PANEL_VERSION)
+    error = "Giriş sayfası yenilendi. Lütfen tekrar giriş yapın." if request.args.get("retry") == "1" else None
+    return render_template("login.html", csrf=csrf_token(), panel_version=PANEL_VERSION, error=error)
 
 
 @app.get("/profile.xml")
