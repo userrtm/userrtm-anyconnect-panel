@@ -5,6 +5,41 @@ if [[ $EUID -ne 0 ]]; then echo "Run as root: sudo bash install.sh"; exit 1; fi
 if ! grep -qi ubuntu /etc/os-release; then echo "This installer supports Ubuntu only."; exit 1; fi
 
 APP_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+configure_adguard_proxy() {
+  local domain="$1" site=/etc/nginx/sites-enabled/userrtm-adguard
+  if ss -H -lnt "sport = :9443" 2>/dev/null | grep -q . && [[ ! -e "$site" ]]; then
+    echo "Port 9443 is already in use. Free it before setting up the AdGuard Home panel."
+    return 1
+  fi
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get install -y nginx
+  systemctl stop nginx 2>/dev/null || true
+  rm -f /etc/nginx/sites-enabled/default
+  cat > /etc/nginx/sites-available/userrtm-adguard <<NGINX
+server {
+    listen 9443 ssl;
+    server_name ${domain};
+    ssl_certificate /etc/letsencrypt/live/${domain}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${domain}/privkey.pem;
+    location / {
+        proxy_pass http://127.0.0.1:8081;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+    }
+}
+NGINX
+  ln -sfn /etc/nginx/sites-available/userrtm-adguard "$site"
+  nginx -t
+  systemctl enable --now nginx
+  if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then ufw allow 9443/tcp; fi
+}
 ROLE="${1:-}"
 if [[ -z "$ROLE" ]]; then
   if [[ -f /opt/ocserv-panel/VERSION && -f /etc/systemd/system/ocserv-panel.service ]]; then
@@ -46,7 +81,12 @@ if [[ -f /etc/ocserv-node/node.json ]]; then
   exit 1
 fi
 if [[ -f /opt/ocserv-panel/VERSION && -f /etc/systemd/system/ocserv-panel.service ]]; then
-  exec /usr/bin/python3 -I "$APP_SRC/update_panel.py" --local "$APP_SRC"
+  /usr/bin/python3 -I "$APP_SRC/update_panel.py" --local "$APP_SRC"
+  EXISTING_DOMAIN="$(cat /etc/ocserv-panel/vpn-domain)"
+  configure_adguard_proxy "$EXISTING_DOMAIN"
+  printf '{"op":"adguard_install"}\n' | /usr/local/sbin/ocserv-panel-helper >/dev/null
+  echo "AdGuard Home setup started. Open https://${EXISTING_DOMAIN}:9443 after it finishes."
+  exit 0
 fi
 VPN_PORT=443
 PANEL_PORT=8443
@@ -95,6 +135,13 @@ if ss -H -lnt "sport = :${PANEL_PORT}" 2>/dev/null | grep -q .; then
   echo "Panel port ${PANEL_PORT} is already in use. Resolve the conflict and rerun."
   exit 1
 fi
+
+if ss -H -lnt "sport = :9443" 2>/dev/null | grep -q . && [[ ! -e /etc/nginx/sites-enabled/userrtm-adguard ]]; then
+  echo "Port 9443 is already in use. Resolve the conflict and rerun."
+  exit 1
+fi
+
+configure_adguard_proxy "$DOMAIN"
 
 mkdir -p /etc/ocserv
 if [[ -f /etc/ocserv/ocserv.conf ]]; then
@@ -325,7 +372,7 @@ set -eu
 if [ "\${RENEWED_LINEAGE:-}" = "/etc/letsencrypt/live/${DOMAIN}" ]; then
   /usr/local/sbin/ocserv-panel-sync-cert "\$RENEWED_LINEAGE"
 fi
-systemctl restart ocserv.service ocserv-panel.service
+systemctl restart ocserv.service ocserv-panel.service nginx.service
 HOOK
 chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/restart-ocserv-services
 
@@ -343,6 +390,7 @@ if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then
   ufw allow 443/tcp
   ufw allow 443/udp
   ufw allow 8443/tcp
+  ufw allow 9443/tcp
 fi
 
 systemctl daemon-reload
@@ -352,10 +400,11 @@ systemctl enable --now ocserv.service
 systemctl restart ocserv.service
 systemctl enable --now ocserv-panel.service
 systemctl enable --now ocserv-panel-expire.timer
+printf '{"op":"adguard_install","auto_dns":true}\n' | /usr/local/sbin/ocserv-panel-helper >/dev/null
 
 echo
 echo "Installation complete."
 echo "Panel: https://${DOMAIN}:${PANEL_PORT}"
 echo "VPN: ${DOMAIN}:${VPN_PORT} (TCP/UDP)"
 echo "Next: sign in to the web panel and add VPN customers there. Each customer gets a personal Cisco profile URL."
-echo "Open 80/TCP, 443/TCP+UDP and 8443/TCP in the VPS provider firewall."
+echo "Open 80/TCP, 443/TCP+UDP, 8443/TCP and 9443/TCP in the VPS provider firewall."
