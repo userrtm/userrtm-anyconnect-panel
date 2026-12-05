@@ -135,7 +135,12 @@ class TCPHandler(socketserver.StreamRequestHandler):
 
 
 def main():
-    load_config()
+    try:
+        load_config()
+    except (OSError, RuntimeError, ValueError, TypeError):
+        # The unit is enabled during installation so an opted-in DNS router
+        # comes back after reboot; when the feature is off, exit cleanly.
+        return
     servers = [UDPServer(('0.0.0.0', 5353), UDPHandler), TCPServer(('0.0.0.0', 5353), TCPHandler)]
     threads = [threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.5}, daemon=True)
                for server in servers]
