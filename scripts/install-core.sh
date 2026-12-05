@@ -63,6 +63,11 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=3 -o Acquire::ForceIPv4=true update
 apt-get install -y ocserv certbot iptables python3 python3-venv python3-pip python3-cryptography sudo curl
 
+# BBR is optional: load and persist it only when this VPS kernel provides it.
+if modprobe tcp_bbr >/dev/null 2>&1 && grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control; then
+  printf '%s\n' tcp_bbr > /etc/modules-load.d/userrtm-bbr.conf
+fi
+
 systemctl stop ocserv-panel.service 2>/dev/null || true
 if ss -H -lntup "sport = :${VPN_PORT}" 2>/dev/null | grep -q .; then
   if ! ss -H -lntup "sport = :${VPN_PORT}" 2>/dev/null | grep -q ocserv; then
