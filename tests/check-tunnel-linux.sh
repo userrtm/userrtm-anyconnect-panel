@@ -174,13 +174,82 @@ assert rendered.count('session-timeout = 0') == 2
 assert rendered.count('mobile-dpd = 300') == 2
 result.write_text(rendered)
 module['command']('ocserv', '-t', '-c', str(result))
-helper = runpy.run_path('helper/ocserv-panel-helper')
-set_routes = helper['set_local_routes']
-set_routes.__globals__.update(CONFIG=result, CONFIG_LOCK=test / 'config.lock',
-                              reload_vpn_settings=lambda: None)
-expected = len(helper['LOCAL_DIRECT_RANGES'])
-assert set_routes(True)['count'] == expected
-assert result.read_text().count('no-route = ') == expected * 2
-assert set_routes(False)['changed']
+migration = runpy.run_path('update_panel.py')['ocserv_configuration']
+legacy = '# BEGIN UserrTM direct IPv4 routes\nno-route = 10.0.0.0/8\n# END UserrTM direct IPv4 routes\n'
+managed = '# BEGIN UserrTM ingress vhosts\n'
+global_config, vhosts = rendered.split(managed, 1)
+legacy_config = global_config + legacy + managed + vhosts.replace('route = default\n', 'route = default\nno-route = 10.0.0.0/8\n')
+assert legacy_config.count('no-route = ') == 2
+result.write_text(migration(legacy_config))
 assert 'no-route = ' not in result.read_text()
+module['command']('ocserv', '-t', '-c', str(result))
 PY
+
+# The DNS listener must accept local and VPN ingress and drop the public path.
+ip link add vpns99 netns "$hub_namespace" type veth peer name relay-vpn netns "$relay_namespace"
+hub ip addr add 198.51.100.1/30 dev vpns99
+relay ip addr add 198.51.100.2/30 dev relay-vpn
+hub ip link set vpns99 up
+relay ip link set relay-vpn up
+hub python3 - <<'PY'
+import runpy
+guard = runpy.run_path('helper/ocserv-panel-helper')['adguard_network']
+guard()
+guard()
+PY
+
+hub iptables -S INPUT | awk '/-j USERRTM_ADGUARD_DNS$/ { n++ } END { exit n != 2 }'
+ip netns exec "$hub_namespace" python3 - "$tmp_dir/dns-ready" <<'PY' &
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import socket
+import sys
+
+def echo(listener):
+    listener.settimeout(10)
+    for _ in range(2):
+        if listener.type == socket.SOCK_STREAM:
+            connection, _ = listener.accept()
+            with connection:
+                connection.sendall(connection.recv(32))
+        else:
+            data, peer = listener.recvfrom(32)
+            listener.sendto(data, peer)
+
+with socket.socket(type=socket.SOCK_STREAM) as tcp, socket.socket(type=socket.SOCK_DGRAM) as udp:
+    for listener in (tcp, udp):
+        listener.bind(('10.254.53.1', 53))
+    tcp.listen()
+    Path(sys.argv[1]).touch()
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(echo, (tcp, udp)))
+PY
+transport=$!
+for _ in {1..20}; do [[ -f "$tmp_dir/dns-ready" ]] && break; sleep .1; done
+[[ -f "$tmp_dir/dns-ready" ]]
+
+dns_probe() {
+  "$1" python3 - "$2" <<'PY'
+import socket
+import sys
+
+expected = sys.argv[1] == 'ok'
+for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+    with socket.socket(type=kind) as client:
+        client.settimeout(1)
+        try:
+            client.connect(('10.254.53.1', 53))
+            client.sendall(b'dns-guard')
+            reached = client.recv(32) == b'dns-guard'
+        except TimeoutError:
+            reached = False
+        assert reached == expected, (kind, reached, expected)
+PY
+}
+relay ip route replace 10.254.53.1/32 via 192.0.2.1
+dns_probe relay blocked
+dns_probe hub ok
+relay ip route replace 10.254.53.1/32 via 198.51.100.1
+dns_probe relay ok
+wait "$transport"
+transport=

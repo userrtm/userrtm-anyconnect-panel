@@ -354,6 +354,22 @@ class UpdateTests(unittest.TestCase):
         self.assertTrue(result.endswith(vhost))
         self.assertEqual(update_panel.ocserv_configuration(result), result)
 
+    def test_upgrade_removes_only_the_panel_owned_direct_routes(self):
+        config = (
+            "route = default\ndns = 1.1.1.1\nno-route = 192.0.2.0/24\n"
+            "# BEGIN UserrTM direct IPv4 routes\nno-route = 10.0.0.0/8\n# END UserrTM direct IPv4 routes\n"
+            "[vhost:custom.example]\nno-route = 10.0.0.0/8\n"
+            "# BEGIN UserrTM ingress vhosts\n[vhost:entry.example]\n"
+            "no-route = 192.0.2.0/24\nno-route = 10.0.0.0/8\n# END UserrTM ingress vhosts\n"
+        )
+        migrated = update_panel.ocserv_configuration(config)
+        self.assertNotIn("UserrTM direct IPv4 routes", migrated)
+        self.assertEqual(migrated.count("no-route = 10.0.0.0/8"), 1)
+        self.assertIn("[vhost:custom.example]\nno-route = 10.0.0.0/8", migrated)
+        self.assertEqual(migrated.count("no-route = 192.0.2.0/24"), 2)
+        self.assertIn("dns = 1.1.1.1", migrated)
+        self.assertEqual(update_panel.ocserv_configuration(migrated), migrated)
+
     def test_failed_health_check_restores_old_files(self):
         root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:

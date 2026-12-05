@@ -64,7 +64,6 @@ SETUP_LANGUAGES = {
         "xml_options": "Профиль XML",
         "import_xml": "Импортировать XML",
         "download_xml": "Скачать XML",
-        "local_routes_profile_help": "Импортируйте обновлённый профиль для прямого доступа к местным сайтам. Затем заново подключитесь к VPN.",
         "unavailable": "Страница настройки сейчас недоступна. Обратитесь к поставщику услуги.",
     },
     "en": {
@@ -99,7 +98,6 @@ SETUP_LANGUAGES = {
         "xml_options": "XML profile",
         "import_xml": "Import XML",
         "download_xml": "Download XML",
-        "local_routes_profile_help": "Import the updated profile to use direct routes for local sites. Then reconnect to the VPN.",
         "unavailable": "The setup page is currently unavailable. Contact your service provider.",
     },
     "tr": {
@@ -134,7 +132,6 @@ SETUP_LANGUAGES = {
         "xml_options": "XML profili",
         "import_xml": "XML’yi içe aktar",
         "download_xml": "XML’yi indir",
-        "local_routes_profile_help": "Yerel sitelere doğrudan erişmek için güncel profili içe aktar. Ardından VPN’e yeniden bağlan.",
         "unavailable": "Kurulum sayfası şu anda kullanılamıyor. Hizmet sağlayıcınla iletişime geç.",
     },
     "tk": {
@@ -169,7 +166,6 @@ SETUP_LANGUAGES = {
         "xml_options": "XML profili",
         "import_xml": "XML profilini goş",
         "download_xml": "XML faýlyny ýükle",
-        "local_routes_profile_help": "Ýerli saýtlara göni girmek üçin täzelenen profili goş. Soňra VPN-e täzeden birik.",
         "unavailable": "Gurnama sahypasy häzir elýeterli däl. Hyzmat üpjün edijiň bilen habarlaş.",
     },
 }
@@ -220,7 +216,9 @@ EVENT_LABELS = {
     "save_dns": "DNS ayarları değiştirildi",
     "repair_dns": "VPN DNS ayarları düzeltildi",
     "repair_whatsapp_dns": "WhatsApp medya DNS’i kontrol edildi",
-    "local_routes": "Doğrudan IPv4 rotaları güncellendi",
+    "adguard_install": "AdGuard Home kurulumu başlatıldı",
+    "adguard_protection": "AdGuard koruması değiştirildi",
+    "adguard_dns": "VPN için AdGuard DNS seçildi",
     "default_dns": "Varsayılan VPN DNS adresleri uygulandı",
     "restart": "VPN servisi yeniden başlatıldı",
     "save_network": "Abonelik ve VPN uçları güncellendi",
@@ -441,13 +439,11 @@ def vpn_server_address(endpoint):
     return address if port == 443 else f"{address}:{port}"
 
 
-def build_profile(endpoints, *, local_routes_enabled=False):
+def build_profile(endpoints):
     namespace = "http://schemas.xmlsoap.org/encoding/"
     ET.register_namespace("", namespace)
     root = ET.Element(f"{{{namespace}}}AnyConnectProfile")
     initialization = ET.SubElement(root, f"{{{namespace}}}ClientInitialization")
-    if local_routes_enabled:
-        ET.SubElement(initialization, f"{{{namespace}}}LocalLanAccess", UserControllable="true").text = "true"
     reconnect = ET.SubElement(initialization, f"{{{namespace}}}AutoReconnect", UserControllable="false")
     reconnect.text = "true"
     ET.SubElement(reconnect, f"{{{namespace}}}AutoReconnectBehavior",
@@ -461,8 +457,7 @@ def build_profile(endpoints, *, local_routes_enabled=False):
 
 
 def profile_response(details, filename, *, cache_control):
-    settings = details.get("network", {})
-    body = build_profile(details["endpoints"], local_routes_enabled=settings.get("local_routes_enabled") is True)
+    body = build_profile(details["endpoints"])
     disposition = "attachment" if request.args.get("download") == "1" else "inline"
     return Response(body, mimetype="application/xml", headers={
         "Cache-Control": cache_control,
@@ -538,7 +533,6 @@ def setup_page(token):
             "server": server,
             "standby_servers": [vpn_server_address(item) for item in details["endpoints"][1:]],
             "profile": profile,
-            "local_routes_enabled": details["network"].get("local_routes_enabled") is True,
             "import_uri": "anyconnect:import?" + urlencode({"type": "profile", "uri": profile}),
             "connect_uri": "anyconnect:connect?" + urlencode(connect, quote_via=quote),
             "web_login_refresh_seconds": details.get("web_login_refresh_seconds") if web_login_code else None,
@@ -673,11 +667,22 @@ def api_repair_whatsapp_dns():
     return api_operation({"op": "repair_whatsapp_dns"})
 
 
-@app.post("/api/local-routes")
+@app.get("/api/adguard")
 @login_required
-def api_local_routes():
+def api_adguard_status():
+    return api_operation({"op": "adguard_status"})
+
+
+@app.post("/api/adguard")
+@login_required
+def api_adguard_change():
     try:
-        return api_operation({"op": "local_routes", "enabled": json_body().get("enabled")})
+        body = json_body()
+        op = {"install": "adguard_install", "protection": "adguard_protection",
+              "dns": "adguard_dns"}.get(str(body.get("action")))
+        if op is None:
+            raise ValueError("Choose a supported AdGuard action.")
+        return api_operation({"op": op, "enabled": body.get("enabled")})
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
 

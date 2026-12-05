@@ -266,7 +266,7 @@ class PanelRouteTests(unittest.TestCase):
         self.assertIsNone(profile_xml.find(".//a:AlwaysOn", namespace))
         self.assertEqual(response.headers["Cache-Control"], "no-store, private")
 
-    def test_local_routes_enable_lan_access_in_shared_and_personal_profiles(self):
+    def test_removed_local_routes_do_not_appear_in_profiles_or_setup(self):
         setup_token, profile_token = "S" * 43, "P" * 43
         setup = {
             "network": {"subscription_base_url": self.base, "local_routes_enabled": True},
@@ -280,21 +280,33 @@ class PanelRouteTests(unittest.TestCase):
                 xml = self.client.get(path, base_url=self.base)
                 self.assertEqual(xml.status_code, 200)
                 root = panel.ET.fromstring(xml.data)
-                lan = root.find("{*}ClientInitialization/{*}LocalLanAccess")
-                self.assertEqual(lan.text, "true")
-                self.assertEqual(lan.attrib, {"UserControllable": "true"})
+                self.assertIsNone(root.find("{*}ClientInitialization/{*}LocalLanAccess"))
                 download = self.client.get(path + "?download=1", base_url=self.base)
                 self.assertEqual(download.data, xml.data)
                 self.assertTrue(download.headers["Content-Disposition"].startswith("attachment;"))
             page = self.client.get("/setup/" + setup_token, base_url=self.base, headers=android)
-            self.assertIn(b'class="setup-route-profile"', page.data)
-            self.assertEqual(page.data.count(b'href="anyconnect:import?'), 1)
-            self.assertIn((self.base + profile_path + "?download=1").encode(), page.data)
-            setup["network"]["local_routes_enabled"] = False
-            page = self.client.get("/setup/" + setup_token, base_url=self.base, headers=android)
             self.assertNotIn(b'class="setup-route-profile"', page.data)
-            xml = self.client.get(profile_path, base_url=self.base)
-            self.assertNotIn(b"LocalLanAccess", xml.data)
+            self.assertEqual(page.data.count(b'href="anyconnect:import?'), 1)
+
+    def test_adguard_operations_require_authentication_and_csrf(self):
+        path = "/api/adguard"
+        self.assertEqual(self.client.get(path, base_url=self.base).status_code, 401)
+        csrf = self.sign_in()
+        self.assertEqual(self.client.post(path, base_url=self.base, json={"action": "install"}).status_code, 400)
+        headers = {"X-CSRF-Token": csrf}
+        with patch.object(panel, "helper", return_value={"running": True}) as privileged:
+            self.assertEqual(self.client.get(path, base_url=self.base).status_code, 200)
+            privileged.assert_called_once_with({"op": "adguard_status"})
+            for action, op in [("install", "adguard_install"), ("protection", "adguard_protection"), ("dns", "adguard_dns")]:
+                privileged.reset_mock()
+                response = self.client.post(path, base_url=self.base, headers=headers,
+                                            json={"action": action, "enabled": False})
+                self.assertEqual(response.status_code, 200)
+                privileged.assert_called_once_with({"op": op, "enabled": False})
+            privileged.reset_mock()
+            self.assertEqual(self.client.post(path, base_url=self.base, headers=headers,
+                                              json={"action": "unrelated"}).status_code, 400)
+            privileged.assert_not_called()
 
     def test_create_and_copy_use_the_primary_subscription_url_even_after_switching_vpn(self):
         csrf = self.sign_in()

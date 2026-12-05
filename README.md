@@ -1,8 +1,15 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.7.22**
+**Sürüm: 1.7.23**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.7.23
+
+- Ana panelde **Ayarlar → Reklam Engelleyici (AdGuard)** bölümünden AdGuard Home’u kur. **VPN için AdGuard DNS kullan** düğmesi `10.254.53.1` adresini ana ocserv ve onun yönetilen girişleri için seçer. Yeni DNS’i almak için VPN’e yeniden bağlan.
+- Koruma düğmesi, DNS adresini değiştirmeden AdGuard filtrelerini açar veya kapatır. DNS listesini **DNS sunucuları** bölümünden tekrar değiştirebilirsin. YouTube video içi reklamlar DNS filtrelemesinin kapsamı dışındadır.
+- AdGuard yönetim arayüzü ana VPS’te `127.0.0.1:8081` adresinde dinler. `10.254.53.1:53` DNS erişimi ana VPS’in ocserv ve yerel arayüzleriyle sınırlıdır. Ayrı ocserv sunucusu çalıştıran yönetilen node’lar kendi DNS ayarlarını kullanır.
+- Güncelleme, panelin daha önce eklediği Türkmenistan ve yerel IPv4 rota bloğunu ve ilgili kurulum profil seçeneğini kaldırır.
 
 ## Sürüm 1.7.22
 

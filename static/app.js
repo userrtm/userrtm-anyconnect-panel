@@ -72,11 +72,6 @@ const words = {
     repairWhatsAppDns: "WhatsApp medya DNS’ini onar",
     whatsappDns: "WhatsApp medya DNS’i",
     whatsappTls: "WhatsApp medya TLS erişimi · VPS",
-    localRoutes: "Türkmenistan ve yerel IPv4 trafiği",
-    localRoutesOff: "VPN üzerinden",
-    localRoutesOn: "Listedeki IP’lere doğrudan",
-    localRoutesHint: "{count} IPv4 aralığı. Doğrudan erişimi açınca kurulum sayfasından güncel XML profilini içe aktar ve VPN’e yeniden bağlan.",
-    localRoutesSaved: "IPv4 rotaları kaydedildi. Güncel profili kurulum sayfasından al.",
     dnsRepaired: "Çalışan DNS kaydedildi: {servers}. VPN’e yeniden bağlan.",
     dnsAlreadyWorks: "Mevcut DNS yanıt veriyor: {servers}.",
     dnsUnchanged: "DNS adresleri zaten kayıtlı.",
@@ -199,11 +194,6 @@ const words = {
     repairWhatsAppDns: "Исправить DNS для медиа WhatsApp",
     whatsappDns: "DNS медиа WhatsApp",
     whatsappTls: "TLS для медиа WhatsApp · VPS",
-    localRoutes: "Трафик Туркменистана и локальный IPv4",
-    localRoutesOff: "Через VPN",
-    localRoutesOn: "Прямой доступ к IP из списка",
-    localRoutesHint: "{count} диапазонов IPv4. После включения прямого доступа импортируйте обновлённый XML со страницы настройки и переподключитесь.",
-    localRoutesSaved: "Маршруты IPv4 сохранены. Обновлённый профиль доступен на странице настройки.",
     dnsRepaired: "Рабочие DNS сохранены: {servers}. Переподключитесь к VPN.",
     dnsAlreadyWorks: "Текущий DNS отвечает: {servers}.",
     dnsUnchanged: "Эти DNS-адреса уже сохранены.",
@@ -326,11 +316,6 @@ const words = {
     repairWhatsAppDns: "Repair WhatsApp media DNS",
     whatsappDns: "WhatsApp media DNS",
     whatsappTls: "WhatsApp media TLS · VPS",
-    localRoutes: "Turkmenistan and local IPv4 traffic",
-    localRoutesOff: "Through the VPN",
-    localRoutesOn: "Direct to listed IPs",
-    localRoutesHint: "{count} IPv4 ranges. After enabling direct access, import the updated XML from the setup page and reconnect.",
-    localRoutesSaved: "IPv4 routes saved. The updated profile is available on the setup page.",
     dnsRepaired: "Working DNS saved: {servers}. Reconnect to the VPN.",
     dnsAlreadyWorks: "The configured DNS responds: {servers}.",
     dnsUnchanged: "These DNS addresses are already saved.",
@@ -726,6 +711,24 @@ const tunnelDiagnosticWords = {
   speedHint: ['WireGuard hattı · Telefonda ölçülen VPN hızından ayrı', 'WireGuard link · Does not measure phone VPN speeds', 'Канал WireGuard · Без измерения скорости телефона', 'WireGuard kanaly · Telefonyň VPN tizligini ölçemeýär'],
   speedUntested: ['Test edilmedi', 'Not tested', 'Тест не проводился', 'Barlanmady'],
   sessionRefreshed: ['Oturum sayfası yenileniyor. İşlemi tekrar deneyin.', 'Refreshing the session page. Try the action again.', 'Страница сеанса обновляется. Повторите действие.', 'Sessiýa sahypasy täzelenýär. Amaly täzeden synanyşyň.'],
+  adguardTitle: ['Reklam Engelleyici (AdGuard)', 'Ad blocker (AdGuard)', 'Блокировка рекламы (AdGuard)', 'Mahabat bloklaýjy (AdGuard)'],
+  adguardNote: ['DNS ile engellenebilen reklamları ve takipçileri filtreler. YouTube video içi reklamları bu kapsamın dışında kalır.', 'Filters ads and trackers that DNS can block. YouTube in-video ads are outside this scope.', 'Фильтрует рекламу и трекеры на уровне DNS. Реклама внутри видео YouTube не блокируется.', 'DNS arkaly mahabatlary we yzarlaýjylary süzýär. YouTube wideolarynyň içindäki mahabatlar muňa girmeýär.'],
+  adguardChecking: ['Durum kontrol ediliyor…', 'Checking status…', 'Проверка состояния…', 'Ýagdaý barlanýar…'],
+  adguardUnavailable: ['AdGuard durumuna erişilemedi.', 'AdGuard status is unavailable.', 'Не удалось получить состояние AdGuard.', 'AdGuard ýagdaýyny alyp bolmady.'],
+  adguardInstall: ['AdGuard Home’u kur', 'Install AdGuard Home', 'Установить AdGuard Home', 'AdGuard Home-y gurnamak'],
+  adguardStart: ['AdGuard Home’u başlat', 'Start AdGuard Home', 'Запустить AdGuard Home', 'AdGuard Home-y işe girizmek'],
+  adguardInstalling: ['AdGuard Home kuruluyor…', 'Installing AdGuard Home…', 'Установка AdGuard Home…', 'AdGuard Home gurnalýar…'],
+  adguardInstallFailed: ['AdGuard kurulamadı. Mevcut VPN DNS ayarı korundu.', 'AdGuard installation failed. Current VPN DNS settings were kept.', 'Установка AdGuard не удалась. Настройки DNS VPN сохранены.', 'AdGuard gurnalyp bilinmedi. VPN DNS sazlamasy saklandy.'],
+  adguardNotInstalled: ['AdGuard Home kurulu değil.', 'AdGuard Home is not installed.', 'AdGuard Home не установлен.', 'AdGuard Home gurnalmady.'],
+  adguardOffline: ['AdGuard Home yanıt vermiyor.', 'AdGuard Home is unavailable.', 'AdGuard Home не отвечает.', 'AdGuard Home jogap bermeýär.'],
+  adguardOn: ['Koruma açık', 'Protection on', 'Защита включена', 'Gorag açyk'],
+  adguardNoFilters: ['Koruma açık · filtre listesi hazır değil', 'Protection on · filter list not ready', 'Защита включена · список фильтров не готов', 'Gorag açyk · süzgüç sanawy taýýar däl'],
+  adguardOff: ['Koruma kapalı', 'Protection off', 'Защита выключена', 'Gorag ýapyk'],
+  adguardEnable: ['Reklam engelleyiciyi aç', 'Turn ad blocker on', 'Включить блокировку рекламы', 'Mahabat bloklaýjyny aç'],
+  adguardDisable: ['Reklam engelleyiciyi kapat', 'Turn ad blocker off', 'Выключить блокировку рекламы', 'Mahabat bloklaýjyny ýap'],
+  adguardUseDns: ['VPN için AdGuard DNS kullan', 'Use AdGuard DNS for VPN', 'Использовать DNS AdGuard для VPN', 'VPN üçin AdGuard DNS ulan'],
+  adguardDnsActive: ['VPN DNS’i olarak seçili · {ip}', 'Selected as VPN DNS · {ip}', 'Выбран для DNS VPN · {ip}', 'VPN DNS saýlandy · {ip}'],
+  adguardDnsInactive: ['AdGuard DNS henüz seçilmedi', 'AdGuard DNS is not selected', 'DNS AdGuard не выбран', 'AdGuard DNS entek saýlanmady'],
   speedQueued: ['Ağ geçidi bekleniyor…', 'Waiting for the gateway…', 'Ожидание шлюза…', 'Şlýuza garaşylýar…'],
   speedRunning: ['WireGuard hattı ölçülüyor…', 'Measuring the WireGuard link…', 'Измерение канала WireGuard…', 'WireGuard kanaly ölçenýär…'],
   speedComplete: ['Hız testi tamamlandı', 'Speed test complete', 'Тест скорости завершён', 'Tizlik synagy tamamlandy'],
@@ -770,6 +773,9 @@ let diagnosticTargets = null;
 let selectedDiagnosticTarget = 'local';
 let diagnosticTargetRequest = null;
 let speedPollTarget = null;
+let adguardState;
+let adguardBusy = false;
+let adguardPoll;
 let language = localStorage.getItem('oc-language') || 'tr';
 const t = (key) => (words[language] && words[language][key]) || words.tr[key] || key;
 const fill = (key, values = {}) => Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, value), t(key));
@@ -791,6 +797,7 @@ function applyLanguage() {
   renderDiagnosticTargets();
   renderNodes();
   renderTunnel();
+  renderAdguard();
 }
 
 const toast = (message, error = false) => {
@@ -1212,8 +1219,6 @@ function renderState(data) {
   $('#auth-warning').classList.toggle('hidden', !authMissing);
   $('#auth-path').textContent = settings.auth_passwd || 'ocserv';
   $('#dns-input').value = (settings.dns || []).join('\n');
-  $('#local-routes').value = settings.local_routes_enabled ? 'on' : 'off';
-  $('#local-routes-hint').textContent = fill('localRoutesHint', { count:settings.local_routes_count ?? 0 });
   $('#subscription-base').value = settings.subscription_base_url || '';
   $('#subscription-warning').classList.toggle('hidden', Boolean(settings.subscription_base_url));
   $('#shared-profile').hidden = !data.shared_setup_url;
@@ -1301,7 +1306,10 @@ function showView(name, updateHash = true) {
   document.querySelectorAll('.nav-link').forEach((link) => link.classList.toggle('active', link.hash === `#${name}`));
   if (['customers','overview'].includes(name) && cachedState) void refreshTelemetry();
   if (name === 'nodes') void loadNodes();
-  if (name === 'settings') void loadDiagnosticTargets();
+  if (name === 'settings') {
+    void loadDiagnosticTargets();
+    void refreshAdguard();
+  }
   $('#panel-menu').open = false;
   if (updateHash && location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
 }
@@ -2061,11 +2069,68 @@ $('#save-dns').onclick = async (event) => {
     const saved = await api('/api/dns', 'POST', { dns });
     toast(t(saved.changed === false ? 'dnsUnchanged' : 'dnsSaved'));
     await load();
+    await refreshAdguard();
     if (diagnosticsReport) await testConnection();
   }
   catch (error) { toast(error.message, true); }
   finally { setBusy(button, false); }
 };
+
+function renderAdguard() {
+  const install = $('#adguard-install');
+  const toggle = $('#adguard-toggle');
+  const useDns = $('#adguard-select-dns');
+  const state = adguardState;
+  install.classList.toggle('hidden', !state || state.installing || state.running);
+  install.textContent = t(state?.installed ? 'adguardStart' : 'adguardInstall');
+  toggle.classList.toggle('hidden', !state?.running);
+  useDns.classList.toggle('hidden', !state?.running || state.dns_selected);
+  for (const button of [install, toggle, useDns]) button.disabled = adguardBusy;
+  toggle.textContent = t(state?.protection ? 'adguardDisable' : 'adguardEnable');
+  toggle.setAttribute('aria-pressed', String(state?.protection === true));
+  const dns = state?.dns_selected ? fill('adguardDnsActive', { ip:state.dns_ip }) : t('adguardDnsInactive');
+  const protection = !state?.protection ? 'adguardOff' : state.filter_ready === true ? 'adguardOn' : 'adguardNoFilters';
+  $('#adguard-status').textContent = state === undefined ? t('adguardChecking') : state === null ? t('adguardUnavailable')
+    : state.installing ? t('adguardInstalling') : state.running ? `${t(protection)} · ${dns}`
+    : t(state.install_failed ? 'adguardInstallFailed' : state.installed ? 'adguardOffline' : 'adguardNotInstalled');
+}
+
+async function refreshAdguard() {
+  clearTimeout(adguardPoll);
+  try { adguardState = await api('/api/adguard'); }
+  catch { adguardState = null; }
+  renderAdguard();
+  if (adguardState?.installing) adguardPoll = setTimeout(refreshAdguard, 3000);
+}
+
+async function changeAdguard(action) {
+  if (adguardBusy) return;
+  adguardBusy = true;
+  renderAdguard();
+  try {
+    const result = await api('/api/adguard', 'POST', { action, enabled:!adguardState?.protection });
+    if (action === 'install') {
+      adguardState = result;
+      clearTimeout(adguardPoll);
+      adguardPoll = setTimeout(refreshAdguard, 1800);
+    } else {
+      if (action === 'dns') {
+        $('#dns-input').value = result.dns.join('\n');
+        if (cachedState?.settings) cachedState.settings.dns = result.dns;
+        toast(t(result.changed ? 'dnsSaved' : 'dnsUnchanged'));
+      }
+      await refreshAdguard();
+    }
+  } catch (error) { toast(error.message, true); }
+  finally {
+    adguardBusy = false;
+    renderAdguard();
+  }
+}
+
+$('#adguard-install').onclick = () => changeAdguard('install');
+$('#adguard-toggle').onclick = () => changeAdguard('protection');
+$('#adguard-select-dns').onclick = () => changeAdguard('dns');
 
 $('#save-profile-settings').onclick = async (event) => {
   const button = event.currentTarget;
@@ -2081,22 +2146,6 @@ $('#save-profile-settings').onclick = async (event) => {
   try { await api('/api/profile-settings', 'POST', body); toast(t('serversSaved')); await load(); await loadDiagnosticTargets(); }
   catch (error) { toast(error.message, true); }
   finally { setBusy(button, false); }
-};
-
-$('#save-local-routes').onclick = async (event) => {
-  const button = event.currentTarget;
-  const select = $('#local-routes');
-  setBusy(button, true);
-  select.disabled = true;
-  try {
-    const result = await api('/api/local-routes', 'POST', { enabled:select.value === 'on' });
-    toast(t(result.changed ? 'localRoutesSaved' : 'done'));
-    await load();
-  } catch (error) { toast(error.message, true); }
-  finally {
-    select.disabled = false;
-    setBusy(button, false);
-  }
 };
 
 $('#check-config').onclick = async (event) => {
@@ -2493,6 +2542,7 @@ async function applyTestedDns(button, path) {
     $('#dns-input').value = result.dns.join('\n');
     if (cachedState?.settings) cachedState.settings.dns = result.dns;
     toast(fill(result.changed ? 'dnsRepaired' : 'dnsAlreadyWorks', { servers:result.dns.join(', ') }));
+    await refreshAdguard();
     await testConnection();
   } catch (error) { toast(error.message, true); }
   finally {

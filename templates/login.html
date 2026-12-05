@@ -40,14 +40,6 @@
     {% if setup.connect_uri %}
     {% set has_password = setup.password is not none %}
     <p class="setup-steps muted">{{ setup_copy.steps_web_login if setup.web_login_refresh_seconds else setup_copy.steps_personal if has_password else setup_copy.steps }}</p>
-    {% set show_routes_profile = setup.local_routes_enabled and setup_platform != 'ios' %}
-    {% if show_routes_profile %}
-    <section class="setup-route-profile" aria-label="{{ setup_copy.xml_options }}">
-      <p class="muted">{{ setup_copy.local_routes_profile_help }}</p>
-      <a class="button ghost" href="{{ setup.import_uri }}">{{ setup_copy.import_xml }}</a>
-      <a class="button ghost" href="{{ setup.profile }}?download=1">{{ setup_copy.download_xml }}</a>
-    </section>
-    {% endif %}
     {% if setup.username is not none %}
     <section class="setup-account" aria-labelledby="setup-account-title">
       <h2 id="setup-account-title">{{ setup_copy.account }}</h2>
@@ -94,7 +86,6 @@
           <p class="setup-copy-status muted" role="status"></p>
         </section>
       </details>
-      {% if not show_routes_profile %}
       <details class="setup-guide">
         <summary>{{ setup_copy.xml_options }}</summary>
         <div class="setup-guide-xml">
@@ -102,7 +93,6 @@
           <p class="setup-xml"><code>{{ setup.profile }}</code></p>
         </div>
       </details>
-      {% endif %}
     </section>
     {% else %}
     <p class="muted">{{ setup_copy.unavailable }}</p>

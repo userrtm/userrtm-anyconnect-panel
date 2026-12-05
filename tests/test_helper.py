@@ -371,42 +371,41 @@ class HelperTests(unittest.TestCase):
         self.assertIn(custom, config)
         self.assertIn("[vhost:entry.example.com]\ndns = 1.1.1.1\ndns = 8.8.8.8", config)
 
-    def test_direct_routes_are_reversible_and_keep_vpn_dns_outside_exclusions(self):
-        original = helper.CONFIG.read_text().replace("dns = 1.1.1.1", "dns = 192.168.1.1\ndns = 1.1.1.1")
-        original += "no-route = 203.0.113.0/24\n"
-        custom = "[vhost:custom.example.com]\nno-route = 203.0.113.0/25\n"
-        original += (custom + "# BEGIN UserrTM ingress vhosts\n[vhost:entry.example.com]\n"
-                     "dns = 192.168.1.1\nno-route = 203.0.113.0/24\n# END UserrTM ingress vhosts\n")
-        helper.CONFIG.write_text(original)
-        with patch.object(helper, "responds_to_dns", side_effect=lambda address: address in ("1.1.1.1", "8.8.8.8")):
-            result = helper.action({"op": "local_routes", "enabled": True})
-        config = helper.CONFIG.read_text()
-        self.assertEqual(result["count"], len(helper.LOCAL_DIRECT_RANGES))
-        global_routes = helper.config_values(''.join(helper.global_config_lines(config)[0]), 'no-route')
-        self.assertEqual(set(global_routes), {"203.0.113.0/24"} | {str(net) for net in helper.LOCAL_DIRECT_RANGES})
-        self.assertEqual(helper.config_values(config.split("[vhost:entry.example.com]", 1)[1], 'no-route'), global_routes)
-        self.assertIn(custom, config)
-        self.assertNotIn("192.168.1.1", config)
-        self.assertEqual(helper.get_settings()["dns"], ["1.1.1.1", "8.8.8.8"])
-        self.assertTrue(helper.get_settings()["local_routes_enabled"])
-        self.assertTrue(helper.profile_details()["network"]["local_routes_enabled"])
-        self.assertFalse(helper.action({"op": "local_routes", "enabled": True})["changed"])
-        with self.assertRaisesRegex(ValueError, "inside the direct IPv4 ranges"):
-            helper.action({"op": "save_dns", "dns": ["192.168.1.1"]})
-        self.assertTrue(helper.action({"op": "local_routes", "enabled": False})["changed"])
-        self.assertFalse(helper.get_settings()["local_routes_enabled"])
-        self.assertFalse(helper.profile_details()["network"]["local_routes_enabled"])
-        config = helper.CONFIG.read_text()
-        self.assertEqual(config.count("no-route = 203.0.113.0/24"), 2)
-        self.assertIn(custom, config)
-        self.assertNotIn("no-route = 217.174.224.0/20", config)
+    def test_dns_accepts_private_ipv4_and_ipv6_addresses(self):
+        dns = ["192.168.1.1", "fd00::53"]
+        self.assertEqual(helper.action({"op": "save_dns", "dns": dns})["dns"], dns)
+        self.assertEqual(helper.configured_dns(helper.CONFIG.read_text()), dns)
 
-    def test_direct_route_reload_failure_restores_config(self):
+    def test_adguard_dns_is_selected_only_when_healthy(self):
+        original = (helper.CONFIG.read_text() + "ipv6-dns = fd00::53\n"
+                    "# BEGIN UserrTM ingress vhosts\n[vhost:entry.example.com]\n"
+                    "dns = 1.1.1.1\nipv4-dns = 8.8.8.8\n# END UserrTM ingress vhosts\n")
+        helper.CONFIG.write_text(original)
+        with patch.object(helper, "adguard_status", return_value={"running": True}), \
+             patch.object(helper, "responds_to_dns", return_value=False):
+            with self.assertRaisesRegex(RuntimeError, "DNS did not respond"):
+                helper.action({"op": "adguard_dns"})
+        self.assertEqual(helper.CONFIG.read_text(), original)
+        with patch.object(helper, "adguard_status", return_value={"running": True}), \
+             patch.object(helper, "responds_to_dns", return_value=True) as probe:
+            self.assertEqual(helper.action({"op": "adguard_dns"})["dns"], [helper.ADGUARD_IP])
+            probe.assert_called_once_with(helper.ADGUARD_IP)
+        config = helper.CONFIG.read_text()
+        self.assertEqual(helper.config_values(config, "dns"), [helper.ADGUARD_IP] * 2)
+        self.assertNotIn("ipv4-dns = ", config)
+        self.assertNotIn("ipv6-dns = ", config)
+
+    def test_adguard_protection_uses_vendor_api_and_preserves_dns(self):
         original = helper.CONFIG.read_bytes()
-        with patch.object(helper, "reload_vpn_settings", side_effect=[RuntimeError("reload failed"), None]):
-            with self.assertRaisesRegex(RuntimeError, "reload failed"):
-                helper.action({"op": "local_routes", "enabled": True})
+        with patch.object(helper, "ADGUARD_UNIT", helper.CONFIG), \
+             patch.object(helper, "adguard_request") as api, \
+             patch.object(helper, "adguard_status", return_value={"running": True, "protection": False}):
+            self.assertFalse(helper.action({"op": "adguard_protection", "enabled": False})["protection"])
+            api.assert_called_once_with("protection", {"enabled": False})
+            with self.assertRaisesRegex(ValueError, "Choose whether"):
+                helper.action({"op": "adguard_protection", "enabled": "true"})
         self.assertEqual(helper.CONFIG.read_bytes(), original)
+
 
     def test_dns_repair_uses_only_responding_fallbacks_and_preserves_vhosts(self):
         base = helper.CONFIG.read_text().replace("dns = 1.1.1.1", "dns = 192.168.1.1 # old")

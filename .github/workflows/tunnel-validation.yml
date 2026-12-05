@@ -26,5 +26,5 @@ jobs:
       - run: |
           printf 'iperf3 iperf3/start_daemon boolean false\n' | sudo debconf-set-selections
           sudo apt-get -q update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y nftables wireguard-tools iperf3 iputils-ping ocserv
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iptables nftables wireguard-tools iperf3 iputils-ping ocserv
           sudo bash tests/check-tunnel-linux.sh

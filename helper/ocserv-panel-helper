@@ -5,10 +5,13 @@ import ctypes
 import fcntl
 import hashlib
 import hmac
+import http.client
 import ipaddress
 import json
 import math
 import os
+import platform
+import pwd
 import re
 import runpy
 import secrets
@@ -17,6 +20,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -86,33 +90,23 @@ CONFIG_LOCK = Path('/run/ocserv-panel-update.lock')
 FALLBACK_DNS = ('1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4')
 DEFAULT_DNS = ('1.1.1.1', '8.8.8.8')
 WHATSAPP_MEDIA_HOST = 'mmg.whatsapp.net'
-LOCAL_ROUTES_BEGIN = '# BEGIN UserrTM direct IPv4 routes'
-LOCAL_ROUTES_END = '# END UserrTM direct IPv4 routes'
-LOCAL_ROUTE_BLOCK = re.compile(r'^' + LOCAL_ROUTES_BEGIN + r'\n.*?^' + LOCAL_ROUTES_END + r'\n?', re.M | re.S)
+ADGUARD_IP = '10.254.53.1'
+ADGUARD_PORT = 8081
+ADGUARD_VERSION = 'v1.0.1'
+ADGUARD_ARCHIVES = {
+    'x86_64': ('amd64', '5e5fefff5b3126b38d5669d8a3b60b3f65d5ad94ba7464f84dd9737d8c3cc2f4'),
+    'aarch64': ('arm64', '65f64d207757b6335a79cae2c4de5576c61d42baefd09486dab4df8102ffd34e'),
+}
+ADGUARD_USER = 'userrtm-adguard'
+ADGUARD_BINARY = Path('/opt/userrtm-adguard/AdGuardHome')
+ADGUARD_DATA = Path('/var/lib/userrtm-adguard')
+ADGUARD_KEY = Path('/etc/ocserv-panel/adguard-password')
+ADGUARD_INSTALL_STATE = Path('/etc/ocserv-panel/adguard-install.json')
+ADGUARD_UNIT = Path('/etc/systemd/system/userrtm-adguard.service')
+ADGUARD_INSTALL_UNIT = 'userrtm-adguard-install.service'
+ADGUARD_CHAIN = 'USERRTM_ADGUARD_DNS'
 INGRESS_VHOST_BLOCK = re.compile(r'(?ms)(^# BEGIN UserrTM ingress vhosts\n)(.*?)(^# END UserrTM ingress vhosts$)')
-LOCAL_DIRECT_RANGES = tuple(map(ipaddress.IPv4Network, """
-10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.0/8
-45.15.177.4/30 45.15.177.68/30 45.89.99.4/30 45.89.99.68/30
-57.90.150.0/23 69.174.148.88/30 77.83.59.0/24 79.135.105.188/30
-91.202.232.0/23 93.171.174.0/24 93.171.220.0/22 95.85.96.0/19
-103.204.123.0/24 103.220.0.0/22 104.28.13.97/32 104.28.13.98/31
-104.28.22.137/32 104.28.22.138/31 104.28.22.140/30 104.28.38.186/31
-104.28.51.229/32 104.28.51.230/32 104.28.81.22/31 104.28.106.236/31
-104.28.194.142/31 104.28.194.144/30 104.28.194.148/32 104.28.226.142/31
-104.28.226.144/30 104.28.226.148/32 119.235.112.0/20 140.248.37.48/31
-140.248.56.221/32 140.248.57.221/32 140.248.58.221/32 140.248.59.221/32
-140.248.60.221/32 140.248.61.221/32 140.248.62.221/32 140.248.63.221/32
-146.75.162.96/31 146.75.202.12/31 154.30.29.0/26 158.173.246.192/27
-160.25.104.122/32 160.25.105.122/32 162.10.8.105/32 162.10.8.106/32
-162.10.16.35/32 162.10.16.36/32 162.120.216.162/32 162.120.228.80/32
-163.116.167.142/31 163.116.193.160/31 163.116.210.114/31 164.137.60.0/24
-164.137.170.0/24 172.87.19.40/29 172.225.137.112/28 172.225.200.224/28
-172.225.224.48/28 177.93.143.0/24 178.171.66.0/23 185.69.184.0/22
-185.246.72.0/22 192.109.41.240/29 194.50.99.223/32 194.117.52.192/26
-196.48.195.0/24 196.56.195.0/24 196.57.195.0/24 196.58.195.0/24
-196.197.195.0/24 196.198.195.0/24 196.199.195.0/24 216.250.8.0/21
-217.8.117.0/24 217.65.78.0/24 217.138.10.0/25 217.174.224.0/20
-""".split()))
+
 
 
 def run(args, input_text=None, timeout=30):
@@ -301,8 +295,6 @@ def get_settings():
         'domain': domain,
         'port': one(r'^\s*tcp-port\s*=\s*(\d+)\s*$', '443'),
         'dns': configured_dns(content),
-        'local_routes_enabled': bool(LOCAL_ROUTE_BLOCK.search(content)),
-        'local_routes_count': len(LOCAL_DIRECT_RANGES),
         'auth_passwd': str(auth_file) if auth_file else '',
         'auth_file_exists': bool(auth_file and auth_file.is_file()),
     }
@@ -381,7 +373,6 @@ def network_settings():
     if default['active_endpoint'] not in ('primary', 'backup') or (default['active_endpoint'] == 'backup' and not default['backup_host']):
         default['active_endpoint'] = 'primary'
     default['subscription_base_url'] = validate_subscription_url(default['subscription_base_url'])
-    default['local_routes_enabled'] = local['local_routes_enabled']
     return default
 
 
@@ -1709,21 +1700,11 @@ def apply_reloaded_config(original, updated):
     return True
 
 
-def dns_takes_direct_route(value):
-    try:
-        address = ipaddress.ip_address(value)
-    except ValueError:
-        return False
-    address = getattr(address, 'ipv4_mapped', None) or address
-    return any(address in network for network in LOCAL_DIRECT_RANGES)
-
-
-def repair_resolvers(current, probe, *, direct_routes=False):
+def repair_resolvers(current, probe):
     if len(current) > 4:
         raise RuntimeError('Review the DNS configuration manually. It contains more than four resolvers.')
-    candidates = [address for address in current if not (direct_routes and dns_takes_direct_route(address))]
     with ThreadPoolExecutor(max_workers=4) as pool:
-        working = [address for address, ok in zip(candidates, pool.map(probe, candidates)) if ok]
+        working = [address for address, ok in zip(current, pool.map(probe, current)) if ok]
         if working and working == current:
             return working
         if len(working) < 2:
@@ -1735,31 +1716,219 @@ def repair_resolvers(current, probe, *, direct_routes=False):
     return working
 
 
-def set_local_routes(enabled):
-    if type(enabled) is not bool:
-        raise ValueError('Choose whether to enable direct IPv4 routes.')
-    with CONFIG_LOCK.open('a') as lock:
+def adguard_request(path, payload=None):
+    token = ADGUARD_KEY.read_bytes().strip()
+    authorization = base64.b64encode(b'panel:' + token).decode('ascii')
+    connection = http.client.HTTPConnection('127.0.0.1', ADGUARD_PORT, timeout=3)
+    try:
+        connection.request('GET' if payload is None else 'POST', '/control/' + path,
+                           body=None if payload is None else json.dumps(payload),
+                           headers={'Authorization': 'Basic ' + authorization, 'Content-Type': 'application/json'})
+        response = connection.getresponse()
+        data = response.read(64 * 1024 + 1)
+        if response.status != 200 or len(data) > 64 * 1024:
+            raise RuntimeError(f'AdGuard API returned HTTP {response.status}.')
+        if payload is not None:
+            return None
+        return json.loads(data)
+    finally:
+        connection.close()
+
+
+def adguard_status():
+    result = {'installed': ADGUARD_UNIT.is_file(), 'running': False, 'protection': None,
+              'filter_ready': None, 'dns_ip': ADGUARD_IP,
+              'dns_selected': ADGUARD_IP in configured_dns(CONFIG.read_text())}
+    try:
+        phase = json.loads(ADGUARD_INSTALL_STATE.read_text()).get('phase')
+    except (OSError, ValueError):
+        phase = None
+    process = run(['systemctl', 'is-active', ADGUARD_INSTALL_UNIT], timeout=4)
+    result['installing'] = process.stdout.strip() in ('activating', 'active')
+    result['install_failed'] = not result['installing'] and phase == 'failed'
+    if result['installed'] and ADGUARD_KEY.is_file() and not result['installing']:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise RuntimeError('Another panel operation is updating the VPN configuration.') from None
-        original = CONFIG.read_text(encoding='utf-8')
-        global_lines, vhosts = global_config_lines(original)
-        global_config = LOCAL_ROUTE_BLOCK.sub('', ''.join(global_lines))
-        dns = configured_dns(original)
-        if enabled:
-            if any(dns_takes_direct_route(address) for address in dns):
-                dns = repair_resolvers(dns, responds_to_dns, direct_routes=True)
-                global_config = replace_config_values(global_config, 'dns', dns)
-            existing = config_values(global_config, 'no-route')
-            missing = [network for network in LOCAL_DIRECT_RANGES if str(network) not in existing]
-            global_config = global_config.rstrip() + '\n' + LOCAL_ROUTES_BEGIN + '\n' + ''.join(
-                f'no-route = {network}\n' for network in missing) + LOCAL_ROUTES_END + '\n'
-        updated = global_config + ''.join(vhosts)
-        updated = mirror_ingress_values(updated, 'no-route', config_values(global_config, 'no-route'))
-        updated = mirror_ingress_values(updated, 'dns', dns)
-        changed = apply_reloaded_config(original, updated)
-        return {'enabled': enabled, 'count': len(LOCAL_DIRECT_RANGES), 'changed': changed}
+            status = adguard_request('status')
+            result.update(running=status['running'] is True, protection=status['protection_enabled'] is True)
+            if result['running'] and result['protection']:
+                filters = adguard_request('filtering/status')
+                result['filter_ready'] = filters['enabled'] is True and any(
+                    item.get('enabled') and item.get('rules_count', 0) > 0 for item in filters.get('filters') or []
+                )
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, http.client.HTTPException):
+            pass
+    return result
+
+
+def adguard_protection(enabled):
+    if type(enabled) is not bool:
+        raise ValueError('Choose whether to enable AdGuard protection.')
+    if not ADGUARD_UNIT.is_file():
+        raise RuntimeError('Install AdGuard Home first.')
+    adguard_request('protection', {'enabled': enabled})
+    status = adguard_status()
+    if not status['running'] or status['protection'] is not enabled:
+        raise RuntimeError('AdGuard did not report the requested protection state.')
+    return status
+
+
+def adguard_command(args, timeout=20):
+    result = run(args, timeout=timeout)
+    if result.returncode:
+        raise RuntimeError(f'{Path(args[0]).name} failed: {result.stderr.strip()[:300]}')
+    return result.stdout
+
+
+def adguard_network():
+    # Bind DNS to a private address. Block it on every non-VPN, non-loopback interface.
+    iptables = ['iptables', '-w', '5']
+    if run(iptables + ['-S', ADGUARD_CHAIN]).returncode:
+        adguard_command(iptables + ['-N', ADGUARD_CHAIN])
+    for rule in (['-i', 'lo', '-j', 'ACCEPT'], ['-i', 'vpns+', '-j', 'ACCEPT'], ['-j', 'DROP']):
+        if run(iptables + ['-C', ADGUARD_CHAIN, *rule]).returncode:
+            adguard_command(iptables + ['-A', ADGUARD_CHAIN, *rule])
+    for protocol in ('udp', 'tcp'):
+        rule = ['-d', ADGUARD_IP + '/32', '-p', protocol, '--dport', '53', '-j', ADGUARD_CHAIN]
+        if run(iptables + ['-C', 'INPUT', *rule]).returncode:
+            adguard_command(iptables + ['-I', 'INPUT', '1', *rule])
+    adguard_command(['ip', 'address', 'replace', ADGUARD_IP + '/32', 'dev', 'lo'])
+
+
+def adguard_config(password):
+    crypt = ctypes.CDLL('libcrypt.so.1').crypt
+    crypt.argtypes = (ctypes.c_char_p, ctypes.c_char_p)
+    crypt.restype = ctypes.c_char_p
+    alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789./'
+    salt = ''.join(secrets.choice(alphabet) for _ in range(21)) + secrets.choice('.Oeu')
+    encoded = crypt(password, ('$2b$12$' + salt).encode())
+    if not encoded or not encoded.startswith(b'$2b$12$'):
+        raise RuntimeError('The system does not support bcrypt passwords.')
+    return {
+        'schema_version': 35,
+        'http': {'address': f'127.0.0.1:{ADGUARD_PORT}'},
+        'users': [{'name': 'panel', 'password': encoded.decode()}],
+        'auth_attempts': 5,
+        'block_auth_min': 15,
+        'dns': {'bind_hosts': [ADGUARD_IP], 'port': 53,
+                'upstream_dns': ['https://cloudflare-dns.com/dns-query', 'https://dns.google/dns-query'],
+                'bootstrap_dns': ['1.1.1.1', '8.8.8.8']},
+        'filtering': {'protection_enabled': True, 'filtering_enabled': True},
+        'filters': [{'enabled': True, 'id': 1, 'name': 'AdGuard DNS filter',
+                     'url': 'https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt'}],
+        'querylog': {'enabled': False},
+        'statistics': {'enabled': False},
+    }
+
+
+def start_adguard_install():
+    if ADGUARD_UNIT.exists():
+        state = adguard_status()
+        if state['running'] or state['installing']:
+            return state
+        adguard_command(['systemctl', 'start', '--no-block', ADGUARD_UNIT.name], timeout=10)
+        return {'installing': True}
+    adguard_command(['systemd-run', '--unit=' + ADGUARD_INSTALL_UNIT, '--no-block', '--collect',
+                     '--property=Type=oneshot', '--property=TimeoutStartSec=150',
+                     '/usr/local/sbin/ocserv-panel-helper', '--install-adguard'])
+    return {'installing': True}
+
+
+def install_adguard():
+    if ADGUARD_UNIT.exists():
+        return
+    write_config_file(ADGUARD_INSTALL_STATE, b'{"phase":"installing"}', 0o600)
+    config = ADGUARD_DATA / 'AdGuardHome.yaml'
+    created = []
+    try:
+        architecture = ADGUARD_ARCHIVES.get(platform.machine())
+        if architecture is None:
+            raise RuntimeError('AdGuard installation is supported on amd64 and arm64.')
+        if config.exists() or ADGUARD_BINARY.exists() or ADGUARD_KEY.exists():
+            raise RuntimeError('An existing AdGuard installation needs a VPS check.')
+        if any(not name.startswith('vpns') for name in config_values(CONFIG.read_text(), 'device')):
+            raise RuntimeError('AdGuard requires the panel-managed vpns interfaces.')
+        routes = json.loads(adguard_command(['ip', '-j', '-4', 'route', 'show', 'match', ADGUARD_IP]))
+        if any(route.get('dst') not in ('default', '0.0.0.0/0') for route in routes):
+            raise RuntimeError('The private AdGuard DNS address overlaps an existing network.')
+        arch, digest = architecture
+        url = f'https://github.com/AdguardTeam/AdGuardHome/releases/download/{ADGUARD_VERSION}/AdGuardHome_linux_{arch}.tar.gz'
+        with tempfile.TemporaryDirectory(prefix='userrtm-adguard-') as staged:
+            archive = Path(staged) / 'adguard.tar.gz'
+            adguard_command(['curl', '--fail', '--silent', '--show-error', '--location', '--proto', '=https',
+                             '--proto-redir', '=https', '--max-time', '45', '--max-filesize', '33554432',
+                             '--output', str(archive), url], timeout=48)
+            with archive.open('rb') as downloaded:
+                if hashlib.file_digest(downloaded, 'sha256').hexdigest() != digest:
+                    raise RuntimeError('AdGuard package checksum verification failed.')
+            with tarfile.open(archive, 'r:gz') as package:
+                binary = package.extractfile('./AdGuardHome/AdGuardHome').read()
+        try:
+            account = pwd.getpwnam(ADGUARD_USER)
+        except KeyError:
+            adguard_command(['useradd', '--system', '--user-group', '--home-dir', str(ADGUARD_DATA),
+                             '--shell', '/usr/sbin/nologin', ADGUARD_USER])
+            account = pwd.getpwnam(ADGUARD_USER)
+        owner = account.pw_uid, account.pw_gid
+        ADGUARD_DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chown(ADGUARD_DATA, *owner)
+        ADGUARD_BINARY.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+        password = secrets.token_urlsafe(36).encode()
+        for path, data, mode, file_owner in (
+            (ADGUARD_BINARY, binary, 0o755, (0, 0)),
+            (config, json.dumps(adguard_config(password)).encode(), 0o600, owner),
+            (ADGUARD_KEY, password + b'\n', 0o600, (0, 0)),
+        ):
+            write_config_file(path, data, mode, file_owner)
+            created.append(path)
+        start = f'{ADGUARD_BINARY} -c {config} -w {ADGUARD_DATA} --web-addr 127.0.0.1:{ADGUARD_PORT}'
+        adguard_command(['runuser', '-u', ADGUARD_USER, '--', *start.split(), '--check-config'])
+        unit = f'''[Unit]
+Description=UserrTM private AdGuard Home DNS
+After=network.target ufw.service
+
+[Service]
+User={ADGUARD_USER}
+Group={ADGUARD_USER}
+WorkingDirectory={ADGUARD_DATA}
+StateDirectory={ADGUARD_USER}
+StateDirectoryMode=0700
+ExecStartPre=+/usr/local/sbin/ocserv-panel-helper --adguard-network
+ExecStart={start} --no-check-update
+Restart=on-failure
+RestartSec=3
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+'''
+        write_config_file(ADGUARD_UNIT, unit.encode(), 0o644)
+        created.append(ADGUARD_UNIT)
+        adguard_command(['systemctl', 'daemon-reload'])
+        adguard_command(['systemctl', 'enable', '--now', ADGUARD_UNIT.name])
+        for _ in range(12):
+            try:
+                if adguard_request('status').get('running'):
+                    break
+            except (OSError, ValueError, RuntimeError, http.client.HTTPException):
+                pass
+            time.sleep(1)
+        else:
+            raise RuntimeError('AdGuard did not start its DNS and management listeners.')
+        write_config_file(ADGUARD_INSTALL_STATE, b'{"phase":"installed"}', 0o600)
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, tarfile.TarError):
+        if ADGUARD_UNIT in created:
+            run(['systemctl', 'disable', '--now', ADGUARD_UNIT.name], timeout=15)
+        for path in reversed(created):
+            path.unlink(missing_ok=True)
+        if ADGUARD_UNIT in created:
+            run(['systemctl', 'daemon-reload'], timeout=5)
+        write_config_file(ADGUARD_INSTALL_STATE, b'{"phase":"failed"}', 0o600)
+        raise
 
 
 def save_dns(values, mode='manual'):
@@ -1770,16 +1939,19 @@ def save_dns(values, mode='manual'):
             raise RuntimeError('Another panel operation is updating the VPN configuration.') from None
         original = CONFIG.read_text(encoding='utf-8')
         current = configured_dns(original)
-        direct_routes = bool(LOCAL_ROUTE_BLOCK.search(original))
         if mode in ('repair', 'media'):
             def probe(address):
                 return responds_to_dns(address) and (mode != 'media' or responds_to_dns(address, WHATSAPP_MEDIA_HOST))
 
-            values = repair_resolvers(current, probe, direct_routes=direct_routes)
+            values = repair_resolvers(current, probe)
         elif mode == 'defaults':
             values = [address for address in DEFAULT_DNS if responds_to_dns(address)]
             if not values:
                 raise RuntimeError('The default DNS servers did not respond. The existing DNS settings were kept.')
+        elif mode == 'adguard':
+            if not adguard_status()['running'] or not responds_to_dns(ADGUARD_IP):
+                raise RuntimeError('AdGuard DNS did not respond. The existing DNS settings were kept.')
+            values = [ADGUARD_IP]
         if not isinstance(values, list) or not 1 <= len(values) <= 4:
             raise ValueError('Enter between one and four DNS server IPs.')
         if not all(isinstance(value, str) for value in values):
@@ -1788,11 +1960,15 @@ def save_dns(values, mode='manual'):
             addresses = list(dict.fromkeys(str(ipaddress.ip_address(value.strip())) for value in values))
         except ValueError:
             raise ValueError('DNS entries must be valid IPv4 or IPv6 addresses.') from None
-        if direct_routes and any(dns_takes_direct_route(address) for address in addresses):
-            raise ValueError('A VPN DNS address is inside the direct IPv4 ranges. Use a DNS address that stays in the VPN.')
         global_lines, additional_hosts = global_config_lines(original)
-        updated = replace_config_values(''.join(global_lines), 'dns', addresses) + ''.join(additional_hosts)
+        global_config = replace_config_values(''.join(global_lines), 'dns', addresses)
+        updated = global_config + ''.join(additional_hosts)
         updated = mirror_ingress_values(updated, 'dns', addresses)
+        if mode == 'adguard':
+            for alias in ('ipv4-dns', 'ipv6-dns'):
+                global_config = replace_config_values(global_config, alias, [])
+                updated = mirror_ingress_values(updated, alias, [])
+            updated = global_config + ''.join(global_config_lines(updated)[1])
         changed = updated != original and apply_reloaded_config(original, enforce_mtu(updated))
         return {'dns': addresses, 'changed': changed}
 
@@ -2151,8 +2327,14 @@ def action(req):
         return save_dns([], mode='repair')
     if op == 'repair_whatsapp_dns':
         return save_dns([], mode='media')
-    if op == 'local_routes':
-        return set_local_routes(req.get('enabled'))
+    if op == 'adguard_status':
+        return adguard_status()
+    if op == 'adguard_install':
+        return start_adguard_install()
+    if op == 'adguard_protection':
+        return adguard_protection(req.get('enabled'))
+    if op == 'adguard_dns':
+        return save_dns([], mode='adguard')
     if op == 'default_dns':
         return save_dns([], mode='defaults')
     if op == 'start_update':
@@ -2350,6 +2532,12 @@ def acme_email(value=None):
 def main():
     if os.geteuid() != 0:
         raise RuntimeError('Helper must run as root.')
+    if sys.argv[1:] == ['--install-adguard']:
+        install_adguard()
+        return
+    if sys.argv[1:] == ['--adguard-network']:
+        adguard_network()
+        return
     if sys.argv[1:2] == ['--acme-email'] and len(sys.argv) <= 3:
         print(acme_email(sys.argv[2] if len(sys.argv) == 3 else None))
         return

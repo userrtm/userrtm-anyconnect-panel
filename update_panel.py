@@ -265,6 +265,16 @@ def enforce_mtu(text):
 
 
 def ocserv_configuration(text):
+    # Older releases added a marked block and copied its entries into managed ingress hosts.
+    old_rules = re.compile(r"(?ms)^# BEGIN UserrTM direct IPv4 routes\n(.*?)^# END UserrTM direct IPv4 routes\n?")
+    removed = {line.strip() for match in old_rules.finditer(text) for line in match[1].splitlines()
+               if line.startswith("no-route = ")}
+    text = old_rules.sub("", text)
+    if removed:
+        managed_ingress = re.compile(r"(?ms)(^# BEGIN UserrTM ingress vhosts\n)(.*?)(^# END UserrTM ingress vhosts$)")
+        text = managed_ingress.sub(lambda match: match[1] + "".join(
+            line for line in match[2].splitlines(keepends=True) if line.strip() not in removed
+        ) + match[3], text)
     section = re.search(r"(?m)^(?:[ \t]*\[|# BEGIN UserrTM ingress vhosts$)", text)
     end = section.start() if section else len(text)
     global_config, vhosts = text[:end], text[end:]

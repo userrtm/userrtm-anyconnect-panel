@@ -30,7 +30,8 @@ class InstallerTests(unittest.TestCase):
 
     def test_existing_server_is_migrated_to_full_tunnel(self):
         self.assertIn("lines.append('route = default')", self.source)
-        self.assertIn('max-same-clients|route|no-route', self.source)
+        self.assertIn('max-same-clients|route)', self.source)
+        self.assertIn("['ocserv_configuration']", self.source)
 
     def test_nat_uses_the_configured_vpn_pool(self):
         rules = INSTALLER.with_name("ocserv-nat").read_text(encoding="utf-8")
