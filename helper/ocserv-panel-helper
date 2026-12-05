@@ -2011,7 +2011,8 @@ WantedBy=multi-user.target
             raise RuntimeError('AdGuard did not start its DNS and management listeners.')
         write_config_file(ADGUARD_INSTALL_STATE, b'{"phase":"installed"}', 0o600)
         if ADGUARD_AUTO_DNS.is_file():
-            save_dns([], mode='adguard')
+            if configured_dns(CONFIG.read_text(encoding='utf-8')) == list(DEFAULT_DNS):
+                save_dns([], mode='adguard')
             ADGUARD_AUTO_DNS.unlink(missing_ok=True)
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, tarfile.TarError):
         if ADGUARD_UNIT in created:
