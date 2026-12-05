@@ -164,71 +164,82 @@ def command(*args, check=True, timeout=35):
     return subprocess.run(args, check=check, timeout=timeout, text=True, capture_output=True)
 
 
-def configure_adguard_proxy():
-    domain_file = Path("/etc/ocserv-panel/vpn-domain")
-    try:
-        domain = domain_file.read_text(encoding="utf-8").strip()
-    except OSError as exc:
-        raise RuntimeError("The VPN domain is unavailable for the AdGuard Home panel.") from exc
-    if not re.fullmatch(r"[A-Za-z0-9.-]{1,253}", domain):
-        raise RuntimeError("The saved VPN domain is invalid.")
-    enabled = Path("/etc/nginx/sites-enabled/userrtm-adguard")
-    listener = command("ss", "-H", "-lnt", "sport = :9443", check=False)
-    if listener.stdout.strip() and not enabled.exists():
-        raise RuntimeError("Port 9443 is already in use. Free it before opening the AdGuard Home panel.")
-    command("apt-get", "install", "-y", "nginx", timeout=150)
-    command("systemctl", "stop", "nginx.service", check=False)
-    Path("/etc/nginx/sites-enabled/default").unlink(missing_ok=True)
-    site = Path("/etc/nginx/sites-available/userrtm-adguard")
-    config = f"""server {{
-    listen 9443 ssl;
-    server_name {domain};
-    ssl_certificate /etc/letsencrypt/live/{domain}/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/{domain}/privkey.pem;
-    location / {{
-        proxy_pass http://127.0.0.1:8081;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_buffering off;
-        proxy_read_timeout 3600s;
-    }}
-}}
-"""
-    replace_file(site, config.encode(), 0o644)
-    enabled.unlink(missing_ok=True)
-    enabled.symlink_to(site)
-    command("nginx", "-t")
-    command("systemctl", "enable", "--now", "nginx.service")
+ADGUARD_LEGACY_IP = "10.254.53.1"
+
+
+def remove_legacy_adguard_dns(text):
+    """Remove only the former local AdGuard resolver; preserve all other DNS entries."""
+    parts = re.split(r"(?m)(^[ \t]*\[vhost:[^\n]+\][^\n]*\n)", text)
+    changed = False
+    directive = re.compile(r"(?m)^[ \t]*dns[ \t]*=[^\n]*(?:\n|$)")
+    value_pattern = re.compile(r"^[ \t]*dns[ \t]*=[ \t]*([^\s#;]+)", re.M)
+    for index in range(0, len(parts), 2):
+        section = parts[index]
+        values = value_pattern.findall(section)
+        if ADGUARD_LEGACY_IP not in values:
+            continue
+        kept = [value for value in values if value != ADGUARD_LEGACY_IP]
+        if index == 0 and not kept:
+            kept = ["1.1.1.1", "1.0.0.1"]
+        first = directive.search(section)
+        replacement = "".join(f"dns = {value}\n" for value in kept)
+        if first:
+            section = section[:first.start()] + replacement + directive.sub("", section[first.end():])
+        parts[index] = section
+        changed = True
+    return "".join(parts), changed
+
+
+def remove_legacy_adguard_installation():
+    """Remove the old panel-managed AdGuard service without changing other DNS settings."""
+    unit = Path("/etc/systemd/system/userrtm-adguard.service")
+    enabled_site = Path("/etc/nginx/sites-enabled/userrtm-adguard")
+    available_site = Path("/etc/nginx/sites-available/userrtm-adguard")
+    artifacts = (
+        unit, enabled_site, available_site, Path("/opt/userrtm-adguard"),
+        Path("/var/lib/userrtm-adguard"), Path("/etc/ocserv-panel/adguard-password"),
+        Path("/etc/ocserv-panel/adguard-install.json"), Path("/etc/ocserv-panel/adguard-auto-dns"),
+    )
+    if not any(path.exists() or path.is_symlink() for path in artifacts):
+        return
+
+    for service in ("userrtm-adguard-install.service", "userrtm-adguard.service"):
+        command("systemctl", "disable", "--now", service, check=False, timeout=30)
+
+    iptables = ("iptables", "-w", "5")
+    for protocol in ("udp", "tcp"):
+        rule = ("-d", ADGUARD_LEGACY_IP + "/32", "-p", protocol, "--dport", "53",
+                "-j", "USERRTM_ADGUARD_DNS")
+        for _ in range(16):
+            if command(*iptables, "-C", "INPUT", *rule, check=False).returncode:
+                break
+            if command(*iptables, "-D", "INPUT", *rule, check=False).returncode:
+                break
+    command(*iptables, "-F", "USERRTM_ADGUARD_DNS", check=False)
+    command(*iptables, "-X", "USERRTM_ADGUARD_DNS", check=False)
+    command("ip", "address", "del", ADGUARD_LEGACY_IP + "/32", "dev", "lo", check=False)
+
+    for path in (enabled_site, available_site):
+        if path.is_symlink() or path.is_file():
+            path.unlink(missing_ok=True)
+    for path in artifacts:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
+
+    command("systemctl", "daemon-reload", check=False)
+    if shutil.which("nginx") and command("systemctl", "is-active", "--quiet", "nginx.service", check=False).returncode == 0:
+        config_ok = command("nginx", "-t", check=False)
+        if config_ok.returncode == 0:
+            command("systemctl", "reload", "nginx.service", check=False)
+
     if shutil.which("ufw"):
         status = command("ufw", "status", check=False)
         if "Status: active" in status.stdout:
-            command("ufw", "allow", "9443/tcp")
-    hook = Path("/etc/letsencrypt/renewal-hooks/deploy/restart-ocserv-services")
-    if hook.is_file():
-        hook_text = hook.read_text(encoding="utf-8")
-        old_restart = "systemctl restart ocserv.service ocserv-panel.service"
-        new_restart = "systemctl restart ocserv.service ocserv-panel.service nginx.service"
-        if old_restart in hook_text and new_restart not in hook_text:
-            replace_file(hook, hook_text.replace(old_restart, new_restart).encode(), 0o755)
+            command("ufw", "--force", "delete", "allow", "9443/tcp", check=False)
 
-
-def install_adguard_access():
-    configure_adguard_proxy()
-    result = subprocess.run(
-        ["/usr/local/sbin/ocserv-panel-helper"], input=json.dumps({"op": "adguard_install", "auto_dns": True}),
-        text=True, capture_output=True, timeout=30,
-    )
-    try:
-        response = json.loads(result.stdout)
-    except (ValueError, TypeError) as exc:
-        raise RuntimeError("The AdGuard Home setup request returned an invalid response.") from exc
-    if result.returncode or not response.get("ok"):
-        raise RuntimeError(response.get("error", "Could not start AdGuard Home setup."))
+    command("userdel", "--remove", "userrtm-adguard", check=False, timeout=15)
 
 
 MTU_UNIT = Path('/etc/systemd/system/ocserv.service.d/90-userrtm-mtu.conf')
@@ -398,7 +409,9 @@ def upgrade(source, *, report=ignore_progress):
     original_config = CONFIG.read_bytes()
     transport = runpy.run_path(str(source / "helper/panel-traffic"))["recovery_config"]
     configure = runpy.run_path(str(source / "update_panel.py"))["ocserv_configuration"]
-    config = transport(configure(original_config.decode())).encode()
+    cleaned = transport(configure(original_config.decode()))
+    cleaned, _ = remove_legacy_adguard_dns(cleaned)
+    config = cleaned.encode()
     if config != original_config:
         changed[CONFIG] = (config, CONFIG.stat().st_mode & 0o777)
         with tempfile.NamedTemporaryFile(dir=CONFIG.parent) as staged:
@@ -446,10 +459,8 @@ def upgrade(source, *, report=ignore_progress):
             command("systemctl", "restart", "ocserv-panel.service")
         report("health")
         wait_for_panel(version)
-        if version_number(version) >= (1, 7, 25):
-            report("adguard")
-            release_updater = runpy.run_path(str(source / "update_panel.py"))
-            release_updater["install_adguard_access"]()
+        release_updater = runpy.run_path(str(source / "update_panel.py"))
+        release_updater["remove_legacy_adguard_installation"]()
     except (Exception, KeyboardInterrupt):
         try:
             report("rollback")
