@@ -743,6 +743,59 @@ const tunnelDiagnosticWords = {
   speedLoadedPing: ['İndirme yükü altında ping', 'Ping during download', 'Пинг при загрузке', 'Ýüklenende ping'],
   speedLoss: ['kayıp', 'loss', 'потерь', 'ýitgi'],
   speedRetries: ['yeniden iletim', 'retransmissions', 'повторных передач', 'gaýtadan iberiş'],
+  dnsPresets: ['Yedek DNS’leri ekle', 'Add backup DNS', 'Добавить резервные DNS', 'Ätiýaçlyk DNS goş'],
+  dnsTest: ['DNS adreslerini test et', 'Test DNS resolvers', 'Проверить DNS', 'DNS salgylaryny barla'],
+  dnsResponds: ['yanıt veriyor', 'responds', 'отвечает', 'jogap berýär'],
+  speedOptimizeTitle: ['VPN hız optimizasyonu', 'VPN speed optimization', 'Оптимизация скорости VPN', 'VPN tizligini sazlamak'],
+  speedOptimizeHint: ['443/UDP, MTU 1320, BBR/FQ ve TCP MSS ayarlarını uygular. Hatalı yapılandırma kaydedilmez.', 'Applies UDP 443, MTU 1320, BBR/FQ, and TCP MSS clamping. Invalid configuration is not saved.', 'Применяет UDP 443, MTU 1320, BBR/FQ и TCP MSS clamping. Некорректная конфигурация не сохраняется.', 'UDP 443, MTU 1320, BBR/FQ we TCP MSS sazlamalaryny ulanýar. Ýalňyş konfigurasiýa saklanmaýar.'],
+  speedOptimizeButton: ['Hız optimizasyonunu uygula', 'Apply speed optimization', 'Применить оптимизацию скорости', 'Tizlik sazlamalaryny ulan'],
+  speedOptimizeDone: ['Hız ayarları uygulandı · MTU {mtu}. Değişikliği almak için VPN’i yeniden bağla.', 'Speed settings applied · MTU {mtu}. Reconnect VPN to use the changes.', 'Настройки применены · MTU {mtu}. Переподключите VPN.', 'Tizlik sazlamalary ulanyldy · MTU {mtu}. Üýtgeşmeler üçin VPN-i täzeden birikdiriň.'],
+  smartDnsTitle: ['Platform / alan adına göre akıllı DNS', 'Platform/domain smart DNS', 'Умный DNS по домену/платформе', 'Platforma/domen boýunça akylly DNS'],
+  smartDnsHint: ['Her satır JSON kuralı: domainleri ve upstream IP/HTTPS DoH adresini gir. Diğer domainler varsayılan DNS’i kullanır.', 'Use JSON rules with domains and an IP or HTTPS DoH upstream. Other domains use the default DNS.', 'Правило JSON: домены и IP или HTTPS DoH. Остальные домены используют DNS по умолчанию.', 'JSON düzgüninde domenleri we IP ýa-da HTTPS DoH upstream giriziň. Galanlary esasy DNS-i ulanýar.'],
+  dnsFallbackLabel: ['Varsayılan DNS / DoH', 'Default DNS / DoH', 'DNS / DoH по умолчанию', 'Esasy DNS / DoH'],
+  dnsRulesLabel: ['Kurallar (JSON listesi)', 'Rules (JSON list)', 'Правила (список JSON)', 'Düzgünler (JSON sanawy)'],
+  saveSmartDns: ['Akıllı DNS’i etkinleştir ve kaydet', 'Enable and save smart DNS', 'Включить и сохранить умный DNS', 'Akylly DNS-i aç we sakla'],
+  disableSmartDns: ['Akıllı DNS’i kapat', 'Disable smart DNS', 'Отключить умный DNS', 'Akylly DNS-i öçür'],
+  smartDnsEnabled: ['Akıllı DNS etkin', 'Smart DNS enabled', 'Умный DNS включён', 'Akylly DNS açyk'],
+  smartDnsDisabled: ['Akıllı DNS kapalı', 'Smart DNS disabled', 'Умный DNS выключен', 'Akylly DNS öçük'],
+  smartDnsSaved: ['Platform bazlı DNS kuralları kaydedildi.', 'Platform DNS rules saved.', 'Правила DNS сохранены.', 'Platform DNS düzgünleri saklandy.'],
+  dnsRulesInvalid: ['DNS kurallarının JSON biçimini kontrol et.', 'Check the DNS rules JSON.', 'Проверьте JSON правил DNS.', 'DNS düzgünleriniň JSON görnüşini barlaň.'],
+  telegramBackupTitle: ['Telegram yedekleme ve geri yükleme', 'Telegram backup and restore', 'Резервное копирование и восстановление Telegram', 'Telegram ätiýaçlyk nusgasy we dikeltmek'],
+  telegramBackupHint: ['Yedek müşteri parolaları ve VPN yapılandırması gibi hassas veriler içerir. Yalnızca güvendiğin özel sohbet veya gruba gönder.', 'Backups contain sensitive data, including customer passwords and VPN settings. Send them only to a trusted private chat or group.', 'Копия содержит пароли клиентов и настройки VPN. Отправляйте её только в доверенный личный чат или группу.', 'Ätiýaçlyk nusgada müşderi parollary we VPN sazlamalary ýaly gizlin maglumatlar bar. Diňe ynamdar şahsy çat ýa-da topara iberiň.'],
+  telegramTokenLabel: ['Telegram Bot Token', 'Telegram bot token', 'Токен Telegram-бота', 'Telegram bot tokeni'],
+  telegramChatLabel: ['Telegram Chat ID', 'Telegram Chat ID', 'Chat ID Telegram', 'Telegram Chat ID'],
+  backupIntervalLabel: ['Otomatik yedekleme aralığı', 'Automatic backup interval', 'Интервал резервного копирования', 'Awtomatik ätiýaçlyk aralygy'],
+  backupOff: ['Kapalı', 'Off', 'Выкл.', 'Öçük'],
+  backup5h: ['5 saatte bir', 'Every 5 hours', 'Каждые 5 часов', 'Her 5 sagatdan'],
+  backup10h: ['10 saatte bir', 'Every 10 hours', 'Каждые 10 часов', 'Her 10 sagatdan'],
+  backup24h: ['24 saatte bir', 'Every 24 hours', 'Каждые 24 часа', 'Her 24 sagatdan'],
+  saveBackupSettings: ['Yedekleme ayarlarını kaydet', 'Save backup settings', 'Сохранить настройки копирования', 'Ätiýaçlyk sazlamalaryny sakla'],
+  sendBackupNow: ['Şimdi yedekle ve Telegram’a gönder', 'Back up now and send to Telegram', 'Создать копию и отправить в Telegram', 'Indi ätiýaçlyk alyp Telegram-a iber'],
+  restoreBackupLabel: ['Yedek ZIP dosyasını yükle', 'Upload backup ZIP', 'Загрузить ZIP-архив', 'Ätiýaçlyk ZIP faýlyny ýükle'],
+  restoreBackupButton: ['Yedekten geri yükle', 'Restore from backup', 'Восстановить из копии', 'Ätiýaçlykdan dikelt'],
+  backupConfigured: ['Telegram yedekleme ayarları kayıtlı.', 'Telegram backup is configured.', 'Резервное копирование Telegram настроено.', 'Telegram ätiýaçlyk sazlamasy düzüldi.'],
+  backupNotConfigured: ['Telegram yedeklemesi henüz yapılandırılmadı.', 'Telegram backup is not configured.', 'Telegram не настроен.', 'Telegram ätiýaçlygy heniz düzülmedi.'],
+  backupSettingsSaved: ['Telegram yedekleme ayarları kaydedildi.', 'Telegram backup settings saved.', 'Настройки Telegram сохранены.', 'Telegram ätiýaçlyk sazlamalary saklandy.'],
+  backupSent: ['Telegram’a gönderildi: {name}', 'Sent to Telegram: {name}', 'Отправлено в Telegram: {name}', 'Telegram-a iberildi: {name}'],
+  backupSentToast: ['Yedek dosyası Telegram’a gönderildi.', 'Backup sent to Telegram.', 'Архив отправлен в Telegram.', 'Ätiýaçlyk faýly Telegram-a iberildi.'],
+  backupStarted: ['Yedekleme başlatıldı; Telegram’a gönderilince haber vereceğim.', 'Backup started; I’ll show when Telegram delivery completes.', 'Копирование запущено; после отправки появится статус.', 'Ätiýaçlyk başlady; Telegram-a iberilende habar bererin.'],
+  backupSending: ['Yedek hazırlanıyor ve gönderiliyor…', 'Preparing and sending backup…', 'Подготовка и отправка копии…', 'Ätiýaçlyk taýýarlanylýar we iberilýär…'],
+  backupFailed: ['Telegram yedeği gönderilemedi.', 'Telegram backup could not be sent.', 'Не удалось отправить копию в Telegram.', 'Telegram ätiýaçlygy iberilmedi.'],
+  chooseBackup: ['Önce ZIP yedek dosyasını seç.', 'Choose a backup ZIP file first.', 'Сначала выберите ZIP-файл.', 'Ilki ZIP ätiýaçlyk faýlyny saýlaň.'],
+  confirmBackupRestore: ['Yedek panel ayarlarını ve kullanıcı kayıtlarını değiştirecek; VPN oturumları yeniden başlayabilir. Devam edilsin mi?', 'Restore will replace panel settings and customer records; VPN sessions may restart. Continue?', 'Восстановление заменит настройки и данные клиентов; VPN-сеансы могут перезапуститься. Продолжить?', 'Dikeltmek panel sazlamalaryny we müşderi maglumatlaryny çalşar; VPN sessiýalary täzeden başlap biler. Dowam etmelimi?'],
+  backupRestoreFailed: ['Yedek geri yüklenemedi.', 'Backup restore failed.', 'Не удалось восстановить копию.', 'Ätiýaçlyk dikeldilmedi.'],
+  backupRestored: ['Yedek geri yüklendi. Panel yeniden açılıyor.', 'Backup restored. The panel is restarting.', 'Копия восстановлена. Панель перезапускается.', 'Ätiýaçlyk dikeldildi. Panel täzeden açylýar.'],
+  backupRestoreStarted: ['Geri yükleme başladı. Panel yeniden açıldığında işlem tamamlanacak.', 'Restore started. It will finish as the panel restarts.', 'Восстановление началось. Оно завершится при перезапуске панели.', 'Dikeltmek başlady. Panel täzeden başlanda tamamlanar.'],
+  rollbackTitle: ['Panel sürümleri ve geri alma', 'Panel versions and rollback', 'Версии панели и откат', 'Panel wersiýalary we yzyna gaýtarmak'],
+  rollbackHint: ['Her güncellemeden önce panel kodu ve VPN yapılandırması kopyalanır. Müşteri veritabanı korunur.', 'Panel code and VPN configuration are snapshotted before updates. Customer database is preserved.', 'Перед обновлением сохраняется код и конфигурация VPN. База клиентов остаётся без изменений.', 'Täzelenmeden öň panel kody we VPN konfigurasiýasy saklanýar. Müşderi bazasy üýtgemeýär.'],
+  rollbackButton: ['Bu sürüme dön', 'Roll back to this version', 'Откатить к версии', 'Şu wersiýa gaýt'],
+  noSnapshots: ['Henüz kayıtlı geri dönüş sürümü yok.', 'No saved rollback snapshots yet.', 'Сохранённых копий пока нет.', 'Heniz yzyna gaýtmak nusgasy ýok.'],
+  confirmRollback: ['Panel kodu önceki kayıtlı sürüme dönecek. Devam edilsin mi?', 'Panel code will return to the selected saved version. Continue?', 'Код панели будет возвращён к выбранной версии. Продолжить?', 'Panel kody saýlanan wersiýa gaýtarylar. Dowam etmelimi?'],
+  rollbackStarted: ['Sürüm geri alma işlemi başlatıldı.', 'Rollback started.', 'Откат начат.', 'Wersiýany yzyna gaýtarmak başlady.'],
+  rollbackFailed: ['Geri alma işlemi tamamlanamadı.', 'Rollback did not complete.', 'Откат не завершён.', 'Yzyna gaýtarmak tamamlanmady.'],
+  statusOn: ['Açık', 'On', 'Вкл.', 'Açyk'],
+  statusOff: ['Kapalı', 'Off', 'Выкл.', 'Öçük'],
+  dtlsStatus: ['DTLS 443', 'DTLS 443', 'DTLS 443', 'DTLS 443'],
 };
 for (const [index, code] of ['tr', 'en', 'ru', 'tk'].entries()) {
   words[code] ||= {};
@@ -1197,6 +1250,16 @@ function renderState(data) {
   $('#auth-warning').classList.toggle('hidden', !authMissing);
   $('#auth-path').textContent = settings.auth_passwd || 'ocserv';
   $('#dns-input').value = (settings.dns || []).join('\n');
+  const routing = settings.dns_routing || {};
+  $('#dns-routing-defaults').value = (routing.default_upstreams || []).join('\n');
+  $('#dns-routing-rules').value = JSON.stringify(routing.rules || [], null, 2);
+  $('#smart-dns-status').textContent = routing.enabled ? `${t('smartDnsEnabled')} · ${routing.client_dns || ''}` : t('smartDnsDisabled');
+  const backup = settings.telegram_backup || {};
+  $('#telegram-chat-id').value = backup.chat_id || '';
+  $('#backup-interval').value = backup.interval_hours || 'off';
+  $('#backup-status').textContent = backup.configured ? t('backupConfigured') : t('backupNotConfigured');
+  const speed = settings.speed || {};
+  $('#speed-status').textContent = `${t('dtlsStatus')}: ${speed.udp_active ? t('statusOn') : t('statusOff')} · BBR: ${speed.bbr ? t('statusOn') : t('statusOff')} · FQ: ${speed.qdisc || '—'} · MTU: ${speed.mtu || '—'}`;
   $('#subscription-base').value = settings.subscription_base_url || '';
   $('#subscription-warning').classList.toggle('hidden', Boolean(settings.subscription_base_url));
   $('#shared-profile').hidden = !data.shared_setup_url;
@@ -1222,6 +1285,7 @@ async function load({ waitForTelemetry = false } = {}) {
   refreshButton?.classList.add('is-loading');
   try {
     renderState(await api('/api/state'));
+    loadSnapshots();
     const request = refreshTelemetry();
     if (waitForTelemetry) return Boolean(await request);
   } catch (error) {
@@ -2052,6 +2116,169 @@ $('#save-dns').onclick = async (event) => {
   finally { setBusy(button, false); }
 };
 
+$('#dns-presets').onclick = () => {
+  const values = new Set($('#dns-input').value.split(/\s+/).filter(Boolean));
+  for (const address of ['8.8.4.4', '9.9.9.9']) values.add(address);
+  $('#dns-input').value = [...values].slice(0, 4).join('\n');
+};
+$('#dns-test').onclick = async (event) => {
+  const button = event.currentTarget;
+  setBusy(button, true);
+  try {
+    const dns = [...new Set($('#dns-input').value.split(/\s+/).filter(Boolean))];
+    const result = await api('/api/dns/test', 'POST', { dns });
+    $('#dns-test-result').hidden = false;
+    $('#dns-test-result').textContent = result.results.map(item => `${item.address}: ${item.ok ? t('dnsResponds') : t('dnsNoResponse')}`).join(' · ');
+  } catch (error) { toast(error.message, true); }
+  finally { setBusy(button, false); }
+};
+$('#speed-optimize').onclick = async (event) => {
+  const button = event.currentTarget;
+  setBusy(button, true);
+  try {
+    const result = await api('/api/speed/optimize', 'POST', {});
+    toast(fill('speedOptimizeDone', { mtu: result.mtu }));
+    await load();
+  } catch (error) { toast(error.message, true); }
+  finally { setBusy(button, false); }
+};
+function parseDnsRules() {
+  const rules = JSON.parse($('#dns-routing-rules').value || '[]');
+  if (!Array.isArray(rules)) throw new Error(t('dnsRulesInvalid'));
+  return rules;
+}
+function dnsRoutingDefaults() {
+  return [...new Set($('#dns-routing-defaults').value.split(/\s+/).filter(Boolean))];
+}
+$('#save-smart-dns').onclick = async (event) => {
+  const button = event.currentTarget;
+  setBusy(button, true);
+  try {
+    const result = await api('/api/dns/routing', 'POST', { enabled: true, default_upstreams: dnsRoutingDefaults(), rules: parseDnsRules() });
+    toast(t('smartDnsSaved'));
+    $('#smart-dns-status').textContent = `${t('smartDnsEnabled')} · ${result.client_dns}`;
+    await load();
+  } catch (error) { toast(error.message === 'Unexpected server response.' ? t('dnsRulesInvalid') : error.message, true); }
+  finally { setBusy(button, false); }
+};
+$('#disable-smart-dns').onclick = async (event) => {
+  const button = event.currentTarget;
+  setBusy(button, true);
+  try {
+    await api('/api/dns/routing', 'POST', { enabled: false, default_upstreams: dnsRoutingDefaults().length ? dnsRoutingDefaults() : ['1.1.1.1'], rules: [] });
+    toast(t('smartDnsDisabled'));
+    await load();
+  } catch (error) { toast(error.message, true); }
+  finally { setBusy(button, false); }
+};
+$('#save-backup-settings').onclick = async (event) => {
+  const button = event.currentTarget;
+  setBusy(button, true);
+  try {
+    await api('/api/backups/configure', 'POST', { token: $('#telegram-token').value, chat_id: $('#telegram-chat-id').value.trim(), interval: $('#backup-interval').value });
+    $('#telegram-token').value = '';
+    toast(t('backupSettingsSaved'));
+    await load();
+  } catch (error) { toast(error.message, true); }
+  finally { setBusy(button, false); }
+};
+$('#send-backup-now').onclick = async (event) => {
+  const button = event.currentTarget;
+  setBusy(button, true);
+  try {
+    const result = await api('/api/backups/send', 'POST', {});
+    if (result.started) {
+      $('#backup-status').textContent = t('backupSending');
+      toast(t('backupStarted'));
+      pollBackup();
+    }
+  } catch (error) { toast(error.message, true); }
+  finally { setBusy(button, false); }
+};
+$('#restore-backup').onclick = async (event) => {
+  const file = $('#restore-backup-file').files?.[0];
+  if (!file) return toast(t('chooseBackup'), true);
+  if (!window.confirm(t('confirmBackupRestore'))) return;
+  const button = event.currentTarget;
+  setBusy(button, true);
+  try {
+    const form = new FormData();
+    form.append('backup', file, file.name);
+    const response = await fetch('/api/backups/restore', { method:'POST', cache:'no-store', headers:{ 'X-CSRF-Token':csrf }, body:form });
+    const result = await response.json().catch(() => ({ error:t('backupRestoreFailed') }));
+    if (!response.ok) throw new Error(result.error || t('backupRestoreFailed'));
+    toast(t('backupRestoreStarted'));
+    pollRestore();
+  } catch (error) { toast(error.message, true); }
+  finally { setBusy(button, false); }
+};
+async function loadSnapshots() {
+  try {
+    const { snapshots = [] } = await api('/api/versions/snapshots');
+    $('#snapshot-list').innerHTML = snapshots.length ? snapshots.map(item => `<div class="snapshot-row"><span><strong>v${escapeHtml(item.version)}</strong><small>${escapeHtml(item.name)}</small></span><button type="button" class="button ghost rollback-button" data-snapshot="${escapeHtml(item.id)}">${escapeHtml(t('rollbackButton'))}</button></div>`).join('') : `<p class="muted">${escapeHtml(t('noSnapshots'))}</p>`;
+    $$('#snapshot-list .rollback-button').forEach(button => button.onclick = async () => {
+      if (!window.confirm(t('confirmRollback'))) return;
+      setBusy(button, true);
+      try {
+        await api('/api/versions/rollback', 'POST', { snapshot_id:button.dataset.snapshot });
+        toast(t('rollbackStarted'));
+        pollRollback();
+      } catch (error) { toast(error.message, true); }
+      finally { setBusy(button, false); }
+    });
+  } catch (error) { $('#snapshot-list').textContent = error.message; }
+}
+function $$(selector) { return [...document.querySelectorAll(selector)]; }
+let rollbackPoll = null;
+function pollRollback() {
+  clearInterval(rollbackPoll);
+  rollbackPoll = setInterval(async () => {
+    try {
+      const { status } = await api('/api/update/status');
+      if (['rolled_back', 'failed'].includes(status.phase)) {
+        clearInterval(rollbackPoll);
+        if (status.phase === 'rolled_back') location.reload();
+        else toast(status.error || t('rollbackFailed'), true);
+      }
+    } catch { clearInterval(rollbackPoll); }
+  }, 2500);
+}
+$('#refresh-snapshots').onclick = loadSnapshots;
+let restorePoll = null;
+function pollRestore() {
+  clearInterval(restorePoll);
+  restorePoll = setInterval(async () => {
+    try {
+      const state = await api('/api/maintenance');
+      const status = state.restore_status || {};
+      if (['restored', 'failed'].includes(status.phase)) {
+        clearInterval(restorePoll);
+        if (status.phase === 'restored') {
+          toast(t('backupRestored'));
+          setTimeout(() => location.reload(), 1500);
+        } else toast(status.error || t('backupRestoreFailed'), true);
+      }
+    } catch { /* The panel briefly stops while restore is applied; keep polling through restart. */ }
+  }, 2500);
+}
+let backupPoll = null;
+function pollBackup() {
+  clearInterval(backupPoll);
+  backupPoll = setInterval(async () => {
+    try {
+      const state = await api('/api/maintenance');
+      const status = state.backup_status || {};
+      if (['sent', 'failed'].includes(status.phase)) {
+        clearInterval(backupPoll);
+        if (status.phase === 'sent') {
+          $('#backup-status').textContent = fill('backupSent', { name:status.name || '' });
+          toast(t('backupSentToast'));
+        } else toast(status.error || t('backupFailed'), true);
+      }
+    } catch { clearInterval(backupPoll); }
+  }, 2500);
+}
+
 $('#save-profile-settings').onclick = async (event) => {
   const button = event.currentTarget;
   const subscriptionBase = $('#subscription-base');
@@ -2492,3 +2719,4 @@ setInterval(() => { if (!document.hidden) void refreshUpdate(); }, 300000);
 applyLanguage();
 load();
 refreshUpdate();
+
