@@ -6,7 +6,7 @@ Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesapların�
 
 ## Sürüm 1.7.25
 
-Ana panel kurulumunda AdGuard Home otomatik kurulur ve VPN DNS’i AdGuard Home’a yönlendirilir. AnyConnect panelindeki **Ayarlar → Reklam Engelleyici (AdGuard) → AdGuard Home panelini aç** bağlantısı, AdGuard’ın kendi arayüzünü HTTPS üzerinden **9443/TCP** portunda açar. Filtre listeleri, koruma ve diğer AdGuard seçenekleri doğrudan bu arayüzden yönetilir. Kurulumdan sonra giriş bilgilerini paneldeki kopyalama düğmesiyle alabilirsin. Yeni portu VPS sağlayıcısının güvenlik duvarında da aç.
+Ana panel kurulumunda AdGuard Home otomatik kurulur ve VPN DNS’i AdGuard Home’a yönlendirilir. AnyConnect panelindeki **Ayarlar → Reklam Engelleyici (AdGuard) → AdGuard Home panelini aç** bağlantısı, AdGuard’ın kendi arayüzünü HTTPS üzerinden **9443/TCP** portunda açar. Filtre listeleri, koruma ve diğer AdGuard seçenekleri doğrudan bu arayüzden yönetilir. Kurulumdan sonra giriş bilgilerini paneldeki kopyalama düğmesiyle alabilirsin. Yeni portu VPS sağlayıcısının güvenlik duvarında da aç. DNS filtreleme YouTube video içi reklamlarını güvenilir biçimde engelleyemez.
 
 ## Sürüm 1.7.23
 
