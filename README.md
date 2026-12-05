@@ -1,8 +1,12 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.8.0**
+**Sürüm: 1.8.1**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.1
+
+Telegram yedekleme zamanlayıcısı ve DNS yönlendirici servis birimleri panel güncellemesi sırasında kurulur. Panel işlemi artık salt okunur systemd dizinine birim yazmaya çalışmaz; zamanlayıcı seçilen aralığı saatlik kontrol ederek uygular.
 
 ## Sürüm 1.8.0
 
