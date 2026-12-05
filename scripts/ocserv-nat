@@ -62,4 +62,29 @@ rule filter FORWARD -o "$TUN_IF" -d "$VPN_SUBNET" -i "$WAN_IF" -m conntrack --ct
 rule nat POSTROUTING -s "$VPN_SUBNET" -o "$WAN_IF" -j MASQUERADE
 rule mangle FORWARD -i "$TUN_IF" -o "$WAN_IF" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
 rule mangle FORWARD -i "$WAN_IF" -o "$TUN_IF" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+DNS_ROUTER_ENABLED="$(python3 - <<'PY'
+import json
+from pathlib import Path
+try:
+    print('yes' if json.loads(Path('/etc/ocserv-panel/dns-routing.json').read_text()).get('enabled') is True else 'no')
+except (OSError, ValueError, TypeError):
+    print('no')
+PY
+)"
+for proto in udp tcp; do
+  if [[ "$DNS_ROUTER_ENABLED" == yes && "$MODE" != --remove ]]; then
+    rule nat PREROUTING -i "$TUN_IF" -p "$proto" --dport 53 -j REDIRECT --to-ports 5353
+    rule filter INPUT ! -i "$TUN_IF" -p "$proto" --dport 5353 -j DROP
+  elif [[ "$MODE" != --check ]]; then
+    dns_rule=(-i "$TUN_IF" -p "$proto" --dport 53 -j REDIRECT --to-ports 5353)
+    while iptables -w 5 -t nat -C PREROUTING "${dns_rule[@]}" 2>/dev/null; do
+      iptables -w 5 -t nat -D PREROUTING "${dns_rule[@]}"
+    done
+    block_rule=(! -i "$TUN_IF" -p "$proto" --dport 5353 -j DROP)
+    while iptables -w 5 -C INPUT "${block_rule[@]}" 2>/dev/null; do
+      iptables -w 5 -D INPUT "${block_rule[@]}"
+    done
+  fi
+done
 printf '%s → %s (%s)\n' "$TUN_IF" "$WAN_IF" "$VPN_SUBNET"
+
