@@ -156,16 +156,6 @@
           <p class="muted dns-default-help" data-i18n="defaultDnsHelp">1.1.1.1 ve 8.8.8.8 VPS’ten test edilir. Yalnızca yanıt veren adresler kaydedilir.</p>
           <button id="repair-whatsapp-dns" class="button ghost" type="button" data-i18n="repairWhatsAppDns">WhatsApp medya DNS’ini onar</button>
         </div>
-        <div class="setting-block">
-          <h3 data-i18n="adguardTitle">Reklam Engelleyici (AdGuard)</h3>
-          <p id="adguard-status" class="muted" role="status" data-i18n="adguardChecking">Durum kontrol ediliyor…</p>
-          <p class="muted" data-i18n="adguardNote">VPN DNS trafiği AdGuard Home üzerinden geçer. Filtreleri kendi panelinden yönet. DNS filtreleri YouTube video içi reklamlarını güvenilir biçimde engelleyemez.</p>
-          <div class="button-row">
-            <a id="adguard-open" class="button primary hidden" href="/adguard" target="_blank" rel="noopener noreferrer" data-i18n="adguardOpen">AdGuard Home panelini aç</a>
-            <button id="adguard-copy-credentials" class="button ghost hidden" type="button" data-i18n="adguardCopyCredentials">Giriş bilgilerini kopyala</button>
-          </div>
-          <p id="adguard-credentials-status" class="muted" role="status" aria-live="polite"></p>
-        </div>
         <div class="setting-block"><label data-i18n="vpnService">VPN servisi</label><p class="muted" data-i18n="serviceCheckNote">Yeniden başlatmadan önce yapılandırmayı kontrol edebilirsin.</p><div class="button-row"><button id="check-config" class="button ghost" type="button" data-i18n="checkConfig">Yapılandırmayı kontrol et</button><button id="restart-service" class="button danger" type="button" data-i18n="restartVpn">VPN’i yeniden başlat</button></div></div>
         <form id="admin-password-form" class="setting-block"><label><span data-i18n="changePanelPassword">Panel şifresini değiştir</span><input name="current" type="password" placeholder="Mevcut panel şifresi" data-i18n-placeholder="currentPassword" required autocomplete="current-password"></label><label><span data-i18n="newPassword">Yeni şifre</span><input name="new" type="password" placeholder="İstediğin parolayı gir" data-i18n-placeholder="newPasswordPlaceholder" required autocomplete="new-password"></label><button class="button primary" type="submit" data-i18n="updatePanelPassword">Panel şifresini güncelle</button></form>
       </div>
