@@ -164,6 +164,65 @@ def command(*args, check=True, timeout=35):
     return subprocess.run(args, check=check, timeout=timeout, text=True, capture_output=True)
 
 
+def configure_adguard_proxy():
+    domain_file = Path("/etc/ocserv-panel/vpn-domain")
+    try:
+        domain = domain_file.read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        raise RuntimeError("The VPN domain is unavailable for the AdGuard Home panel.") from exc
+    if not re.fullmatch(r"[A-Za-z0-9.-]{1,253}", domain):
+        raise RuntimeError("The saved VPN domain is invalid.")
+    enabled = Path("/etc/nginx/sites-enabled/userrtm-adguard")
+    listener = command("ss", "-H", "-lnt", "sport = :9443", check=False)
+    if listener.stdout.strip() and not enabled.exists():
+        raise RuntimeError("Port 9443 is already in use. Free it before opening the AdGuard Home panel.")
+    command("apt-get", "install", "-y", "nginx", timeout=150)
+    command("systemctl", "stop", "nginx.service", check=False)
+    Path("/etc/nginx/sites-enabled/default").unlink(missing_ok=True)
+    site = Path("/etc/nginx/sites-available/userrtm-adguard")
+    config = f"""server {{
+    listen 9443 ssl;
+    server_name {domain};
+    ssl_certificate /etc/letsencrypt/live/{domain}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/{domain}/privkey.pem;
+    location / {{
+        proxy_pass http://127.0.0.1:8081;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+    }}
+}}
+"""
+    replace_file(site, config.encode(), 0o644)
+    enabled.unlink(missing_ok=True)
+    enabled.symlink_to(site)
+    command("nginx", "-t")
+    command("systemctl", "enable", "--now", "nginx.service")
+    status = command("ufw", "status", check=False)
+    if "Status: active" in status.stdout:
+        command("ufw", "allow", "9443/tcp")
+
+
+def install_adguard_access():
+    configure_adguard_proxy()
+    result = subprocess.run(
+        ["/usr/local/sbin/ocserv-panel-helper"], input=json.dumps({"op": "adguard_install", "auto_dns": True}),
+        text=True, capture_output=True, timeout=30,
+    )
+    try:
+        response = json.loads(result.stdout)
+    except (ValueError, TypeError) as exc:
+        raise RuntimeError("The AdGuard Home setup request returned an invalid response.") from exc
+    if result.returncode or not response.get("ok"):
+        raise RuntimeError(response.get("error", "Could not start AdGuard Home setup."))
+
+
 MTU_UNIT = Path('/etc/systemd/system/ocserv.service.d/90-userrtm-mtu.conf')
 MTU_UNIT_TEXT = "[Service]\nExecStartPre=/usr/bin/python3 -I /opt/ocserv-panel/update_panel.py --mtu-guard\n"
 RECOVERY_UNIT = MTU_UNIT.with_name('40-userrtm-recovery.conf')
@@ -379,6 +438,10 @@ def upgrade(source, *, report=ignore_progress):
             command("systemctl", "restart", "ocserv-panel.service")
         report("health")
         wait_for_panel(version)
+        if version_number(version) >= (1, 7, 25):
+            report("adguard")
+            release_updater = runpy.run_path(str(source / "update_panel.py"))
+            release_updater["install_adguard_access"]()
     except (Exception, KeyboardInterrupt):
         try:
             report("rollback")
