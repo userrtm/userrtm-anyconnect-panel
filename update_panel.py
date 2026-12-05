@@ -242,6 +242,11 @@ def remove_legacy_adguard_installation():
     command("userdel", "--remove", "userrtm-adguard", check=False, timeout=15)
 
 
+def install_adguard_access():
+    """Compatibility for the 1.7.26 updater; this now removes the retired integration."""
+    return remove_legacy_adguard_installation()
+
+
 MTU_UNIT = Path('/etc/systemd/system/ocserv.service.d/90-userrtm-mtu.conf')
 MTU_UNIT_TEXT = "[Service]\nExecStartPre=/usr/bin/python3 -I /opt/ocserv-panel/update_panel.py --mtu-guard\n"
 RECOVERY_UNIT = MTU_UNIT.with_name('40-userrtm-recovery.conf')
