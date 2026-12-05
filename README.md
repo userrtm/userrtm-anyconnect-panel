@@ -1,8 +1,13 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.8.1**
+**Sürüm: 1.8.2**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.2
+
+- BBR desteklemeyen çekirdeklerde hız optimizasyonu artık tümden iptal olmaz; UDP/DTLS, MTU, MSS ve FQ uygulanır, BBR destek durumu panelde açıkça gösterilir.
+- Telegram yedekleme zamanlayıcısı eksikse ayar kaydında panel güncelleme yardımcısıyla onarılır. Seçilen yedekleme aralığı zamanlayıcıyı etkinleştirir; "Kapalı" seçimi durdurur.
 
 ## Sürüm 1.8.1
 
