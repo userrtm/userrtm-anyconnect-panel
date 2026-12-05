@@ -203,6 +203,7 @@ SYSCTL
 sysctl --system >/dev/null
 
 install -m 0755 "$APP_SRC/helper/ocserv-panel-helper" /usr/local/sbin/ocserv-panel-helper
+install -m 0755 "$APP_SRC/helper/dns-router.py" /usr/local/sbin/userrtm-dns-router
 install -m 0755 "$APP_SRC/scripts/tunnel-hub.py" /usr/local/sbin/userrtm-tunnel-hub
 install -m 0755 "$APP_SRC/helper/panel-traffic" /usr/local/sbin/ocserv-panel-traffic
 install -m 0755 "$APP_SRC/scripts/any-menu.sh" /usr/local/bin/any
@@ -361,3 +362,4 @@ echo "Panel: https://${DOMAIN}:${PANEL_PORT}"
 echo "VPN: ${DOMAIN}:${VPN_PORT} (TCP/UDP)"
 echo "Next: sign in to the web panel and add VPN customers there. Each customer gets a personal Cisco profile URL."
 echo "Open 80/TCP, 443/TCP+UDP and 8443/TCP in the VPS provider firewall."
+
