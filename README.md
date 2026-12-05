@@ -1,8 +1,16 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.7.29**
+**Sürüm: 1.8.0**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.0
+
+- Hız ayarı tek işlemde UDP/DTLS 443, MTU 1320, TCP MSS clamping, BBR/FQ ve modern GnuTLS şifre önceliğini uygular; `ocserv -t` doğrulaması başarısız olursa VPN yapılandırması geri alınır.
+- Alan adı kuralları IP DNS veya HTTPS DoH upstream kullanabilir. VPN DNS sorguları yalnızca VPN arayüzünden iç DNS yönlendiricisine aktarılır; genel sorgular varsayılan upstream’lere gider.
+  Örnek: `[{"domains":["youtube.com","googlevideo.com","ytimg.com","youtu.be"],"upstream":"https://dns.google/dns-query"}]`. Ayarlar bölümündeki JSON alanına alan adı/IP veya HTTPS DoH URL’si girilir.
+- Telegram’a periyodik (5/10/24 saat) veya elle ZIP yedek gönderme, panelden ZIP yükleyerek geri yükleme eklendi. Arşiv müşteri parolaları ve özel anahtarlar içerir; Telegram botunun hedef sohbetini özel ve güvenli tut. Bot tokenı yedek ZIP’e yazılmaz; yeni sunucuya taşırken tokenı yeniden ayarla.
+- Güncelleme öncesi otomatik kod/yapılandırma anlık görüntüleri panelde listelenir ve geri alınabilir. Sürüm geri alma müşteri veritabanına dokunmaz; ayrı ZIP geri yükleme işlemi müşteri verilerini geri yükler.
 
 ## Sürüm 1.7.29
 
