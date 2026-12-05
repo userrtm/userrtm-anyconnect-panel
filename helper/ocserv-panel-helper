@@ -1933,18 +1933,15 @@ def speed_optimization():
     previous_sysctl = sysctl_file.read_bytes() if sysctl_file.exists() else None
     previous_qdisc = Path('/proc/sys/net/core/default_qdisc').read_text().strip()
     previous_congestion = Path('/proc/sys/net/ipv4/tcp_congestion_control').read_text().strip()
-    sysctl_lines = ['net.core.default_qdisc=fq']
-    sysctl_values = [('net.core.default_qdisc', 'fq')]
-    if bbr:
-        sysctl_lines.append('net.ipv4.tcp_congestion_control=bbr')
-        sysctl_values.append(('net.ipv4.tcp_congestion_control', 'bbr'))
-    write_config_file(sysctl_file, ('\n'.join(sysctl_lines) + '\n').encode(), 0o644)
+    sysctl_job = f'userrtm-speed-sysctl-{secrets.token_hex(6)}'
+    apply_sysctl = run(['systemd-run', '--wait', '--collect', '--pipe', '--unit', sysctl_job,
+                        '/usr/bin/python3', '-I', '/opt/ocserv-panel/update_panel.py',
+                        '--speed-sysctl', 'bbr' if bbr else 'fq'], timeout=30)
+    if apply_sysctl.returncode:
+        detail = (apply_sysctl.stderr or apply_sysctl.stdout or 'Could not write or apply VPN sysctl settings.').strip()
+        raise RuntimeError(detail[:300])
     config_applied = False
     try:
-        for key, value in sysctl_values:
-            result = run(['sysctl', '-w', f'{key}={value}'], timeout=10)
-            if result.returncode:
-                raise RuntimeError((result.stderr or result.stdout or 'Could not activate BBR/FQ.').strip()[:300])
         changed = apply_reloaded_config(original, enforce_mtu(updated))
         config_applied = changed
         nat = run([NAT, '--apply'], timeout=25)
@@ -1953,12 +1950,11 @@ def speed_optimization():
     except Exception:
         if config_applied:
             apply_reloaded_config(enforce_mtu(updated), original)
-        if previous_sysctl is None:
-            sysctl_file.unlink(missing_ok=True)
-        else:
-            write_config_file(sysctl_file, previous_sysctl, 0o644)
-        run(['sysctl', '-w', f'net.core.default_qdisc={previous_qdisc}'], timeout=10)
-        run(['sysctl', '-w', f'net.ipv4.tcp_congestion_control={previous_congestion}'], timeout=10)
+        previous_payload = base64.urlsafe_b64encode(previous_sysctl).decode('ascii') if previous_sysctl is not None else '-'
+        restore_job = f'userrtm-speed-restore-{secrets.token_hex(6)}'
+        run(['systemd-run', '--wait', '--collect', '--pipe', '--unit', restore_job,
+             '/usr/bin/python3', '-I', '/opt/ocserv-panel/update_panel.py', '--restore-speed-sysctl',
+             previous_payload, previous_qdisc, previous_congestion], timeout=30)
         raise
     return {'changed': changed, 'udp_port': '443', 'mtu': 1320, 'try_mtu_discovery': True,
             'bbr': bbr, 'bbr_available': bbr, 'qdisc': 'fq', 'mss_clamping': True}
