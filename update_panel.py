@@ -465,7 +465,13 @@ def upgrade(source, *, report=ignore_progress):
         report("health")
         wait_for_panel(version)
         release_updater = runpy.run_path(str(source / "update_panel.py"))
-        release_updater["remove_legacy_adguard_installation"]()
+        # Releases before the AdGuard removal used the old public operation name.
+        # Keep both names valid across an interrupted/older upgrade path.
+        cleanup_legacy_adguard = (release_updater.get("remove_legacy_adguard_installation")
+                                  or release_updater.get("install_adguard_access"))
+        if cleanup_legacy_adguard is None:
+            raise RuntimeError("The release is missing the legacy AdGuard cleanup step.")
+        cleanup_legacy_adguard()
     except (Exception, KeyboardInterrupt):
         try:
             report("rollback")
@@ -623,3 +629,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
