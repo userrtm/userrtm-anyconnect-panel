@@ -3,19 +3,23 @@
 import base64
 import ctypes
 import fcntl
+import grp
 import hashlib
 import hmac
 import http.client
+import io
 import ipaddress
 import json
 import math
 import os
+import posixpath
 import platform
 import pwd
 import re
 import runpy
 import secrets
 import shutil
+import sqlite3
 import socket
 import ssl
 import subprocess
@@ -23,6 +27,10 @@ import sys
 import tarfile
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 from pathlib import Path
@@ -34,6 +42,16 @@ META = Path('/etc/ocserv-panel/users.json')
 SECRET_KEY = Path('/etc/ocserv-panel/secret_key')
 CUSTOMER_LOCK = Path('/etc/ocserv-panel/users.lock')
 NETWORK = Path('/var/lib/ocserv-panel/network.json')
+DNS_ROUTING = Path('/etc/ocserv-panel/dns-routing.json')
+TELEGRAM_BACKUP = Path('/etc/ocserv-panel/telegram-backup.json')
+BACKUP_DIR = Path('/var/lib/ocserv-panel/backups')
+RESTORE_STATUS = Path('/etc/ocserv-panel/restore-status.json')
+BACKUP_STATUS = Path('/etc/ocserv-panel/backup-status.json')
+PANEL_DATABASE = Path('/var/lib/ocserv-panel/panel.db')
+DNS_ROUTER = Path('/usr/local/sbin/userrtm-dns-router')
+DNS_ROUTER_UNIT = Path('/etc/systemd/system/userrtm-dns-router.service')
+TELEGRAM_BACKUP_UNIT = Path('/etc/systemd/system/userrtm-panel-backup.service')
+TELEGRAM_BACKUP_TIMER = Path('/etc/systemd/system/userrtm-panel-backup.timer')
 VPN_DOMAIN = Path('/etc/ocserv-panel/vpn-domain')
 PANEL_CERTIFICATE = Path('/etc/ocserv-panel/tls/fullchain.pem')
 ACME_EMAIL_FILE = Path('/etc/userrtm-acme-email')
@@ -1726,12 +1744,503 @@ def save_dns(values, mode='manual'):
             addresses = list(dict.fromkeys(str(ipaddress.ip_address(value.strip())) for value in values))
         except ValueError:
             raise ValueError('DNS entries must be valid IPv4 or IPv6 addresses.') from None
+        routing = dns_routing_config()
+        if routing.get('enabled'):
+            routing['default_upstreams'] = addresses
+            routing['fallback_dns'] = addresses
+            write_config_file(DNS_ROUTING, (json.dumps(routing, ensure_ascii=False, indent=2) + '\n').encode(), 0o600)
+            addresses = [routing.get('client_dns') or dns_router_client_address(original)]
         global_lines, additional_hosts = global_config_lines(original)
         global_config = replace_config_values(''.join(global_lines), 'dns', addresses)
         updated = global_config + ''.join(additional_hosts)
         updated = mirror_ingress_values(updated, 'dns', addresses)
         changed = updated != original and apply_reloaded_config(original, enforce_mtu(updated))
         return {'dns': addresses, 'changed': changed}
+
+
+def maintenance_state():
+    routing = dns_routing_config()
+    try:
+        backup = json.loads(TELEGRAM_BACKUP.read_text(encoding='utf-8'))
+        backup_state = {'configured': True, 'chat_id': backup.get('chat_id', ''),
+                        'interval_hours': backup.get('interval_hours', 'off')}
+    except (OSError, ValueError, TypeError):
+        backup_state = {'configured': False, 'chat_id': '', 'interval_hours': 'off'}
+    controls = Path('/proc/sys/net/ipv4/tcp_available_congestion_control')
+    try:
+        congestion = Path('/proc/sys/net/ipv4/tcp_congestion_control').read_text().strip()
+    except OSError:
+        congestion = ''
+    try:
+        backup_job = json.loads(BACKUP_STATUS.read_text(encoding='utf-8')) if BACKUP_STATUS.is_file() else {'phase': 'idle'}
+    except (OSError, ValueError, TypeError):
+        backup_job = {'phase': 'idle'}
+    try:
+        restore_job = json.loads(RESTORE_STATUS.read_text(encoding='utf-8')) if RESTORE_STATUS.is_file() else {'phase': 'idle'}
+    except (OSError, ValueError, TypeError):
+        restore_job = {'phase': 'idle'}
+    return {'dns_routing': {'enabled': bool(routing.get('enabled')), 'default_upstreams': routing.get('default_upstreams', []),
+                            'rules': routing.get('rules', []), 'client_dns': routing.get('client_dns', '')},
+            'telegram_backup': backup_state,
+            'backup_status': backup_job, 'restore_status': restore_job,
+            'speed': {'udp_port': '443', 'udp_active': udp_listener_status(), 'mtu': mtu_diagnostics().get('mtu_config'),
+                      'bbr': congestion == 'bbr', 'bbr_available': controls.is_file() and 'bbr' in controls.read_text().split(),
+                      'qdisc': Path('/proc/sys/net/core/default_qdisc').read_text().strip()
+                      if Path('/proc/sys/net/core/default_qdisc').exists() else ''}}
+
+
+def udp_listener_status():
+    result = run(['ss', '-H', '-lnup', 'sport = :443'], timeout=4)
+    return result.returncode == 0 and 'ocserv' in result.stdout
+
+
+def validate_upstream(value):
+    if not isinstance(value, str) or len(value) > 512:
+        raise ValueError('DNS upstream must be an IPv4/IPv6 address or an HTTPS DoH URL.')
+    value = value.strip()
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        parsed = urlsplit(value)
+        if (parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password
+                or parsed.fragment or parsed.query or parsed.port not in (None, 443)
+                or not parsed.path.startswith('/') or not re.fullmatch(r'[A-Za-z0-9.-]+', parsed.hostname)):
+            raise ValueError('Use an IP address or an HTTPS DNS-over-HTTPS endpoint.') from None
+        return value
+
+
+def dns_router_client_address(content):
+    global_lines, _ = global_config_lines(content)
+    settings = ''.join(global_lines)
+    network = config_values(settings, 'ipv4-network')
+    masks = config_values(settings, 'ipv4-netmask')
+    if not network:
+        raise RuntimeError('The VPN IPv4 address pool is not configured.')
+    pool = ipaddress.ip_network(network[-1] if '/' in network[-1] else f'{network[-1]}/{masks[-1]}', strict=False)
+    return str(pool.network_address + 1)
+
+
+def dns_routing_config():
+    try:
+        data = json.loads(DNS_ROUTING.read_text(encoding='utf-8'))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_dns_router_unit():
+    if not DNS_ROUTER.is_file():
+        raise RuntimeError('DNS router component is not installed. Update the panel files first.')
+    unit = ('[Unit]\nDescription=UserrTM per-domain VPN DNS router\nAfter=network-online.target ocserv.service\n'
+            'Wants=network-online.target\n\n[Service]\nType=simple\nExecStart=/usr/bin/python3 -I /usr/local/sbin/userrtm-dns-router\n'
+            'Restart=on-failure\nRestartSec=2\nUser=root\nGroup=root\nNoNewPrivileges=true\nProtectSystem=strict\n'
+            'ProtectHome=true\nReadWritePaths=/etc/ocserv-panel\nPrivateTmp=true\n\n[Install]\nWantedBy=multi-user.target\n')
+    write_config_file(DNS_ROUTER_UNIT, unit.encode(), 0o644)
+    run(['systemctl', 'daemon-reload'], timeout=15)
+
+
+def save_dns_routing(payload):
+    enabled = payload.get('enabled', True)
+    if type(enabled) is not bool:
+        raise ValueError('DNS routing enabled must be true or false.')
+    defaults = payload.get('default_upstreams', DEFAULT_DNS)
+    rules = payload.get('rules', [])
+    if not isinstance(defaults, list) or not 1 <= len(defaults) <= 4:
+        raise ValueError('Choose between one and four default DNS upstreams.')
+    defaults = list(dict.fromkeys(validate_upstream(item) for item in defaults))
+    if not isinstance(rules, list) or len(rules) > 100:
+        raise ValueError('Add no more than 100 domain routing rules.')
+    clean_rules, seen = [], set()
+    for rule in rules:
+        if not isinstance(rule, dict):
+            raise ValueError('Each DNS rule needs domains and one upstream.')
+        domains = rule.get('domains', [])
+        if not isinstance(domains, list) or not 1 <= len(domains) <= 30:
+            raise ValueError('Each DNS rule must include between one and 30 domains.')
+        clean_domains = []
+        for domain in domains:
+            if not isinstance(domain, str):
+                raise ValueError('DNS rule domains must be names such as youtube.com.')
+            domain = domain.strip().lower().rstrip('.')
+            try:
+                domain = domain.encode('idna').decode('ascii')
+            except UnicodeError:
+                raise ValueError('DNS rule contains an invalid domain name.') from None
+            if not re.fullmatch(r'(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', domain):
+                raise ValueError('DNS rule contains an invalid domain name.')
+            if domain in seen:
+                raise ValueError('A domain can appear in only one DNS rule.')
+            seen.add(domain)
+            clean_domains.append(domain)
+        clean_rules.append({'domains': clean_domains, 'upstream': validate_upstream(rule.get('upstream'))})
+    original = CONFIG.read_text(encoding='utf-8')
+    vpn_dns = dns_router_client_address(original)
+    if enabled:
+        fallback_dns = configured_dns(original)
+        if fallback_dns == [vpn_dns]:
+            fallback_dns = dns_routing_config().get('default_upstreams', list(DEFAULT_DNS))
+        if not fallback_dns:
+            fallback_dns = list(DEFAULT_DNS)
+        data = {'schema': 1, 'enabled': True, 'client_dns': vpn_dns,
+                'default_upstreams': defaults, 'fallback_dns': fallback_dns, 'rules': clean_rules}
+        write_config_file(DNS_ROUTING, (json.dumps(data, ensure_ascii=False, indent=2) + '\n').encode(), 0o600)
+        try:
+            write_dns_router_unit()
+            service = run(['systemctl', 'enable', '--now', 'userrtm-dns-router.service'], timeout=20)
+            if service.returncode:
+                raise RuntimeError((service.stderr or service.stdout or 'Could not start the DNS router.').strip()[:300])
+            nat = run([NAT, '--apply'], timeout=25)
+            if nat.returncode:
+                raise RuntimeError((nat.stderr or nat.stdout or 'Could not apply VPN DNS forwarding.').strip())
+            updated = replace_config_values(''.join(global_config_lines(original)[0]), 'dns', [vpn_dns])
+            updated += ''.join(global_config_lines(original)[1])
+            updated = mirror_ingress_values(updated, 'dns', [vpn_dns])
+            changed = apply_reloaded_config(original, enforce_mtu(updated))
+        except Exception:
+            write_config_file(DNS_ROUTING, b'{"schema":1,"enabled":false}\n', 0o600)
+            run(['systemctl', 'disable', '--now', 'userrtm-dns-router.service'], timeout=20)
+            run([NAT, '--apply'], timeout=25)
+            raise
+    else:
+        previous = dns_routing_config()
+        restore_dns = previous.get('fallback_dns') or previous.get('default_upstreams') or list(DEFAULT_DNS)
+        updated = replace_config_values(''.join(global_config_lines(original)[0]), 'dns', restore_dns)
+        updated += ''.join(global_config_lines(original)[1])
+        updated = mirror_ingress_values(updated, 'dns', restore_dns)
+        changed = apply_reloaded_config(original, enforce_mtu(updated))
+        write_config_file(DNS_ROUTING, b'{"schema":1,"enabled":false}\n', 0o600)
+        run(['systemctl', 'disable', '--now', 'userrtm-dns-router.service'], timeout=20)
+        run([NAT, '--apply'], timeout=25)
+    return {'enabled': enabled, 'rules': clean_rules, 'default_upstreams': defaults,
+            'client_dns': vpn_dns if enabled else restore_dns, 'changed': changed}
+
+
+def speed_optimization():
+    original = CONFIG.read_text(encoding='utf-8')
+    global_lines, rest = global_config_lines(original)
+    updated = ''.join(global_lines)
+    updated = replace_config_values(updated, 'udp-port', ['443'])
+    updated = replace_config_values(updated, 'try-mtu-discovery', ['true'])
+    updated = replace_config_values(updated, 'mtu', ['1320'])
+    updated = replace_config_values(updated, 'compression', ['false'])
+    updated = replace_config_values(updated, 'tls-priorities',
+                                    ['NORMAL:-CIPHER-ALL:+CHACHA20-POLY1305:+AES-128-GCM:%SERVER_PRECEDENCE'])
+    updated += ''.join(rest)
+    updated = mirror_ingress_values(updated, 'udp-port', ['443'])
+    updated = mirror_ingress_values(updated, 'try-mtu-discovery', ['true'])
+    updated = mirror_ingress_values(updated, 'mtu', ['1320'])
+    updated = mirror_ingress_values(updated, 'compression', ['false'])
+    updated = mirror_ingress_values(updated, 'tls-priorities',
+                                    ['NORMAL:-CIPHER-ALL:+CHACHA20-POLY1305:+AES-128-GCM:%SERVER_PRECEDENCE'])
+    available = Path('/proc/sys/net/ipv4/tcp_available_congestion_control')
+    controls = available.read_text(encoding='ascii').split() if available.exists() else []
+    bbr = 'bbr' in controls
+    if not bbr:
+        raise RuntimeError('This VPS kernel does not expose BBR; VPN settings were not changed.')
+    sysctl_file = Path('/etc/sysctl.d/90-userrtm-speed.conf')
+    previous_sysctl = sysctl_file.read_bytes() if sysctl_file.exists() else None
+    previous_qdisc = Path('/proc/sys/net/core/default_qdisc').read_text().strip()
+    previous_congestion = Path('/proc/sys/net/ipv4/tcp_congestion_control').read_text().strip()
+    write_config_file(sysctl_file, b'net.core.default_qdisc=fq\nnet.ipv4.tcp_congestion_control=bbr\n', 0o644)
+    config_applied = False
+    try:
+        for key, value in (('net.core.default_qdisc', 'fq'), ('net.ipv4.tcp_congestion_control', 'bbr')):
+            result = run(['sysctl', '-w', f'{key}={value}'], timeout=10)
+            if result.returncode:
+                raise RuntimeError((result.stderr or result.stdout or 'Could not activate BBR/FQ.').strip()[:300])
+        changed = apply_reloaded_config(original, enforce_mtu(updated))
+        config_applied = changed
+        nat = run([NAT, '--apply'], timeout=25)
+        if nat.returncode:
+            raise RuntimeError((nat.stderr or nat.stdout or 'Could not confirm TCP MSS clamping.').strip()[:300])
+    except Exception:
+        if config_applied:
+            apply_reloaded_config(enforce_mtu(updated), original)
+        if previous_sysctl is None:
+            sysctl_file.unlink(missing_ok=True)
+        else:
+            write_config_file(sysctl_file, previous_sysctl, 0o644)
+        run(['sysctl', '-w', f'net.core.default_qdisc={previous_qdisc}'], timeout=10)
+        run(['sysctl', '-w', f'net.ipv4.tcp_congestion_control={previous_congestion}'], timeout=10)
+        raise
+    return {'changed': changed, 'udp_port': '443', 'mtu': 1320, 'try_mtu_discovery': True,
+            'bbr': bbr, 'qdisc': 'fq', 'mss_clamping': True}
+
+
+def backup_sources():
+    roots = (CONFIG, PASSWD, USER_CONFIG_DIR, META, SECRET_KEY, NETWORK, VPN_DOMAIN, NODES,
+             TUNNEL, HUB_CONFIG, Path('/etc/ocserv-panel'), Path('/var/lib/ocserv-panel'),
+             Path('/etc/ocserv'), Path('/etc/letsencrypt'), Path('/etc/sysctl.d/90-userrtm-speed.conf'))
+    files, links = {}, {}
+    for root in roots:
+        if not root.exists() and not root.is_symlink():
+            continue
+        candidates = [root] if root.is_file() or root.is_symlink() else root.rglob('*')
+        for path in candidates:
+            if (path == BACKUP_DIR or BACKUP_DIR in path.parents or path == TELEGRAM_BACKUP
+                    or path in (PANEL_DATABASE.with_name(PANEL_DATABASE.name + '-wal'),
+                                PANEL_DATABASE.with_name(PANEL_DATABASE.name + '-shm'))):
+                continue
+            try:
+                rel = path.relative_to('/').as_posix()
+                if path.is_symlink():
+                    target = os.readlink(path)
+                    resolved = path.resolve(strict=True)
+                    if not str(resolved).startswith(('/etc/letsencrypt/', '/etc/ocserv-panel/')):
+                        continue
+                    links[rel] = target
+                    stat = resolved.stat()
+                    files[resolved.relative_to('/').as_posix()] = (resolved.read_bytes(), stat.st_mode & 0o777, stat.st_uid, stat.st_gid)
+                elif path.is_file():
+                    stat = path.stat()
+                    if path == PANEL_DATABASE:
+                        with tempfile.NamedTemporaryFile(prefix='userrtm-db-backup-') as staged_db:
+                            with sqlite3.connect(str(path), timeout=15) as source_db, sqlite3.connect(staged_db.name) as target_db:
+                                source_db.backup(target_db)
+                            content = Path(staged_db.name).read_bytes()
+                    else:
+                        content = path.read_bytes()
+                    files[rel] = (content, stat.st_mode & 0o777, stat.st_uid, stat.st_gid)
+            except (OSError, ValueError):
+                continue
+    return files, links
+
+
+def create_backup(destination=None):
+    files, links = backup_sources()
+    version_path = Path('/opt/ocserv-panel/VERSION')
+    manifest = {'schema': 1, 'created_at': int(time.time()),
+                'panel_version': version_path.read_text(encoding='ascii').strip() if version_path.is_file() else 'unknown',
+                'files': {}, 'symlinks': links}
+    archive = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)
+    with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as bundle:
+        for name, (contents, mode, uid, gid) in sorted(files.items()):
+            digest = hashlib.sha256(contents).hexdigest()
+            manifest['files'][name] = {'sha256': digest, 'mode': mode, 'uid': uid, 'gid': gid}
+            bundle.writestr('root/' + name, contents)
+        bundle.writestr('manifest.json', json.dumps(manifest, ensure_ascii=False, separators=(',', ':')))
+    archive.seek(0)
+    content = archive.read()
+    archive.close()
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(BACKUP_DIR, 0o700)
+    backup_path = destination or BACKUP_DIR / f'userrtm-panel-{time.strftime("%Y%m%d-%H%M%S", time.gmtime())}.zip'
+    write_config_file(backup_path, content, 0o600)
+    # Keep a bounded local history; a failed/old Telegram delivery does not erase the file.
+    retained = sorted(BACKUP_DIR.glob('userrtm-panel-*.zip'), key=lambda item: item.stat().st_mtime, reverse=True)
+    for stale in retained[30:]:
+        stale.unlink(missing_ok=True)
+    return backup_path, content
+
+
+def telegram_send_document(token, chat_id, path, content):
+    boundary = '----UserrTMBackup' + secrets.token_hex(16)
+    filename = path.name
+    fields = [('chat_id', chat_id), ('caption', f'UserrTM AnyConnect backup · {time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())}')]
+    body = bytearray()
+    for name, value in fields:
+        body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
+    body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="{filename}"\r\nContent-Type: application/zip\r\n\r\n'.encode())
+    body.extend(content)
+    body.extend(f'\r\n--{boundary}--\r\n'.encode())
+    request = urllib.request.Request(f'https://api.telegram.org/bot{token}/sendDocument', data=bytes(body),
+                                     headers={'Content-Type': f'multipart/form-data; boundary={boundary}'})
+    try:
+        with urllib.request.urlopen(request, timeout=45) as response:
+            result = json.loads(response.read(65536))
+    except (OSError, ValueError, urllib.error.URLError) as exc:
+        raise RuntimeError('Telegram did not accept the backup file.') from exc
+    if not result.get('ok'):
+        raise RuntimeError('Telegram rejected the backup file. Check the bot token and chat ID.')
+    return True
+
+
+def configure_telegram_backup(token, chat_id, interval):
+    if not isinstance(token, str):
+        raise ValueError('Enter a valid Telegram bot token.')
+    if not token.strip():
+        try:
+            token = json.loads(TELEGRAM_BACKUP.read_text(encoding='utf-8')).get('token', '')
+        except (OSError, ValueError, TypeError):
+            token = ''
+    if not re.fullmatch(r'\d{6,12}:[A-Za-z0-9_-]{30,}', token.strip()):
+        raise ValueError('Enter a valid Telegram bot token.')
+    if not isinstance(chat_id, str) or not re.fullmatch(r'-?\d{1,20}', chat_id.strip()):
+        raise ValueError('Enter a numeric Telegram Chat ID.')
+    if interval not in ('off', '5', '10', '24'):
+        raise ValueError('Choose a 5, 10, or 24 hour backup interval, or turn the schedule off.')
+    data = {'token': token.strip(), 'chat_id': chat_id.strip(), 'interval_hours': interval}
+    write_config_file(TELEGRAM_BACKUP, (json.dumps(data) + '\n').encode(), 0o600)
+    service = ('[Unit]\nDescription=Send an AnyConnect panel backup to Telegram\nAfter=network-online.target\n'
+               'Wants=network-online.target\n\n[Service]\nType=oneshot\nExecStart=/usr/local/sbin/ocserv-panel-helper --telegram-backup\n'
+               'UMask=0077\n')
+    timer = ('[Unit]\nDescription=Scheduled AnyConnect panel backups\n\n[Timer]\n'
+             f'OnBootSec={interval if interval != "off" else "24"}h\n'
+             f'OnUnitActiveSec={interval if interval != "off" else "24"}h\n'
+             'Persistent=true\nAccuracySec=1min\nUnit=userrtm-panel-backup.service\n\n[Install]\nWantedBy=timers.target\n')
+    write_config_file(TELEGRAM_BACKUP_UNIT, service.encode(), 0o644)
+    write_config_file(TELEGRAM_BACKUP_TIMER, timer.encode(), 0o644)
+    run(['systemctl', 'daemon-reload'], timeout=15)
+    if interval == 'off':
+        result = run(['systemctl', 'disable', '--now', 'userrtm-panel-backup.timer'], timeout=15)
+    else:
+        result = run(['systemctl', 'enable', '--now', 'userrtm-panel-backup.timer'], timeout=15)
+    if result.returncode:
+        raise RuntimeError((result.stderr or result.stdout or 'Could not update the Telegram backup timer.').strip()[:300])
+    return {'configured': True, 'interval_hours': interval}
+
+
+def send_panel_backup():
+    try:
+        settings = json.loads(TELEGRAM_BACKUP.read_text(encoding='utf-8'))
+        token, chat_id = settings['token'], settings['chat_id']
+    except (OSError, ValueError, KeyError, TypeError):
+        raise RuntimeError('Set the Telegram bot token and Chat ID in Settings first.') from None
+    path, content = create_backup()
+    telegram_send_document(token, chat_id, path, content)
+    return {'sent': True, 'name': path.name, 'bytes': len(content)}
+
+
+def queue_panel_backup():
+    settings = json.loads(TELEGRAM_BACKUP.read_text(encoding='utf-8')) if TELEGRAM_BACKUP.is_file() else {}
+    if not settings.get('token') or not settings.get('chat_id'):
+        raise RuntimeError('Set the Telegram bot token and Chat ID in Settings first.')
+    backup_id = secrets.token_hex(8)
+    write_config_file(BACKUP_STATUS, json.dumps({'phase': 'queued', 'id': backup_id,
+                                                 'updated_at': int(time.time())}).encode(), 0o600)
+    result = run(['systemd-run', '--unit', f'userrtm-panel-manual-backup-{backup_id}',
+                  '/usr/local/sbin/ocserv-panel-helper', '--telegram-backup'], timeout=10)
+    if result.returncode:
+        raise RuntimeError((result.stderr or 'Could not start the Telegram backup.').strip()[:300])
+    return {'started': True, 'backup_id': backup_id}
+
+
+def validate_backup_archive(content):
+    if not isinstance(content, bytes) or len(content) > 48 * 1024 * 1024:
+        raise ValueError('Backup upload must be a ZIP file smaller than 48 MB.')
+    try:
+        bundle = zipfile.ZipFile(io.BytesIO(content))
+        names = bundle.namelist()
+        if len(names) > 5000 or len(set(names)) != len(names):
+            raise ValueError('Backup contains too many or duplicate files.')
+        manifest = json.loads(bundle.read('manifest.json'))
+        if manifest.get('schema') != 1 or not isinstance(manifest.get('files'), dict):
+            raise ValueError('Unsupported or invalid backup format.')
+        total = 0
+        allowed_roots = ('etc/ocserv/', 'etc/ocserv-panel/', 'etc/letsencrypt/', 'var/lib/ocserv-panel/')
+        for name, metadata in manifest['files'].items():
+            if name.startswith('/') or '..' in Path(name).parts or not name.startswith(allowed_roots):
+                raise ValueError('Backup contains a path outside the allowed panel data directories.')
+            entry = 'root/' + name
+            info = bundle.getinfo(entry)
+            total += info.file_size
+            if total > 160 * 1024 * 1024 or info.file_size > 64 * 1024 * 1024:
+                raise ValueError('Backup expands beyond the 160 MB restore limit.')
+            raw = bundle.read(entry)
+            if not secrets.compare_digest(hashlib.sha256(raw).hexdigest(), str(metadata.get('sha256', ''))):
+                raise ValueError('Backup integrity check failed.')
+        for name, target in manifest.get('symlinks', {}).items():
+            if name.startswith('/') or '..' in Path(name).parts or not name.startswith('etc/letsencrypt/'):
+                raise ValueError('Backup contains an invalid certificate link.')
+            resolved_target = posixpath.normpath(posixpath.join(posixpath.dirname(name), target)) if isinstance(target, str) else ''
+            if not isinstance(target, str) or target.startswith('/') or not resolved_target.startswith('etc/letsencrypt/'):
+                raise ValueError('Backup contains an invalid certificate link target.')
+        return bundle, manifest
+    except (zipfile.BadZipFile, KeyError, json.JSONDecodeError, OSError, TypeError) as exc:
+        if isinstance(exc, ValueError):
+            raise
+        raise ValueError('Could not read the backup ZIP file.') from None
+
+
+def backup_owner(name, metadata):
+    if name.startswith('var/lib/ocserv-panel/'):
+        try:
+            user = pwd.getpwnam('ocserv-panel')
+            return user.pw_uid, user.pw_gid
+        except KeyError:
+            return 0, 0
+    if name.startswith('etc/ocserv-panel/'):
+        try:
+            group = grp.getgrnam('ocserv-panel')
+            return 0, group.gr_gid
+        except KeyError:
+            return 0, 0
+    return 0, 0
+
+
+def apply_backup_archive(content):
+    bundle, manifest = validate_backup_archive(content)
+    staged = Path(tempfile.mkdtemp(prefix='userrtm-restore-'))
+    previous_path = None
+    service_states = {}
+    try:
+        for name, metadata in manifest['files'].items():
+            destination = staged / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(bundle.read('root/' + name))
+            os.chmod(destination, int(metadata.get('mode', 0o600)) & 0o777)
+        for name, target in manifest.get('symlinks', {}).items():
+            link = staged / name
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(target)
+        staged_config = staged / 'etc/ocserv/ocserv.conf'
+        if staged_config.exists():
+            config_text = staged_config.read_text(encoding='utf-8')
+            for prefix in ('/etc/ocserv/', '/etc/ocserv-panel/', '/etc/letsencrypt/'):
+                config_text = config_text.replace(prefix, str(staged / prefix.lstrip('/')) + '/')
+            candidate = staged / 'ocserv-validation.conf'
+            candidate.write_text(config_text, encoding='utf-8')
+            check = run(['ocserv', '-t', '-c', str(candidate)], timeout=15)
+            if check.returncode:
+                raise ValueError('The backup ocserv configuration is invalid; live files were left unchanged.')
+        old_path, old_content = create_backup()
+        previous_path = old_path
+        for service in ('ocserv.service', 'ocserv-panel.service'):
+            active = run(['systemctl', 'is-active', service], timeout=5)
+            service_states[service] = active.returncode == 0
+            if service_states[service]:
+                run(['systemctl', 'stop', service], timeout=20)
+        try:
+            for name, metadata in manifest['files'].items():
+                source = staged / name
+                target = Path('/') / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                write_config_file(target, source.read_bytes(), int(metadata.get('mode', 0o600)) & 0o777,
+                                  backup_owner(name, metadata))
+            for suffix in ('-wal', '-shm'):
+                PANEL_DATABASE.with_name(PANEL_DATABASE.name + suffix).unlink(missing_ok=True)
+            for name, target in manifest.get('symlinks', {}).items():
+                link = Path('/') / name
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.unlink(missing_ok=True)
+                link.symlink_to(target)
+            check = run(['ocserv', '-t', '-c', str(CONFIG)], timeout=15)
+            if check.returncode:
+                raise RuntimeError('Restored configuration failed validation.')
+        except Exception:
+            # Recover the pre-restore files if applying the incoming package fails.
+            old_bundle, old_manifest = validate_backup_archive(old_content)
+            for name, metadata in old_manifest['files'].items():
+                target = Path('/') / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                write_config_file(target, old_bundle.read('root/' + name), int(metadata.get('mode', 0o600)) & 0o777,
+                                  backup_owner(name, metadata))
+            for name, target in old_manifest.get('symlinks', {}).items():
+                link = Path('/') / name
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.unlink(missing_ok=True)
+                link.symlink_to(target)
+            for service, active in service_states.items():
+                if active:
+                    run(['systemctl', 'start', service], timeout=25)
+            raise
+        for service, active in service_states.items():
+            if active:
+                run(['systemctl', 'start', service], timeout=25)
+        return {'restored': True, 'panel_version': manifest.get('panel_version', 'unknown'),
+                'safety_backup': previous_path.name if previous_path else ''}
+    finally:
+        shutil.rmtree(staged, ignore_errors=True)
 
 
 def responds_to_dns(resolver, hostname='example.com'):
@@ -2090,6 +2599,59 @@ def action(req):
         return save_dns([], mode='media')
     if op == 'default_dns':
         return save_dns([], mode='defaults')
+    if op == 'test_dns':
+        values = req.get('dns', [])
+        if not isinstance(values, list) or not 1 <= len(values) <= 8:
+            raise ValueError('Enter between one and eight DNS resolver addresses.')
+        try:
+            addresses = list(dict.fromkeys(str(ipaddress.ip_address(item.strip())) for item in values if isinstance(item, str)))
+        except ValueError:
+            raise ValueError('DNS entries must be valid IPv4 or IPv6 addresses.') from None
+        if len(addresses) != len(values):
+            raise ValueError('DNS entries must be valid IPv4 or IPv6 addresses.')
+        return {'results': [{'address': address, 'ok': responds_to_dns(address)} for address in addresses]}
+    if op == 'save_dns_routing':
+        return save_dns_routing(req)
+    if op == 'speed_optimization':
+        return speed_optimization()
+    if op == 'configure_telegram_backup':
+        return configure_telegram_backup(req.get('token', ''), req.get('chat_id', ''), str(req.get('interval', 'off')))
+    if op == 'send_panel_backup':
+        return queue_panel_backup()
+    if op == 'restore_panel_backup':
+        try:
+            content = base64.b64decode(req.get('archive_b64', ''), validate=True)
+        except (ValueError, TypeError):
+            raise ValueError('Backup upload is not valid base64.') from None
+        validate_backup_archive(content)
+        BACKUP_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+        restore_id = secrets.token_hex(8)
+        upload = BACKUP_DIR / f'restore-upload-{restore_id}.zip'
+        write_config_file(upload, content, 0o600)
+        write_config_file(RESTORE_STATUS, json.dumps({'phase': 'queued', 'id': restore_id, 'updated_at': int(time.time())}).encode(), 0o600)
+        result = run(['systemd-run', '--unit', f'userrtm-panel-restore-{restore_id}',
+                      '/usr/local/sbin/ocserv-panel-helper', '--restore-file', str(upload)], timeout=10)
+        if result.returncode:
+            upload.unlink(missing_ok=True)
+            raise RuntimeError((result.stderr or 'Could not start the restore service.').strip()[:300])
+        return {'started': True, 'restore_id': restore_id}
+    if op == 'version_snapshots':
+        result = run(['/usr/bin/python3', '-I', '/opt/ocserv-panel/update_panel.py', '--list-snapshots'], timeout=20)
+        if result.returncode:
+            raise RuntimeError((result.stderr or 'Could not list panel snapshots.').strip()[:300])
+        try:
+            return json.loads(result.stdout)
+        except ValueError:
+            raise RuntimeError('The updater returned an invalid snapshot list.') from None
+    if op == 'rollback_snapshot':
+        snapshot_id = req.get('snapshot_id', '')
+        if not isinstance(snapshot_id, str) or not re.fullmatch(r'\d{10,20}', snapshot_id):
+            raise ValueError('Select a valid saved panel version.')
+        result = run(['systemd-run', '--unit', f'userrtm-panel-rollback-{snapshot_id}',
+                      '/usr/bin/python3', '-I', '/opt/ocserv-panel/update_panel.py', '--rollback', snapshot_id], timeout=10)
+        if result.returncode:
+            raise RuntimeError((result.stderr or 'Could not start panel rollback.').strip()[:300])
+        return {'started': True}
     if op == 'start_update':
         if not UPDATER_UNIT.is_file():
             raise RuntimeError('Panel updater is not installed.')
@@ -2099,13 +2661,16 @@ def action(req):
         return {'started': True}
     if op == 'network':
         return network_settings()
+    if op == 'maintenance_state':
+        return maintenance_state()
     if op == 'state':
         meta = load_meta()
         expire_users(meta)
         meta = load_meta()
         return {
             'users': snapshot(meta),
-            'settings': {**get_settings(), **network_settings(), 'endpoints': profile_endpoints()},
+            'settings': {**get_settings(), **network_settings(), 'endpoints': profile_endpoints(),
+                         **maintenance_state()},
             'service': service_status(),
             'logs': run(['journalctl', '-u', 'ocserv', '-n', '40', '--no-pager', '-o', 'cat']).stdout,
         }
@@ -2294,6 +2859,36 @@ def main():
     if sys.argv[1:] == ['--expire']:
         print(json.dumps({'ok': True, 'data': locked_action({'op': 'expire'})}))
         return
+    if sys.argv[1:] == ['--telegram-backup']:
+        try:
+            write_config_file(BACKUP_STATUS, json.dumps({'phase': 'running', 'updated_at': int(time.time())}).encode(), 0o600)
+            result = send_panel_backup()
+            write_config_file(BACKUP_STATUS, json.dumps({'phase': 'sent', **result, 'updated_at': int(time.time())}).encode(), 0o600)
+            print(json.dumps({'ok': True, 'data': result}))
+        except Exception as exc:
+            write_config_file(BACKUP_STATUS, json.dumps({'phase': 'failed', 'error': str(exc)[:300],
+                                                         'updated_at': int(time.time())}).encode(), 0o600)
+            print(json.dumps({'ok': False, 'error': str(exc)[:300]}))
+            sys.exit(1)
+        return
+    if len(sys.argv) == 3 and sys.argv[1] == '--restore-file':
+        upload = Path(sys.argv[2])
+        if upload.parent != BACKUP_DIR or not re.fullmatch(r'restore-upload-[a-f0-9]{16}\.zip', upload.name):
+            raise ValueError('Invalid restore upload path.')
+        try:
+            write_config_file(RESTORE_STATUS, json.dumps({'phase': 'running', 'id': upload.stem.removeprefix('restore-upload-'),
+                                                          'updated_at': int(time.time())}).encode(), 0o600)
+            result = apply_backup_archive(upload.read_bytes())
+            write_config_file(RESTORE_STATUS, json.dumps({'phase': 'restored', 'id': upload.stem.removeprefix('restore-upload-'),
+                                                          **result, 'updated_at': int(time.time())}).encode(), 0o600)
+            print(json.dumps({'ok': True, 'data': result}))
+        except Exception as exc:
+            write_config_file(RESTORE_STATUS, json.dumps({'phase': 'failed', 'error': str(exc)[:300],
+                                                          'updated_at': int(time.time())}).encode(), 0o600)
+            raise
+        finally:
+            upload.unlink(missing_ok=True)
+        return
     if sys.argv[1:] == ['--pam-web-login']:
         try:
             allowed = pam_web_login()
@@ -2318,3 +2913,4 @@ if __name__ == '__main__':
     except Exception as exc:
         print(json.dumps({'ok': False, 'error': str(exc)}))
         sys.exit(1)
+
