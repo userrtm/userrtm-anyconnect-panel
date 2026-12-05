@@ -1829,14 +1829,8 @@ def dns_routing_config():
 
 
 def write_dns_router_unit():
-    if not DNS_ROUTER.is_file():
-        raise RuntimeError('DNS router component is not installed. Update the panel files first.')
-    unit = ('[Unit]\nDescription=UserrTM per-domain VPN DNS router\nAfter=network-online.target ocserv.service\n'
-            'Wants=network-online.target\n\n[Service]\nType=simple\nExecStart=/usr/bin/python3 -I /usr/local/sbin/userrtm-dns-router\n'
-            'Restart=on-failure\nRestartSec=2\nUser=root\nGroup=root\nNoNewPrivileges=true\nProtectSystem=strict\n'
-            'ProtectHome=true\nReadWritePaths=/etc/ocserv-panel\nPrivateTmp=true\n\n[Install]\nWantedBy=multi-user.target\n')
-    write_config_file(DNS_ROUTER_UNIT, unit.encode(), 0o644)
-    run(['systemctl', 'daemon-reload'], timeout=15)
+    if not DNS_ROUTER.is_file() or not DNS_ROUTER_UNIT.is_file():
+        raise RuntimeError('DNS router service is not installed. Update the panel first.')
 
 
 def save_dns_routing(payload):
@@ -1886,7 +1880,7 @@ def save_dns_routing(payload):
         write_config_file(DNS_ROUTING, (json.dumps(data, ensure_ascii=False, indent=2) + '\n').encode(), 0o600)
         try:
             write_dns_router_unit()
-            service = run(['systemctl', 'enable', '--now', 'userrtm-dns-router.service'], timeout=20)
+            service = run(['systemctl', 'start', 'userrtm-dns-router.service'], timeout=20)
             if service.returncode:
                 raise RuntimeError((service.stderr or service.stdout or 'Could not start the DNS router.').strip()[:300])
             nat = run([NAT, '--apply'], timeout=25)
@@ -1898,7 +1892,7 @@ def save_dns_routing(payload):
             changed = apply_reloaded_config(original, enforce_mtu(updated))
         except Exception:
             write_config_file(DNS_ROUTING, b'{"schema":1,"enabled":false}\n', 0o600)
-            run(['systemctl', 'disable', '--now', 'userrtm-dns-router.service'], timeout=20)
+            run(['systemctl', 'stop', 'userrtm-dns-router.service'], timeout=20)
             run([NAT, '--apply'], timeout=25)
             raise
     else:
@@ -1909,7 +1903,7 @@ def save_dns_routing(payload):
         updated = mirror_ingress_values(updated, 'dns', restore_dns)
         changed = apply_reloaded_config(original, enforce_mtu(updated))
         write_config_file(DNS_ROUTING, b'{"schema":1,"enabled":false}\n', 0o600)
-        run(['systemctl', 'disable', '--now', 'userrtm-dns-router.service'], timeout=20)
+        run(['systemctl', 'stop', 'userrtm-dns-router.service'], timeout=20)
         run([NAT, '--apply'], timeout=25)
     return {'enabled': enabled, 'rules': clean_rules, 'default_upstreams': defaults,
             'client_dns': vpn_dns if enabled else restore_dns, 'changed': changed}
@@ -2069,24 +2063,17 @@ def configure_telegram_backup(token, chat_id, interval):
         raise ValueError('Enter a numeric Telegram Chat ID.')
     if interval not in ('off', '5', '10', '24'):
         raise ValueError('Choose a 5, 10, or 24 hour backup interval, or turn the schedule off.')
-    data = {'token': token.strip(), 'chat_id': chat_id.strip(), 'interval_hours': interval}
+    try:
+        previous = json.loads(TELEGRAM_BACKUP.read_text(encoding='utf-8'))
+    except (OSError, ValueError, TypeError):
+        previous = {}
+    data = {'token': token.strip(), 'chat_id': chat_id.strip(), 'interval_hours': interval,
+            'configured_at': int(time.time())}
+    if previous.get('last_sent_at'):
+        data['last_sent_at'] = previous['last_sent_at']
     write_config_file(TELEGRAM_BACKUP, (json.dumps(data) + '\n').encode(), 0o600)
-    service = ('[Unit]\nDescription=Send an AnyConnect panel backup to Telegram\nAfter=network-online.target\n'
-               'Wants=network-online.target\n\n[Service]\nType=oneshot\nExecStart=/usr/local/sbin/ocserv-panel-helper --telegram-backup\n'
-               'UMask=0077\n')
-    timer = ('[Unit]\nDescription=Scheduled AnyConnect panel backups\n\n[Timer]\n'
-             f'OnBootSec={interval if interval != "off" else "24"}h\n'
-             f'OnUnitActiveSec={interval if interval != "off" else "24"}h\n'
-             'Persistent=true\nAccuracySec=1min\nUnit=userrtm-panel-backup.service\n\n[Install]\nWantedBy=timers.target\n')
-    write_config_file(TELEGRAM_BACKUP_UNIT, service.encode(), 0o644)
-    write_config_file(TELEGRAM_BACKUP_TIMER, timer.encode(), 0o644)
-    run(['systemctl', 'daemon-reload'], timeout=15)
-    if interval == 'off':
-        result = run(['systemctl', 'disable', '--now', 'userrtm-panel-backup.timer'], timeout=15)
-    else:
-        result = run(['systemctl', 'enable', '--now', 'userrtm-panel-backup.timer'], timeout=15)
-    if result.returncode:
-        raise RuntimeError((result.stderr or result.stdout or 'Could not update the Telegram backup timer.').strip()[:300])
+    if not TELEGRAM_BACKUP_UNIT.is_file() or not TELEGRAM_BACKUP_TIMER.is_file():
+        raise RuntimeError('Telegram backup timer is not installed. Update the panel first.')
     return {'configured': True, 'interval_hours': interval}
 
 
@@ -2109,7 +2096,7 @@ def queue_panel_backup():
     write_config_file(BACKUP_STATUS, json.dumps({'phase': 'queued', 'id': backup_id,
                                                  'updated_at': int(time.time())}).encode(), 0o600)
     result = run(['systemd-run', '--unit', f'userrtm-panel-manual-backup-{backup_id}',
-                  '/usr/local/sbin/ocserv-panel-helper', '--telegram-backup'], timeout=10)
+                  '/usr/local/sbin/ocserv-panel-helper', '--telegram-backup', '--force'], timeout=10)
     if result.returncode:
         raise RuntimeError((result.stderr or 'Could not start the Telegram backup.').strip()[:300])
     return {'started': True, 'backup_id': backup_id}
@@ -2859,10 +2846,29 @@ def main():
     if sys.argv[1:] == ['--expire']:
         print(json.dumps({'ok': True, 'data': locked_action({'op': 'expire'})}))
         return
-    if sys.argv[1:] == ['--telegram-backup']:
+    if sys.argv[1:2] == ['--telegram-backup'] and sys.argv[2:] in ([], ['--force']):
         try:
+            try:
+                settings = json.loads(TELEGRAM_BACKUP.read_text(encoding='utf-8'))
+            except (OSError, ValueError, TypeError):
+                settings = {}
+            force = sys.argv[1:] == ['--telegram-backup', '--force']
+            interval = settings.get('interval_hours', 'off')
+            if not force and interval in ('off', None):
+                print(json.dumps({'ok': True, 'data': {'skipped': True}}))
+                return
+            last_sent = settings.get('last_sent_at') or settings.get('configured_at') or TELEGRAM_BACKUP.stat().st_mtime
+            try:
+                due = int(interval) * 3600
+            except (TypeError, ValueError):
+                raise RuntimeError('Telegram backup interval is invalid.')
+            if not force and time.time() - float(last_sent or 0) < due:
+                print(json.dumps({'ok': True, 'data': {'skipped': True}}))
+                return
             write_config_file(BACKUP_STATUS, json.dumps({'phase': 'running', 'updated_at': int(time.time())}).encode(), 0o600)
             result = send_panel_backup()
+            settings['last_sent_at'] = int(time.time())
+            write_config_file(TELEGRAM_BACKUP, (json.dumps(settings) + '\n').encode(), 0o600)
             write_config_file(BACKUP_STATUS, json.dumps({'phase': 'sent', **result, 'updated_at': int(time.time())}).encode(), 0o600)
             print(json.dumps({'ok': True, 'data': result}))
         except Exception as exc:
