@@ -25,6 +25,7 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 VERSION_FILE = Path(__file__).with_name("VERSION")
 PANEL_VERSION = VERSION_FILE.read_text(encoding="utf-8").strip() if VERSION_FILE.is_file() else "dev"
 API_TOKEN_FILE = Path("/etc/ocserv-panel/api-token")
+ADGUARD_DOMAIN_FILE = Path("/etc/ocserv-panel/vpn-domain")
 SETUP_LANGUAGE_COOKIE = "oc_setup_language"
 SETUP_CONNECTION_NAME = "UserrTM Servers"
 CONTENT_SECURITY_POLICY = (
@@ -666,6 +667,24 @@ def api_repair_dns():
 @login_required
 def api_repair_whatsapp_dns():
     return api_operation({"op": "repair_whatsapp_dns"})
+
+
+@app.get("/adguard")
+@login_required
+def adguard_admin():
+    try:
+        domain = ADGUARD_DOMAIN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return "AdGuard Home is not configured.", 503
+    if not re.fullmatch(r"[A-Za-z0-9.-]{1,253}", domain):
+        return "AdGuard Home is not configured.", 503
+    return redirect(f"https://{domain}:9443/", code=302)
+
+
+@app.get("/api/adguard/credentials")
+@login_required
+def api_adguard_credentials():
+    return api_operation({"op": "adguard_credentials"})
 
 
 @app.get("/api/adguard")
