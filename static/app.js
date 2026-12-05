@@ -700,9 +700,6 @@ const dashboardWords = {
     nodeTest:'Диагностика', nodeRam:'ОЗУ', nodeCpu:'ЦП', nodeTraffic:'Трафик VPN', nodeSessions:'Открытые сессии' },
 };
 for (const [code, entries] of Object.entries(nodeWords)) Object.assign(words[code], entries, dashboardWords[code]);
-Object.assign(words.tr, { adguardOpen:'AdGuard Home panelini aç', adguardCopyCredentials:'Giriş bilgilerini kopyala', adguardCredentialsCopied:'AdGuard giriş bilgileri kopyalandı.', adguardReady:'AdGuard Home çalışıyor.', stageAdguard:'AdGuard Home hazırlanıyor' });
-Object.assign(words.en, { adguardOpen:'Open AdGuard Home', adguardCopyCredentials:'Copy login details', adguardCredentialsCopied:'AdGuard login details copied.', adguardReady:'AdGuard Home is running.', stageAdguard:'Setting up AdGuard Home' });
-Object.assign(words.ru, { adguardOpen:'Открыть панель AdGuard Home', adguardCopyCredentials:'Скопировать данные для входа', adguardCredentialsCopied:'Данные для входа AdGuard скопированы.', adguardReady:'AdGuard Home запущен.', stageAdguard:'Настройка AdGuard Home' });
 const tunnelDiagnosticWords = {
   dnsNote: ['DNS değişikliği yeni VPN oturumlarında uygulanır.', 'DNS changes apply to new VPN sessions.', 'Настройки DNS применяются к новым VPN-сеансам.', 'DNS üýtgeşmeleri täze VPN sessiýalarynda ulanylýar.'],
   roamingAllowed: ['Ağ değişiminde oturum devamı', 'Session roaming', 'Сохранение сеанса при смене сети', 'Tor üýtgände sessiýany dowam etdirmek'],
@@ -714,41 +711,6 @@ const tunnelDiagnosticWords = {
   speedHint: ['WireGuard hattı · Telefonda ölçülen VPN hızından ayrı', 'WireGuard link · Does not measure phone VPN speeds', 'Канал WireGuard · Без измерения скорости телефона', 'WireGuard kanaly · Telefonyň VPN tizligini ölçemeýär'],
   speedUntested: ['Test edilmedi', 'Not tested', 'Тест не проводился', 'Barlanmady'],
   sessionRefreshed: ['Oturum sayfası yenileniyor. İşlemi tekrar deneyin.', 'Refreshing the session page. Try the action again.', 'Страница сеанса обновляется. Повторите действие.', 'Sessiýa sahypasy täzelenýär. Amaly täzeden synanyşyň.'],
-  adguardTitle: ['Reklam Engelleyici (AdGuard)', 'Ad blocker (AdGuard)', 'Блокировка рекламы (AdGuard)', 'Mahabat bloklaýjy (AdGuard)'],
-  adguardNote: ['VPN DNS trafiği AdGuard Home üzerinden geçer. Filtreleri kendi panelinden yönet. DNS filtreleri YouTube video içi reklamlarını güvenilir biçimde engelleyemez.', 'VPN DNS traffic uses AdGuard Home. Manage filters in its own panel. DNS filtering cannot reliably block YouTube in-video ads.', 'DNS-трафик VPN проходит через AdGuard Home. Управляйте фильтрами в его панели. DNS-фильтрация не может надёжно блокировать рекламу внутри видео YouTube.', 'VPN DNS traffigi AdGuard Home arkaly geçýär. Süzgüçleri öz panelinde dolandyryň. DNS süzgüçleri YouTube wideolarynyň içindäki mahabatlary ygtybarly bloklap bilmeýär.'],
-  adguardChecking: ['Durum kontrol ediliyor…', 'Checking status…', 'Проверка состояния…', 'Ýagdaý barlanýar…'],
-  adguardUnavailable: ['AdGuard durumuna erişilemedi.', 'AdGuard status is unavailable.', 'Не удалось получить состояние AdGuard.', 'AdGuard ýagdaýyny alyp bolmady.'],
-  adguardInstall: ['AdGuard Home’u kur', 'Install AdGuard Home', 'Установить AdGuard Home', 'AdGuard Home-y gurnamak'],
-  adguardStart: ['AdGuard Home’u başlat', 'Start AdGuard Home', 'Запустить AdGuard Home', 'AdGuard Home-y işe girizmek'],
-  adguardInstalling: ['AdGuard Home kuruluyor…', 'Installing AdGuard Home…', 'Установка AdGuard Home…', 'AdGuard Home gurnalýar…'],
-  adguardInstallFailed: ['AdGuard kurulamadı. Mevcut VPN DNS ayarı korundu.', 'AdGuard installation failed. Current VPN DNS settings were kept.', 'Установка AdGuard не удалась. Настройки DNS VPN сохранены.', 'AdGuard gurnalyp bilinmedi. VPN DNS sazlamasy saklandy.'],
-  adguardNotInstalled: ['AdGuard Home kurulu değil.', 'AdGuard Home is not installed.', 'AdGuard Home не установлен.', 'AdGuard Home gurnalmady.'],
-  adguardOffline: ['AdGuard Home yanıt vermiyor.', 'AdGuard Home is unavailable.', 'AdGuard Home не отвечает.', 'AdGuard Home jogap bermeýär.'],
-  adguardOn: ['Koruma açık', 'Protection on', 'Защита включена', 'Gorag açyk'],
-  adguardNoFilters: ['Koruma açık · filtre listesi hazır değil', 'Protection on · filter list not ready', 'Защита включена · список фильтров не готов', 'Gorag açyk · süzgüç sanawy taýýar däl'],
-  adguardOff: ['Koruma kapalı', 'Protection off', 'Защита выключена', 'Gorag ýapyk'],
-  adguardEnable: ['Reklam engelleyiciyi aç', 'Turn ad blocker on', 'Включить блокировку рекламы', 'Mahabat bloklaýjyny aç'],
-  adguardDisable: ['Reklam engelleyiciyi kapat', 'Turn ad blocker off', 'Выключить блокировку рекламы', 'Mahabat bloklaýjyny ýap'],
-  adguardUseDns: ['VPN için AdGuard DNS kullan', 'Use AdGuard DNS for VPN', 'Использовать DNS AdGuard для VPN', 'VPN üçin AdGuard DNS ulan'],
-  adguardDnsActive: ['VPN DNS’i olarak seçili · {ip}', 'Selected as VPN DNS · {ip}', 'Выбран для DNS VPN · {ip}', 'VPN DNS saýlandy · {ip}'],
-  adguardDnsInactive: ['AdGuard DNS henüz seçilmedi', 'AdGuard DNS is not selected', 'DNS AdGuard не выбран', 'AdGuard DNS entek saýlanmady'],
-  adguardFilterSettings: ['AdGuard filtre ayarları', 'AdGuard filter settings', 'Настройки фильтров AdGuard', 'AdGuard süzgüç sazlamalary'],
-  adguardLists: ['Filtre listeleri', 'Filter lists', 'Списки фильтров', 'Süzgüç sanawlary'],
-  adguardCatalog: ['Hazır filtre listesi', 'Preset filter list', 'Готовый список фильтров', 'Taýýar süzgüç sanawy'],
-  adguardNoPresets: ['Tüm hazır listeler ekli', 'All presets are installed', 'Все готовые списки добавлены', 'Taýýar sanawlaryň hemmesi goşulan'],
-  adguardNoLists: ['Henüz filtre listesi eklenmedi.', 'No filter lists added yet.', 'Списки фильтров ещё не добавлены.', 'Entek süzgüç sanawy goşulmady.'],
-  adguardRuleCount: ['{count} kural', '{count} rules', 'Правил: {count}', '{count} düzgün'],
-  adguardAddList: ['Listeyi ekle', 'Add list', 'Добавить список', 'Sanawy goş'],
-  adguardRefreshLists: ['Listeleri güncelle', 'Update lists', 'Обновить списки', 'Sanawlary täzele'],
-  adguardInterval: ['Otomatik liste güncellemesi', 'Automatic list updates', 'Автообновление списков', 'Sanawlary awtomatik täzelemek'],
-  adguardIntervalHours: ['{hours} saatte bir', 'Every {hours} hours', 'Каждые {hours} ч', 'Her {hours} sagatdan'],
-  adguardIntervalOff: ['Elle güncelle', 'Manual updates', 'Вручную', 'El bilen täzele'],
-  adguardListOn: ['Listeyi aç', 'Enable list', 'Включить список', 'Sanawy aç'],
-  adguardListOff: ['Listeyi kapat', 'Disable list', 'Выключить список', 'Sanawy ýap'],
-  adguardRules: ['Özel filtre kuralları', 'Custom filter rules', 'Пользовательские правила фильтрации', 'Ýörite süzgüç düzgünleri'],
-  adguardRulesHint: ['Her satıra bir kural yaz. Engellemek için ||example.com^, izin vermek için @@||example.com^ kullan.', 'Enter one rule per line. Use ||example.com^ to block and @@||example.com^ to allow.', 'По одному правилу на строку. ||example.com^ блокирует, @@||example.com^ разрешает.', 'Her setire bir düzgün ýazyň. Bloklamak üçin ||example.com^, rugsat üçin @@||example.com^ ulanyň.'],
-  adguardSaveRules: ['Kuralları kaydet', 'Save rules', 'Сохранить правила', 'Düzgünleri ýazdyr'],
-  adguardFiltersSaved: ['AdGuard filtre ayarları güncellendi.', 'AdGuard filter settings updated.', 'Настройки фильтров AdGuard обновлены.', 'AdGuard süzgüç sazlamalary täzelendi.'],
   speedQueued: ['Ağ geçidi bekleniyor…', 'Waiting for the gateway…', 'Ожидание шлюза…', 'Şlýuza garaşylýar…'],
   speedRunning: ['WireGuard hattı ölçülüyor…', 'Measuring the WireGuard link…', 'Измерение канала WireGuard…', 'WireGuard kanaly ölçenýär…'],
   speedComplete: ['Hız testi tamamlandı', 'Speed test complete', 'Тест скорости завершён', 'Tizlik synagy tamamlandy'],
@@ -793,9 +755,6 @@ let diagnosticTargets = null;
 let selectedDiagnosticTarget = 'local';
 let diagnosticTargetRequest = null;
 let speedPollTarget = null;
-let adguardState;
-let adguardBusy = false;
-let adguardPoll;
 let language = localStorage.getItem('oc-language') || 'tr';
 const t = (key) => (words[language] && words[language][key]) || words.tr[key] || key;
 const fill = (key, values = {}) => Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, value), t(key));
@@ -817,7 +776,6 @@ function applyLanguage() {
   renderDiagnosticTargets();
   renderNodes();
   renderTunnel();
-  renderAdguard();
 }
 
 const toast = (message, error = false) => {
@@ -1328,7 +1286,6 @@ function showView(name, updateHash = true) {
   if (name === 'nodes') void loadNodes();
   if (name === 'settings') {
     void loadDiagnosticTargets();
-    void refreshAdguard();
   }
   $('#panel-menu').open = false;
   if (updateHash && location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
@@ -2089,45 +2046,10 @@ $('#save-dns').onclick = async (event) => {
     const saved = await api('/api/dns', 'POST', { dns });
     toast(t(saved.changed === false ? 'dnsUnchanged' : 'dnsSaved'));
     await load();
-    await refreshAdguard();
     if (diagnosticsReport) await testConnection();
   }
   catch (error) { toast(error.message, true); }
   finally { setBusy(button, false); }
-};
-
-function renderAdguard() {
-  const state = adguardState;
-  const ready = state?.running === true;
-  $('#adguard-open').classList.toggle('hidden', !ready);
-  $('#adguard-copy-credentials').classList.toggle('hidden', !ready);
-  $('#adguard-status').textContent = state === undefined ? t('adguardChecking')
-    : state === null ? t('adguardUnavailable')
-    : state.installing ? t('adguardInstalling')
-    : ready ? t('adguardReady')
-    : t(state.install_failed ? 'adguardInstallFailed' : state.installed ? 'adguardOffline' : 'adguardNotInstalled');
-}
-
-async function refreshAdguard() {
-  clearTimeout(adguardPoll);
-  try { adguardState = await api('/api/adguard'); }
-  catch { adguardState = null; }
-  renderAdguard();
-  if (adguardState?.installing) adguardPoll = setTimeout(refreshAdguard, 3000);
-}
-
-$('#adguard-copy-credentials').onclick = async (event) => {
-  const button = event.currentTarget;
-  setBusy(button, true);
-  try {
-    const credentials = await api('/api/adguard/credentials');
-    await navigator.clipboard.writeText(`Username: ${credentials.username}\nPassword: ${credentials.password}`);
-    toast(t('adguardCredentialsCopied'));
-  } catch (error) {
-    toast(error.message, true);
-  } finally {
-    setBusy(button, false);
-  }
 };
 
 $('#save-profile-settings').onclick = async (event) => {
@@ -2540,7 +2462,6 @@ async function applyTestedDns(button, path) {
     $('#dns-input').value = result.dns.join('\n');
     if (cachedState?.settings) cachedState.settings.dns = result.dns;
     toast(fill(result.changed ? 'dnsRepaired' : 'dnsAlreadyWorks', { servers:result.dns.join(', ') }));
-    await refreshAdguard();
     await testConnection();
   } catch (error) { toast(error.message, true); }
   finally {
