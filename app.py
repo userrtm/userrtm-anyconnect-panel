@@ -63,6 +63,8 @@ SETUP_LANGUAGES = {
         "server_selected": "Адрес сервера выделен. Скопируйте его вручную.",
         "xml_options": "Профиль XML",
         "import_xml": "Импортировать XML",
+        "download_xml": "Скачать XML",
+        "local_routes_profile_help": "Импортируйте обновлённый профиль для прямого доступа к местным сайтам. Затем заново подключитесь к VPN.",
         "unavailable": "Страница настройки сейчас недоступна. Обратитесь к поставщику услуги.",
     },
     "en": {
@@ -96,6 +98,8 @@ SETUP_LANGUAGES = {
         "server_selected": "Server address selected. Copy it manually.",
         "xml_options": "XML profile",
         "import_xml": "Import XML",
+        "download_xml": "Download XML",
+        "local_routes_profile_help": "Import the updated profile to use direct routes for local sites. Then reconnect to the VPN.",
         "unavailable": "The setup page is currently unavailable. Contact your service provider.",
     },
     "tr": {
@@ -129,6 +133,8 @@ SETUP_LANGUAGES = {
         "server_selected": "Sunucu adresi seçildi. Elle kopyalayabilirsin.",
         "xml_options": "XML profili",
         "import_xml": "XML’yi içe aktar",
+        "download_xml": "XML’yi indir",
+        "local_routes_profile_help": "Yerel sitelere doğrudan erişmek için güncel profili içe aktar. Ardından VPN’e yeniden bağlan.",
         "unavailable": "Kurulum sayfası şu anda kullanılamıyor. Hizmet sağlayıcınla iletişime geç.",
     },
     "tk": {
@@ -162,6 +168,8 @@ SETUP_LANGUAGES = {
         "server_selected": "Serwer salgysy saýlandy. Ony el bilen göçür.",
         "xml_options": "XML profili",
         "import_xml": "XML profilini goş",
+        "download_xml": "XML faýlyny ýükle",
+        "local_routes_profile_help": "Ýerli saýtlara göni girmek üçin täzelenen profili goş. Soňra VPN-e täzeden birik.",
         "unavailable": "Gurnama sahypasy häzir elýeterli däl. Hyzmat üpjün edijiň bilen habarlaş.",
     },
 }
@@ -415,8 +423,7 @@ def client_profile():
         return Response(proof, mimetype="text/plain", headers=headers)
     try:
         details = helper({"op": "profile"})
-        body = build_profile(details["endpoints"])
-        return Response(body, mimetype="application/xml", headers={"Cache-Control": "no-store", "Content-Disposition": 'inline; filename="UserrTM-AnyConnect.xml"'})
+        return profile_response(details, "UserrTM-AnyConnect.xml", cache_control="no-store")
     except (RuntimeError, KeyError, TypeError, ValueError, OSError, subprocess.TimeoutExpired):
         app.logger.exception("Unable to serve shared profile")
         return Response("Profile temporarily unavailable.", status=503, mimetype="text/plain", headers={"Cache-Control": "no-store"})
@@ -429,11 +436,13 @@ def vpn_server_address(endpoint):
     return address if port == 443 else f"{address}:{port}"
 
 
-def build_profile(endpoints):
+def build_profile(endpoints, *, local_routes_enabled=False):
     namespace = "http://schemas.xmlsoap.org/encoding/"
     ET.register_namespace("", namespace)
     root = ET.Element(f"{{{namespace}}}AnyConnectProfile")
     initialization = ET.SubElement(root, f"{{{namespace}}}ClientInitialization")
+    if local_routes_enabled:
+        ET.SubElement(initialization, f"{{{namespace}}}LocalLanAccess", UserControllable="true").text = "true"
     reconnect = ET.SubElement(initialization, f"{{{namespace}}}AutoReconnect", UserControllable="false")
     reconnect.text = "true"
     ET.SubElement(reconnect, f"{{{namespace}}}AutoReconnectBehavior",
@@ -446,16 +455,22 @@ def build_profile(endpoints):
     return b'<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="utf-8")
 
 
+def profile_response(details, filename, *, cache_control):
+    settings = details.get("network", {})
+    body = build_profile(details["endpoints"], local_routes_enabled=settings.get("local_routes_enabled") is True)
+    disposition = "attachment" if request.args.get("download") == "1" else "inline"
+    return Response(body, mimetype="application/xml", headers={
+        "Cache-Control": cache_control,
+        "Content-Disposition": f'{disposition}; filename="{filename}"',
+    })
+
+
 @app.get("/customer-profile/<token>.xml")
 def customer_profile(token):
     """Serve a private, revocable Cisco Secure Client profile URL per customer."""
     try:
         details = helper({"op": "customer_profile", "token": token})
-        body = build_profile(details["endpoints"])
-        return Response(body, mimetype="application/xml", headers={
-            "Cache-Control": "no-store, private",
-            "Content-Disposition": f'inline; filename="{details["username"]}.xml"',
-        })
+        return profile_response(details, f'{details["username"]}.xml', cache_control="no-store, private")
     except CustomerProfileNotFound:
         return Response("Profile not found or inactive.", status=404, mimetype="text/plain", headers={"Cache-Control": "no-store"})
     except (RuntimeError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
@@ -518,6 +533,7 @@ def setup_page(token):
             "server": server,
             "standby_servers": [vpn_server_address(item) for item in details["endpoints"][1:]],
             "profile": profile,
+            "local_routes_enabled": details["network"].get("local_routes_enabled") is True,
             "import_uri": "anyconnect:import?" + urlencode({"type": "profile", "uri": profile}),
             "connect_uri": "anyconnect:connect?" + urlencode(connect, quote_via=quote),
             "web_login_refresh_seconds": details.get("web_login_refresh_seconds") if web_login_code else None,

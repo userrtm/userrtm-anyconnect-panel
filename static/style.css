@@ -239,6 +239,9 @@ body:has(dialog.modal[open]){overflow:hidden}
 .setup-brand{color:var(--muted);font-size:13px;margin:14px 0 4px}
 .setup-card h1{font-size:clamp(23px,6vw,31px);margin:0}
 .setup-steps{margin:7px 0 0;font-size:13px}
+.setup-route-profile{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;padding:10px;border:1px solid var(--border);border-radius:9px}
+.setup-route-profile p{flex-basis:100%;margin:0 0 2px;font-size:12px}
+.setup-route-profile a{padding:7px 9px;font-size:12px;text-decoration:none}
 .setup-connect{
   position:relative;display:grid;align-content:center;justify-items:center;gap:10px;
   width:clamp(112px,34vw,132px);aspect-ratio:1;margin:12px auto 22px;padding:8px;

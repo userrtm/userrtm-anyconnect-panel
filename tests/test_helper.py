@@ -389,11 +389,13 @@ class HelperTests(unittest.TestCase):
         self.assertNotIn("192.168.1.1", config)
         self.assertEqual(helper.get_settings()["dns"], ["1.1.1.1", "8.8.8.8"])
         self.assertTrue(helper.get_settings()["local_routes_enabled"])
+        self.assertTrue(helper.profile_details()["network"]["local_routes_enabled"])
         self.assertFalse(helper.action({"op": "local_routes", "enabled": True})["changed"])
         with self.assertRaisesRegex(ValueError, "inside the direct IPv4 ranges"):
             helper.action({"op": "save_dns", "dns": ["192.168.1.1"]})
         self.assertTrue(helper.action({"op": "local_routes", "enabled": False})["changed"])
         self.assertFalse(helper.get_settings()["local_routes_enabled"])
+        self.assertFalse(helper.profile_details()["network"]["local_routes_enabled"])
         config = helper.CONFIG.read_text()
         self.assertEqual(config.count("no-route = 203.0.113.0/24"), 2)
         self.assertIn(custom, config)

@@ -381,6 +381,7 @@ def network_settings():
     if default['active_endpoint'] not in ('primary', 'backup') or (default['active_endpoint'] == 'backup' and not default['backup_host']):
         default['active_endpoint'] = 'primary'
     default['subscription_base_url'] = validate_subscription_url(default['subscription_base_url'])
+    default['local_routes_enabled'] = local['local_routes_enabled']
     return default
 
 

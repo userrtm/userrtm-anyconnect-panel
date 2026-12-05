@@ -254,6 +254,10 @@ Takvimde seçilen tarih, paneli açan yöneticinin yerel saatine göre o günün
 - `sudo any` terminal menüsü: durum, uç/abonelik ayarları, panel yönetici adı/şifresi, web portu, API tokenı ve kaldırma.
 - Panel sürümü arayüzde ve `VERSION` dosyasında tutulur.
 
+## Sürüm 1.7.21
+
+- Doğrudan IPv4 rotaları açıksa ortak ve kişisel Cisco Secure Client profillerine `LocalLanAccess` yazılır. Kurulum sayfasından güncel XML profilini içe aktar ve VPN’e yeniden bağlan. Doğrudan erişimi kapatırsan sunucu bir sonraki bağlantıda bu rotaları göndermez.
+
 ## Sürüm 1.7.20
 
 - **Ayarlar → Türkmenistan ve yerel IPv4 trafiği** bölümünde paylaşılan 84 IPv4 aralığını telefonun kendi bağlantısına yönlendirebilirsin. Ayar ana sunucu ile ana sunucuda sonlanan yönetilen giriş tünellerine uygulanır. Değişikliği almak için VPN’e yeniden bağlan.
