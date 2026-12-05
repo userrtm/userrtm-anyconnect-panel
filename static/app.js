@@ -700,6 +700,10 @@ const dashboardWords = {
     nodeTest:'Диагностика', nodeRam:'ОЗУ', nodeCpu:'ЦП', nodeTraffic:'Трафик VPN', nodeSessions:'Открытые сессии' },
 };
 for (const [code, entries] of Object.entries(nodeWords)) Object.assign(words[code], entries, dashboardWords[code]);
+Object.assign(words.tr, { adguardOpen:'AdGuard Home panelini aç', adguardCopyCredentials:'Giriş bilgilerini kopyala', adguardCredentialsCopied:'AdGuard giriş bilgileri kopyalandı.' });
+Object.assign(words.en, { adguardOpen:'Open AdGuard Home', adguardCopyCredentials:'Copy login details', adguardCredentialsCopied:'AdGuard login details copied.' });
+Object.assign(words.ru, { adguardOpen:'Открыть панель AdGuard Home', adguardCopyCredentials:'Скопировать данные для входа', adguardCredentialsCopied:'Данные для входа AdGuard скопированы.' });
+Object.assign(words.tk, { adguardOpen:'AdGuard Home panelini aç', adguardCopyCredentials:'Giriş maglumatlaryny göçür', adguardCredentialsCopied:'AdGuard giriş maglumatlary göçürildi.' });
 const tunnelDiagnosticWords = {
   dnsNote: ['DNS değişikliği yeni VPN oturumlarında uygulanır.', 'DNS changes apply to new VPN sessions.', 'Настройки DNS применяются к новым VPN-сеансам.', 'DNS üýtgeşmeleri täze VPN sessiýalarynda ulanylýar.'],
   roamingAllowed: ['Ağ değişiminde oturum devamı', 'Session roaming', 'Сохранение сеанса при смене сети', 'Tor üýtgände sessiýany dowam etdirmek'],
@@ -793,9 +797,6 @@ let speedPollTarget = null;
 let adguardState;
 let adguardBusy = false;
 let adguardPoll;
-let adguardFilters;
-let adguardFiltersBusy = false;
-let adguardRulesDraft;
 let language = localStorage.getItem('oc-language') || 'tr';
 const t = (key) => (words[language] && words[language][key]) || words.tr[key] || key;
 const fill = (key, values = {}) => Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, value), t(key));
@@ -818,7 +819,6 @@ function applyLanguage() {
   renderNodes();
   renderTunnel();
   renderAdguard();
-  renderAdguardFilters();
 }
 
 const toast = (message, error = false) => {
@@ -2098,22 +2098,14 @@ $('#save-dns').onclick = async (event) => {
 };
 
 function renderAdguard() {
-  const install = $('#adguard-install');
-  const toggle = $('#adguard-toggle');
-  const useDns = $('#adguard-select-dns');
   const state = adguardState;
-  $('#adguard-filter-settings').hidden = !state?.running;
-  install.classList.toggle('hidden', !state || state.installing || state.running);
-  install.textContent = t(state?.installed ? 'adguardStart' : 'adguardInstall');
-  toggle.classList.toggle('hidden', !state?.running);
-  useDns.classList.toggle('hidden', !state?.running || state.dns_selected);
-  for (const button of [install, toggle, useDns]) button.disabled = adguardBusy;
-  toggle.textContent = t(state?.protection ? 'adguardDisable' : 'adguardEnable');
-  toggle.setAttribute('aria-pressed', String(state?.protection === true));
-  const dns = state?.dns_selected ? fill('adguardDnsActive', { ip:state.dns_ip }) : t('adguardDnsInactive');
-  const protection = !state?.protection ? 'adguardOff' : state.filter_ready === true ? 'adguardOn' : 'adguardNoFilters';
-  $('#adguard-status').textContent = state === undefined ? t('adguardChecking') : state === null ? t('adguardUnavailable')
-    : state.installing ? t('adguardInstalling') : state.running ? `${t(protection)} · ${dns}`
+  const ready = state?.running === true;
+  $('#adguard-open').classList.toggle('hidden', !ready);
+  $('#adguard-copy-credentials').classList.toggle('hidden', !ready);
+  $('#adguard-status').textContent = state === undefined ? t('adguardChecking')
+    : state === null ? t('adguardUnavailable')
+    : state.installing ? t('adguardInstalling')
+    : ready ? t('adguardOn')
     : t(state.install_failed ? 'adguardInstallFailed' : state.installed ? 'adguardOffline' : 'adguardNotInstalled');
 }
 
@@ -2125,129 +2117,18 @@ async function refreshAdguard() {
   if (adguardState?.installing) adguardPoll = setTimeout(refreshAdguard, 3000);
 }
 
-async function changeAdguard(action) {
-  if (adguardBusy) return;
-  adguardBusy = true;
-  renderAdguard();
+$('#adguard-copy-credentials').onclick = async (event) => {
+  const button = event.currentTarget;
+  setBusy(button, true);
   try {
-    const result = await api('/api/adguard', 'POST', { action, enabled:!adguardState?.protection });
-    if (action === 'install') {
-      adguardState = result;
-      clearTimeout(adguardPoll);
-      adguardPoll = setTimeout(refreshAdguard, 1800);
-    } else {
-      if (action === 'dns') {
-        $('#dns-input').value = result.dns.join('\n');
-        if (cachedState?.settings) cachedState.settings.dns = result.dns;
-        toast(t(result.changed ? 'dnsSaved' : 'dnsUnchanged'));
-      }
-      await refreshAdguard();
-    }
-  } catch (error) { toast(error.message, true); }
-  finally {
-    adguardBusy = false;
-    renderAdguard();
-  }
-}
-
-$('#adguard-install').onclick = () => changeAdguard('install');
-$('#adguard-toggle').onclick = () => changeAdguard('protection');
-$('#adguard-select-dns').onclick = () => changeAdguard('dns');
-
-function renderAdguardFilters() {
-  const controls = $('#adguard-filter-controls');
-  const feedback = $('#adguard-filter-feedback');
-  controls.hidden = !adguardFilters;
-  feedback.textContent = adguardFiltersBusy ? t('adguardChecking') : adguardFilters === null ? t('adguardUnavailable') : '';
-  if (!adguardFilters) return;
-
-  const list = $('#adguard-lists');
-  list.replaceChildren();
-  for (const filter of adguardFilters.lists) {
-    const row = document.createElement('li');
-    const info = document.createElement('div');
-    const name = document.createElement('strong');
-    name.textContent = filter.name;
-    const count = document.createElement('span');
-    count.className = 'muted';
-    count.textContent = fill('adguardRuleCount', { count:filter.rules_count });
-    info.append(name, count);
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'button ghost';
-    toggle.textContent = t(filter.enabled ? 'adguardListOff' : 'adguardListOn');
-    toggle.setAttribute('aria-label', `${toggle.textContent} · ${filter.name}`);
-    toggle.onclick = () => changeAdguardFilters({ action:'toggle', id:filter.id, enabled:!filter.enabled });
-    row.append(info, toggle);
-    list.append(row);
-  }
-  if (!list.children.length) {
-    const empty = document.createElement('li');
-    empty.className = 'muted';
-    empty.textContent = t('adguardNoLists');
-    list.append(empty);
-  }
-
-  const preset = $('#adguard-filter-preset');
-  const previous = preset.value;
-  const catalog = adguardFilters.catalog;
-  preset.replaceChildren(...(catalog.length ? catalog.map(item => new Option(item.name, item.key))
-    : [new Option(t('adguardNoPresets'), '')]));
-  if (catalog.some(item => item.key === previous)) preset.value = previous;
-
-  const interval = $('#adguard-filter-interval');
-  const hours = [...new Set([0, 6, 12, 24, 72, 168, adguardFilters.interval])].sort((a, b) => a - b);
-  interval.replaceChildren(...hours.map(value => new Option(value ? fill('adguardIntervalHours', { hours:value })
-    : t('adguardIntervalOff'), value)));
-  interval.value = String(adguardFilters.interval);
-
-  for (const control of controls.querySelectorAll('button, select, textarea')) control.disabled = adguardFiltersBusy;
-  if (!catalog.length) {
-    preset.disabled = true;
-    $('#adguard-add-list button').disabled = true;
-  }
-}
-
-async function changeAdguardFilters(payload) {
-  if (adguardFiltersBusy) return;
-  adguardFiltersBusy = true;
-  renderAdguardFilters();
-  try {
-    const result = await api('/api/adguard/filters', payload ? 'POST' : 'GET', payload);
-    const input = $('#adguard-filter-rules-text');
-    if (!adguardRulesDraft || payload?.action === 'rules' || input.value === adguardRulesDraft.rules) {
-      input.value = result.rules;
-      adguardRulesDraft = { rules:result.rules, revision:result.revision };
-    }
-    adguardFilters = result;
-    if (payload) {
-      toast(t('adguardFiltersSaved'));
-      void refreshAdguard();
-    }
+    const credentials = await api('/api/adguard/credentials');
+    await navigator.clipboard.writeText(`Username: ${credentials.username}\nPassword: ${credentials.password}`);
+    toast(t('adguardCredentialsCopied'));
   } catch (error) {
-    if (!adguardFilters) adguardFilters = null;
     toast(error.message, true);
   } finally {
-    adguardFiltersBusy = false;
-    renderAdguardFilters();
+    setBusy(button, false);
   }
-}
-
-$('#adguard-filter-settings').ontoggle = event => {
-  if (event.currentTarget.open) void changeAdguardFilters();
-};
-$('#adguard-add-list').onsubmit = event => {
-  event.preventDefault();
-  void changeAdguardFilters({ action:'add', preset:$('#adguard-filter-preset').value });
-};
-$('#adguard-filter-schedule').onsubmit = event => {
-  event.preventDefault();
-  void changeAdguardFilters({ action:'interval', interval:Number($('#adguard-filter-interval').value) });
-};
-$('#adguard-refresh-lists').onclick = () => changeAdguardFilters({ action:'refresh' });
-$('#adguard-filter-rules').onsubmit = event => {
-  event.preventDefault();
-  void changeAdguardFilters({ action:'rules', rules:$('#adguard-filter-rules-text').value, revision:adguardRulesDraft?.revision });
 };
 
 $('#save-profile-settings').onclick = async (event) => {
