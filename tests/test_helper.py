@@ -406,6 +406,40 @@ class HelperTests(unittest.TestCase):
                 helper.action({"op": "adguard_protection", "enabled": "true"})
         self.assertEqual(helper.CONFIG.read_bytes(), original)
 
+    def test_adguard_filter_add_uses_only_registered_urls(self):
+        listing = {"enabled": True, "interval": 24, "filters": [], "user_rules": []}
+        lock = helper.CONFIG.with_name("adguard-filters.lock")
+        with patch.object(helper, "ADGUARD_FILTER_LOCK", lock), \
+             patch.object(helper, "adguard_request", return_value=listing) as api:
+            with self.assertRaisesRegex(ValueError, "AdGuard catalog"):
+                helper.action({"op": "adguard_update_filters", "action": "add", "preset": "http://127.0.0.1"})
+            api.assert_called_once_with("filtering/status")
+            api.reset_mock()
+            helper.action({"op": "adguard_update_filters", "action": "add", "preset": "hagezi"})
+            api.assert_any_call("filtering/add_url", {
+                "name": "HaGeZi Normal Blocklist",
+                "url": "https://adguardteam.github.io/HostlistsRegistry/assets/filter_34.txt",
+                "whitelist": False,
+            }, timeout=25)
+
+    def test_adguard_custom_rules_check_revision_and_reject_includes(self):
+        original_rules = ["||old.example^", "@@||allowed.example^"]
+        listing = {"enabled": True, "interval": 24, "filters": [], "user_rules": original_rules}
+        lock = helper.CONFIG.with_name("adguard-filters.lock")
+        with patch.object(helper, "ADGUARD_FILTER_LOCK", lock), \
+             patch.object(helper, "adguard_request", return_value=listing) as api:
+            body = {"op": "adguard_update_filters", "action": "rules", "rules": "||new.example^\n@@||allowed.example^"}
+            with self.assertRaisesRegex(RuntimeError, "another session"):
+                helper.action({**body, "revision": "stale"})
+            self.assertEqual(api.call_count, 1)
+            api.reset_mock()
+            revision = helper.adguard_rules_revision(original_rules)
+            with self.assertRaisesRegex(ValueError, "Include directives"):
+                helper.action({**body, "revision": revision, "rules": "!#include https://example.test/list"})
+            self.assertEqual(api.call_count, 1)
+            helper.action({**body, "revision": revision})
+            api.assert_any_call("filtering/set_rules", {"rules": ["||new.example^", "@@||allowed.example^"]})
+
 
     def test_dns_repair_uses_only_responding_fallbacks_and_preserves_vhosts(self):
         base = helper.CONFIG.read_text().replace("dns = 1.1.1.1", "dns = 192.168.1.1 # old")

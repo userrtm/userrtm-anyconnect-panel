@@ -219,6 +219,7 @@ EVENT_LABELS = {
     "adguard_install": "AdGuard Home kurulumu başlatıldı",
     "adguard_protection": "AdGuard koruması değiştirildi",
     "adguard_dns": "VPN için AdGuard DNS seçildi",
+    "adguard_update_filters": "AdGuard filtre ayarları değiştirildi",
     "default_dns": "Varsayılan VPN DNS adresleri uygulandı",
     "restart": "VPN servisi yeniden başlatıldı",
     "save_network": "Abonelik ve VPN uçları güncellendi",
@@ -671,6 +672,23 @@ def api_repair_whatsapp_dns():
 @login_required
 def api_adguard_status():
     return api_operation({"op": "adguard_status"})
+
+
+@app.get("/api/adguard/filters")
+@login_required
+def api_adguard_filters():
+    return api_operation({"op": "adguard_filters"})
+
+
+@app.post("/api/adguard/filters")
+@login_required
+def api_adguard_update_filters():
+    try:
+        body = json_body()
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    keys = ("action", "preset", "id", "enabled", "interval", "rules", "revision")
+    return api_operation({"op": "adguard_update_filters", **{key: body[key] for key in keys if key in body}})
 
 
 @app.post("/api/adguard")

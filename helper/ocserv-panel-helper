@@ -105,6 +105,14 @@ ADGUARD_INSTALL_STATE = Path('/etc/ocserv-panel/adguard-install.json')
 ADGUARD_UNIT = Path('/etc/systemd/system/userrtm-adguard.service')
 ADGUARD_INSTALL_UNIT = 'userrtm-adguard-install.service'
 ADGUARD_CHAIN = 'USERRTM_ADGUARD_DNS'
+ADGUARD_FILTER_LOCK = Path('/run/ocserv-panel-adguard-filters.lock')
+ADGUARD_FILTER_CATALOG = {
+    'dns': (1, 'AdGuard DNS filter'),
+    'hagezi': (34, 'HaGeZi Normal Blocklist'),
+    'popup': (59, 'AdGuard DNS Popup Hosts filter'),
+    'urlhaus': (11, 'URLHaus Malicious URL Blocklist'),
+}
+ADGUARD_RULES_MAX_BYTES = 8192
 INGRESS_VHOST_BLOCK = re.compile(r'(?ms)(^# BEGIN UserrTM ingress vhosts\n)(.*?)(^# END UserrTM ingress vhosts$)')
 
 
@@ -1716,10 +1724,10 @@ def repair_resolvers(current, probe):
     return working
 
 
-def adguard_request(path, payload=None):
+def adguard_request(path, payload=None, *, timeout=3):
     token = ADGUARD_KEY.read_bytes().strip()
     authorization = base64.b64encode(b'panel:' + token).decode('ascii')
-    connection = http.client.HTTPConnection('127.0.0.1', ADGUARD_PORT, timeout=3)
+    connection = http.client.HTTPConnection('127.0.0.1', ADGUARD_PORT, timeout=timeout)
     try:
         connection.request('GET' if payload is None else 'POST', '/control/' + path,
                            body=None if payload is None else json.dumps(payload),
@@ -1772,6 +1780,79 @@ def adguard_protection(enabled):
     return status
 
 
+def adguard_filter_settings():
+    current = adguard_request('filtering/status')
+    rules = current.get('user_rules') or []
+    lists = current.get('filters') or []
+    registered = {entry['url'] for entry in lists + (current.get('whitelist_filters') or [])}
+    available = [{'key': key, 'name': name} for key, (number, name) in ADGUARD_FILTER_CATALOG.items()
+                 if adguard_registry_url(number) not in registered]
+    return {
+        'enabled': current['enabled'], 'interval': current['interval'],
+        'rules': '\n'.join(rules), 'revision': adguard_rules_revision(rules), 'catalog': available,
+        'lists': [{key: entry[key] for key in ('id', 'name', 'enabled', 'rules_count')} for entry in lists],
+    }
+
+
+def adguard_registry_url(number):
+    return f'https://adguardteam.github.io/HostlistsRegistry/assets/filter_{number}.txt'
+
+
+def adguard_rules_revision(rules):
+    return hashlib.sha256(json.dumps(rules, ensure_ascii=False).encode()).hexdigest()
+
+
+def update_adguard_filters(req):
+    action = req.get('action')
+    with ADGUARD_FILTER_LOCK.open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError('Another AdGuard filter change is in progress.') from None
+        current = adguard_request('filtering/status')
+        if action == 'add':
+            preset = ADGUARD_FILTER_CATALOG.get(str(req.get('preset')))
+            if preset is None:
+                raise ValueError('Choose a filter list from the AdGuard catalog.')
+            number, name = preset
+            url = adguard_registry_url(number)
+            subscriptions = (current.get('filters') or []) + (current.get('whitelist_filters') or [])
+            if not any(item['url'] == url for item in subscriptions):
+                adguard_request('filtering/add_url', {'name': name, 'url': url, 'whitelist': False}, timeout=25)
+        elif action == 'toggle':
+            filter_id, enabled = req.get('id'), req.get('enabled')
+            if type(filter_id) is not int or type(enabled) is not bool:
+                raise ValueError('Choose a filter list and its enabled state.')
+            item = next((entry for entry in current.get('filters') or [] if entry['id'] == filter_id), None)
+            if item is None:
+                raise ValueError('That AdGuard filter list is unavailable.')
+            if item['enabled'] != enabled:
+                adguard_request('filtering/set_url', {
+                    'url': item['url'], 'whitelist': False,
+                    'data': {'url': item['url'], 'name': item['name'], 'enabled': enabled},
+                }, timeout=25)
+        elif action == 'interval':
+            interval = req.get('interval')
+            if type(interval) is not int or not 0 <= interval <= 365 * 24:
+                raise ValueError('Enter an AdGuard filter update interval in hours.')
+            adguard_request('filtering/config', {'enabled': current['enabled'], 'interval': interval})
+        elif action == 'refresh':
+            adguard_request('filtering/refresh', {'whitelist': False}, timeout=25)
+        elif action == 'rules':
+            text = req.get('rules')
+            if not isinstance(text, str) or len(text.encode()) > ADGUARD_RULES_MAX_BYTES or '\x00' in text:
+                raise ValueError('Custom rules must be valid text up to 8 KB.')
+            rules = [line.strip() for line in text.splitlines() if line.strip()]
+            if any(re.match(r'!\s*#\s*include\b', rule, re.I) for rule in rules):
+                raise ValueError('Include directives are unsupported in custom rules. Paste the rules directly.')
+            if req.get('revision') != adguard_rules_revision(current.get('user_rules') or []):
+                raise RuntimeError('Custom rules changed in another session. Copy your edits before reloading the page.')
+            adguard_request('filtering/set_rules', {'rules': rules})
+        else:
+            raise ValueError('Choose a supported AdGuard filter action.')
+        return adguard_filter_settings()
+
+
 def adguard_command(args, timeout=20):
     result = run(args, timeout=timeout)
     if result.returncode:
@@ -1814,7 +1895,7 @@ def adguard_config(password):
                 'bootstrap_dns': ['1.1.1.1', '8.8.8.8']},
         'filtering': {'protection_enabled': True, 'filtering_enabled': True},
         'filters': [{'enabled': True, 'id': 1, 'name': 'AdGuard DNS filter',
-                     'url': 'https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt'}],
+                     'url': adguard_registry_url(1)}],
         'querylog': {'enabled': False},
         'statistics': {'enabled': False},
     }
@@ -2335,6 +2416,10 @@ def action(req):
         return adguard_protection(req.get('enabled'))
     if op == 'adguard_dns':
         return save_dns([], mode='adguard')
+    if op == 'adguard_filters':
+        return adguard_filter_settings()
+    if op == 'adguard_update_filters':
+        return update_adguard_filters(req)
     if op == 'default_dns':
         return save_dns([], mode='defaults')
     if op == 'start_update':

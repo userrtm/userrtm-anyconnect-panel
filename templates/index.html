@@ -165,6 +165,34 @@
             <button id="adguard-toggle" class="button ghost hidden" type="button" aria-pressed="false" data-i18n="adguardToggle">Reklam engelleyici</button>
             <button id="adguard-select-dns" class="button ghost hidden" type="button" data-i18n="adguardUseDns">VPN için AdGuard DNS kullan</button>
           </div>
+          <details id="adguard-filter-settings" class="adguard-settings" hidden>
+            <summary data-i18n="adguardFilterSettings">AdGuard filtre ayarları</summary>
+            <p id="adguard-filter-feedback" class="muted" role="status"></p>
+            <div id="adguard-filter-controls" class="adguard-filter-controls" hidden>
+              <section>
+                <h4 data-i18n="adguardLists">Filtre listeleri</h4>
+                <ul id="adguard-lists" class="adguard-lists"></ul>
+                <form id="adguard-add-list" class="adguard-filter-form">
+                  <label><span data-i18n="adguardCatalog">Hazır filtre listesi</span><select id="adguard-filter-preset" required></select></label>
+                  <button class="button ghost" type="submit" data-i18n="adguardAddList">Listeyi ekle</button>
+                </form>
+              </section>
+              <form id="adguard-filter-schedule" class="adguard-filter-form">
+                <label><span data-i18n="adguardInterval">Otomatik liste güncellemesi</span><select id="adguard-filter-interval" required></select></label>
+                <div class="button-row">
+                  <button class="button ghost" type="submit" data-i18n="save">Kaydet</button>
+                  <button id="adguard-refresh-lists" class="button ghost" type="button" data-i18n="adguardRefreshLists">Listeleri güncelle</button>
+                </div>
+              </form>
+              <form id="adguard-filter-rules" class="adguard-filter-form">
+                <label><span data-i18n="adguardRules">Özel filtre kuralları</span>
+                  <small data-i18n="adguardRulesHint">Her satıra bir kural yaz. Engellemek için ||example.com^, izin vermek için @@||example.com^ kullan.</small>
+                  <textarea id="adguard-filter-rules-text" rows="5" spellcheck="false" autocapitalize="off" dir="ltr"></textarea>
+                </label>
+                <button class="button primary" type="submit" data-i18n="adguardSaveRules">Kuralları kaydet</button>
+              </form>
+            </div>
+          </details>
         </div>
         <div class="setting-block"><label data-i18n="vpnService">VPN servisi</label><p class="muted" data-i18n="serviceCheckNote">Yeniden başlatmadan önce yapılandırmayı kontrol edebilirsin.</p><div class="button-row"><button id="check-config" class="button ghost" type="button" data-i18n="checkConfig">Yapılandırmayı kontrol et</button><button id="restart-service" class="button danger" type="button" data-i18n="restartVpn">VPN’i yeniden başlat</button></div></div>
         <form id="admin-password-form" class="setting-block"><label><span data-i18n="changePanelPassword">Panel şifresini değiştir</span><input name="current" type="password" placeholder="Mevcut panel şifresi" data-i18n-placeholder="currentPassword" required autocomplete="current-password"></label><label><span data-i18n="newPassword">Yeni şifre</span><input name="new" type="password" placeholder="İstediğin parolayı gir" data-i18n-placeholder="newPasswordPlaceholder" required autocomplete="new-password"></label><button class="button primary" type="submit" data-i18n="updatePanelPassword">Panel şifresini güncelle</button></form>

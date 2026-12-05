@@ -729,6 +729,23 @@ const tunnelDiagnosticWords = {
   adguardUseDns: ['VPN için AdGuard DNS kullan', 'Use AdGuard DNS for VPN', 'Использовать DNS AdGuard для VPN', 'VPN üçin AdGuard DNS ulan'],
   adguardDnsActive: ['VPN DNS’i olarak seçili · {ip}', 'Selected as VPN DNS · {ip}', 'Выбран для DNS VPN · {ip}', 'VPN DNS saýlandy · {ip}'],
   adguardDnsInactive: ['AdGuard DNS henüz seçilmedi', 'AdGuard DNS is not selected', 'DNS AdGuard не выбран', 'AdGuard DNS entek saýlanmady'],
+  adguardFilterSettings: ['AdGuard filtre ayarları', 'AdGuard filter settings', 'Настройки фильтров AdGuard', 'AdGuard süzgüç sazlamalary'],
+  adguardLists: ['Filtre listeleri', 'Filter lists', 'Списки фильтров', 'Süzgüç sanawlary'],
+  adguardCatalog: ['Hazır filtre listesi', 'Preset filter list', 'Готовый список фильтров', 'Taýýar süzgüç sanawy'],
+  adguardNoPresets: ['Tüm hazır listeler ekli', 'All presets are installed', 'Все готовые списки добавлены', 'Taýýar sanawlaryň hemmesi goşulan'],
+  adguardNoLists: ['Henüz filtre listesi eklenmedi.', 'No filter lists added yet.', 'Списки фильтров ещё не добавлены.', 'Entek süzgüç sanawy goşulmady.'],
+  adguardRuleCount: ['{count} kural', '{count} rules', 'Правил: {count}', '{count} düzgün'],
+  adguardAddList: ['Listeyi ekle', 'Add list', 'Добавить список', 'Sanawy goş'],
+  adguardRefreshLists: ['Listeleri güncelle', 'Update lists', 'Обновить списки', 'Sanawlary täzele'],
+  adguardInterval: ['Otomatik liste güncellemesi', 'Automatic list updates', 'Автообновление списков', 'Sanawlary awtomatik täzelemek'],
+  adguardIntervalHours: ['{hours} saatte bir', 'Every {hours} hours', 'Каждые {hours} ч', 'Her {hours} sagatdan'],
+  adguardIntervalOff: ['Elle güncelle', 'Manual updates', 'Вручную', 'El bilen täzele'],
+  adguardListOn: ['Listeyi aç', 'Enable list', 'Включить список', 'Sanawy aç'],
+  adguardListOff: ['Listeyi kapat', 'Disable list', 'Выключить список', 'Sanawy ýap'],
+  adguardRules: ['Özel filtre kuralları', 'Custom filter rules', 'Пользовательские правила фильтрации', 'Ýörite süzgüç düzgünleri'],
+  adguardRulesHint: ['Her satıra bir kural yaz. Engellemek için ||example.com^, izin vermek için @@||example.com^ kullan.', 'Enter one rule per line. Use ||example.com^ to block and @@||example.com^ to allow.', 'По одному правилу на строку. ||example.com^ блокирует, @@||example.com^ разрешает.', 'Her setire bir düzgün ýazyň. Bloklamak üçin ||example.com^, rugsat üçin @@||example.com^ ulanyň.'],
+  adguardSaveRules: ['Kuralları kaydet', 'Save rules', 'Сохранить правила', 'Düzgünleri ýazdyr'],
+  adguardFiltersSaved: ['AdGuard filtre ayarları güncellendi.', 'AdGuard filter settings updated.', 'Настройки фильтров AdGuard обновлены.', 'AdGuard süzgüç sazlamalary täzelendi.'],
   speedQueued: ['Ağ geçidi bekleniyor…', 'Waiting for the gateway…', 'Ожидание шлюза…', 'Şlýuza garaşylýar…'],
   speedRunning: ['WireGuard hattı ölçülüyor…', 'Measuring the WireGuard link…', 'Измерение канала WireGuard…', 'WireGuard kanaly ölçenýär…'],
   speedComplete: ['Hız testi tamamlandı', 'Speed test complete', 'Тест скорости завершён', 'Tizlik synagy tamamlandy'],
@@ -776,6 +793,9 @@ let speedPollTarget = null;
 let adguardState;
 let adguardBusy = false;
 let adguardPoll;
+let adguardFilters;
+let adguardFiltersBusy = false;
+let adguardRulesDraft;
 let language = localStorage.getItem('oc-language') || 'tr';
 const t = (key) => (words[language] && words[language][key]) || words.tr[key] || key;
 const fill = (key, values = {}) => Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, value), t(key));
@@ -798,6 +818,7 @@ function applyLanguage() {
   renderNodes();
   renderTunnel();
   renderAdguard();
+  renderAdguardFilters();
 }
 
 const toast = (message, error = false) => {
@@ -2081,6 +2102,7 @@ function renderAdguard() {
   const toggle = $('#adguard-toggle');
   const useDns = $('#adguard-select-dns');
   const state = adguardState;
+  $('#adguard-filter-settings').hidden = !state?.running;
   install.classList.toggle('hidden', !state || state.installing || state.running);
   install.textContent = t(state?.installed ? 'adguardStart' : 'adguardInstall');
   toggle.classList.toggle('hidden', !state?.running);
@@ -2131,6 +2153,102 @@ async function changeAdguard(action) {
 $('#adguard-install').onclick = () => changeAdguard('install');
 $('#adguard-toggle').onclick = () => changeAdguard('protection');
 $('#adguard-select-dns').onclick = () => changeAdguard('dns');
+
+function renderAdguardFilters() {
+  const controls = $('#adguard-filter-controls');
+  const feedback = $('#adguard-filter-feedback');
+  controls.hidden = !adguardFilters;
+  feedback.textContent = adguardFiltersBusy ? t('adguardChecking') : adguardFilters === null ? t('adguardUnavailable') : '';
+  if (!adguardFilters) return;
+
+  const list = $('#adguard-lists');
+  list.replaceChildren();
+  for (const filter of adguardFilters.lists) {
+    const row = document.createElement('li');
+    const info = document.createElement('div');
+    const name = document.createElement('strong');
+    name.textContent = filter.name;
+    const count = document.createElement('span');
+    count.className = 'muted';
+    count.textContent = fill('adguardRuleCount', { count:filter.rules_count });
+    info.append(name, count);
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'button ghost';
+    toggle.textContent = t(filter.enabled ? 'adguardListOff' : 'adguardListOn');
+    toggle.setAttribute('aria-label', `${toggle.textContent} · ${filter.name}`);
+    toggle.onclick = () => changeAdguardFilters({ action:'toggle', id:filter.id, enabled:!filter.enabled });
+    row.append(info, toggle);
+    list.append(row);
+  }
+  if (!list.children.length) {
+    const empty = document.createElement('li');
+    empty.className = 'muted';
+    empty.textContent = t('adguardNoLists');
+    list.append(empty);
+  }
+
+  const preset = $('#adguard-filter-preset');
+  const previous = preset.value;
+  const catalog = adguardFilters.catalog;
+  preset.replaceChildren(...(catalog.length ? catalog.map(item => new Option(item.name, item.key))
+    : [new Option(t('adguardNoPresets'), '')]));
+  if (catalog.some(item => item.key === previous)) preset.value = previous;
+
+  const interval = $('#adguard-filter-interval');
+  const hours = [...new Set([0, 6, 12, 24, 72, 168, adguardFilters.interval])].sort((a, b) => a - b);
+  interval.replaceChildren(...hours.map(value => new Option(value ? fill('adguardIntervalHours', { hours:value })
+    : t('adguardIntervalOff'), value)));
+  interval.value = String(adguardFilters.interval);
+
+  for (const control of controls.querySelectorAll('button, select, textarea')) control.disabled = adguardFiltersBusy;
+  if (!catalog.length) {
+    preset.disabled = true;
+    $('#adguard-add-list button').disabled = true;
+  }
+}
+
+async function changeAdguardFilters(payload) {
+  if (adguardFiltersBusy) return;
+  adguardFiltersBusy = true;
+  renderAdguardFilters();
+  try {
+    const result = await api('/api/adguard/filters', payload ? 'POST' : 'GET', payload);
+    const input = $('#adguard-filter-rules-text');
+    if (!adguardRulesDraft || payload?.action === 'rules' || input.value === adguardRulesDraft.rules) {
+      input.value = result.rules;
+      adguardRulesDraft = { rules:result.rules, revision:result.revision };
+    }
+    adguardFilters = result;
+    if (payload) {
+      toast(t('adguardFiltersSaved'));
+      void refreshAdguard();
+    }
+  } catch (error) {
+    if (!adguardFilters) adguardFilters = null;
+    toast(error.message, true);
+  } finally {
+    adguardFiltersBusy = false;
+    renderAdguardFilters();
+  }
+}
+
+$('#adguard-filter-settings').ontoggle = event => {
+  if (event.currentTarget.open) void changeAdguardFilters();
+};
+$('#adguard-add-list').onsubmit = event => {
+  event.preventDefault();
+  void changeAdguardFilters({ action:'add', preset:$('#adguard-filter-preset').value });
+};
+$('#adguard-filter-schedule').onsubmit = event => {
+  event.preventDefault();
+  void changeAdguardFilters({ action:'interval', interval:Number($('#adguard-filter-interval').value) });
+};
+$('#adguard-refresh-lists').onclick = () => changeAdguardFilters({ action:'refresh' });
+$('#adguard-filter-rules').onsubmit = event => {
+  event.preventDefault();
+  void changeAdguardFilters({ action:'rules', rules:$('#adguard-filter-rules-text').value, revision:adguardRulesDraft?.revision });
+};
 
 $('#save-profile-settings').onclick = async (event) => {
   const button = event.currentTarget;

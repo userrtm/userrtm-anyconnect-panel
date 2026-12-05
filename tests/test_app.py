@@ -308,6 +308,20 @@ class PanelRouteTests(unittest.TestCase):
                                               json={"action": "unrelated"}).status_code, 400)
             privileged.assert_not_called()
 
+    def test_adguard_filter_settings_require_admin_and_protect_changes(self):
+        path = "/api/adguard/filters"
+        self.assertEqual(self.client.get(path, base_url=self.base).status_code, 401)
+        csrf = self.sign_in()
+        body = {"action": "add", "preset": "hagezi", "url": "http://example.test/unexpected"}
+        self.assertEqual(self.client.post(path, base_url=self.base, json=body).status_code, 400)
+        with patch.object(panel, "helper", return_value={"lists": []}) as privileged:
+            self.assertEqual(self.client.get(path, base_url=self.base).status_code, 200)
+            privileged.assert_called_once_with({"op": "adguard_filters"})
+            privileged.reset_mock()
+            response = self.client.post(path, base_url=self.base, headers={"X-CSRF-Token": csrf}, json=body)
+            self.assertEqual(response.status_code, 200)
+            privileged.assert_called_once_with({"op": "adguard_update_filters", "action": "add", "preset": "hagezi"})
+
     def test_create_and_copy_use_the_primary_subscription_url_even_after_switching_vpn(self):
         csrf = self.sign_in()
         tokens = {"alice": "A" * 43, "bob": "B" * 43}
