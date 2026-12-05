@@ -1,12 +1,16 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.7.28**
+**Sürüm: 1.7.29**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
+## Sürüm 1.7.29
+
+Yükseltici, eski ve yeni AdGuard temizleme işlev adlarını uyumlu biçimde tanır. Güncelleme bu adımda `KeyError` ile yarıda kesilmez; eski AdGuard servisini kaldırma geçişi korunur.
+
 ## Sürüm 1.7.28
 
-Güncelleme, önceki sürümün kullandığı eski AdGuard işlev adını destekler; bu uyumluluk yolu AdGuard kurmaz, kaldırma işlemini tamamlar.
+Önceki AdGuard temizleme adımıyla uyumluluk düzeltildi.
 
 ## Sürüm 1.7.27
 
@@ -366,3 +370,4 @@ python3 -m py_compile app.py helper/ocserv-panel-helper
 bash -n install.sh scripts/install-core.sh scripts/any-menu.sh
 node --check static/app.js
 ```
+
