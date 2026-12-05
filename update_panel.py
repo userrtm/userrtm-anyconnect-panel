@@ -23,6 +23,9 @@ CONFIG = Path("/etc/ocserv/ocserv.conf")
 STATUS = Path("/etc/ocserv-panel/update-status.json")
 HOOK = "/usr/local/sbin/ocserv-panel-traffic"
 UNIT = Path("/etc/systemd/system/ocserv-panel-update.service")
+DNS_ROUTER_UNIT = Path("/etc/systemd/system/userrtm-dns-router.service")
+BACKUP_UNIT = Path("/etc/systemd/system/userrtm-panel-backup.service")
+BACKUP_TIMER = Path("/etc/systemd/system/userrtm-panel-backup.timer")
 VERSION_RE = re.compile(r"(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})")
 FILES = {
     "scripts/tunnel-hub.py": Path("/usr/local/sbin/userrtm-tunnel-hub"),
@@ -49,6 +52,50 @@ Type=oneshot
 ExecStart=/usr/bin/python3 -I /opt/ocserv-panel/update_panel.py --online
 TimeoutStartSec=240
 UMask=0022
+"""
+DNS_ROUTER_UNIT_TEXT = """[Unit]
+Description=UserrTM per-domain VPN DNS router
+After=network-online.target ocserv.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/userrtm-dns-router
+Restart=on-failure
+RestartSec=2
+User=root
+Group=root
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/etc/ocserv-panel
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+"""
+BACKUP_UNIT_TEXT = """[Unit]
+Description=Send a scheduled AnyConnect panel backup to Telegram when due
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ocserv-panel-helper --telegram-backup
+UMask=0077
+"""
+BACKUP_TIMER_TEXT = """[Unit]
+Description=Check whether a Telegram panel backup is due
+
+[Timer]
+OnBootSec=1h
+OnUnitActiveSec=1h
+Persistent=true
+AccuracySec=1min
+Unit=userrtm-panel-backup.service
+
+[Install]
+WantedBy=timers.target
 """
 
 
@@ -274,6 +321,9 @@ def managed_cert_hook():
 
 def managed_service_changes():
     changes = {MTU_UNIT: (MTU_UNIT_TEXT.encode(), 0o644), UNIT: (UNIT_TEXT.encode(), 0o644),
+               DNS_ROUTER_UNIT: (DNS_ROUTER_UNIT_TEXT.encode(), 0o644),
+               BACKUP_UNIT: (BACKUP_UNIT_TEXT.encode(), 0o644),
+               BACKUP_TIMER: (BACKUP_TIMER_TEXT.encode(), 0o644),
                RECOVERY_UNIT: (RECOVERY_UNIT_TEXT.encode(), 0o644)}
     hook = managed_cert_hook()
     if hook:
@@ -330,6 +380,7 @@ def setup_unit():
         path.parent.mkdir(parents=True, exist_ok=True)
         replace_file(path, content, mode)
     command("systemctl", "daemon-reload")
+    command("systemctl", "enable", "userrtm-panel-backup.timer", "userrtm-dns-router.service")
 
 
 def enforce_mtu(text):
@@ -443,7 +494,7 @@ def upgrade(source, *, report=ignore_progress):
     network_attempted = False
     reload_attempted = False
     panel_restart_attempted = False
-    units_changed = any(path in services for path in (MTU_UNIT, UNIT, RECOVERY_UNIT))
+    units_changed = any(path in services for path in (MTU_UNIT, UNIT, DNS_ROUTER_UNIT, BACKUP_UNIT, BACKUP_TIMER, RECOVERY_UNIT))
     nat = FILES["scripts/ocserv-nat"]
     try:
         report("installing")
@@ -453,6 +504,8 @@ def upgrade(source, *, report=ignore_progress):
             replace_file(target, contents, mode, owner)
         if units_changed:
             command("systemctl", "daemon-reload")
+        if units_changed:
+            command("systemctl", "enable", "userrtm-panel-backup.timer", "userrtm-dns-router.service")
         if nat in changed or command(str(nat), "--check", check=False).returncode:
             network_attempted = True
             command("systemctl", "restart", "ocserv-nat.service")
