@@ -26,6 +26,7 @@ UNIT = Path("/etc/systemd/system/ocserv-panel-update.service")
 DNS_ROUTER_UNIT = Path("/etc/systemd/system/userrtm-dns-router.service")
 BACKUP_UNIT = Path("/etc/systemd/system/userrtm-panel-backup.service")
 BACKUP_TIMER = Path("/etc/systemd/system/userrtm-panel-backup.timer")
+PANEL_SPEED_ACCESS = Path("/etc/systemd/system/ocserv-panel.service.d/90-userrtm-speed.conf")
 VERSION_RE = re.compile(r"(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})")
 FILES = {
     "scripts/tunnel-hub.py": Path("/usr/local/sbin/userrtm-tunnel-hub"),
@@ -96,6 +97,9 @@ Unit=userrtm-panel-backup.service
 
 [Install]
 WantedBy=timers.target
+"""
+PANEL_SPEED_ACCESS_TEXT = """[Service]
+ReadWritePaths=/etc/sysctl.d
 """
 
 
@@ -324,6 +328,7 @@ def managed_service_changes():
                DNS_ROUTER_UNIT: (DNS_ROUTER_UNIT_TEXT.encode(), 0o644),
                BACKUP_UNIT: (BACKUP_UNIT_TEXT.encode(), 0o644),
                BACKUP_TIMER: (BACKUP_TIMER_TEXT.encode(), 0o644),
+               PANEL_SPEED_ACCESS: (PANEL_SPEED_ACCESS_TEXT.encode(), 0o644),
                RECOVERY_UNIT: (RECOVERY_UNIT_TEXT.encode(), 0o644)}
     hook = managed_cert_hook()
     if hook:
@@ -494,7 +499,8 @@ def upgrade(source, *, report=ignore_progress):
     network_attempted = False
     reload_attempted = False
     panel_restart_attempted = False
-    units_changed = any(path in services for path in (MTU_UNIT, UNIT, DNS_ROUTER_UNIT, BACKUP_UNIT, BACKUP_TIMER, RECOVERY_UNIT))
+    units_changed = any(path in services for path in (MTU_UNIT, UNIT, DNS_ROUTER_UNIT, BACKUP_UNIT,
+                                                       BACKUP_TIMER, PANEL_SPEED_ACCESS, RECOVERY_UNIT))
     nat = FILES["scripts/ocserv-nat"]
     try:
         report("installing")
