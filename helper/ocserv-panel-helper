@@ -102,6 +102,7 @@ ADGUARD_BINARY = Path('/opt/userrtm-adguard/AdGuardHome')
 ADGUARD_DATA = Path('/var/lib/userrtm-adguard')
 ADGUARD_KEY = Path('/etc/ocserv-panel/adguard-password')
 ADGUARD_INSTALL_STATE = Path('/etc/ocserv-panel/adguard-install.json')
+ADGUARD_AUTO_DNS = Path('/etc/ocserv-panel/adguard-auto-dns')
 ADGUARD_UNIT = Path('/etc/systemd/system/userrtm-adguard.service')
 ADGUARD_INSTALL_UNIT = 'userrtm-adguard-install.service'
 ADGUARD_CHAIN = 'USERRTM_ADGUARD_DNS'
@@ -1768,6 +1769,12 @@ def adguard_status():
     return result
 
 
+def adguard_credentials():
+    if not ADGUARD_UNIT.is_file() or not ADGUARD_KEY.is_file():
+        raise RuntimeError('AdGuard Home is not installed.')
+    return {'username': 'panel', 'password': ADGUARD_KEY.read_text(encoding='utf-8').strip()}
+
+
 def adguard_protection(enabled):
     if type(enabled) is not bool:
         raise ValueError('Choose whether to enable AdGuard protection.')
@@ -1901,7 +1908,9 @@ def adguard_config(password):
     }
 
 
-def start_adguard_install():
+def start_adguard_install(auto_dns=False):
+    if auto_dns:
+        write_config_file(ADGUARD_AUTO_DNS, b'enable\n', 0o600)
     if ADGUARD_UNIT.exists():
         state = adguard_status()
         if state['running'] or state['installing']:
@@ -1909,7 +1918,7 @@ def start_adguard_install():
         adguard_command(['systemctl', 'start', '--no-block', ADGUARD_UNIT.name], timeout=10)
         return {'installing': True}
     adguard_command(['systemd-run', '--unit=' + ADGUARD_INSTALL_UNIT, '--no-block', '--collect',
-                     '--property=Type=oneshot', '--property=TimeoutStartSec=150',
+                     '--property=Type=oneshot', '--property=TimeoutStartSec=180',
                      '/usr/local/sbin/ocserv-panel-helper', '--install-adguard'])
     return {'installing': True}
 
@@ -2001,6 +2010,9 @@ WantedBy=multi-user.target
         else:
             raise RuntimeError('AdGuard did not start its DNS and management listeners.')
         write_config_file(ADGUARD_INSTALL_STATE, b'{"phase":"installed"}', 0o600)
+        if ADGUARD_AUTO_DNS.is_file():
+            save_dns([], mode='adguard')
+            ADGUARD_AUTO_DNS.unlink(missing_ok=True)
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, tarfile.TarError):
         if ADGUARD_UNIT in created:
             run(['systemctl', 'disable', '--now', ADGUARD_UNIT.name], timeout=15)
@@ -2410,8 +2422,10 @@ def action(req):
         return save_dns([], mode='media')
     if op == 'adguard_status':
         return adguard_status()
+    if op == 'adguard_credentials':
+        return adguard_credentials()
     if op == 'adguard_install':
-        return start_adguard_install()
+        return start_adguard_install(req.get('auto_dns') is True)
     if op == 'adguard_protection':
         return adguard_protection(req.get('enabled'))
     if op == 'adguard_dns':
