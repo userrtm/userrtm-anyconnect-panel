@@ -1909,7 +1909,7 @@ def adguard_config(password):
 
 
 def start_adguard_install(auto_dns=False):
-    if auto_dns:
+    if auto_dns and not ADGUARD_UNIT.exists():
         write_config_file(ADGUARD_AUTO_DNS, b'enable\n', 0o600)
     if ADGUARD_UNIT.exists():
         state = adguard_status()
