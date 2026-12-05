@@ -25,7 +25,6 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 VERSION_FILE = Path(__file__).with_name("VERSION")
 PANEL_VERSION = VERSION_FILE.read_text(encoding="utf-8").strip() if VERSION_FILE.is_file() else "dev"
 API_TOKEN_FILE = Path("/etc/ocserv-panel/api-token")
-ADGUARD_DOMAIN_FILE = Path("/etc/ocserv-panel/vpn-domain")
 SETUP_LANGUAGE_COOKIE = "oc_setup_language"
 SETUP_CONNECTION_NAME = "UserrTM Servers"
 CONTENT_SECURITY_POLICY = (
@@ -217,10 +216,6 @@ EVENT_LABELS = {
     "save_dns": "DNS ayarları değiştirildi",
     "repair_dns": "VPN DNS ayarları düzeltildi",
     "repair_whatsapp_dns": "WhatsApp medya DNS’i kontrol edildi",
-    "adguard_install": "AdGuard Home kurulumu başlatıldı",
-    "adguard_protection": "AdGuard koruması değiştirildi",
-    "adguard_dns": "VPN için AdGuard DNS seçildi",
-    "adguard_update_filters": "AdGuard filtre ayarları değiştirildi",
     "default_dns": "Varsayılan VPN DNS adresleri uygulandı",
     "restart": "VPN servisi yeniden başlatıldı",
     "save_network": "Abonelik ve VPN uçları güncellendi",
@@ -667,61 +662,6 @@ def api_repair_dns():
 @login_required
 def api_repair_whatsapp_dns():
     return api_operation({"op": "repair_whatsapp_dns"})
-
-
-@app.get("/adguard")
-@login_required
-def adguard_admin():
-    try:
-        domain = ADGUARD_DOMAIN_FILE.read_text(encoding="utf-8").strip()
-    except OSError:
-        return "AdGuard Home is not configured.", 503
-    if not re.fullmatch(r"[A-Za-z0-9.-]{1,253}", domain):
-        return "AdGuard Home is not configured.", 503
-    return redirect(f"https://{domain}:9443/", code=302)
-
-
-@app.get("/api/adguard/credentials")
-@login_required
-def api_adguard_credentials():
-    return api_operation({"op": "adguard_credentials"})
-
-
-@app.get("/api/adguard")
-@login_required
-def api_adguard_status():
-    return api_operation({"op": "adguard_status"})
-
-
-@app.get("/api/adguard/filters")
-@login_required
-def api_adguard_filters():
-    return api_operation({"op": "adguard_filters"})
-
-
-@app.post("/api/adguard/filters")
-@login_required
-def api_adguard_update_filters():
-    try:
-        body = json_body()
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
-    keys = ("action", "preset", "id", "enabled", "interval", "rules", "revision")
-    return api_operation({"op": "adguard_update_filters", **{key: body[key] for key in keys if key in body}})
-
-
-@app.post("/api/adguard")
-@login_required
-def api_adguard_change():
-    try:
-        body = json_body()
-        op = {"install": "adguard_install", "protection": "adguard_protection",
-              "dns": "adguard_dns"}.get(str(body.get("action")))
-        if op is None:
-            raise ValueError("Choose a supported AdGuard action.")
-        return api_operation({"op": op, "enabled": body.get("enabled")})
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
 
 
 @app.post("/api/dns/defaults")
