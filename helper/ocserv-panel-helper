@@ -1929,16 +1929,19 @@ def speed_optimization():
     available = Path('/proc/sys/net/ipv4/tcp_available_congestion_control')
     controls = available.read_text(encoding='ascii').split() if available.exists() else []
     bbr = 'bbr' in controls
-    if not bbr:
-        raise RuntimeError('This VPS kernel does not expose BBR; VPN settings were not changed.')
     sysctl_file = Path('/etc/sysctl.d/90-userrtm-speed.conf')
     previous_sysctl = sysctl_file.read_bytes() if sysctl_file.exists() else None
     previous_qdisc = Path('/proc/sys/net/core/default_qdisc').read_text().strip()
     previous_congestion = Path('/proc/sys/net/ipv4/tcp_congestion_control').read_text().strip()
-    write_config_file(sysctl_file, b'net.core.default_qdisc=fq\nnet.ipv4.tcp_congestion_control=bbr\n', 0o644)
+    sysctl_lines = ['net.core.default_qdisc=fq']
+    sysctl_values = [('net.core.default_qdisc', 'fq')]
+    if bbr:
+        sysctl_lines.append('net.ipv4.tcp_congestion_control=bbr')
+        sysctl_values.append(('net.ipv4.tcp_congestion_control', 'bbr'))
+    write_config_file(sysctl_file, ('\n'.join(sysctl_lines) + '\n').encode(), 0o644)
     config_applied = False
     try:
-        for key, value in (('net.core.default_qdisc', 'fq'), ('net.ipv4.tcp_congestion_control', 'bbr')):
+        for key, value in sysctl_values:
             result = run(['sysctl', '-w', f'{key}={value}'], timeout=10)
             if result.returncode:
                 raise RuntimeError((result.stderr or result.stdout or 'Could not activate BBR/FQ.').strip()[:300])
@@ -1958,7 +1961,7 @@ def speed_optimization():
         run(['sysctl', '-w', f'net.ipv4.tcp_congestion_control={previous_congestion}'], timeout=10)
         raise
     return {'changed': changed, 'udp_port': '443', 'mtu': 1320, 'try_mtu_discovery': True,
-            'bbr': bbr, 'qdisc': 'fq', 'mss_clamping': True}
+            'bbr': bbr, 'bbr_available': bbr, 'qdisc': 'fq', 'mss_clamping': True}
 
 
 def backup_sources():
@@ -2063,6 +2066,15 @@ def configure_telegram_backup(token, chat_id, interval):
         raise ValueError('Enter a numeric Telegram Chat ID.')
     if interval not in ('off', '5', '10', '24'):
         raise ValueError('Choose a 5, 10, or 24 hour backup interval, or turn the schedule off.')
+    if not TELEGRAM_BACKUP_UNIT.is_file() or not TELEGRAM_BACKUP_TIMER.is_file():
+        # The panel service has a read-only systemd mount namespace. Run the updater's
+        # narrowly scoped unit installer as a transient system service to repair it.
+        repair_unit = f'userrtm-panel-unit-repair-{secrets.token_hex(6)}'
+        result = run(['systemd-run', '--wait', '--collect', '--pipe', '--unit', repair_unit,
+                      '/usr/bin/python3', '-I', '/opt/ocserv-panel/update_panel.py', '--setup'], timeout=45)
+        if result.returncode or not TELEGRAM_BACKUP_UNIT.is_file() or not TELEGRAM_BACKUP_TIMER.is_file():
+            detail = (result.stderr or result.stdout or '').strip()
+            raise RuntimeError(('Could not install the Telegram backup timer. ' + detail)[:300])
     try:
         previous = json.loads(TELEGRAM_BACKUP.read_text(encoding='utf-8'))
     except (OSError, ValueError, TypeError):
@@ -2071,9 +2083,19 @@ def configure_telegram_backup(token, chat_id, interval):
             'configured_at': int(time.time())}
     if previous.get('last_sent_at'):
         data['last_sent_at'] = previous['last_sent_at']
+    previous_bytes = TELEGRAM_BACKUP.read_bytes() if TELEGRAM_BACKUP.is_file() else None
     write_config_file(TELEGRAM_BACKUP, (json.dumps(data) + '\n').encode(), 0o600)
-    if not TELEGRAM_BACKUP_UNIT.is_file() or not TELEGRAM_BACKUP_TIMER.is_file():
-        raise RuntimeError('Telegram backup timer is not installed. Update the panel first.')
+    timer_action = ['enable', '--now'] if interval != 'off' else ['disable', '--now']
+    timer_job = f'userrtm-panel-timer-config-{secrets.token_hex(6)}'
+    timer_result = run(['systemd-run', '--wait', '--collect', '--pipe', '--unit', timer_job,
+                        '/usr/bin/systemctl', *timer_action, 'userrtm-panel-backup.timer'], timeout=30)
+    if timer_result.returncode:
+        if previous_bytes is None:
+            TELEGRAM_BACKUP.unlink(missing_ok=True)
+        else:
+            write_config_file(TELEGRAM_BACKUP, previous_bytes, 0o600)
+        detail = (timer_result.stderr or timer_result.stdout or 'Could not activate backup schedule.').strip()
+        raise RuntimeError(detail[:300])
     return {'configured': True, 'interval_hours': interval}
 
 
