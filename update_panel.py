@@ -1,5 +1,6 @@
 """Update the installed panel from an official GitHub release, preserving VPS settings."""
 import argparse
+import base64
 import fcntl
 import http.client
 import io
@@ -101,6 +102,7 @@ WantedBy=timers.target
 PANEL_SPEED_ACCESS_TEXT = """[Service]
 ReadWritePaths=/etc/sysctl.d
 """
+SPEED_SYSCTL = Path("/etc/sysctl.d/90-userrtm-speed.conf")
 
 
 NODE_ROOT = Path("/usr/local/lib/userrtm-node")
@@ -386,6 +388,49 @@ def setup_unit():
         replace_file(path, content, mode)
     command("systemctl", "daemon-reload")
     command("systemctl", "enable", "userrtm-panel-backup.timer", "userrtm-dns-router.service")
+
+
+def speed_sysctl_apply(use_bbr):
+    previous_file = SPEED_SYSCTL.read_bytes() if SPEED_SYSCTL.is_file() else None
+    previous_mode = SPEED_SYSCTL.stat().st_mode & 0o777 if SPEED_SYSCTL.is_file() else 0o644
+    previous_owner = (SPEED_SYSCTL.stat().st_uid, SPEED_SYSCTL.stat().st_gid) if SPEED_SYSCTL.is_file() else (0, 0)
+    previous_qdisc = Path('/proc/sys/net/core/default_qdisc').read_text().strip()
+    cc_path = Path('/proc/sys/net/ipv4/tcp_congestion_control')
+    previous_congestion = cc_path.read_text().strip() if cc_path.exists() else 'cubic'
+    controls_path = Path('/proc/sys/net/ipv4/tcp_available_congestion_control')
+    controls = controls_path.read_text().split() if controls_path.exists() else []
+    if use_bbr and 'bbr' not in controls:
+        raise RuntimeError('This VPS kernel does not expose BBR.')
+    lines = ['net.core.default_qdisc=fq']
+    if use_bbr:
+        lines.append('net.ipv4.tcp_congestion_control=bbr')
+    replace_file(SPEED_SYSCTL, ('\n'.join(lines) + '\n').encode(), 0o644, previous_owner)
+    try:
+        command('sysctl', '-w', 'net.core.default_qdisc=fq', timeout=10)
+        if use_bbr:
+            command('sysctl', '-w', 'net.ipv4.tcp_congestion_control=bbr', timeout=10)
+    except Exception:
+        if previous_file is None:
+            SPEED_SYSCTL.unlink(missing_ok=True)
+        else:
+            replace_file(SPEED_SYSCTL, previous_file, previous_mode, previous_owner)
+        command('sysctl', '-w', f'net.core.default_qdisc={previous_qdisc}', check=False, timeout=10)
+        command('sysctl', '-w', f'net.ipv4.tcp_congestion_control={previous_congestion}', check=False, timeout=10)
+        raise
+
+
+def speed_sysctl_restore(encoded_file, qdisc, congestion):
+    if encoded_file == '-':
+        SPEED_SYSCTL.unlink(missing_ok=True)
+    else:
+        content = base64.urlsafe_b64decode(encoded_file.encode('ascii'))
+        if len(content) > 4096:
+            raise ValueError('Saved sysctl configuration is invalid.')
+        replace_file(SPEED_SYSCTL, content, 0o644)
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,32}', qdisc) or not re.fullmatch(r'[A-Za-z0-9_-]{1,32}', congestion):
+        raise ValueError('Saved congestion settings are invalid.')
+    command('sysctl', '-w', f'net.core.default_qdisc={qdisc}', timeout=10)
+    command('sysctl', '-w', f'net.ipv4.tcp_congestion_control={congestion}', timeout=10)
 
 
 def enforce_mtu(text):
@@ -733,6 +778,8 @@ def main():
     source.add_argument("--online", action="store_true")
     source.add_argument("--local", type=Path)
     source.add_argument("--setup", action="store_true")
+    source.add_argument("--speed-sysctl", choices=("fq", "bbr"))
+    source.add_argument("--restore-speed-sysctl", nargs=3, metavar=("FILE", "QDISC", "CONGESTION"))
     source.add_argument("--mtu-guard", action="store_true")
     source.add_argument("--renew-certificate", metavar="PRIMARY_LINEAGE")
     source.add_argument("--node-local", type=Path)
@@ -773,6 +820,12 @@ def main():
         return
     if options.setup:
         setup_unit()
+        return
+    if options.speed_sysctl:
+        speed_sysctl_apply(options.speed_sysctl == 'bbr')
+        return
+    if options.restore_speed_sysctl:
+        speed_sysctl_restore(*options.restore_speed_sysctl)
         return
     with CONFIG_LOCK.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
