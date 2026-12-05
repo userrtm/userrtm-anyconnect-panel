@@ -34,6 +34,7 @@ FILES = {
     "static/app.js": APP / "static/app.js",
     "static/style.css": APP / "static/style.css",
     "helper/ocserv-panel-helper": Path("/usr/local/sbin/ocserv-panel-helper"),
+    "helper/dns-router.py": Path("/usr/local/sbin/userrtm-dns-router"),
     "helper/panel-traffic": Path(HOOK),
     "scripts/any-menu.sh": Path("/usr/local/bin/any"),
     "scripts/ocserv-nat": Path("/usr/local/sbin/ocserv-nat"),
@@ -400,7 +401,7 @@ def upgrade(source, *, report=ignore_progress):
         raise RuntimeError("This package is older than the installed panel.")
     if (source / "requirements.txt").read_bytes() != (APP / "requirements.txt").read_bytes():
         raise RuntimeError("This release changes Python dependencies and requires a server-side upgrade.")
-    for name in ("app.py", "update_panel.py", "helper/ocserv-panel-helper", "helper/panel-traffic", "scripts/tunnel-hub.py"):
+    for name in ("app.py", "update_panel.py", "helper/ocserv-panel-helper", "helper/dns-router.py", "helper/panel-traffic", "scripts/tunnel-hub.py"):
         code = (source / name).read_bytes()
         compile(code, name, "exec")
     for name in ("scripts/ocserv-nat", "scripts/any-menu.sh"):
@@ -502,6 +503,107 @@ def upgrade(source, *, report=ignore_progress):
     return version
 
 
+def snapshot_files():
+    paths = set(FILES.values()) | {CONFIG, MTU_UNIT, RECOVERY_UNIT, UNIT, CERT_HOOK}
+    return {path for path in paths if path.is_file() and not path.is_symlink()}
+
+
+def rollback_targets():
+    return set(FILES.values()) | {CONFIG, MTU_UNIT, RECOVERY_UNIT, UNIT, CERT_HOOK}
+
+
+def list_snapshots():
+    result = []
+    for path in sorted(CONFIG.parent.glob('userrtm-panel-update-backup-*.tar.gz'), reverse=True):
+        match = re.fullmatch(r'userrtm-panel-update-backup-(\d{10,20})\.tar\.gz', path.name)
+        if not match or path.is_symlink() or not path.is_file():
+            continue
+        version = 'unknown'
+        try:
+            with tarfile.open(path, 'r:gz') as archive:
+                member = next((item for item in archive.getmembers()
+                               if item.name == str((APP / 'VERSION').relative_to('/')) and item.isfile()), None)
+                if member:
+                    version = archive.extractfile(member).read(32).decode('ascii', 'replace').strip()
+        except (OSError, tarfile.TarError, AttributeError):
+            continue
+        result.append({'id': match[1], 'version': version, 'created_at': path.stat().st_mtime,
+                       'name': time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(path.stat().st_mtime))})
+    return result[:30]
+
+
+def rollback_snapshot(snapshot_id):
+    if not re.fullmatch(r'\d{10,20}', snapshot_id):
+        raise ValueError('Invalid snapshot identifier.')
+    path = CONFIG.with_name(f'userrtm-panel-update-backup-{snapshot_id}.tar.gz')
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 32 * 1024 * 1024:
+        raise ValueError('The selected panel snapshot is not available.')
+    targets = rollback_targets()
+    staged = {}
+    with tarfile.open(path, 'r:gz') as archive:
+        members = archive.getmembers()
+        if not members or len(members) > 100:
+            raise ValueError('The selected snapshot is empty or invalid.')
+        for member in members:
+            if not member.isfile() or member.name.startswith('/') or '..' in Path(member.name).parts:
+                raise ValueError('The snapshot contains an unsafe entry.')
+            target = Path('/') / member.name
+            if target not in targets or member.size > 16 * 1024 * 1024:
+                raise ValueError('The snapshot contains an unexpected file.')
+            if target in staged:
+                raise ValueError('The snapshot contains a duplicate file.')
+            source = archive.extractfile(member)
+            if source is None:
+                raise ValueError('The snapshot could not be read.')
+            staged[target] = (source.read(), member.mode & 0o777, (member.uid, member.gid))
+    if not staged:
+        raise ValueError('The selected snapshot has no restorable files.')
+    if CONFIG in staged:
+        with tempfile.NamedTemporaryFile(dir=CONFIG.parent) as candidate:
+            candidate.write(staged[CONFIG][0])
+            candidate.flush()
+            command('ocserv', '-t', '-c', candidate.name)
+    current = {}
+    for target in staged:
+        if target.is_file() and not target.is_symlink():
+            stat = target.stat()
+            current[target] = (target.read_bytes(), stat.st_mode & 0o777, (stat.st_uid, stat.st_gid))
+    safety = io.BytesIO()
+    with tarfile.open(fileobj=safety, mode='w:gz') as archive:
+        for target, (content, mode, owner) in current.items():
+            member = tarfile.TarInfo(str(target).lstrip('/'))
+            member.mode, member.uid, member.gid, member.size = mode, *owner, len(content)
+            archive.addfile(member, io.BytesIO(content))
+    safety_path = CONFIG.with_name(f'userrtm-panel-update-backup-{time.time_ns()}.tar.gz')
+    replace_file(safety_path, safety.getvalue(), 0o600)
+    changed_config = CONFIG in staged
+    try:
+        for target, (content, mode, owner) in staged.items():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            replace_file(target, content, mode, owner)
+        if changed_config:
+            command('ocserv', '-t', '-c', str(CONFIG))
+            if command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode == 0:
+                reload_ocserv()
+        command('systemctl', 'daemon-reload')
+        nat = FILES['scripts/ocserv-nat']
+        if nat.is_file():
+            command('systemctl', 'restart', 'ocserv-nat.service', check=False)
+        command('systemctl', 'restart', 'ocserv-panel.service')
+        target_version = (APP / 'VERSION').read_text().strip() if (APP / 'VERSION').is_file() else 'unknown'
+        if target_version != 'unknown':
+            wait_for_panel(target_version)
+    except Exception:
+        for target, (content, mode, owner) in current.items():
+            replace_file(target, content, mode, owner)
+        if changed_config and CONFIG in current:
+            reload_ocserv()
+        command('systemctl', 'daemon-reload', check=False)
+        command('systemctl', 'restart', 'ocserv-panel.service', check=False)
+        raise
+    return {'version': target_version, 'safety_snapshot': safety_path.name}
+
+
 def link_node_release(source):
     version = (source / "VERSION").read_text().strip()
     version_number(version)
@@ -576,6 +678,8 @@ def main():
     source.add_argument("--renew-certificate", metavar="PRIMARY_LINEAGE")
     source.add_argument("--node-local", type=Path)
     source.add_argument("--node-online", action="store_true")
+    source.add_argument("--list-snapshots", action="store_true")
+    source.add_argument("--rollback", metavar="SNAPSHOT_ID")
     options = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("Run as root.")
@@ -586,6 +690,21 @@ def main():
             link_node_release(options.node_local.resolve())
         else:
             update_node_online()
+        return
+    if options.list_snapshots:
+        print(json.dumps({'snapshots': list_snapshots()}))
+        return
+    if options.rollback:
+        with CONFIG_LOCK.open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            update_status('running', stage='rollback')
+            try:
+                result = rollback_snapshot(options.rollback)
+                update_status('rolled_back', result.get('version', ''), stage='complete')
+                print(json.dumps(result))
+            except Exception as exc:
+                update_status('failed', error=str(exc)[:400], stage='rollback')
+                raise
         return
     if options.mtu_guard:
         mtu_guard()
