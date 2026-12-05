@@ -1,8 +1,12 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.8.4**
+**Sürüm: 1.8.5**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.5
+
+- Yeni kurulum ve panel güncellemesi `tcp_bbr` modülünü isteğe bağlı olarak yüklemeyi dener; çekirdek destekliyorsa yeniden başlatma için kalıcı modül kaydı ekler. Destek yoksa kurulum BBR olmadan devam eder. Hız düğmesi de BBR’yi yeniden dener.
 
 ## Sürüm 1.8.4
 
