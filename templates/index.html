@@ -154,7 +154,39 @@
           <button id="save-dns" class="button primary" type="button" data-i18n="saveDns">DNS ayarını kaydet</button>
           <button id="default-dns" class="button ghost" type="button" data-i18n="defaultDns">Varsayılan VPN DNS’ini uygula</button>
           <p class="muted dns-default-help" data-i18n="defaultDnsHelp">1.1.1.1 ve 8.8.8.8 VPS’ten test edilir. Yalnızca yanıt veren adresler kaydedilir.</p>
+          <div class="button-row"><button id="dns-presets" class="button ghost" type="button" data-i18n="dnsPresets">Yedek DNS’leri ekle</button><button id="dns-test" class="button ghost" type="button" data-i18n="dnsTest">DNS adreslerini test et</button></div>
+          <p id="dns-test-result" class="muted" role="status" hidden></p>
           <button id="repair-whatsapp-dns" class="button ghost" type="button" data-i18n="repairWhatsAppDns">WhatsApp medya DNS’ini onar</button>
+        </div>
+        <div class="setting-block maintenance-block">
+          <h3 data-i18n="speedOptimizeTitle">VPN hız optimizasyonu</h3>
+          <p class="muted" data-i18n="speedOptimizeHint">443/UDP, MTU 1320, BBR/FQ ve TCP MSS clamp ayarlarını uygular. Başarısız yapılandırma kaydedilmez.</p>
+          <p id="speed-status" class="muted" role="status"></p>
+          <button id="speed-optimize" class="button primary" type="button" data-i18n="speedOptimizeButton">Hız optimizasyonunu uygula</button>
+        </div>
+        <div class="setting-block maintenance-block">
+          <h3 data-i18n="smartDnsTitle">Platform / alan adına göre akıllı DNS</h3>
+          <p class="muted" data-i18n="smartDnsHint">Her satır bir JSON kuralı: domains alanına domainleri, upstream alanına IP veya HTTPS DoH adresi yaz. Diğer domainler varsayılan DNS’i kullanır.</p>
+          <label><span data-i18n="dnsFallbackLabel">Varsayılan DNS / DoH</span><textarea id="dns-routing-defaults" rows="2" spellcheck="false" placeholder="1.1.1.1"></textarea></label>
+          <label><span data-i18n="dnsRulesLabel">Kurallar (JSON listesi)</span><textarea id="dns-routing-rules" rows="7" spellcheck="false" placeholder='[{"domains":["youtube.com","googlevideo.com","ytimg.com","youtu.be"],"upstream":"https://dns.google/dns-query"}]'></textarea></label>
+          <p id="smart-dns-status" class="muted" role="status"></p>
+          <div class="button-row"><button id="save-smart-dns" class="button primary" type="button" data-i18n="saveSmartDns">Akıllı DNS’i etkinleştir ve kaydet</button><button id="disable-smart-dns" class="button ghost" type="button" data-i18n="disableSmartDns">Akıllı DNS’i kapat</button></div>
+        </div>
+        <div class="setting-block maintenance-block">
+          <h3 data-i18n="telegramBackupTitle">Telegram yedekleme ve geri yükleme</h3>
+          <p class="muted" data-i18n="telegramBackupHint">Yedek, müşteri parolaları ve VPN yapılandırması gibi hassas veriler içerir. Telegram’a yalnızca güvendiğin özel sohbet veya gruba gönder.</p>
+          <label><span data-i18n="telegramTokenLabel">Telegram Bot Token</span><input id="telegram-token" type="password" autocomplete="new-password" placeholder="123456:bot-token"></label>
+          <label><span data-i18n="telegramChatLabel">Telegram Chat ID</span><input id="telegram-chat-id" inputmode="numeric" autocomplete="off"></label>
+          <label><span data-i18n="backupIntervalLabel">Otomatik yedekleme aralığı</span><select id="backup-interval"><option value="off" data-i18n="backupOff">Kapalı</option><option value="5" data-i18n="backup5h">5 saat</option><option value="10" data-i18n="backup10h">10 saat</option><option value="24" data-i18n="backup24h">24 saat</option></select></label>
+          <div class="button-row"><button id="save-backup-settings" class="button primary" type="button" data-i18n="saveBackupSettings">Yedekleme ayarlarını kaydet</button><button id="send-backup-now" class="button ghost" type="button" data-i18n="sendBackupNow">Şimdi yedekle ve Telegram’a gönder</button></div>
+          <label><span data-i18n="restoreBackupLabel">Yedek ZIP dosyasını yükle</span><input id="restore-backup-file" type="file" accept=".zip,application/zip"></label>
+          <button id="restore-backup" class="button danger" type="button" data-i18n="restoreBackupButton">Yedekten geri yükle</button>
+          <p id="backup-status" class="muted" role="status"></p>
+        </div>
+        <div class="setting-block maintenance-block">
+          <div class="panel-head"><h3 data-i18n="rollbackTitle">Panel sürümleri ve geri alma</h3><button id="refresh-snapshots" class="button ghost" type="button" data-i18n="refresh">Yenile</button></div>
+          <p class="muted" data-i18n="rollbackHint">Her panel güncellemesinden önce kod ve VPN yapılandırması için geri dönüş kopyası oluşturulur. Müşteri veritabanı korunur.</p>
+          <div id="snapshot-list" class="snapshot-list" aria-live="polite"></div>
         </div>
         <div class="setting-block"><label data-i18n="vpnService">VPN servisi</label><p class="muted" data-i18n="serviceCheckNote">Yeniden başlatmadan önce yapılandırmayı kontrol edebilirsin.</p><div class="button-row"><button id="check-config" class="button ghost" type="button" data-i18n="checkConfig">Yapılandırmayı kontrol et</button><button id="restart-service" class="button danger" type="button" data-i18n="restartVpn">VPN’i yeniden başlat</button></div></div>
         <form id="admin-password-form" class="setting-block"><label><span data-i18n="changePanelPassword">Panel şifresini değiştir</span><input name="current" type="password" placeholder="Mevcut panel şifresi" data-i18n-placeholder="currentPassword" required autocomplete="current-password"></label><label><span data-i18n="newPassword">Yeni şifre</span><input name="new" type="password" placeholder="İstediğin parolayı gir" data-i18n-placeholder="newPasswordPlaceholder" required autocomplete="new-password"></label><button class="button primary" type="submit" data-i18n="updatePanelPassword">Panel şifresini güncelle</button></form>
@@ -302,3 +334,4 @@
 <script src="{{ url_for('static', filename='app.js', v=panel_version) }}"></script>
 </body>
 </html>
+
