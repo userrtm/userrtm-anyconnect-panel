@@ -750,6 +750,8 @@ const tunnelDiagnosticWords = {
   speedOptimizeHint: ['443/UDP, MTU 1320, BBR/FQ ve TCP MSS ayarlarını uygular. Hatalı yapılandırma kaydedilmez.', 'Applies UDP 443, MTU 1320, BBR/FQ, and TCP MSS clamping. Invalid configuration is not saved.', 'Применяет UDP 443, MTU 1320, BBR/FQ и TCP MSS clamping. Некорректная конфигурация не сохраняется.', 'UDP 443, MTU 1320, BBR/FQ we TCP MSS sazlamalaryny ulanýar. Ýalňyş konfigurasiýa saklanmaýar.'],
   speedOptimizeButton: ['Hız optimizasyonunu uygula', 'Apply speed optimization', 'Применить оптимизацию скорости', 'Tizlik sazlamalaryny ulan'],
   speedOptimizeDone: ['Hız ayarları uygulandı · MTU {mtu}. Değişikliği almak için VPN’i yeniden bağla.', 'Speed settings applied · MTU {mtu}. Reconnect VPN to use the changes.', 'Настройки применены · MTU {mtu}. Переподключите VPN.', 'Tizlik sazlamalary ulanyldy · MTU {mtu}. Üýtgeşmeler üçin VPN-i täzeden birikdiriň.'],
+  speedOptimizeBbrSkipped: ['Uyumlu hız ayarları uygulandı · MTU {mtu}. Bu VPS BBR desteklemiyor; BBR olmadan devam ediyor. VPN’i yeniden bağla.', 'Compatible speed settings applied · MTU {mtu}. This VPS kernel does not support BBR; continuing without it. Reconnect VPN.', 'Совместимые настройки применены · MTU {mtu}. Ядро VPS не поддерживает BBR; работа продолжается без него. Переподключите VPN.', 'Laýyk tizlik sazlamalary ulanyldy · MTU {mtu}. Bu VPS BBR-i goldamaýar; BBR-siz dowam edýär. VPN-i täzeden birikdiriň.'],
+  bbrUnsupported: ['Desteklenmiyor', 'Unsupported', 'Не поддерживается', 'Goldanylmaýar'],
   smartDnsTitle: ['Platform / alan adına göre akıllı DNS', 'Platform/domain smart DNS', 'Умный DNS по домену/платформе', 'Platforma/domen boýunça akylly DNS'],
   smartDnsHint: ['Her satır JSON kuralı: domainleri ve upstream IP/HTTPS DoH adresini gir. Diğer domainler varsayılan DNS’i kullanır.', 'Use JSON rules with domains and an IP or HTTPS DoH upstream. Other domains use the default DNS.', 'Правило JSON: домены и IP или HTTPS DoH. Остальные домены используют DNS по умолчанию.', 'JSON düzgüninde domenleri we IP ýa-da HTTPS DoH upstream giriziň. Galanlary esasy DNS-i ulanýar.'],
   dnsFallbackLabel: ['Varsayılan DNS / DoH', 'Default DNS / DoH', 'DNS / DoH по умолчанию', 'Esasy DNS / DoH'],
@@ -1259,7 +1261,8 @@ function renderState(data) {
   $('#backup-interval').value = backup.interval_hours || 'off';
   $('#backup-status').textContent = backup.configured ? t('backupConfigured') : t('backupNotConfigured');
   const speed = settings.speed || {};
-  $('#speed-status').textContent = `${t('dtlsStatus')}: ${speed.udp_active ? t('statusOn') : t('statusOff')} · BBR: ${speed.bbr ? t('statusOn') : t('statusOff')} · FQ: ${speed.qdisc || '—'} · MTU: ${speed.mtu || '—'}`;
+  const bbrStatus = speed.bbr ? t('statusOn') : speed.bbr_available === false ? t('bbrUnsupported') : t('statusOff');
+  $('#speed-status').textContent = `${t('dtlsStatus')}: ${speed.udp_active ? t('statusOn') : t('statusOff')} · BBR: ${bbrStatus} · FQ: ${speed.qdisc || '—'} · MTU: ${speed.mtu || '—'}`;
   $('#subscription-base').value = settings.subscription_base_url || '';
   $('#subscription-warning').classList.toggle('hidden', Boolean(settings.subscription_base_url));
   $('#shared-profile').hidden = !data.shared_setup_url;
@@ -2137,7 +2140,7 @@ $('#speed-optimize').onclick = async (event) => {
   setBusy(button, true);
   try {
     const result = await api('/api/speed/optimize', 'POST', {});
-    toast(fill('speedOptimizeDone', { mtu: result.mtu }));
+    toast(fill(result.bbr ? 'speedOptimizeDone' : 'speedOptimizeBbrSkipped', { mtu: result.mtu }));
     await load();
   } catch (error) { toast(error.message, true); }
   finally { setBusy(button, false); }
