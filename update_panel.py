@@ -103,6 +103,7 @@ PANEL_SPEED_ACCESS_TEXT = """[Service]
 ReadWritePaths=/etc/sysctl.d
 """
 SPEED_SYSCTL = Path("/etc/sysctl.d/90-userrtm-speed.conf")
+BBR_MODULES_LOAD = Path("/etc/modules-load.d/userrtm-bbr.conf")
 
 
 NODE_ROOT = Path("/usr/local/lib/userrtm-node")
@@ -390,13 +391,30 @@ def setup_unit():
     command("systemctl", "enable", "userrtm-panel-backup.timer", "userrtm-dns-router.service")
 
 
-def speed_sysctl_apply(use_bbr):
+def try_enable_bbr_module():
+    try:
+        result = subprocess.run(['modprobe', 'tcp_bbr'], text=True, capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        result = subprocess.CompletedProcess(['modprobe', 'tcp_bbr'], 1, '', '')
+    controls_path = Path('/proc/sys/net/ipv4/tcp_available_congestion_control')
+    controls = controls_path.read_text().split() if controls_path.exists() else []
+    available = 'bbr' in controls
+    if available and result.returncode == 0:
+        try:
+            replace_file(BBR_MODULES_LOAD, b'tcp_bbr\n', 0o644)
+        except OSError:
+            pass
+    return available
+
+
+def speed_sysctl_apply(mode):
     previous_file = SPEED_SYSCTL.read_bytes() if SPEED_SYSCTL.is_file() else None
     previous_mode = SPEED_SYSCTL.stat().st_mode & 0o777 if SPEED_SYSCTL.is_file() else 0o644
     previous_owner = (SPEED_SYSCTL.stat().st_uid, SPEED_SYSCTL.stat().st_gid) if SPEED_SYSCTL.is_file() else (0, 0)
     previous_qdisc = Path('/proc/sys/net/core/default_qdisc').read_text().strip()
     cc_path = Path('/proc/sys/net/ipv4/tcp_congestion_control')
     previous_congestion = cc_path.read_text().strip() if cc_path.exists() else 'cubic'
+    use_bbr = try_enable_bbr_module() if mode == 'auto' else mode == 'bbr'
     controls_path = Path('/proc/sys/net/ipv4/tcp_available_congestion_control')
     controls = controls_path.read_text().split() if controls_path.exists() else []
     if use_bbr and 'bbr' not in controls:
@@ -549,6 +567,7 @@ def upgrade(source, *, report=ignore_progress):
     nat = FILES["scripts/ocserv-nat"]
     try:
         report("installing")
+        try_enable_bbr_module()
         for target, (contents, mode) in changed.items():
             owner = backup[target][2] if target in backup else (0, 0)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -570,6 +589,10 @@ def upgrade(source, *, report=ignore_progress):
         report("health")
         wait_for_panel(version)
         release_updater = runpy.run_path(str(source / "update_panel.py"))
+        # Try loading optional BBR support from the newly installed updater.
+        # Kernels without the module continue normally with the available qdisc.
+        if release_updater.get("try_enable_bbr_module"):
+            release_updater["try_enable_bbr_module"]()
         # Releases before the AdGuard removal used the old public operation name.
         # Keep both names valid across an interrupted/older upgrade path.
         cleanup_legacy_adguard = (release_updater.get("remove_legacy_adguard_installation")
@@ -778,7 +801,7 @@ def main():
     source.add_argument("--online", action="store_true")
     source.add_argument("--local", type=Path)
     source.add_argument("--setup", action="store_true")
-    source.add_argument("--speed-sysctl", choices=("fq", "bbr"))
+    source.add_argument("--speed-sysctl", choices=("auto", "fq", "bbr"))
     source.add_argument("--restore-speed-sysctl", nargs=3, metavar=("FILE", "QDISC", "CONGESTION"))
     source.add_argument("--mtu-guard", action="store_true")
     source.add_argument("--renew-certificate", metavar="PRIMARY_LINEAGE")
@@ -822,7 +845,7 @@ def main():
         setup_unit()
         return
     if options.speed_sysctl:
-        speed_sysctl_apply(options.speed_sysctl == 'bbr')
+        speed_sysctl_apply(options.speed_sysctl)
         return
     if options.restore_speed_sysctl:
         speed_sysctl_restore(*options.restore_speed_sysctl)
