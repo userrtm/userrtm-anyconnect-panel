@@ -703,7 +703,6 @@ for (const [code, entries] of Object.entries(nodeWords)) Object.assign(words[cod
 Object.assign(words.tr, { adguardOpen:'AdGuard Home panelini aç', adguardCopyCredentials:'Giriş bilgilerini kopyala', adguardCredentialsCopied:'AdGuard giriş bilgileri kopyalandı.', adguardReady:'AdGuard Home çalışıyor.', stageAdguard:'AdGuard Home hazırlanıyor' });
 Object.assign(words.en, { adguardOpen:'Open AdGuard Home', adguardCopyCredentials:'Copy login details', adguardCredentialsCopied:'AdGuard login details copied.', adguardReady:'AdGuard Home is running.', stageAdguard:'Setting up AdGuard Home' });
 Object.assign(words.ru, { adguardOpen:'Открыть панель AdGuard Home', adguardCopyCredentials:'Скопировать данные для входа', adguardCredentialsCopied:'Данные для входа AdGuard скопированы.', adguardReady:'AdGuard Home запущен.', stageAdguard:'Настройка AdGuard Home' });
-Object.assign(words.tk, { adguardOpen:'AdGuard Home panelini aç', adguardCopyCredentials:'Giriş maglumatlaryny göçür', adguardCredentialsCopied:'AdGuard giriş maglumatlary göçürildi.', adguardReady:'AdGuard Home işleýär.', stageAdguard:'AdGuard Home sazlanýar' });
 const tunnelDiagnosticWords = {
   dnsNote: ['DNS değişikliği yeni VPN oturumlarında uygulanır.', 'DNS changes apply to new VPN sessions.', 'Настройки DNS применяются к новым VPN-сеансам.', 'DNS üýtgeşmeleri täze VPN sessiýalarynda ulanylýar.'],
   roamingAllowed: ['Ağ değişiminde oturum devamı', 'Session roaming', 'Сохранение сеанса при смене сети', 'Tor üýtgände sessiýany dowam etdirmek'],
