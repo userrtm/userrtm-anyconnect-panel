@@ -204,9 +204,17 @@ def configure_adguard_proxy():
     enabled.symlink_to(site)
     command("nginx", "-t")
     command("systemctl", "enable", "--now", "nginx.service")
-    status = command("ufw", "status", check=False)
-    if "Status: active" in status.stdout:
-        command("ufw", "allow", "9443/tcp")
+    if shutil.which("ufw"):
+        status = command("ufw", "status", check=False)
+        if "Status: active" in status.stdout:
+            command("ufw", "allow", "9443/tcp")
+    hook = Path("/etc/letsencrypt/renewal-hooks/deploy/restart-ocserv-services")
+    if hook.is_file():
+        hook_text = hook.read_text(encoding="utf-8")
+        old_restart = "systemctl restart ocserv.service ocserv-panel.service"
+        new_restart = "systemctl restart ocserv.service ocserv-panel.service nginx.service"
+        if old_restart in hook_text and new_restart not in hook_text:
+            replace_file(hook, hook_text.replace(old_restart, new_restart).encode(), 0o755)
 
 
 def install_adguard_access():
