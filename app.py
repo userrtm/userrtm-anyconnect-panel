@@ -1,5 +1,6 @@
 """Web administration UI for an ocserv server."""
 import hmac
+import base64
 import json
 import os
 import re
@@ -180,7 +181,7 @@ app.config.update(
     SESSION_COOKIE_SECURE=True,
     SESSION_COOKIE_SAMESITE="Strict",
     PERMANENT_SESSION_LIFETIME=3600,
-    MAX_CONTENT_LENGTH=16 * 1024,
+    MAX_CONTENT_LENGTH=66 * 1024 * 1024,
 )
 
 
@@ -217,6 +218,11 @@ EVENT_LABELS = {
     "repair_dns": "VPN DNS ayarları düzeltildi",
     "repair_whatsapp_dns": "WhatsApp medya DNS’i kontrol edildi",
     "default_dns": "Varsayılan VPN DNS adresleri uygulandı",
+    "save_dns_routing": "Platform bazlı DNS yönlendirmesi güncellendi",
+    "speed_optimization": "VPN hız optimizasyonu uygulandı",
+    "configure_telegram_backup": "Telegram yedekleme ayarları güncellendi",
+    "send_panel_backup": "Panel yedeği Telegram’a gönderildi",
+    "restore_panel_backup": "Panel yedeği geri yüklendi",
     "restart": "VPN servisi yeniden başlatıldı",
     "save_network": "Abonelik ve VPN uçları güncellendi",
     "add_node": "VPN sunucusu kaydedildi",
@@ -260,7 +266,7 @@ def recent_events(limit=50):
 def helper(payload):
     p = subprocess.run(
         ["sudo", "-n", HELPER], input=json.dumps(payload), text=True,
-        capture_output=True, timeout=45,
+        capture_output=True, timeout=240 if payload.get("op") == "restore_panel_backup" else 45,
     )
     try:
         data = json.loads(p.stdout)
@@ -619,6 +625,88 @@ def local_health():
 @login_required
 def api_telemetry():
     return api_operation({"op": "telemetry"})
+
+
+@app.get("/api/maintenance")
+@login_required
+def api_maintenance():
+    return api_operation({"op": "maintenance_state"})
+
+
+@app.post("/api/dns/test")
+@login_required
+def api_test_dns():
+    try:
+        body = json_body()
+        return api_operation({"op": "test_dns", "dns": body.get("dns", [])})
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+
+
+@app.post("/api/dns/routing")
+@login_required
+def api_save_dns_routing():
+    try:
+        body = json_body()
+        body.pop("op", None)
+        return api_operation({"op": "save_dns_routing", **body})
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+
+
+@app.post("/api/speed/optimize")
+@login_required
+def api_speed_optimization():
+    return api_operation({"op": "speed_optimization"})
+
+
+@app.post("/api/backups/configure")
+@login_required
+def api_configure_backup():
+    try:
+        body = json_body()
+        return api_operation({"op": "configure_telegram_backup", "token": body.get("token", ""),
+                              "chat_id": body.get("chat_id", ""), "interval": body.get("interval", "off")})
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+
+
+@app.post("/api/backups/send")
+@login_required
+def api_send_backup():
+    return api_operation({"op": "send_panel_backup"})
+
+
+@app.post("/api/backups/restore")
+@login_required
+def api_restore_backup():
+    upload = request.files.get("backup")
+    if upload is None or not upload.filename or not upload.filename.lower().endswith(".zip"):
+        return jsonify(error="Choose a panel backup ZIP file."), 400
+    content = upload.stream.read(48 * 1024 * 1024 + 1)
+    if len(content) > 48 * 1024 * 1024:
+        return jsonify(error="Backup ZIP must be smaller than 48 MB."), 400
+    try:
+        encoded = base64.b64encode(content).decode("ascii")
+        return api_operation({"op": "restore_panel_backup", "archive_b64": encoded})
+    except (ValueError, OSError) as exc:
+        return jsonify(error=str(exc)), 400
+
+
+@app.get("/api/versions/snapshots")
+@login_required
+def api_version_snapshots():
+    return api_operation({"op": "version_snapshots"})
+
+
+@app.post("/api/versions/rollback")
+@login_required
+def api_version_rollback():
+    try:
+        body = json_body()
+        return api_operation({"op": "rollback_snapshot", "snapshot_id": body.get("snapshot_id", "")})
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
 
 
 @app.get("/api/diagnostics")
@@ -1168,3 +1256,4 @@ def bootstrap():
 
 if __name__ == "__main__" and len(os.sys.argv) > 1 and os.sys.argv[1] == "bootstrap":
     bootstrap()
+
