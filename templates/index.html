@@ -6,13 +6,16 @@
   <meta name="csrf-token" content="{{ csrf }}">
   <meta name="panel-version" content="{{ panel_version }}">
   <title>UserrTM Servers Panel</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('panel_icon') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('panel_icon') }}">
+  <link rel="manifest" href="{{ url_for('panel_manifest') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=panel_version) }}">
 </head>
 <body class="admin-dashboard" data-theme="dark" data-view="customers">
 <div class="shell">
   <main class="main">
     <header class="topbar">
-      <h1 id="view-title">Genel bakış</h1>
+      <div class="panel-brand"><img src="{{ url_for('panel_icon') }}" width="32" height="32" alt="UserrTM Servers"><h1 id="view-title">Genel bakış</h1></div>
       <div class="topbar-tools">
         <button id="update-banner" class="button update-chip hidden" type="button"></button>
         <details id="panel-menu" class="panel-menu">

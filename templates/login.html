@@ -1,5 +1,7 @@
 <!doctype html>
-<html lang="{{ setup_language|default('tr') }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% if setup is defined %}{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %} · UserrTM{% else %}Giriş · Sunucu Paneli{% endif %}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=panel_version|default(None)) }}"></head>
+<html lang="{{ setup_language|default('tr') }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% if setup is defined %}{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %} · UserrTM{% else %}Giriş · Sunucu Paneli{% endif %}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=panel_version|default(None)) }}">{% if setup is not defined %}<link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('panel_icon') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('panel_icon') }}">
+  <link rel="manifest" href="{{ url_for('panel_manifest') }}">{% endif %}</head>
 {% if setup is defined %}
 <body class="login-page setup-page" data-theme="auto">
   <main class="login-card setup-card">
@@ -11,12 +13,14 @@
           <span class="setup-store-icon" aria-hidden="true"></span>
           <span class="setup-store-label"><small>{{ setup_copy.download }}</small><strong>OpenConnect</strong></span>
         </a>
-        {% elif setup_selected_client == 'cisco' and setup_platform != 'android' %}
+        {% endif %}
+        {% if setup_selected_client == 'cisco' and setup_platform != 'android' %}
         <a class="setup-store setup-store-ios" href="https://apps.apple.com/app/id1135064690" rel="noreferrer">
           <span class="setup-store-icon" aria-hidden="true"></span>
           <span class="setup-store-label"><small>{{ setup_copy.download }}</small><strong>App Store</strong></span>
         </a>
-        {% elif setup_selected_client == 'cisco' and setup_platform != 'ios' %}
+        {% endif %}
+        {% if setup_selected_client == 'cisco' and setup_platform != 'ios' %}
         <a class="setup-store setup-store-play" href="https://play.google.com/store/apps/details?id=com.cisco.anyconnect.vpn.android.avf" rel="noreferrer">
           <span class="setup-store-icon" aria-hidden="true"></span>
           <span class="setup-store-label"><small>{{ setup_copy.download }}</small><strong>Google Play</strong></span>
@@ -212,7 +216,7 @@
 {% else %}
 <body class="login-page" data-theme="dark">
   <main class="login-card">
-    <h1 class="login-brand">UserrTM Servers</h1>
+    <div class="panel-brand login-brand"><img src="{{ url_for('panel_icon') }}" width="36" height="36" alt=""><h1 class="login-brand">UserrTM Servers</h1></div>
     {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
     <form method="post" action="/login">
       <input type="hidden" name="csrf" value="{{ csrf }}">

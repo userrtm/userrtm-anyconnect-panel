@@ -63,6 +63,10 @@ class HelperTests(unittest.TestCase):
                 entries[username] = "testhash"
             passwd.write_text("".join(f"{name}:{value}\n" for name, value in entries.items()))
             return SimpleNamespace(returncode=0, stdout="", stderr="")
+        if args == [helper.NAT, "--check"] or args == ["ss", "-H", "-lnup", "sport = :443"]:
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        if Path(args[0]).name == "ufw" and args[1:] == ["status"]:
+            return SimpleNamespace(returncode=0, stdout="Status: inactive", stderr="")
         if args[0] == "ocserv":
             return SimpleNamespace(returncode=0, stdout="valid", stderr="")
         if args[0] == "systemctl":

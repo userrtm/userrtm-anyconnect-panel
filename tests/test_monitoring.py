@@ -413,7 +413,13 @@ class UpdateTests(unittest.TestCase):
             hook = Path(directory) / "renew-hook"
             hook.write_text(original)
             with patch.object(update_panel, "CERT_HOOK", hook):
-                self.assertIn(b"--renew-certificate vpn.example.test", update_panel.managed_cert_hook())
+                current = update_panel.managed_cert_hook()
+                self.assertIn(b"--renew-certificate vpn.example.test", current)
+                self.assertIn(b"systemctl reload nginx.service", current)
+                hook.write_text(original.replace(" nginx.service", ""))
+                legacy = update_panel.managed_cert_hook()
+                self.assertIn(b"--renew-certificate vpn.example.test", legacy)
+                self.assertNotIn(b"nginx", legacy)
                 hook.write_text(original + "# custom behavior\n")
                 self.assertIsNone(update_panel.managed_cert_hook())
 

@@ -1,8 +1,15 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.8.16**
+**Sürüm: 1.8.18**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.18
+
+- Mobil müşteri işlem menüsü kartın sağ kenarında açılır.
+- Yönetim paneli, giriş ekranı ve ana ekran kısayolu UserrTM logosunu kullanır.
+- Müşteri listesindeki yenile simgesi ilk yüklemede, elle yenilemede ve panel güncellemesi sırasında döner.
+- Bayi API’si kurulumun oluşturduğu token dosyasını okur. Cisco kurulum ekranı platform bilinmediğinde iki mağazayı da gösterir. Sertifika yenileme geçişi, panelin oluşturduğu iki betik biçimini tanır ve etkin Nginx servisini yeniden yükler.
 
 ## Sürüm 1.8.16
 
