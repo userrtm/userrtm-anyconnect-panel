@@ -162,6 +162,45 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(traffic.client_details("iPhone", "", "Cisco AnyConnect on iOS 27.3"),
                          {"model": "", "platform": "iOS 27.3", "agent": "Cisco AnyConnect on iOS 27.3"})
 
+    def test_android_user_agent_models_and_generic_values(self):
+        for agent in ("OpenConnect VPN Agent (Java)", "Cisco AnyConnect"):
+            prefix = agent + " (Linux; Android 14; en-US; "
+            with self.subTest(agent=agent):
+                self.assertEqual(traffic.client_details("Android 14", "android", prefix + "CPH2451 Build/A.10)")["model"], "CPH2451")
+                self.assertEqual(traffic.client_details("SM-S921B", "android", prefix + "Pixel 8 Build/A)")["model"], "SM-S921B")
+                self.assertEqual(traffic.client_details("", "", prefix + "K Build/SM-S921B)"),
+                                 {"model": "", "platform": "Android 14", "agent": prefix + "K Build/SM-S921B)"})
+                for placeholder in ("K", "Android", "Unknown"):
+                    self.assertEqual(traffic.client_details("android", "android", prefix + placeholder + " Build/A)")["model"], "")
+                self.assertEqual(traffic.client_details("apple-ios", "", agent)["model"], "")
+                self.assertEqual(traffic.client_details("iPhone 15", "iOS", agent)["model"], "iPhone 15")
+
+    def test_two_workers_keep_their_own_device_and_do_not_reuse_an_old_pid(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "ocserv.conf"
+            config.write_text("")
+            start = 1735726260  # 2025-01-01 10:11 UTC
+            agent = "OpenConnect VPN Agent (Java)"
+            sessions = [{"ID": pid, "Username": "same", "State": "connected", "Device": "vpns0",
+                         "Connected at": "2025-01-01 10:11", "User-Agent": agent} for pid in (11, 12, 13)]
+            with patch.multiple(traffic, DB=root / "traffic.db", CONFIG=config), patch.object(traffic, "cpu_report"), \
+                    patch.object(traffic, "live_sessions", return_value=sessions), \
+                    patch.object(traffic.time, "time", return_value=start + 12) as clock:
+                for pid, model in ((11, "SM-S921B"), (12, "CPH2451")):
+                    with patch.dict(os.environ, USERNAME="same", REASON="connect", ID=str(pid),
+                                    USER_AGENT=agent, DEVICE_PLATFORM="android", DEVICE_TYPE=model):
+                        traffic.save_session()
+                devices = traffic.usage_report()["users"]["same"]["devices"]
+                self.assertEqual([device["model"] for device in devices], ["SM-S921B", "CPH2451", ""])
+                clock.return_value = start + 75
+                sessions[0]["Connected at"] = "2025-01-01 10:12"
+                self.assertEqual(traffic.usage_report()["users"]["same"]["devices"][0]["model"], "")
+                with patch.dict(os.environ, USERNAME="same", REASON="disconnect", ID="12", DEVICE_TYPE="",
+                                USER_AGENT="", DEVICE_PLATFORM=""):
+                    traffic.save_session()
+                self.assertEqual(traffic.usage_report()["users"]["same"]["last_device"]["model"], "CPH2451")
+
     def test_iphone_model_names_are_resolved_for_live_sessions_and_saved_history(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
