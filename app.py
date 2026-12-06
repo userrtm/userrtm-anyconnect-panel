@@ -601,7 +601,11 @@ def valid_setup_model(value):
     model = unicodedata.normalize("NFKC", value).strip().strip('"').strip()
     if not 1 < len(model) <= 80 or not model.isprintable():
         return ""
-    return "" if model.casefold() in {"android", "ios", "iphone", "ipad", "mobile", "generic", "unknown", "none"} else model
+    if model.casefold() in {"iphone", "ipad", "mobile", "phone", "tablet", "generic", "unknown", "none", "(none)", "null", "n/a"}:
+        return ""
+    if re.fullmatch(r"(?:android|(?:apple[- ]?)?ios|iphone os|ipados)(?:[ /_-][\d._]+)?", model, re.I):
+        return ""
+    return model
 
 
 def save_setup_model(username, model, platform):

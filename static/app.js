@@ -1120,25 +1120,22 @@ function paintDevices(row, data, user) {
   const first = devices.find(device => device.model) || devices[0];
   const lastModel = online && !first?.model ? data?.last_device?.model : '';
   const remembered = lastModel ? fill('lastReportedModel', { model:lastModel }) : '';
-  const missingOpenConnectModel = device => !device.model && /OpenConnect.*Agent/i.test(device.agent || '');
-  const setupModel = user.setup_device_platform === 'Android' && devices.some(missingOpenConnectModel)
-    ? user.setup_device_model : '';
-  const setupLabel = setupModel ? `${setupModel} · ${t('deviceModelFromSetup')}` : '';
-  const singleDevice = devices.length === 1 && (data?.sessions || 0) <= 1;
+  const mobile = device => /android|ios|iphone|ipad/i.test(device.platform || device.agent || '');
+  const needsSetup = devices.some(device => !device.model && /OpenConnect/i.test(device.agent || '')
+    && /^Android\b/i.test(device.platform || ''));
+  const setupModel = needsSetup && user.setup_device_platform === 'Android' ? user.setup_device_model : '';
   const summary = row.querySelector('.customer-device');
-  summary.textContent = first?.model || setupLabel || remembered
-    || (first && missingOpenConnectModel(first) ? t('modelNotReported') : first?.platform) || '';
+  const fallback = device => mobile(device) ? t('modelNotReported') : device.platform || t('modelNotReported');
+  summary.textContent = first?.model || (first && fallback(first)) || (online ? t('modelNotReported') : '');
   summary.title = summary.textContent;
   const body = row.querySelector('.device-list');
   let html = devices.map(device => {
-    const showSetup = singleDevice && setupModel && missingOpenConnectModel(device);
-    const fallback = missingOpenConnectModel(device) ? t('modelNotReported') : device.platform;
-    const title = device.model || (showSetup && setupModel) || fallback || t('modelNotReported');
-    const rest = [showSetup && t('deviceModelFromSetup'), device.platform !== title && device.platform, device.agent]
+    const title = device.model || fallback(device);
+    const rest = [device.platform !== title && device.platform, device.agent]
       .filter(Boolean).join(' · ');
     return `<li><span>${escapeHtml(title)}</span>${rest ? `<small>${escapeHtml(rest)}</small>` : ''}</li>`;
   }).join('');
-  if (setupModel && !singleDevice) html += `<li><span>${escapeHtml(setupModel)}</span><small>${escapeHtml(t('deviceModelFromSetup'))}</small></li>`;
+  if (setupModel) html += `<li><span>${escapeHtml(setupModel)}</span><small>${escapeHtml(t('deviceModelFromSetup'))}</small></li>`;
   if (remembered) html += `<li class="muted">${escapeHtml(remembered)}</li>`;
   if (!html) html = `<li class="muted">${escapeHtml(t('modelNotReported'))}</li>`;
   if (body.dataset.rendered !== html) { body.innerHTML = html; body.dataset.rendered = html; }
