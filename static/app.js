@@ -2129,12 +2129,10 @@ $('#users-body').onclick = async (event) => {
       menu.hidden = !open;
       menuToggle.setAttribute('aria-expanded', String(open));
       if (open) {
-        menu.style.position = 'absolute';
-        menu.style.left = 'auto';
-        menu.style.right = '0';
         menu.style.top = 'auto';
         menu.style.bottom = 'calc(100% + 8px)';
         const anchor = menuToggle.getBoundingClientRect();
+        menu.style.maxHeight = '';
         const bounds = menu.getBoundingClientRect();
         const availableAbove = Math.max(0, anchor.top - 20);
         const availableBelow = Math.max(0, window.innerHeight - anchor.bottom - 20);
@@ -2511,6 +2509,7 @@ function renderUpdateJob() {
 
 function renderUpdate() {
   const running = requestingUpdate || updateJob?.phase === 'running';
+  $('#refresh-customers').classList.toggle('panel-updating', running && updateConnection !== 'updateTimeout');
   const available = updateInfo?.available && !running;
   const banner = $('#update-banner');
   const install = $('#install-update');
@@ -2835,6 +2834,7 @@ setInterval(() => { if (cachedState && !document.hidden) paintCustomers(cachedSt
 setInterval(() => { if (!document.hidden) void refreshUpdate(); }, 300000);
 
 applyLanguage();
-load();
+$('#refresh-customers').classList.add('panel-refreshing');
+load({ waitForTelemetry:true }).finally(() => $('#refresh-customers').classList.remove('panel-refreshing'));
 refreshUpdate();
 

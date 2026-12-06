@@ -115,7 +115,10 @@ body:has(dialog.modal[open]){overflow:hidden}
 .customer-heading-actions{display:flex;flex-wrap:wrap;gap:7px}
 .refresh-customers{display:inline-grid;place-items:center;min-width:36px;padding:0}
 .refresh-customers.button.is-loading::after{display:none}
-.refresh-customers.is-loading svg{animation:spin .7s linear infinite}
+.panel-brand{display:flex;align-items:center;gap:8px}
+.login-brand.panel-brand h1{margin:0;font-size:inherit}
+.panel-brand img{flex:none}
+.refresh-customers:is(.is-loading,.panel-refreshing,.panel-updating) svg{transform-origin:center;animation:spin .7s linear infinite}
 .customer-toolbar{display:grid;grid-template-columns:minmax(130px,1fr) minmax(120px,185px);gap:10px;max-width:680px;margin:0 0 13px}
 .customer-toolbar label{min-width:0}
 .customer-toolbar input,.customer-toolbar select{min-width:0}
@@ -186,6 +189,7 @@ body:has(dialog.modal[open]){overflow:hidden}
   .admin-dashboard .main{padding:18px clamp(12px,3vw,24px)}
 }
 @media(max-width:650px){
+  .customer-more-wrap{margin-inline-start:auto}
   .dashboard-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-bottom:13px}
   .dashboard-metric{padding:9px 10px;gap:3px}
   .dashboard-metric>span{font-size:11px}.dashboard-metric>small{font-size:10px}
