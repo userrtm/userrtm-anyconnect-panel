@@ -136,6 +136,8 @@ def client_details(device_type="", platform="", agent=""):
             platform = (match[1] if app_version else match[0]).replace("_", ".")
         elif re.search(r"\bi(?:Phone|Pad)\b", agent, re.I):
             platform = "iOS"
+    if not platform and re.search(r"\bOpenConnect VPN Agent \(Java\)", agent, re.I):
+        platform = "Android"
     return {"model": model, "platform": platform, "agent": agent}
 
 

@@ -125,7 +125,8 @@ body:has(dialog.modal[open]){overflow:hidden}
 .shared-profile-link input{min-width:0}
 .shared-profile-link .button{min-height:38px}
 .shared-profile p{margin:0;font-size:12px}
-.customer-register{border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.customer-register{position:relative;border:1px solid var(--border);border-radius:12px;overflow:visible}
+.customer-register-head{border-radius:11px 11px 0 0}
 .customer-register-head,.customer-summary{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(87px,.8fr) minmax(74px,.6fr) 12px;align-items:center;gap:10px;padding:10px 14px}
 .customer-register-head{background:var(--surface-2);font-size:11px;font-weight:700;color:var(--muted)}
 .customer-detail{border-top:1px solid var(--border);min-width:0}
@@ -168,7 +169,7 @@ body:has(dialog.modal[open]){overflow:hidden}
 .customer-action-icon svg,.customer-action-menu-item svg{flex:none}
 .customer-action-icon:focus-visible,.customer-action-menu-item:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .customer-more-wrap{position:relative}
-.customer-more-menu{position:absolute;z-index:5;right:0;bottom:calc(100% + 7px);display:grid;gap:3px;width:min(230px,calc(100vw - 56px));padding:6px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);box-shadow:var(--shadow)}
+.customer-more-menu{position:fixed;z-index:100;right:auto;bottom:auto;display:grid;gap:3px;width:min(230px,calc(100vw - 24px));max-height:min(55dvh,360px);overflow:auto;padding:6px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);box-shadow:var(--shadow)}
 .customer-more-menu[hidden]{display:none}
 .customer-action-menu-item{display:flex;align-items:center;gap:10px;width:100%;min-height:42px;padding:8px 10px;text-align:left}
 .customer-action-menu-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -282,8 +283,6 @@ body:has(dialog.modal[open]){overflow:hidden}
   .setup-connect::before{animation:none;opacity:.4}
 }
 .setup-account{display:grid;gap:9px;margin-top:16px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2)}
-.openconnect-branded-profile{display:grid;justify-items:start;gap:5px;margin:11px 0;padding:10px;border:1px solid color-mix(in srgb,#00b9d8 36%,var(--border));border-radius:10px;background:color-mix(in srgb,#00b9d8 8%,var(--surface))}
-.openconnect-branded-profile p{margin:0;font-size:12px;line-height:1.45}
 .setup-account h2{font-size:14px;margin:0}
 .setup-account input{font-size:16px;min-width:0}
 .setup-account p{margin:0;font-size:13px}

@@ -999,7 +999,10 @@ def usage_integer(value, maximum=2**53 - 1):
 def usage_device(value):
     if not isinstance(value, dict):
         return {}
-    return {key: value[key][:160] for key in ('model', 'platform', 'agent') if isinstance(value.get(key), str)}
+    device = {key: value[key][:160] for key in ('model', 'platform', 'agent') if isinstance(value.get(key), str)}
+    if not device.get('platform') and re.search(r'\bOpenConnect VPN Agent \(Java\)', device.get('agent', ''), re.I):
+        device['platform'] = 'Android'
+    return device
 
 
 def normalize_usage(report, now):
@@ -2543,7 +2546,13 @@ def merge_usage(local, nodes, now):
                 row['sessions'] += item['sessions']
                 row['dtls'] += item.get('dtls', 0)
                 row['counter_count'] += len(counters)
-                row['devices'] = (row['devices'] + item.get('devices', []))[:4]
+                known = {(device.get('model', ''), device.get('platform', ''), device.get('agent', ''))
+                         for device in row['devices']}
+                for device in item.get('devices', []):
+                    signature = (device.get('model', ''), device.get('platform', ''), device.get('agent', ''))
+                    if signature not in known and len(row['devices']) < 4:
+                        row['devices'].append(device)
+                        known.add(signature)
         if available:
             sample = report.get('sample_time', report.get('server_time', now))
             sources[source] = {'available': True, 'server_time': sample, 'users': active}

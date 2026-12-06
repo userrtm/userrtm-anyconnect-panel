@@ -34,7 +34,7 @@
       </details>
     </div>
     {% if setup.connect_uri and not setup_selected_client %}
-    <div class="setup-brand"><img src="{{ url_for('static', filename='userrtm-vpn-logo.svg') }}" alt=""><span>UserrTM Servers</span></div>
+    <div class="setup-brand"><img src="{{ url_for('static', filename='userrtm-vpn-logo.svg', v=panel_version) }}" alt=""><span>UserrTM Servers</span></div>
     <h1>{{ setup_client_copy.choose_title }}</h1>
     <p class="setup-steps muted">{{ setup_client_copy.choose_hint }}</p>
     <nav class="setup-app-choices" aria-label="{{ setup_client_copy.choose_title }}">
@@ -60,17 +60,11 @@
       <span>{{ setup_copy.connect_label }}</span>
     </a>
     {% endif %}
-    <div class="setup-brand"><img src="{{ url_for('static', filename='userrtm-vpn-logo.svg') }}" alt=""><span>UserrTM Servers</span></div>
+    <div class="setup-brand"><img src="{{ url_for('static', filename='userrtm-vpn-logo.svg', v=panel_version) }}" alt=""><span>UserrTM Servers</span></div>
     <h1>{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %}</h1>
     {% set has_password = setup.password is not none %}
     <p class="setup-steps muted">{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_steps }}{% else %}{{ setup_copy.steps_web_login if setup.web_login_refresh_seconds else setup_copy.steps_personal if has_password else setup_copy.steps }}{% endif %}</p>
     {% if setup_selected_client == 'openconnect' %}<p class="setup-openconnect-note muted">{{ setup_client_copy.openconnect_note }}</p>{% endif %}
-    {% if setup_selected_client == 'openconnect' %}
-    <section class="openconnect-branded-profile" aria-label="UserrTM Servers profile">
-      <a class="button ghost" href="{{ setup.openconnect_profile_url }}">{{ setup_client_copy.openconnect_profile }}</a>
-      <p class="muted">{{ setup_client_copy.openconnect_profile_help }}</p>
-    </section>
-    {% endif %}
     {% if setup.username is not none %}
     <section class="setup-account" aria-labelledby="setup-account-title">
       <h2 id="setup-account-title">{{ setup_copy.account }}</h2>

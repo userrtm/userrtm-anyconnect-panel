@@ -26,8 +26,8 @@ USERNAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 VERSION_FILE = Path(__file__).with_name("VERSION")
 PANEL_VERSION = VERSION_FILE.read_text(encoding="utf-8").strip() if VERSION_FILE.is_file() else "dev"
 SETUP_APP_LOGOS = {
-    "openconnect": "/static/openconnect-icon.png",
-    "cisco": "/static/cisco-secure-client-icon.png",
+    "openconnect": f"/static/openconnect-icon.png?v={PANEL_VERSION}",
+    "cisco": f"/static/cisco-secure-client-icon.png?v={PANEL_VERSION}",
 }
 SETUP_LANGUAGE_COOKIE = "oc_setup_language"
 SETUP_CONNECTION_NAME = "UserrTM Servers"
@@ -202,8 +202,6 @@ SETUP_CLIENT_COPY = {
         "openconnect_steps": "Bağlan’a dokun. Yeni sunucu profili OpenConnect’e eklenir. Yeni domain için ilk bağlantıda kullanıcı adı ve parolanı bir kez gir; uygulama bu sunucu için kaydeder.",
         "openconnect_download": "Google Play’den indir",
         "openconnect_note": "Sunucu adresi panelde değişirse bu düğme güncel adresle yeni bir profil açar. Eski profil silinmez.",
-        "openconnect_profile": "UserrTM Servers adlı profili indir",
-        "openconnect_profile_help": "OpenConnect’te sunucu ekleme bölümünden indirilen Cisco XML profilini içe aktar. Tek dokunuşlu bağlantı mevcut sunucu adresini ekler.",
     },
     "tk": {
         "choose_title": "VPN programyny saýla",
@@ -216,8 +214,6 @@ SETUP_CLIENT_COPY = {
         "openconnect_steps": "«Birik» düwmesine bas. Täze serwer profili OpenConnect-e goşular. Täze domen üçin ilkinji gezek ulanyjy adyňy we parolyňy giriz; programma olary şol serwer üçin saklar.",
         "openconnect_download": "Google Play-den ýükläp al",
         "openconnect_note": "Panelde serwer salgysy üýtgese, bu düwme täze salgy bilen täze profil açar. Köne profil pozulmaz.",
-        "openconnect_profile": "UserrTM Servers profilini ýükläp al",
-        "openconnect_profile_help": "OpenConnect programmasynda serwer goşmak bölüminden ýüklän Cisco XML profilini import et. Bir gezek basylanda häzirki serwer salgysy goşulýar.",
     },
     "ru": {
         "choose_title": "Выберите VPN-приложение",
@@ -230,8 +226,6 @@ SETUP_CLIENT_COPY = {
         "openconnect_steps": "Нажмите «Подключиться». Новый профиль сервера добавится в OpenConnect. При первом подключении к новому домену введите имя пользователя и пароль один раз; приложение сохранит их для этого сервера.",
         "openconnect_download": "Скачать в Google Play",
         "openconnect_note": "Если адрес сервера изменится в панели, кнопка откроет новый профиль с актуальным адресом. Старый профиль останется.",
-        "openconnect_profile": "Скачать профиль UserrTM Servers",
-        "openconnect_profile_help": "Импортируйте загруженный профиль Cisco XML в разделе добавления сервера OpenConnect. Кнопка подключения добавляет сервер с текущим адресом.",
     },
     "en": {
         "choose_title": "Choose your VPN app",
@@ -244,8 +238,6 @@ SETUP_CLIENT_COPY = {
         "openconnect_steps": "Tap Connect. The new server profile is added to OpenConnect. Enter your username and password once when using a new domain; the app saves them for that server.",
         "openconnect_download": "Get it on Google Play",
         "openconnect_note": "If the server address changes in the panel, this button opens a new profile with the current address. The old profile stays.",
-        "openconnect_profile": "Download the UserrTM Servers profile",
-        "openconnect_profile_help": "Import the downloaded Cisco XML profile from OpenConnect’s add-server screen. The Connect button adds the server using its current address.",
     },
 }
 
@@ -536,16 +528,6 @@ def build_profile(endpoints):
     return b'<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="utf-8")
 
 
-def build_branded_profile(endpoints):
-    """Build a Cisco-compatible server list that OpenConnect can import by name."""
-    named = []
-    for index, endpoint in enumerate(endpoints):
-        item = dict(endpoint)
-        item["name"] = "UserrTM Servers" if index == 0 else f"UserrTM Servers {index + 1}"
-        named.append(item)
-    return build_profile(named)
-
-
 def profile_response(details, filename, *, cache_control):
     body = build_profile(details["endpoints"])
     disposition = "attachment" if request.args.get("download") == "1" else "inline"
@@ -565,36 +547,6 @@ def customer_profile(token):
         return Response("Profile not found or inactive.", status=404, mimetype="text/plain", headers={"Cache-Control": "no-store"})
     except (RuntimeError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
         app.logger.exception("Unable to serve customer profile")
-        return Response("Profile temporarily unavailable.", status=503, mimetype="text/plain", headers={"Cache-Control": "no-store"})
-
-
-@app.get("/openconnect-profile.xml")
-def openconnect_shared_profile():
-    try:
-        details = helper({"op": "profile"})
-        body = build_branded_profile(details["endpoints"])
-        return Response(body, mimetype="application/xml", headers={
-            "Cache-Control": "no-store, private",
-            "Content-Disposition": 'attachment; filename="UserrTM-Servers.xml"',
-        })
-    except (RuntimeError, KeyError, TypeError, ValueError, OSError, subprocess.TimeoutExpired):
-        app.logger.exception("Unable to serve the branded OpenConnect profile")
-        return Response("Profile temporarily unavailable.", status=503, mimetype="text/plain", headers={"Cache-Control": "no-store"})
-
-
-@app.get("/openconnect-profile/<token>.xml")
-def openconnect_customer_profile(token):
-    try:
-        details = helper({"op": "customer_profile", "token": token})
-        body = build_branded_profile(details["endpoints"])
-        return Response(body, mimetype="application/xml", headers={
-            "Cache-Control": "no-store, private",
-            "Content-Disposition": 'attachment; filename="UserrTM-Servers.xml"',
-        })
-    except CustomerProfileNotFound:
-        return Response("Profile not found or inactive.", status=404, mimetype="text/plain", headers={"Cache-Control": "no-store"})
-    except (RuntimeError, KeyError, TypeError, ValueError, OSError, subprocess.TimeoutExpired):
-        app.logger.exception("Unable to serve the branded customer OpenConnect profile")
         return Response("Profile temporarily unavailable.", status=503, mimetype="text/plain", headers={"Cache-Control": "no-store"})
 
 
@@ -658,7 +610,6 @@ def setup_page(token):
             "standby_servers": [vpn_server_address(item) for item in details["endpoints"][1:]],
             "profile": profile,
             "openconnect_uri": f"openconnect://{server}",
-            "openconnect_profile_url": f"{base}/openconnect-profile/{details['profile_token']}.xml" if token else f"{base}/openconnect-profile.xml",
             "import_uri": "anyconnect:import?" + urlencode({"type": "profile", "uri": profile}),
             "connect_uri": "anyconnect:connect?" + urlencode(connect, quote_via=quote),
             "web_login_refresh_seconds": details.get("web_login_refresh_seconds") if web_login_code else None,

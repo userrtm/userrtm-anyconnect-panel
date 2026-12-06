@@ -2113,6 +2113,18 @@ $('#users-body').onclick = async (event) => {
     if (menu) {
       menu.hidden = !open;
       menuToggle.setAttribute('aria-expanded', String(open));
+      if (open) {
+        menu.style.position = 'fixed';
+        menu.style.right = 'auto';
+        menu.style.bottom = 'auto';
+        const anchor = menuToggle.getBoundingClientRect();
+        const bounds = menu.getBoundingClientRect();
+        const left = Math.max(12, Math.min(anchor.right - bounds.width, window.innerWidth - bounds.width - 12));
+        const above = anchor.top - bounds.height - 8;
+        const top = above >= 12 ? above : Math.max(12, Math.min(anchor.bottom + 8, window.innerHeight - bounds.height - 12));
+        menu.style.left = `${left}px`;
+        menu.style.top = `${top}px`;
+      }
     }
     return;
   }
@@ -2184,6 +2196,14 @@ document.addEventListener('keydown', event => {
   button?.setAttribute('aria-expanded', 'false');
   button?.focus();
 });
+window.addEventListener('resize', () => {
+  $('#users-body')?.querySelectorAll('.customer-more-menu:not([hidden])').forEach(menu => { menu.hidden = true; });
+  $('#users-body')?.querySelectorAll('[data-menu-toggle]').forEach(button => button.setAttribute('aria-expanded', 'false'));
+});
+window.addEventListener('scroll', () => {
+  $('#users-body')?.querySelectorAll('.customer-more-menu:not([hidden])').forEach(menu => { menu.hidden = true; });
+  $('#users-body')?.querySelectorAll('[data-menu-toggle]').forEach(button => button.setAttribute('aria-expanded', 'false'));
+}, true);
 
 $('#save-dns').onclick = async (event) => {
   const button = event.currentTarget;
