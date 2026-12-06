@@ -1,8 +1,14 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.8.7**
+**Sürüm: 1.8.8**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.8
+
+- Müşteri kurulum linki önce Cisco Secure Client veya OpenConnect seçtirir; seçilen uygulamaya göre bağlantı ekranı açılır.
+- OpenConnect için güncel VPN sunucu adresini içeren profil bağlantısı eklenir. Panelde domain değiştiğinde aynı kişisel link yeni adresi kullanır; uygulamadaki eski profil korunur.
+- Kurulum sayfası Türkçe, Türkmençe, Rusça ve İngilizceyi tarayıcı dilinden seçer; açık/koyu görünümü telefonun renk tercihine uyar.
 
 ## Sürüm 1.8.7
 

@@ -171,6 +171,57 @@ SETUP_LANGUAGES = {
     },
 }
 
+SETUP_CLIENT_COPY = {
+    "tr": {
+        "choose_title": "VPN uygulamanı seç",
+        "choose_hint": "Bağlantı için kullanacağın uygulamayı seç.",
+        "openconnect": "OpenConnect",
+        "cisco": "Cisco Secure Client",
+        "choose": "Uygulamayı seç",
+        "change_app": "Uygulama seçimine dön",
+        "openconnect_title": "OpenConnect kurulumu",
+        "openconnect_steps": "Bağlan’a dokun. Yeni sunucu profili OpenConnect’e eklenir. Yeni domain için ilk bağlantıda kullanıcı adı ve parolanı bir kez gir; uygulama bu sunucu için kaydeder.",
+        "openconnect_download": "Google Play’den indir",
+        "openconnect_note": "Sunucu adresi panelde değişirse bu düğme güncel adresle yeni bir profil açar. Eski profil silinmez.",
+    },
+    "tk": {
+        "choose_title": "VPN programyny saýla",
+        "choose_hint": "Birikmek üçin ulanjak programmaňy saýla.",
+        "openconnect": "OpenConnect",
+        "cisco": "Cisco Secure Client",
+        "choose": "Programmany saýla",
+        "change_app": "Programma saýlamaga dolan",
+        "openconnect_title": "OpenConnect sazlamasy",
+        "openconnect_steps": "«Birik» düwmesine bas. Täze serwer profili OpenConnect-e goşular. Täze domen üçin ilkinji gezek ulanyjy adyňy we parolyňy giriz; programma olary şol serwer üçin saklar.",
+        "openconnect_download": "Google Play-den ýükläp al",
+        "openconnect_note": "Panelde serwer salgysy üýtgese, bu düwme täze salgy bilen täze profil açar. Köne profil pozulmaz.",
+    },
+    "ru": {
+        "choose_title": "Выберите VPN-приложение",
+        "choose_hint": "Выберите приложение для подключения.",
+        "openconnect": "OpenConnect",
+        "cisco": "Cisco Secure Client",
+        "choose": "Выбрать приложение",
+        "change_app": "Вернуться к выбору приложения",
+        "openconnect_title": "Настройка OpenConnect",
+        "openconnect_steps": "Нажмите «Подключиться». Новый профиль сервера добавится в OpenConnect. При первом подключении к новому домену введите имя пользователя и пароль один раз; приложение сохранит их для этого сервера.",
+        "openconnect_download": "Скачать в Google Play",
+        "openconnect_note": "Если адрес сервера изменится в панели, кнопка откроет новый профиль с актуальным адресом. Старый профиль останется.",
+    },
+    "en": {
+        "choose_title": "Choose your VPN app",
+        "choose_hint": "Select the app you want to use to connect.",
+        "openconnect": "OpenConnect",
+        "cisco": "Cisco Secure Client",
+        "choose": "Choose app",
+        "change_app": "Back to app selection",
+        "openconnect_title": "OpenConnect setup",
+        "openconnect_steps": "Tap Connect. The new server profile is added to OpenConnect. Enter your username and password once when using a new domain; the app saves them for that server.",
+        "openconnect_download": "Get it on Google Play",
+        "openconnect_note": "If the server address changes in the panel, this button opens a new profile with the current address. The old profile stays.",
+    },
+}
+
 app = Flask(__name__)
 secret_path = Path("/etc/ocserv-panel/secret_key")
 app.secret_key = secret_path.read_text().strip() if secret_path.exists() else os.environ.get("PANEL_SECRET_KEY")
@@ -505,12 +556,16 @@ def setup_platform():
 def setup_page(token):
     choice = request.args.get("lang")
     if choice in SETUP_LANGUAGES:
-        response = redirect(url_for("setup_page", token=token), code=303)
+        client = request.args.get("client")
+        response = redirect(url_for("setup_page", token=token, client=client), code=303)
         response.set_cookie(SETUP_LANGUAGE_COOKIE, choice, max_age=31536000, path="/setup",
                             secure=True, httponly=True, samesite="Lax")
         return response
     language = setup_language()
     platform = setup_platform()
+    selected_client = request.args.get("client")
+    if selected_client not in {"cisco", "openconnect"}:
+        selected_client = None
     status = 200
     content = {}
     try:
@@ -535,6 +590,7 @@ def setup_page(token):
             "server": server,
             "standby_servers": [vpn_server_address(item) for item in details["endpoints"][1:]],
             "profile": profile,
+            "openconnect_uri": f"openconnect://{server}",
             "import_uri": "anyconnect:import?" + urlencode({"type": "profile", "uri": profile}),
             "connect_uri": "anyconnect:connect?" + urlencode(connect, quote_via=quote),
             "web_login_refresh_seconds": details.get("web_login_refresh_seconds") if web_login_code else None,
@@ -547,8 +603,9 @@ def setup_page(token):
     nonce = secrets.token_urlsafe(24) if content else None
     response = Response(render_template("login.html", setup=content, panel_version=PANEL_VERSION,
                                         setup_language=language, setup_copy=SETUP_LANGUAGES[language],
+                                        setup_client_copy=SETUP_CLIENT_COPY[language],
                                         setup_languages=SETUP_LANGUAGES, setup_copy_nonce=nonce,
-                                        setup_platform=platform),
+                                        setup_platform=platform, setup_selected_client=selected_client),
                         status=status, mimetype="text/html", headers={"Content-Language": language})
     if nonce:
         response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY.replace(

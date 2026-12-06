@@ -1,21 +1,25 @@
 <!doctype html>
-<html lang="{{ setup_language|default('tr') }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% if setup is defined %}{{ setup_copy.title }} · UserrTM{% else %}Giriş · Sunucu Paneli{% endif %}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=panel_version|default(None)) }}"></head>
+<html lang="{{ setup_language|default('tr') }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% if setup is defined %}{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %} · UserrTM{% else %}Giriş · Sunucu Paneli{% endif %}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=panel_version|default(None)) }}"></head>
 {% if setup is defined %}
-<body class="login-page setup-page" data-theme="dark">
+<body class="login-page setup-page" data-theme="auto">
   <main class="login-card setup-card">
     <div class="setup-card-header">
       {% if setup.connect_uri %}
       <div class="setup-stores">
-        {% if setup_platform != 'ios' %}
-        <a class="setup-store setup-store-play" href="https://play.google.com/store/apps/details?id=com.cisco.anyconnect.vpn.android.avf" rel="noreferrer">
+        {% if setup_selected_client == 'openconnect' and setup_platform == 'android' %}
+        <a class="setup-store setup-store-play" href="https://play.google.com/store/apps/details?id=com.github.digitalsoftwaresolutions.openconnect" rel="noreferrer">
           <span class="setup-store-icon" aria-hidden="true"></span>
-          <span class="setup-store-label"><small>{{ setup_copy.download }}</small><strong>Google Play</strong></span>
+          <span class="setup-store-label"><small>{{ setup_copy.download }}</small><strong>OpenConnect</strong></span>
         </a>
-        {% endif %}
-        {% if setup_platform != 'android' %}
+        {% elif setup_selected_client == 'cisco' and setup_platform != 'android' %}
         <a class="setup-store setup-store-ios" href="https://apps.apple.com/app/id1135064690" rel="noreferrer">
           <span class="setup-store-icon" aria-hidden="true"></span>
           <span class="setup-store-label"><small>{{ setup_copy.download }}</small><strong>App Store</strong></span>
+        </a>
+        {% elif setup_selected_client == 'cisco' and setup_platform != 'ios' %}
+        <a class="setup-store setup-store-play" href="https://play.google.com/store/apps/details?id=com.cisco.anyconnect.vpn.android.avf" rel="noreferrer">
+          <span class="setup-store-icon" aria-hidden="true"></span>
+          <span class="setup-store-label"><small>{{ setup_copy.download }}</small><strong>Google Play</strong></span>
         </a>
         {% endif %}
       </div>
@@ -24,22 +28,43 @@
         <summary aria-label="{{ setup_copy.language }}: {{ setup_copy.name }}">{{ setup_copy.name }}</summary>
         <ul aria-label="{{ setup_copy.language }}">
           {% for code, option in setup_languages.items() %}
-          <li><a href="?lang={{ code }}" lang="{{ code }}"{% if code == setup_language %} aria-current="true"{% endif %}>{{ option.name }}</a></li>
+          <li><a href="?lang={{ code }}{% if setup_selected_client %}&amp;client={{ setup_selected_client }}{% endif %}" lang="{{ code }}"{% if code == setup_language %} aria-current="true"{% endif %}>{{ option.name }}</a></li>
           {% endfor %}
         </ul>
       </details>
     </div>
-    {% if setup.connect_uri %}
+    {% if setup.connect_uri and not setup_selected_client %}
+    <p class="setup-brand">UserrTM Servers</p>
+    <h1>{{ setup_client_copy.choose_title }}</h1>
+    <p class="setup-steps muted">{{ setup_client_copy.choose_hint }}</p>
+    <nav class="setup-app-choices" aria-label="{{ setup_client_copy.choose_title }}">
+      <a class="setup-app-choice setup-app-cisco" href="{{ url_for('setup_page', token=request.view_args.get('token'), client='cisco') }}">
+        <span class="setup-app-logo" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M24 3 42 10v12c0 11-7.5 18.5-18 23C13.5 40.5 6 33 6 22V10L24 3Z" fill="currentColor"/><path d="m16 24 5 5 11-12" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span><strong>{{ setup_client_copy.cisco }}</strong><small>{{ setup_copy.connect }}</small></span><span class="setup-app-arrow" aria-hidden="true">›</span>
+      </a>
+      <a class="setup-app-choice setup-app-openconnect" href="{{ url_for('setup_page', token=request.view_args.get('token'), client='openconnect') }}">
+        <span class="setup-app-logo" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M18 29 13 34a8 8 0 0 1-11-11l9-9a8 8 0 0 1 11 0" transform="translate(5 4)" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="m30 19 5-5a8 8 0 0 1 11 11l-9 9a8 8 0 0 1-11 0" transform="translate(-5 -4)" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="m18 30 12-12" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg></span>
+        <span><strong>{{ setup_client_copy.openconnect }}</strong><small>{{ setup_client_copy.choose }}</small></span><span class="setup-app-arrow" aria-hidden="true">›</span>
+      </a>
+    </nav>
+    {% elif setup.connect_uri %}
+    <a class="setup-change-app" href="{{ url_for('setup_page', token=request.view_args.get('token')) }}">‹ {{ setup_client_copy.change_app }}</a>
+    {% if setup_selected_client == 'openconnect' %}
+    <a class="setup-connect setup-connect-openconnect" href="{{ setup.openconnect_uri }}" aria-label="{{ setup_copy.connect }}">
+      <span class="setup-connect-icon setup-connect-link-icon" aria-hidden="true"></span>
+      <span>{{ setup_copy.connect_label }}</span>
+    </a>
+    {% else %}
     <a class="setup-connect" href="{{ setup.connect_uri }}" aria-label="{{ setup_copy.connect }}">
       <span class="setup-connect-icon" aria-hidden="true"></span>
       <span>{{ setup_copy.connect_label }}</span>
     </a>
     {% endif %}
     <p class="setup-brand">UserrTM Servers</p>
-    <h1>{{ setup_copy.title }}</h1>
-    {% if setup.connect_uri %}
+    <h1>{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %}</h1>
     {% set has_password = setup.password is not none %}
-    <p class="setup-steps muted">{{ setup_copy.steps_web_login if setup.web_login_refresh_seconds else setup_copy.steps_personal if has_password else setup_copy.steps }}</p>
+    <p class="setup-steps muted">{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_steps }}{% else %}{{ setup_copy.steps_web_login if setup.web_login_refresh_seconds else setup_copy.steps_personal if has_password else setup_copy.steps }}{% endif %}</p>
+    {% if setup_selected_client == 'openconnect' %}<p class="setup-openconnect-note muted">{{ setup_client_copy.openconnect_note }}</p>{% endif %}
     {% if setup.username is not none %}
     <section class="setup-account" aria-labelledby="setup-account-title">
       <h2 id="setup-account-title">{{ setup_copy.account }}</h2>
@@ -58,6 +83,7 @@
     {% endif %}
     <section class="setup-help" aria-labelledby="setup-help-title">
       <h2 id="setup-help-title">{{ setup_copy.help_title }}</h2>
+      {% if setup_selected_client != 'openconnect' %}
       {% set platforms = [('ios', 'iPhone / iPad'), ('android', 'Android')] if setup_platform == 'ios' else [('android', 'Android'), ('ios', 'iPhone / iPad')] %}
       {% for platform, name in platforms %}
       <details class="setup-guide" data-platform="{{ platform }}"{% if setup_platform == platform %} open{% endif %}>
@@ -93,6 +119,20 @@
           <p class="setup-xml"><code>{{ setup.profile }}</code></p>
         </div>
       </details>
+      {% else %}
+      <details class="setup-guide" open>
+        <summary>{{ setup_client_copy.openconnect }}</summary>
+        <section class="setup-manual-fields">
+          <p class="muted">{{ setup_client_copy.openconnect_steps }}</p>
+          <label for="setup-server-address">{{ setup_copy.server_address }}</label>
+          <div class="setup-copy-row">
+            <input id="setup-server-address" value="{{ setup.server }}" readonly dir="ltr" autocomplete="off" spellcheck="false">
+            <button type="button" class="button ghost" data-copy="setup-server-address" data-copied="{{ setup_copy.server_copied }}" data-selected="{{ setup_copy.server_selected }}">{{ setup_copy.copy_server }}</button>
+          </div>
+          <p class="setup-copy-status muted" role="status"></p>
+        </section>
+      </details>
+      {% endif %}
     </section>
     {% else %}
     <p class="muted">{{ setup_copy.unavailable }}</p>
@@ -143,3 +183,4 @@
 </body>
 {% endif %}
 </html>
+
