@@ -106,7 +106,7 @@ const words = {
     repairNetwork: "VPN trafiğini onar",
     testForwarding: "IPv4 yönlendirme",
     testRoute: "VPN varsayılan rotası",
-    testNat: "NAT ve TCP paket boyutu",
+    testNat: "NAT, UDP iletimi ve TCP paket boyutu",
     testMobileDpd: "Mobil boşta bağlantı denetimi",
     testTcpFallback: "UDP takılırsa TCP’ye geçiş",
     testKeepalive: "Boşta bağlantıyı açık tutma",
@@ -119,6 +119,8 @@ const words = {
     testDns: "VPN DNS sunucusu",
     testHttps: "VPS HTTPS erişimi",
     testUdp: "VPN UDP dinleyicisi",
+    udpForwarding: "VPN UDP yönlendirme/NAT kuralları",
+    udpFirewall: "Sunucu güvenlik duvarında UDP 443",
     testOk: "Sağlam",
     testFail: "Kontrol et",
     repairDone: "VPN trafik ve mobil yeniden bağlanma ayarları uygulandı. Gerekirse müşteriler yeniden bağlansın.",
@@ -228,7 +230,7 @@ const words = {
     repairNetwork: "Исправить VPN-трафик",
     testForwarding: "Пересылка IPv4",
     testRoute: "Маршрут VPN по умолчанию",
-    testNat: "NAT и размер пакета TCP",
+    testNat: "NAT, пересылка UDP и размер пакета TCP",
     testMobileDpd: "Проверка простоя мобильного VPN",
     testTcpFallback: "Переход на TCP при сбое UDP",
     testKeepalive: "Поддержание соединения в простое",
@@ -241,6 +243,8 @@ const words = {
     testDns: "DNS-сервер VPN",
     testHttps: "Доступ к HTTPS с VPS",
     testUdp: "Порт UDP VPN",
+    udpForwarding: "Правила пересылки/NAT для UDP VPN",
+    udpFirewall: "UDP 443 в брандмауэре сервера",
     testOk: "Работает",
     testFail: "Проверить",
     repairDone: "Настройки трафика и переподключения VPN применены. При необходимости клиентам нужно подключиться заново.",
@@ -350,7 +354,7 @@ const words = {
     repairNetwork: "Repair VPN traffic",
     testForwarding: "IPv4 forwarding",
     testRoute: "VPN default route",
-    testNat: "NAT and TCP packet size",
+    testNat: "NAT, UDP forwarding, and TCP packet size",
     testMobileDpd: "Idle mobile connection check",
     testTcpFallback: "TCP fallback if UDP stalls",
     testKeepalive: "Idle connection keepalive",
@@ -363,6 +367,8 @@ const words = {
     testDns: "VPN DNS resolver",
     testHttps: "VPS HTTPS access",
     testUdp: "VPN UDP listener",
+    udpForwarding: "VPN UDP forwarding/NAT rules",
+    udpFirewall: "UDP 443 in server firewall",
     testOk: "Passed",
     testFail: "Check",
     repairDone: "VPN traffic and mobile reconnect settings applied. Clients may need to reconnect.",
@@ -707,6 +713,8 @@ const tunnelDiagnosticWords = {
   reconnectWindow: ['Yeniden bağlanma süresi (sn)', 'Reconnect window (seconds)', 'Окно переподключения (сек.)', 'Täzeden birikmek üçin wagt (sek.)'],
   ocservActive: ['ocserv çalışıyor', 'ocserv running', 'ocserv работает', 'ocserv işleýär'],
   ocservRestarts: ['Otomatik ocserv yeniden başlatmaları', 'Automatic ocserv restarts', 'Автоматические перезапуски ocserv', 'ocserv-iň awtomatik gaýtadan başladylyşy'],
+  udpForwarding: ['VPN UDP yönlendirme/NAT kuralları', 'VPN UDP forwarding/NAT rules', 'Правила пересылки/NAT для UDP VPN', 'VPN UDP ugradyş/NAT düzgünleri'],
+  udpFirewall: ['Sunucu güvenlik duvarında UDP 443', 'UDP 443 in server firewall', 'UDP 443 в брандмауэре сервера', 'Serwer gorag diwarynda UDP 443'],
   detailedSpeedTest: ['Detaylı hız testi', 'Detailed speed test', 'Подробный тест скорости', 'Giňişleýin tizlik synagy'],
   speedHint: ['WireGuard hattı · Telefonda ölçülen VPN hızından ayrı', 'WireGuard link · Does not measure phone VPN speeds', 'Канал WireGuard · Без измерения скорости телефона', 'WireGuard kanaly · Telefonyň VPN tizligini ölçemeýär'],
   speedUntested: ['Test edilmedi', 'Not tested', 'Тест не проводился', 'Barlanmady'],
@@ -747,10 +755,10 @@ const tunnelDiagnosticWords = {
   dnsTest: ['DNS adreslerini test et', 'Test DNS resolvers', 'Проверить DNS', 'DNS salgylaryny barla'],
   dnsResponds: ['yanıt veriyor', 'responds', 'отвечает', 'jogap berýär'],
   speedOptimizeTitle: ['VPN hız optimizasyonu', 'VPN speed optimization', 'Оптимизация скорости VPN', 'VPN tizligini sazlamak'],
-  speedOptimizeHint: ['443/UDP, MTU 1320, BBR/FQ ve TCP MSS ayarlarını uygular. Hatalı yapılandırma kaydedilmez.', 'Applies UDP 443, MTU 1320, BBR/FQ, and TCP MSS clamping. Invalid configuration is not saved.', 'Применяет UDP 443, MTU 1320, BBR/FQ и TCP MSS clamping. Некорректная конфигурация не сохраняется.', 'UDP 443, MTU 1320, BBR/FQ we TCP MSS sazlamalaryny ulanýar. Ýalňyş konfigurasiýa saklanmaýar.'],
+  speedOptimizeHint: ['UDP/DTLS 443, VPN UDP yönlendirme/NAT, etkin UFW’de UDP 443 izni, MTU 1320 ve TCP MSS ayarlarını uygular; BBR varsa etkinleştirir. VPS sağlayıcı güvenlik duvarında da UDP 443 açık olmalı.', 'Applies UDP/DTLS 443, VPN UDP forwarding/NAT, a UFW UDP 443 rule when UFW is active, MTU 1320, and TCP MSS; enables BBR when supported. UDP 443 must also be allowed in the VPS provider firewall.', 'Применяет UDP/DTLS 443, пересылку/NAT UDP VPN, правило UFW для UDP 443 при активном UFW, MTU 1320 и TCP MSS; включает BBR при поддержке. UDP 443 также должен быть разрешён в сетевом экране VPS.', 'UDP/DTLS 443, VPN UDP ugradyş/NAT, UFW açyk bolsa UDP 443 rugsadyny, MTU 1320 we TCP MSS sazlamalaryny ulanýar; BBR goldanylýan bolsa açýar. VPS üpjün edijiniň gorag diwarynda hem UDP 443 açyk bolmaly.'],
   speedOptimizeButton: ['Hız optimizasyonunu uygula', 'Apply speed optimization', 'Применить оптимизацию скорости', 'Tizlik sazlamalaryny ulan'],
-  speedOptimizeDone: ['Hız ayarları uygulandı · MTU {mtu}. Değişikliği almak için VPN’i yeniden bağla.', 'Speed settings applied · MTU {mtu}. Reconnect VPN to use the changes.', 'Настройки применены · MTU {mtu}. Переподключите VPN.', 'Tizlik sazlamalary ulanyldy · MTU {mtu}. Üýtgeşmeler üçin VPN-i täzeden birikdiriň.'],
-  speedOptimizeBbrSkipped: ['Uyumlu hız ayarları uygulandı · MTU {mtu}. Bu VPS BBR desteklemiyor; BBR olmadan devam ediyor. VPN’i yeniden bağla.', 'Compatible speed settings applied · MTU {mtu}. This VPS kernel does not support BBR; continuing without it. Reconnect VPN.', 'Совместимые настройки применены · MTU {mtu}. Ядро VPS не поддерживает BBR; работа продолжается без него. Переподключите VPN.', 'Laýyk tizlik sazlamalary ulanyldy · MTU {mtu}. Bu VPS BBR-i goldamaýar; BBR-siz dowam edýär. VPN-i täzeden birikdiriň.'],
+  speedOptimizeDone: ['Hız/UDP ayarları ve VPN NAT kuralları uygulandı · MTU {mtu}. VPN’i yeniden bağla.', 'Speed/UDP settings and VPN NAT rules applied · MTU {mtu}. Reconnect VPN.', 'Настройки скорости/UDP и NAT VPN применены · MTU {mtu}. Переподключите VPN.', 'Tizlik/UDP sazlamalary we VPN NAT düzgünleri ulanyldy · MTU {mtu}. VPN-i täzeden birikdiriň.'],
+  speedOptimizeBbrSkipped: ['Uyumlu hız/UDP ayarları ve VPN NAT kuralları uygulandı · MTU {mtu}. Bu VPS BBR desteklemiyor; VPN’i yeniden bağla.', 'Compatible speed/UDP settings and VPN NAT rules applied · MTU {mtu}. This VPS kernel does not support BBR; reconnect VPN.', 'Совместимые настройки скорости/UDP и NAT VPN применены · MTU {mtu}. Ядро VPS не поддерживает BBR; переподключите VPN.', 'Laýyk tizlik/UDP sazlamalary we VPN NAT düzgünleri ulanyldy · MTU {mtu}. Bu VPS BBR-i goldamaýar; VPN-i täzeden birikdiriň.'],
   bbrUnsupported: ['Desteklenmiyor', 'Unsupported', 'Не поддерживается', 'Goldanylmaýar'],
   smartDnsTitle: ['Platform / alan adına göre akıllı DNS', 'Platform/domain smart DNS', 'Умный DNS по домену/платформе', 'Platforma/domen boýunça akylly DNS'],
   smartDnsHint: ['Her satır JSON kuralı: domainleri ve upstream IP/HTTPS DoH adresini gir. Diğer domainler varsayılan DNS’i kullanır.', 'Use JSON rules with domains and an IP or HTTPS DoH upstream. Other domains use the default DNS.', 'Правило JSON: домены и IP или HTTPS DoH. Остальные домены используют DNS по умолчанию.', 'JSON düzgüninde domenleri we IP ýa-da HTTPS DoH upstream giriziň. Galanlary esasy DNS-i ulanýar.'],
@@ -798,6 +806,8 @@ const tunnelDiagnosticWords = {
   statusOn: ['Açık', 'On', 'Вкл.', 'Açyk'],
   statusOff: ['Kapalı', 'Off', 'Выкл.', 'Öçük'],
   dtlsStatus: ['DTLS 443', 'DTLS 443', 'DTLS 443', 'DTLS 443'],
+  udpPathStatus: ['UDP/NAT', 'UDP/NAT', 'UDP/NAT', 'UDP/NAT'],
+  ufwNotManaged: ['UFW yönetmiyor', 'UFW not managing', 'UFW не управляет', 'UFW dolandyrmaýar'],
 };
 for (const [index, code] of ['tr', 'en', 'ru', 'tk'].entries()) {
   words[code] ||= {};
@@ -1263,6 +1273,9 @@ function renderState(data) {
   const speed = settings.speed || {};
   const bbrStatus = speed.bbr ? t('statusOn') : speed.bbr_available === false ? t('bbrUnsupported') : t('statusOff');
   $('#speed-status').textContent = `${t('dtlsStatus')}: ${speed.udp_active ? t('statusOn') : t('statusOff')} · BBR: ${bbrStatus} · FQ: ${speed.qdisc || '—'} · MTU: ${speed.mtu || '—'}`;
+  const forwardingStatus = speed.udp_forwarding === true ? t('testOk') : speed.udp_forwarding === false ? t('testFail') : t('unknown');
+  const firewallStatus = speed.udp_firewall === true ? t('testOk') : speed.udp_firewall === false ? t('testFail') : t('ufwNotManaged');
+  $('#speed-udp-status').textContent = `${t('udpPathStatus')}: ${forwardingStatus} · ${t('udpFirewall')}: ${firewallStatus}`;
   $('#subscription-base').value = settings.subscription_base_url || '';
   $('#subscription-warning').classList.toggle('hidden', Boolean(settings.subscription_base_url));
   $('#shared-profile').hidden = !data.shared_setup_url;
@@ -2544,6 +2557,7 @@ function renderDiagnostics() {
   }
   const result = diagnosticsReport;
   let fields = [['forwarding', 'testForwarding'], ['routing', 'testRoute'], ['nat', 'testNat'],
+    ['udp_forwarding', 'udpForwarding'], ['udp_firewall', 'udpFirewall'],
     ['mobile_dpd', 'testMobileDpd'], ['tcp_fallback', 'testTcpFallback'], ['keepalive', 'testKeepalive'],
     ['dns', 'testDns'], ['https', 'testHttps'], ['udp', 'testUdp'], ['endpoint_dns', 'testEndpointDns'],
     ['endpoint_tcp', 'testEndpointTcp'], ['endpoint_tls', 'testEndpointTls']];
@@ -2595,7 +2609,7 @@ function renderDiagnostics() {
   }
   $('#diagnostic-list').title = result.nat_detail || '';
   const local = selectedDiagnosticTarget === 'local';
-  const repairable = result.forwarding === false || result.nat === false || result.transport_update === true;
+  const repairable = result.forwarding === false || result.nat === false || result.udp_firewall === false || result.transport_update === true;
   $('#repair-network').classList.toggle('hidden', !local || !repairable);
   $('#resolver-list').innerHTML = (result.dns_resolvers || []).map(({address, ok}) =>
     `<li><span>${escapeHtml(address)}</span><b data-result="${ok === true}">${escapeHtml(t(ok ? 'testOk' : 'dnsNoResponse'))}</b></li>`
