@@ -38,8 +38,6 @@ FILES = {
     "templates/login.html": APP / "templates/login.html",
     "static/app.js": APP / "static/app.js",
     "static/style.css": APP / "static/style.css",
-    "static/openconnect-icon.png": APP / "static/openconnect-icon.png",
-    "static/cisco-secure-client-icon.png": APP / "static/cisco-secure-client-icon.png",
     "helper/ocserv-panel-helper": Path("/usr/local/sbin/ocserv-panel-helper"),
     "helper/dns-router.py": Path("/usr/local/sbin/userrtm-dns-router"),
     "helper/panel-traffic": Path(HOOK),

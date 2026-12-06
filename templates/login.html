@@ -39,11 +39,11 @@
     <p class="setup-steps muted">{{ setup_client_copy.choose_hint }}</p>
     <nav class="setup-app-choices" aria-label="{{ setup_client_copy.choose_title }}">
       <a class="setup-app-choice setup-app-cisco" href="{{ url_for('setup_page', token=request.view_args.get('token'), client='cisco') }}">
-        <img class="setup-app-logo" src="{{ url_for('static', filename='cisco-secure-client-icon.png', v=panel_version) }}" alt="" width="50" height="50">
+        <img class="setup-app-logo" src="{{ setup_app_logos.cisco }}" alt="" width="50" height="50">
         <span><strong>{{ setup_client_copy.cisco }}</strong><small>{{ setup_copy.connect }}</small></span><span class="setup-app-arrow" aria-hidden="true">›</span>
       </a>
       <a class="setup-app-choice setup-app-openconnect" href="{{ url_for('setup_page', token=request.view_args.get('token'), client='openconnect') }}">
-        <img class="setup-app-logo" src="{{ url_for('static', filename='openconnect-icon.png', v=panel_version) }}" alt="" width="50" height="50">
+        <img class="setup-app-logo" src="{{ setup_app_logos.openconnect }}" alt="" width="50" height="50">
         <span><strong>{{ setup_client_copy.openconnect }}</strong><small>{{ setup_client_copy.choose }}</small></span><span class="setup-app-arrow" aria-hidden="true">›</span>
       </a>
     </nav>
@@ -51,12 +51,12 @@
     <a class="setup-change-app" href="{{ url_for('setup_page', token=request.view_args.get('token')) }}"><span aria-hidden="true">‹</span> {{ setup_client_copy.change_app }}</a>
     {% if setup_selected_client == 'openconnect' %}
     <a class="setup-connect setup-connect-openconnect" href="{{ setup.openconnect_uri }}" aria-label="{{ setup_copy.connect }}">
-      <img class="setup-connect-app-icon" src="{{ url_for('static', filename='openconnect-icon.png', v=panel_version) }}" alt="" width="62" height="62">
+      <img class="setup-connect-app-icon" src="{{ setup_app_logos.openconnect }}" alt="" width="62" height="62">
       <span>{{ setup_copy.connect_label }}</span>
     </a>
     {% else %}
     <a class="setup-connect" href="{{ setup.connect_uri }}" aria-label="{{ setup_copy.connect }}">
-      <img class="setup-connect-app-icon" src="{{ url_for('static', filename='cisco-secure-client-icon.png', v=panel_version) }}" alt="" width="62" height="62">
+      <img class="setup-connect-app-icon" src="{{ setup_app_logos.cisco }}" alt="" width="62" height="62">
       <span>{{ setup_copy.connect_label }}</span>
     </a>
     {% endif %}
