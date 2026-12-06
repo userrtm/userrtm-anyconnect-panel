@@ -385,6 +385,26 @@ class PanelRouteTests(unittest.TestCase):
         self.assertEqual(response.headers["Cache-Control"], "no-store, private")
         self.assertEqual(malformed.status_code, 400)
 
+    def test_openconnect_setup_model_reaches_customer_list(self):
+        account = {"username": "modeltest", "network": {"subscription_base_url": self.base},
+                   "endpoints": [{"host": "vpn.example.test"}], "profile_token": "P" * 43}
+        headers = {"Sec-CH-UA-Model": '"SM-S948B"', "Sec-CH-UA-Platform": '"Android"'}
+        self.sign_in()
+        with patch.object(panel, "helper", return_value=account):
+            page = self.client.get("/setup/" + "S" * 43 + "?client=openconnect",
+                                   base_url=self.base, headers=headers)
+            self.assertEqual(page.status_code, 200)
+            self.assertNotIn("const modelEndpoint", page.get_data(as_text=True))
+            headers["Sec-CH-UA-Model"] = '"Android"'
+            fallback = self.client.get("/setup/" + "S" * 43 + "?client=openconnect",
+                                       base_url=self.base, headers=headers)
+            self.assertIn("const modelEndpoint", fallback.get_data(as_text=True))
+        with patch.object(panel, "helper", return_value={"users": [{"username": "modeltest"}, {"username": "other"}]}):
+            customers = self.client.get("/api/customers", base_url=self.base).get_json()["users"]
+        self.assertEqual(customers[0]["setup_device_model"], "SM-S948B")
+        self.assertEqual(customers[0]["setup_device_platform"], "Android")
+        self.assertNotIn("setup_device_model", customers[1])
+
     def test_setup_pages_link_to_the_correct_xml_and_only_personal_pages_show_credentials(self):
         network = {"subscription_base_url": "https://sub.example.test:8443"}
         setup_token = "S" * 43

@@ -156,7 +156,7 @@
       if (document.visibilityState === 'visible') window.location.reload();
     }, {{ setup.web_login_refresh_seconds|tojson }} * 1000);
     {% endif %}
-    {% if setup_selected_client == 'openconnect' and request.view_args.get('token') %}
+    {% if setup_selected_client == 'openconnect' and request.view_args.get('token') and not setup.model_saved %}
     const modelEndpoint = {{ url_for('report_setup_device', token=request.view_args.get('token'))|tojson }};
     const deviceHints = navigator.userAgentData;
     let deviceModelReport = Promise.resolve(false);

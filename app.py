@@ -465,7 +465,7 @@ def add_customer_profile_urls(state):
         try:
             placeholders = ",".join("?" for _ in usernames)
             rows = con.execute(
-                f"SELECT username,model,platform FROM setup_device_reports WHERE username IN ({placeholders}) AND reported_at>=?",
+                f"SELECT username,model,platform,reported_at FROM setup_device_reports WHERE username IN ({placeholders}) AND reported_at>=?",
                 (*usernames, time.time() - 30 * 86400),
             ).fetchall()
             reports = {row["username"]: row for row in rows}
@@ -476,7 +476,7 @@ def add_customer_profile_urls(state):
         if base and token:
             user["profile_url"] = customer_profile_url(token, base)
         report = reports.get(user.get("username"))
-        if report:
+        if report and report["reported_at"] >= (user.get("created_at") or 0) and valid_setup_model(report["model"]):
             user["setup_device_model"] = report["model"]
             user["setup_device_platform"] = report["platform"]
 
@@ -595,6 +595,28 @@ def setup_platform():
     return None
 
 
+def valid_setup_model(value):
+    if not isinstance(value, str):
+        return ""
+    model = unicodedata.normalize("NFKC", value).strip().strip('"').strip()
+    if not 1 < len(model) <= 80 or not model.isprintable():
+        return ""
+    return "" if model.casefold() in {"android", "ios", "iphone", "ipad", "mobile", "generic", "unknown", "none"} else model
+
+
+def save_setup_model(username, model, platform):
+    con = db()
+    try:
+        con.execute(
+            "INSERT INTO setup_device_reports(username,model,platform,reported_at) VALUES(?,?,?,?) "
+            "ON CONFLICT(username) DO UPDATE SET model=excluded.model,platform=excluded.platform,reported_at=excluded.reported_at",
+            (username, model, platform, time.time()),
+        )
+        con.commit()
+    finally:
+        con.close()
+
+
 @app.get("/setup", defaults={"token": None})
 @app.get("/setup/<token>")
 def setup_page(token):
@@ -620,6 +642,16 @@ def setup_page(token):
         profile = customer_profile_url(details["profile_token"], base) if token else shared_profile_url(base)
         server = vpn_server_address(details["endpoints"][0])
         username = details.get("username") if token else None
+        # Chrome can send the requested model on the navigation from the app chooser.
+        header_model = valid_setup_model(request.headers.get("Sec-CH-UA-Model"))
+        header_platform = request.headers.get("Sec-CH-UA-Platform", "").strip('"')
+        model_saved = False
+        if username and selected_client == "openconnect" and header_model and header_platform == "Android":
+            try:
+                save_setup_model(username, header_model, header_platform)
+                model_saved = True
+            except sqlite3.Error:
+                app.logger.warning("Unable to save the setup device model")
         # Cisco only creates a connection when its name is unique.
         server_code = sha256(server.encode()).hexdigest()[:8].upper()
         connect = {"name": f"{SETUP_CONNECTION_NAME} {server_code}", "host": server}
@@ -635,6 +667,7 @@ def setup_page(token):
             "standby_servers": [vpn_server_address(item) for item in details["endpoints"][1:]],
             "profile": profile,
             "openconnect_uri": f"openconnect://{server}",
+            "model_saved": model_saved,
             "import_uri": "anyconnect:import?" + urlencode({"type": "profile", "uri": profile}),
             "connect_uri": "anyconnect:connect?" + urlencode(connect, quote_via=quote),
             "web_login_refresh_seconds": details.get("web_login_refresh_seconds") if web_login_code else None,
@@ -672,13 +705,9 @@ def report_setup_device(token):
         body = json_body()
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
-    raw_model = body.get("model")
-    if not isinstance(raw_model, str) or not raw_model.strip():
-        raw_model = request.headers.get("Sec-CH-UA-Model", "")
-    raw_model = raw_model.strip().strip('"') if isinstance(raw_model, str) else ""
-    model = "".join(char for char in unicodedata.normalize("NFKC", raw_model).strip() if char.isprintable())[:80]
+    model = valid_setup_model(body.get("model")) or valid_setup_model(request.headers.get("Sec-CH-UA-Model"))
     platform = body.get("platform")
-    if platform not in {"Android", "iOS"}:
+    if platform not in ("Android", "iOS"):
         platform = request.headers.get("Sec-CH-UA-Platform", "").strip().strip('"')
     if not model or platform not in {"Android", "iOS"}:
         return "", 400
@@ -687,16 +716,7 @@ def report_setup_device(token):
         username = details.get("username")
         if not isinstance(username, str) or not USERNAME_RE.fullmatch(username):
             return "", 404
-        con = db()
-        try:
-            con.execute(
-                "INSERT INTO setup_device_reports(username,model,platform,reported_at) VALUES(?,?,?,?) "
-                "ON CONFLICT(username) DO UPDATE SET model=excluded.model,platform=excluded.platform,reported_at=excluded.reported_at",
-                (username, model, platform, time.time()),
-            )
-            con.commit()
-        finally:
-            con.close()
+        save_setup_model(username, model, platform)
     except (CustomerProfileNotFound, RuntimeError, OSError, subprocess.TimeoutExpired, sqlite3.Error):
         return "", 404
     return "", 204

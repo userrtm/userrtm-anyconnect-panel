@@ -1112,7 +1112,7 @@ function showTimestamp(element, epoch) {
   element.textContent = date.toLocaleString(locale(), format);
 }
 
-function paintDevices(row, data) {
+function paintDevices(row, data, user) {
   const known = device => device && (device.model || device.platform || device.agent);
   const devices = data?.devices?.filter(known) || [];
   const online = Boolean(data?.sessions);
@@ -1120,16 +1120,25 @@ function paintDevices(row, data) {
   const first = devices.find(device => device.model) || devices[0];
   const lastModel = online && !first?.model ? data?.last_device?.model : '';
   const remembered = lastModel ? fill('lastReportedModel', { model:lastModel }) : '';
-  const openConnectDevice = online && devices.find(device => !device.model && /OpenConnect.*Agent/i.test(device.agent || ''));
-  const setupModel = openConnectDevice ? data?.setup_device_model : '';
-  row.querySelector('.customer-device').textContent = first?.model || setupModel || remembered || first?.platform || '';
+  const missingOpenConnectModel = device => !device.model && /OpenConnect.*Agent/i.test(device.agent || '');
+  const setupModel = user.setup_device_platform === 'Android' && devices.some(missingOpenConnectModel)
+    ? user.setup_device_model : '';
+  const setupLabel = setupModel ? `${setupModel} · ${t('deviceModelFromSetup')}` : '';
+  const singleDevice = devices.length === 1 && (data?.sessions || 0) <= 1;
+  const summary = row.querySelector('.customer-device');
+  summary.textContent = first?.model || setupLabel || remembered
+    || (first && missingOpenConnectModel(first) ? t('modelNotReported') : first?.platform) || '';
+  summary.title = summary.textContent;
   const body = row.querySelector('.device-list');
   let html = devices.map(device => {
-    const detectedModel = device === openConnectDevice ? setupModel : '';
-    const title = device.model || detectedModel || device.platform || t('modelNotReported');
-    const rest = [device.model ? device.platform : '', device.agent, detectedModel ? t('deviceModelFromSetup') : ''].filter(Boolean).join(' · ');
+    const showSetup = singleDevice && setupModel && missingOpenConnectModel(device);
+    const fallback = missingOpenConnectModel(device) ? t('modelNotReported') : device.platform;
+    const title = device.model || (showSetup && setupModel) || fallback || t('modelNotReported');
+    const rest = [showSetup && t('deviceModelFromSetup'), device.platform !== title && device.platform, device.agent]
+      .filter(Boolean).join(' · ');
     return `<li><span>${escapeHtml(title)}</span>${rest ? `<small>${escapeHtml(rest)}</small>` : ''}</li>`;
   }).join('');
+  if (setupModel && !singleDevice) html += `<li><span>${escapeHtml(setupModel)}</span><small>${escapeHtml(t('deviceModelFromSetup'))}</small></li>`;
   if (remembered) html += `<li class="muted">${escapeHtml(remembered)}</li>`;
   if (!html) html = `<li class="muted">${escapeHtml(t('modelNotReported'))}</li>`;
   if (body.dataset.rendered !== html) { body.innerHTML = html; body.dataset.rendered = html; }
@@ -1239,7 +1248,7 @@ function paintCustomers(users) {
     }
     showTimestamp(row.querySelector('.last-disconnect'), data?.disconnected_at);
     showTimestamp(row.querySelector('.last-connect'), data?.connected_at);
-    paintDevices(row, data);
+    paintDevices(row, data, user);
   }
   paintDashboard(users, speedFormat);
 }
