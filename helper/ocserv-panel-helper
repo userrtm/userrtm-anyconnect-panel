@@ -1940,59 +1940,6 @@ def save_dns_routing(payload):
             'client_dns': vpn_dns if enabled else restore_dns, 'changed': changed}
 
 
-def speed_optimization():
-    original = CONFIG.read_text(encoding='utf-8')
-    global_lines, rest = global_config_lines(original)
-    updated = ''.join(global_lines)
-    updated = replace_config_values(updated, 'udp-port', ['443'])
-    updated = replace_config_values(updated, 'try-mtu-discovery', ['true'])
-    updated = replace_config_values(updated, 'mtu', ['1320'])
-    updated = replace_config_values(updated, 'compression', ['false'])
-    updated = replace_config_values(updated, 'tls-priorities',
-                                    ['NORMAL:-CIPHER-ALL:+CHACHA20-POLY1305:+AES-128-GCM:%SERVER_PRECEDENCE'])
-    updated += ''.join(rest)
-    updated = mirror_ingress_values(updated, 'udp-port', ['443'])
-    updated = mirror_ingress_values(updated, 'try-mtu-discovery', ['true'])
-    updated = mirror_ingress_values(updated, 'mtu', ['1320'])
-    updated = mirror_ingress_values(updated, 'compression', ['false'])
-    updated = mirror_ingress_values(updated, 'tls-priorities',
-                                    ['NORMAL:-CIPHER-ALL:+CHACHA20-POLY1305:+AES-128-GCM:%SERVER_PRECEDENCE'])
-    available = Path('/proc/sys/net/ipv4/tcp_available_congestion_control')
-    sysctl_file = Path('/etc/sysctl.d/90-userrtm-speed.conf')
-    previous_sysctl = sysctl_file.read_bytes() if sysctl_file.exists() else None
-    previous_qdisc = Path('/proc/sys/net/core/default_qdisc').read_text().strip()
-    previous_congestion = Path('/proc/sys/net/ipv4/tcp_congestion_control').read_text().strip()
-    sysctl_job = f'userrtm-speed-sysctl-{secrets.token_hex(6)}'
-    apply_sysctl = run(['systemd-run', '--wait', '--collect', '--pipe', '--unit', sysctl_job,
-                        '/usr/bin/python3', '-I', '/opt/ocserv-panel/update_panel.py',
-                        '--speed-sysctl', 'auto'], timeout=30)
-    if apply_sysctl.returncode:
-        detail = (apply_sysctl.stderr or apply_sysctl.stdout or 'Could not write or apply VPN sysctl settings.').strip()
-        raise RuntimeError(detail[:300])
-    controls = available.read_text(encoding='ascii').split() if available.exists() else []
-    bbr = 'bbr' in controls
-    config_applied = False
-    try:
-        changed = apply_reloaded_config(original, enforce_mtu(updated))
-        config_applied = changed
-        nat = run([NAT, '--apply'], timeout=25)
-        if nat.returncode:
-            raise RuntimeError((nat.stderr or nat.stdout or 'Could not confirm TCP MSS clamping.').strip()[:300])
-        udp_firewall = ufw_udp_status(443, apply=True)
-    except Exception:
-        if config_applied:
-            apply_reloaded_config(enforce_mtu(updated), original)
-        previous_payload = base64.urlsafe_b64encode(previous_sysctl).decode('ascii') if previous_sysctl is not None else '-'
-        restore_job = f'userrtm-speed-restore-{secrets.token_hex(6)}'
-        run(['systemd-run', '--wait', '--collect', '--pipe', '--unit', restore_job,
-             '/usr/bin/python3', '-I', '/opt/ocserv-panel/update_panel.py', '--restore-speed-sysctl',
-             previous_payload, previous_qdisc, previous_congestion], timeout=30)
-        raise
-    return {'changed': changed, 'udp_port': '443', 'mtu': 1320, 'try_mtu_discovery': True,
-            'bbr': bbr, 'bbr_available': bbr, 'qdisc': 'fq', 'mss_clamping': True,
-            'udp_forwarding': True, 'udp_firewall': udp_firewall}
-
-
 def backup_sources():
     roots = (CONFIG, PASSWD, USER_CONFIG_DIR, META, SECRET_KEY, NETWORK, VPN_DOMAIN, NODES,
              TUNNEL, HUB_CONFIG, Path('/etc/ocserv-panel'), Path('/var/lib/ocserv-panel'),
@@ -2655,8 +2602,6 @@ def action(req):
         return {'results': [{'address': address, 'ok': responds_to_dns(address)} for address in addresses]}
     if op == 'save_dns_routing':
         return save_dns_routing(req)
-    if op == 'speed_optimization':
-        return speed_optimization()
     if op == 'configure_telegram_backup':
         return configure_telegram_backup(req.get('token', ''), req.get('chat_id', ''), str(req.get('interval', 'off')))
     if op == 'send_panel_backup':

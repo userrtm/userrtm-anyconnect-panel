@@ -47,6 +47,9 @@ if [[ -f /etc/ocserv-node/node.json ]]; then
 fi
 if [[ -f /opt/ocserv-panel/VERSION && -f /etc/systemd/system/ocserv-panel.service ]]; then
   /usr/bin/python3 -I "$APP_SRC/update_panel.py" --local "$APP_SRC"
+  if ! /usr/bin/python3 -I "$APP_SRC/update_panel.py" --speed-sysctl auto; then
+    echo "Optional FQ/BBR tuning was unavailable; the existing panel update remains installed."
+  fi
   echo "Existing panel updated."
   exit 0
 fi
@@ -62,11 +65,6 @@ echo "Installing packages..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=3 -o Acquire::ForceIPv4=true update
 apt-get install -y ocserv certbot iptables python3 python3-venv python3-pip python3-cryptography sudo curl
-
-# BBR is optional: load and persist it only when this VPS kernel provides it.
-if modprobe tcp_bbr >/dev/null 2>&1 && grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control; then
-  printf '%s\n' tcp_bbr > /etc/modules-load.d/userrtm-bbr.conf
-fi
 
 systemctl stop ocserv-panel.service 2>/dev/null || true
 if ss -H -lntup "sport = :${VPN_PORT}" 2>/dev/null | grep -q .; then
@@ -184,6 +182,7 @@ deny-roaming = false
 persistent-cookies = false
 try-mtu-discovery = false
 mtu = 1320
+compression = false
 ipv4-network = 10.20.30.0
 ipv4-netmask = 255.255.255.0
 dns = 1.1.1.1
@@ -338,6 +337,9 @@ HOOK
 chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/restart-ocserv-services
 
 /usr/bin/python3 -I "$APP_SRC/update_panel.py" --setup
+if ! /usr/bin/python3 -I "$APP_SRC/update_panel.py" --speed-sysctl auto; then
+  echo "Optional FQ/BBR tuning was unavailable; installation will continue with the kernel defaults."
+fi
 echo "Checking ocserv configuration..."
 ocserv -t -c /etc/ocserv/ocserv.conf
 

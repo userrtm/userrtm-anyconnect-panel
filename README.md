@@ -1,8 +1,13 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.8.6**
+**Sürüm: 1.8.7**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.7
+
+- VPN hız ayarları panelden elle uygulanmaz; yeni ana panel kurulumunda standart TCP/UDP 443, MTU 1320, TCP MSS clamping ve UDP NAT kuralları yapılandırılır. MTU keşfi kapalı ve sıkıştırma devre dışı tutulur. FQ etkinleştirilir, BBR yalnızca VPS çekirdeği destekliyorsa uygulanır; desteklenmeyen sistemde kurulum devam eder.
+- Ayarlar bölümündeki hız optimizasyonu düğmesi kaldırıldı. Bu değişiklik WhatsApp ses yüklemesinin her ağda kesin çözüleceği garantisini vermez.
 
 ## Sürüm 1.8.6
 

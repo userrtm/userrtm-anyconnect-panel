@@ -219,7 +219,6 @@ EVENT_LABELS = {
     "repair_whatsapp_dns": "WhatsApp medya DNS’i kontrol edildi",
     "default_dns": "Varsayılan VPN DNS adresleri uygulandı",
     "save_dns_routing": "Platform bazlı DNS yönlendirmesi güncellendi",
-    "speed_optimization": "VPN hız optimizasyonu uygulandı",
     "configure_telegram_backup": "Telegram yedekleme ayarları güncellendi",
     "send_panel_backup": "Panel yedeği Telegram’a gönderildi",
     "restore_panel_backup": "Panel yedeği geri yüklendi",
@@ -652,12 +651,6 @@ def api_save_dns_routing():
         return api_operation({"op": "save_dns_routing", **body})
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
-
-
-@app.post("/api/speed/optimize")
-@login_required
-def api_speed_optimization():
-    return api_operation({"op": "speed_optimization"})
 
 
 @app.post("/api/backups/configure")

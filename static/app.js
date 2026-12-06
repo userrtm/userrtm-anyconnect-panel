@@ -754,11 +754,6 @@ const tunnelDiagnosticWords = {
   dnsPresets: ['Yedek DNS’leri ekle', 'Add backup DNS', 'Добавить резервные DNS', 'Ätiýaçlyk DNS goş'],
   dnsTest: ['DNS adreslerini test et', 'Test DNS resolvers', 'Проверить DNS', 'DNS salgylaryny barla'],
   dnsResponds: ['yanıt veriyor', 'responds', 'отвечает', 'jogap berýär'],
-  speedOptimizeTitle: ['VPN hız optimizasyonu', 'VPN speed optimization', 'Оптимизация скорости VPN', 'VPN tizligini sazlamak'],
-  speedOptimizeHint: ['UDP/DTLS 443, VPN UDP yönlendirme/NAT, etkin UFW’de UDP 443 izni, MTU 1320 ve TCP MSS ayarlarını uygular; BBR varsa etkinleştirir. VPS sağlayıcı güvenlik duvarında da UDP 443 açık olmalı.', 'Applies UDP/DTLS 443, VPN UDP forwarding/NAT, a UFW UDP 443 rule when UFW is active, MTU 1320, and TCP MSS; enables BBR when supported. UDP 443 must also be allowed in the VPS provider firewall.', 'Применяет UDP/DTLS 443, пересылку/NAT UDP VPN, правило UFW для UDP 443 при активном UFW, MTU 1320 и TCP MSS; включает BBR при поддержке. UDP 443 также должен быть разрешён в сетевом экране VPS.', 'UDP/DTLS 443, VPN UDP ugradyş/NAT, UFW açyk bolsa UDP 443 rugsadyny, MTU 1320 we TCP MSS sazlamalaryny ulanýar; BBR goldanylýan bolsa açýar. VPS üpjün edijiniň gorag diwarynda hem UDP 443 açyk bolmaly.'],
-  speedOptimizeButton: ['Hız optimizasyonunu uygula', 'Apply speed optimization', 'Применить оптимизацию скорости', 'Tizlik sazlamalaryny ulan'],
-  speedOptimizeDone: ['Hız/UDP ayarları ve VPN NAT kuralları uygulandı · MTU {mtu}. VPN’i yeniden bağla.', 'Speed/UDP settings and VPN NAT rules applied · MTU {mtu}. Reconnect VPN.', 'Настройки скорости/UDP и NAT VPN применены · MTU {mtu}. Переподключите VPN.', 'Tizlik/UDP sazlamalary we VPN NAT düzgünleri ulanyldy · MTU {mtu}. VPN-i täzeden birikdiriň.'],
-  speedOptimizeBbrSkipped: ['Uyumlu hız/UDP ayarları ve VPN NAT kuralları uygulandı · MTU {mtu}. Bu VPS BBR desteklemiyor; VPN’i yeniden bağla.', 'Compatible speed/UDP settings and VPN NAT rules applied · MTU {mtu}. This VPS kernel does not support BBR; reconnect VPN.', 'Совместимые настройки скорости/UDP и NAT VPN применены · MTU {mtu}. Ядро VPS не поддерживает BBR; переподключите VPN.', 'Laýyk tizlik/UDP sazlamalary we VPN NAT düzgünleri ulanyldy · MTU {mtu}. Bu VPS BBR-i goldamaýar; VPN-i täzeden birikdiriň.'],
   bbrUnsupported: ['Desteklenmiyor', 'Unsupported', 'Не поддерживается', 'Goldanylmaýar'],
   smartDnsTitle: ['Platform / alan adına göre akıllı DNS', 'Platform/domain smart DNS', 'Умный DNS по домену/платформе', 'Platforma/domen boýunça akylly DNS'],
   smartDnsHint: ['Her satır JSON kuralı: domainleri ve upstream IP/HTTPS DoH adresini gir. Diğer domainler varsayılan DNS’i kullanır.', 'Use JSON rules with domains and an IP or HTTPS DoH upstream. Other domains use the default DNS.', 'Правило JSON: домены и IP или HTTPS DoH. Остальные домены используют DNS по умолчанию.', 'JSON düzgüninde domenleri we IP ýa-da HTTPS DoH upstream giriziň. Galanlary esasy DNS-i ulanýar.'],
@@ -806,7 +801,6 @@ const tunnelDiagnosticWords = {
   statusOn: ['Açık', 'On', 'Вкл.', 'Açyk'],
   statusOff: ['Kapalı', 'Off', 'Выкл.', 'Öçük'],
   dtlsStatus: ['DTLS 443', 'DTLS 443', 'DTLS 443', 'DTLS 443'],
-  udpPathStatus: ['UDP/NAT', 'UDP/NAT', 'UDP/NAT', 'UDP/NAT'],
   ufwNotManaged: ['UFW yönetmiyor', 'UFW not managing', 'UFW не управляет', 'UFW dolandyrmaýar'],
 };
 for (const [index, code] of ['tr', 'en', 'ru', 'tk'].entries()) {
@@ -1270,12 +1264,6 @@ function renderState(data) {
   $('#telegram-chat-id').value = backup.chat_id || '';
   $('#backup-interval').value = backup.interval_hours || 'off';
   $('#backup-status').textContent = backup.configured ? t('backupConfigured') : t('backupNotConfigured');
-  const speed = settings.speed || {};
-  const bbrStatus = speed.bbr ? t('statusOn') : speed.bbr_available === false ? t('bbrUnsupported') : t('statusOff');
-  $('#speed-status').textContent = `${t('dtlsStatus')}: ${speed.udp_active ? t('statusOn') : t('statusOff')} · BBR: ${bbrStatus} · FQ: ${speed.qdisc || '—'} · MTU: ${speed.mtu || '—'}`;
-  const forwardingStatus = speed.udp_forwarding === true ? t('testOk') : speed.udp_forwarding === false ? t('testFail') : t('unknown');
-  const firewallStatus = speed.udp_firewall === true ? t('testOk') : speed.udp_firewall === false ? t('testFail') : t('ufwNotManaged');
-  $('#speed-udp-status').textContent = `${t('udpPathStatus')}: ${forwardingStatus} · ${t('udpFirewall')}: ${firewallStatus}`;
   $('#subscription-base').value = settings.subscription_base_url || '';
   $('#subscription-warning').classList.toggle('hidden', Boolean(settings.subscription_base_url));
   $('#shared-profile').hidden = !data.shared_setup_url;
@@ -2145,16 +2133,6 @@ $('#dns-test').onclick = async (event) => {
     const result = await api('/api/dns/test', 'POST', { dns });
     $('#dns-test-result').hidden = false;
     $('#dns-test-result').textContent = result.results.map(item => `${item.address}: ${item.ok ? t('dnsResponds') : t('dnsNoResponse')}`).join(' · ');
-  } catch (error) { toast(error.message, true); }
-  finally { setBusy(button, false); }
-};
-$('#speed-optimize').onclick = async (event) => {
-  const button = event.currentTarget;
-  setBusy(button, true);
-  try {
-    const result = await api('/api/speed/optimize', 'POST', {});
-    toast(fill(result.bbr ? 'speedOptimizeDone' : 'speedOptimizeBbrSkipped', { mtu: result.mtu }));
-    await load();
   } catch (error) { toast(error.message, true); }
   finally { setBusy(button, false); }
 };

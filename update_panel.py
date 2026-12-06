@@ -99,9 +99,7 @@ Unit=userrtm-panel-backup.service
 [Install]
 WantedBy=timers.target
 """
-PANEL_SPEED_ACCESS_TEXT = """[Service]
-ReadWritePaths=/etc/sysctl.d
-"""
+PANEL_SPEED_ACCESS_TEXT = ""
 SPEED_SYSCTL = Path("/etc/sysctl.d/90-userrtm-speed.conf")
 BBR_MODULES_LOAD = Path("/etc/modules-load.d/userrtm-bbr.conf")
 
