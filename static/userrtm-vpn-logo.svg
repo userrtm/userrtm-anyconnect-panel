@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">UserrTM AnyConnect VPN</title>
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#9b73f4"/>
+      <stop offset="1" stop-color="#00b9d8"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#g)" d="M64 5 113 23v34c0 31-20 53-49 66C35 110 15 88 15 57V23z"/>
+  <path fill="#10131a" d="M64 18 101 32v25c0 22-13 39-37 51-24-12-37-29-37-51V32z"/>
+  <path fill="none" stroke="url(#g)" stroke-linecap="round" stroke-linejoin="round" stroke-width="10" d="M43 40v28c0 12 8 20 21 20s21-8 21-20V40"/>
+  <circle cx="91" cy="88" r="8" fill="#00d6c5"/>
+</svg>

@@ -22,6 +22,7 @@ const words = {
     partialSpeed: "Kısmi ölçüm",
     refreshCustomers: "Müşteri listesini yenile",
     customersRefreshed: "Müşteri listesi yenilendi.",
+    moreActions: "Diğer işlemler",
     dataUsage: "Veri kullanımı",
     memoryUsage: "RAM kullanımı",
     sessionsCount: "{count} açık oturum",
@@ -146,6 +147,7 @@ const words = {
     partialSpeed: "Частичное измерение",
     refreshCustomers: "Обновить список клиентов",
     customersRefreshed: "Список клиентов обновлён.",
+    moreActions: "Другие действия",
     dataUsage: "Использование трафика",
     memoryUsage: "Использование ОЗУ",
     sessionsCount: "Активных сеансов: {count}",
@@ -270,6 +272,7 @@ const words = {
     partialSpeed: "Partial measurement",
     refreshCustomers: "Refresh customer list",
     customersRefreshed: "Customer list refreshed.",
+    moreActions: "More actions",
     dataUsage: "Data usage",
     memoryUsage: "RAM usage",
     sessionsCount: "{count} live sessions",
@@ -863,6 +866,22 @@ function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
 }
 
+const customerActionIcons = {
+  'copy-setup':'<path d="M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7.1-7.1l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.1 0l-3 3A5 5 0 0 0 11 21.1l1.7-1.7"/>',
+  disable:'<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M16 16l5-5-5-5M21 11H9"/>',
+  enable:'<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M8 16l-5-5 5-5M3 11h12"/>',
+  expiry:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M12 13v5M9.5 15.5h5"/>',
+  limit:'<rect x="6" y="2.5" width="12" height="19" rx="2"/><path d="M10 18h4"/>',
+  disconnect:'<path d="M8 7v5a4 4 0 0 0 8 0V7"/><path d="M12 2v5M4 20l16-16"/>',
+  password:'<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9 2 2-2 2 2 2-3 3-2-2-3 3"/>',
+  delete:'<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/>',
+  more:'<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
+};
+
+function customerActionIcon(action) {
+  return `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${customerActionIcons[action] || ''}</svg>`;
+}
+
 function dateText(value, options = { dateStyle: 'medium' }) {
   if (!value) return t('unlimitedDate');
   const date = new Date(value * 1000);
@@ -1038,7 +1057,7 @@ function renderUsers(users = []) {
       const expiry = Number(user.expires_at) || '';
       const toggleAction = status === 'active' ? 'disable' : status === 'expired' ? 'expiry' : 'enable';
       const toggleLabel = status === 'active' ? 'stop' : status === 'expired' ? 'extend' : 'enable';
-      const button = (action, key, attrs = '') => `<button class="button ghost ${action === 'delete' ? 'danger' : ''}" type="button" data-action="${action}" data-user="${name}" ${attrs}>${label(key)}</button>`;
+      const actionButton = (action, key, attrs = '', menu = false) => `<button class="button ghost customer-action-${menu ? 'menu-item' : 'icon'} ${action === 'delete' ? 'danger' : ''}" type="button" data-action="${action}" data-user="${name}" title="${label(key)}" aria-label="${label(key)}" ${attrs}>${customerActionIcon(action)}${menu ? `<span>${label(key)}</span>` : `<span class="sr-only">${label(key)}</span>`}</button>`;
       return `<details class="customer-detail" data-user="${name}" ${expanded.has(user.username) ? 'open' : ''}>
           <summary class="customer-summary">
             <span class="customer-identity"><i class="customer-dot" aria-hidden="true"></i><span><strong title="${name}">${name}</strong><small class="customer-device"></small></span></span>
@@ -1058,12 +1077,18 @@ function renderUsers(users = []) {
             <div class="device-info"><strong>${label('reportedDevices')}</strong><ul class="device-list"></ul></div>
             ${status === 'active' && user.setup_url && user.setup_password_saved === false ? `<p class="customer-setup-note muted">${label('setupPasswordMissing')}</p>` : ''}
             <div class="customer-actions">
-              ${status === 'active' && user.setup_url ? button('copy-setup', 'personalSetup', `data-url="${escapeHtml(user.setup_url)}"`) : ''}
-              ${button(toggleAction, toggleLabel, `data-expires="${expiry}"`)}
-              ${toggleAction === 'expiry' ? '' : button('expiry', 'term', `data-expires="${expiry}"`)}
-              ${button('limit', 'deviceLimitAction', `data-limit="${Number(user.max_same_clients) || 1}"`)}
-              ${button('disconnect', 'disconnectSession')}
-              ${button('password', 'password')}${button('delete', 'delete')}
+              ${status === 'active' && user.setup_url ? actionButton('copy-setup', 'personalSetup', `data-url="${escapeHtml(user.setup_url)}"`) : ''}
+              ${actionButton(toggleAction, toggleLabel, `data-expires="${expiry}"`)}
+              ${toggleAction === 'expiry' ? '' : actionButton('expiry', 'term', `data-expires="${expiry}"`)}
+              <div class="customer-more-wrap">
+                <button class="button ghost customer-action-icon" type="button" data-menu-toggle="${name}" aria-label="${label('moreActions')}" title="${label('moreActions')}" aria-expanded="false" aria-haspopup="true">${customerActionIcon('more')}<span class="sr-only">${label('moreActions')}</span></button>
+                <div class="customer-more-menu" data-menu-for="${name}" role="group" aria-label="${label('moreActions')}" hidden>
+                  ${actionButton('limit', 'deviceLimitAction', `data-limit="${Number(user.max_same_clients) || 1}"`, true)}
+                  ${actionButton('disconnect', 'disconnectSession', '', true)}
+                  ${actionButton('password', 'password', '', true)}
+                  ${actionButton('delete', 'delete', '', true)}
+                </div>
+              </div>
             </div>
           </div>
         </details>`;
@@ -1297,6 +1322,27 @@ async function load({ waitForTelemetry = false } = {}) {
     return null;
   }
   finally { refreshButton?.classList.remove('is-loading'); }
+}
+
+let customerSyncRequest = null;
+async function syncCustomers({ force = false, reportError = false } = {}) {
+  if (customerSyncRequest) return customerSyncRequest;
+  if (document.hidden || !cachedState || !['customers','overview'].includes(document.body.dataset.view)) return false;
+  if (!force && $('#users-body')?.contains(document.activeElement)) return false;
+  customerSyncRequest = (async () => {
+    try {
+      const result = await api('/api/customers');
+      cachedState.users = result.users || [];
+      renderUsers(cachedState.users);
+      return true;
+    } catch (error) {
+      if (reportError) toast(error.message, true);
+      return false;
+    } finally {
+      customerSyncRequest = null;
+    }
+  })();
+  return customerSyncRequest;
 }
 
 function setExpiryInputs(modeSelect, daysWrap, dateWrap, daysInput, dateInput) {
@@ -2058,8 +2104,25 @@ $('#expiry-form').onsubmit = async (event) => {
 };
 
 $('#users-body').onclick = async (event) => {
+  const menuToggle = event.target.closest('button[data-menu-toggle]');
+  if (menuToggle) {
+    const menu = $('#users-body').querySelector(`[data-menu-for="${CSS.escape(menuToggle.dataset.menuToggle)}"]`);
+    const open = menuToggle.getAttribute('aria-expanded') !== 'true';
+    $('#users-body').querySelectorAll('.customer-more-menu').forEach(node => { node.hidden = true; });
+    $('#users-body').querySelectorAll('[data-menu-toggle]').forEach(node => node.setAttribute('aria-expanded', 'false'));
+    if (menu) {
+      menu.hidden = !open;
+      menuToggle.setAttribute('aria-expanded', String(open));
+    }
+    return;
+  }
   const button = event.target.closest('button[data-action]');
   if (!button) return;
+  const row = button.closest('.customer-detail');
+  const openMenuButton = row?.querySelector('[data-menu-toggle]');
+  const menu = row?.querySelector('.customer-more-menu');
+  if (menu) menu.hidden = true;
+  openMenuButton?.setAttribute('aria-expanded', 'false');
   const user = button.dataset.user;
   const action = button.dataset.action;
   const path = `/api/users/${encodeURIComponent(user)}`;
@@ -2105,6 +2168,22 @@ $('#users-body').onclick = async (event) => {
     await load();
   } catch (error) { toast(error.message, true); }
 };
+
+document.addEventListener('click', event => {
+  if (event.target.closest('.customer-more-wrap')) return;
+  $('#users-body')?.querySelectorAll('.customer-more-menu').forEach(menu => { menu.hidden = true; });
+  $('#users-body')?.querySelectorAll('[data-menu-toggle]').forEach(button => button.setAttribute('aria-expanded', 'false'));
+});
+
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  const menu = $('#users-body')?.querySelector('.customer-more-menu:not([hidden])');
+  if (!menu) return;
+  menu.hidden = true;
+  const button = menu.parentElement.querySelector('[data-menu-toggle]');
+  button?.setAttribute('aria-expanded', 'false');
+  button?.focus();
+});
 
 $('#save-dns').onclick = async (event) => {
   const button = event.currentTarget;
@@ -2325,8 +2404,11 @@ $('#refresh-customers').onclick = async (event) => {
   setBusy(button, true);
   button.setAttribute('aria-busy', 'true');
   try {
-    const live = await load({ waitForTelemetry:true });
-    if (live !== null) {
+    const [synced, live] = await Promise.all([
+      syncCustomers({ force:true, reportError:true }),
+      refreshTelemetry(),
+    ]);
+    if (synced) {
       const message = t('customersRefreshed');
       toast(live ? message : `${message} ${t('telemetryUnavailable')}.`, !live);
     }
@@ -2708,6 +2790,7 @@ $('#repair-network').onclick = async (event) => {
 $('#customer-search').oninput = $('#customer-filter').onchange = () => renderUsers(cachedState?.users || []);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshTelemetry(); });
 setInterval(refreshTelemetry, 12000);
+setInterval(() => { void syncCustomers(); }, 10000);
 setInterval(() => { if (cachedState && !document.hidden) paintCustomers(cachedState.users || []); }, 30000);
 setInterval(() => { if (!document.hidden) void refreshUpdate(); }, 300000);
 

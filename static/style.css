@@ -162,8 +162,18 @@ body:has(dialog.modal[open]){overflow:hidden}
 .device-list{list-style:none;margin:5px 0 0;padding:0}
 .device-list li{display:flex;gap:6px 10px;flex-wrap:wrap;padding:3px 0;overflow-wrap:anywhere}
 .device-list small{color:var(--muted);font-size:11px}
-.customer-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.customer-actions{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:12px}
 .customer-actions .button{padding:7px 9px;font-size:12px}
+.customer-action-icon{display:inline-grid;place-items:center;width:42px;height:42px;min-width:42px;padding:0!important;border-radius:11px}
+.customer-action-icon svg,.customer-action-menu-item svg{flex:none}
+.customer-action-icon:focus-visible,.customer-action-menu-item:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.customer-more-wrap{position:relative}
+.customer-more-menu{position:absolute;z-index:5;right:0;bottom:calc(100% + 7px);display:grid;gap:3px;width:min(230px,calc(100vw - 56px));padding:6px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);box-shadow:var(--shadow)}
+.customer-more-menu[hidden]{display:none}
+.customer-action-menu-item{display:flex;align-items:center;gap:10px;width:100%;min-height:42px;padding:8px 10px;text-align:left}
+.customer-action-menu-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.customer-action-menu-item.danger{color:var(--danger)}
+.sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
 .customer-setup-note{margin:10px 0 0;line-height:1.5}
 .customer-empty{padding:16px;margin:0}
 @media(max-width:1000px){
@@ -240,7 +250,8 @@ body:has(dialog.modal[open]){overflow:hidden}
 .setup-language ul{position:absolute;z-index:2;inset-inline-end:0;min-width:140px;list-style:none;margin:5px 0 0;padding:4px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);box-shadow:var(--shadow)}
 .setup-language a{display:block;padding:9px 11px;border-radius:6px;color:var(--text);font-size:13px;text-decoration:none}
 .setup-language a:hover,.setup-language a[aria-current="true"]{background:var(--surface);color:var(--accent)}
-.setup-brand{color:var(--muted);font-size:13px;margin:14px 0 4px}
+.setup-brand{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;margin:14px 0 4px}
+.setup-brand img{width:26px;height:26px;object-fit:contain;flex:none}
 .setup-card h1{font-size:clamp(23px,6vw,31px);margin:0}
 .setup-steps{margin:7px 0 0;font-size:13px}
 .setup-connect{
@@ -271,6 +282,8 @@ body:has(dialog.modal[open]){overflow:hidden}
   .setup-connect::before{animation:none;opacity:.4}
 }
 .setup-account{display:grid;gap:9px;margin-top:16px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2)}
+.openconnect-branded-profile{display:grid;justify-items:start;gap:5px;margin:11px 0;padding:10px;border:1px solid color-mix(in srgb,#00b9d8 36%,var(--border));border-radius:10px;background:color-mix(in srgb,#00b9d8 8%,var(--surface))}
+.openconnect-branded-profile p{margin:0;font-size:12px;line-height:1.45}
 .setup-account h2{font-size:14px;margin:0}
 .setup-account input{font-size:16px;min-width:0}
 .setup-account p{margin:0;font-size:13px}

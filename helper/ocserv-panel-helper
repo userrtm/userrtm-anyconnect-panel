@@ -2662,6 +2662,11 @@ def action(req):
             'service': service_status(),
             'logs': run(['journalctl', '-u', 'ocserv', '-n', '40', '--no-pager', '-o', 'cat']).stdout,
         }
+    if op == 'customers':
+        meta = load_meta()
+        expire_users(meta)
+        meta = load_meta()
+        return {'users': snapshot(meta), 'settings': network_settings()}
     if op == 'profile':
         return profile_details()
     if op == 'customer_profile':
