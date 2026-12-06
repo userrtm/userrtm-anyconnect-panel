@@ -159,18 +159,37 @@
     {% if setup_selected_client == 'openconnect' and request.view_args.get('token') %}
     const modelEndpoint = {{ url_for('report_setup_device', token=request.view_args.get('token'))|tojson }};
     const deviceHints = navigator.userAgentData;
+    let deviceModelReport = Promise.resolve(false);
+    const reportDeviceModel = (model, platform) => {
+      if (!['Android', 'iOS'].includes(platform)) return Promise.resolve(false);
+      const payload = JSON.stringify({ model, platform });
+      const body = new Blob([payload], { type: 'application/json' });
+      if (navigator.sendBeacon && navigator.sendBeacon(modelEndpoint, body)) return Promise.resolve(true);
+      return fetch(modelEndpoint, {
+        method: 'POST', credentials: 'same-origin', keepalive: true,
+        headers: { 'Content-Type': 'application/json' }, body: payload
+      }).then(response => response.ok).catch(() => false);
+    };
     if (deviceHints && typeof deviceHints.getHighEntropyValues === 'function') {
-      deviceHints.getHighEntropyValues(['model']).then(details => {
+      deviceModelReport = deviceHints.getHighEntropyValues(['model']).then(details => {
         const model = typeof details.model === 'string' ? details.model.trim() : '';
         const platform = typeof deviceHints.platform === 'string' ? deviceHints.platform : '';
-        if (model && ['Android', 'iOS'].includes(platform)) {
-          return fetch(modelEndpoint, {
-            method: 'POST', credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model, platform })
-          });
-        }
-      }).catch(() => {});
+        return reportDeviceModel(model, platform);
+      }).catch(() => false);
+    } else {
+      const userAgent = navigator.userAgent || '';
+      if (/Android/i.test(userAgent)) deviceModelReport = reportDeviceModel('', 'Android');
+      else if (/iPhone|iPad|iPod/i.test(userAgent)) deviceModelReport = reportDeviceModel('', 'iOS');
+    }
+    const openConnectLink = document.querySelector('.setup-connect-openconnect');
+    if (openConnectLink) {
+      openConnectLink.addEventListener('click', async event => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        const destination = openConnectLink.href;
+        await Promise.race([deviceModelReport, new Promise(resolve => window.setTimeout(resolve, 1200))]);
+        window.location.assign(destination);
+      });
     }
     {% endif %}
     document.querySelectorAll('[data-copy]').forEach(button => {

@@ -652,6 +652,7 @@ def setup_page(token):
                                         setup_app_logos=SETUP_APP_LOGOS,
                                         setup_platform=platform, setup_selected_client=selected_client),
                         status=status, mimetype="text/html", headers={"Content-Language": language})
+    response.headers["Accept-CH"] = "Sec-CH-UA-Model, Sec-CH-UA-Platform"
     if nonce:
         response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY.replace(
             "script-src 'self';", f"script-src 'self' 'nonce-{nonce}';")
@@ -672,10 +673,13 @@ def report_setup_device(token):
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
     raw_model = body.get("model")
-    if not isinstance(raw_model, str):
-        return "", 400
+    if not isinstance(raw_model, str) or not raw_model.strip():
+        raw_model = request.headers.get("Sec-CH-UA-Model", "")
+    raw_model = raw_model.strip().strip('"') if isinstance(raw_model, str) else ""
     model = "".join(char for char in unicodedata.normalize("NFKC", raw_model).strip() if char.isprintable())[:80]
     platform = body.get("platform")
+    if platform not in {"Android", "iOS"}:
+        platform = request.headers.get("Sec-CH-UA-Platform", "").strip().strip('"')
     if not model or platform not in {"Android", "iOS"}:
         return "", 400
     try:
