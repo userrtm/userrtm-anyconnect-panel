@@ -319,11 +319,14 @@ def managed_cert_hook():
     pattern = (r'#!/bin/sh\nset -eu\nif \[ "\$\{RENEWED_LINEAGE:-\}" = '
                r'"/etc/letsencrypt/live/([A-Za-z0-9.-]+)" \]; then\n'
                r'  /usr/local/sbin/ocserv-panel-sync-cert "\$RENEWED_LINEAGE"\nfi\n'
-               r'systemctl restart ocserv.service ocserv-panel.service\n')
+               r'systemctl restart ocserv\.service ocserv-panel\.service( nginx\.service)?\n')
     match = re.fullmatch(pattern, content)
     if match:
-        return (f'#!/bin/sh\nexec /usr/bin/python3 -I /opt/ocserv-panel/update_panel.py '
-                f'--renew-certificate {match[1]}\n').encode()
+        renew = f'/usr/bin/python3 -I /opt/ocserv-panel/update_panel.py --renew-certificate {match[1]}'
+        if match[2]:
+            return (f'#!/bin/sh\nset -eu\n{renew}\n'
+                    'if systemctl is-active --quiet nginx.service; then systemctl reload nginx.service; fi\n').encode()
+        return f'#!/bin/sh\nexec {renew}\n'.encode()
     return None
 
 

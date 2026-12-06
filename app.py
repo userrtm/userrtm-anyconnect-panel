@@ -23,6 +23,7 @@ from update_panel import latest_release, read_status, version_number
 
 DB_PATH = Path(os.environ.get("PANEL_DB", "/var/lib/ocserv-panel/panel.db"))
 HELPER = "/usr/local/sbin/ocserv-panel-helper"
+API_TOKEN_FILE = Path("/etc/ocserv-panel/api-token")
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 VERSION_FILE = Path(__file__).with_name("VERSION")
 PANEL_VERSION = VERSION_FILE.read_text(encoding="utf-8").strip() if VERSION_FILE.is_file() else "dev"

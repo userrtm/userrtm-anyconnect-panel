@@ -284,7 +284,7 @@ class PanelRouteTests(unittest.TestCase):
                 download = self.client.get(path + "?download=1", base_url=self.base)
                 self.assertEqual(download.data, xml.data)
                 self.assertTrue(download.headers["Content-Disposition"].startswith("attachment;"))
-            page = self.client.get("/setup/" + setup_token, base_url=self.base, headers=android)
+            page = self.client.get("/setup/" + setup_token, query_string={"client": "cisco"}, base_url=self.base, headers=android)
             self.assertNotIn(b'class="setup-route-profile"', page.data)
             self.assertEqual(page.data.count(b'href="anyconnect:import?'), 1)
 
@@ -415,8 +415,8 @@ class PanelRouteTests(unittest.TestCase):
         ]}
         details = {**configuration, "username": "alice", "password": password, "profile_token": profile_token}
         with patch.object(panel, "helper", side_effect=[configuration, details]) as helper:
-            shared = self.client.get("/setup", base_url=self.base)
-            personal = self.client.get("/setup/" + setup_token, base_url=self.base)
+            shared = self.client.get("/setup", query_string={"client": "cisco"}, base_url=self.base)
+            personal = self.client.get("/setup/" + setup_token, query_string={"client": "cisco"}, base_url=self.base)
         self.assertEqual(helper.call_args_list[0].args[0], {"op": "profile"})
         self.assertEqual(helper.call_args_list[1].args[0], {"op": "customer_setup", "token": setup_token})
         self.assertNotIn("VPN giriş bilgileri", shared.get_data(as_text=True))
@@ -458,10 +458,10 @@ class PanelRouteTests(unittest.TestCase):
         android_headers = {"User-Agent": "Mozilla/5.0 (Linux; Android 16; Pixel)"}
         iphone_headers = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"}
         with patch.object(panel, "helper", side_effect=[configuration, saved, switched, legacy]):
-            shared = self.client.get("/setup", base_url=self.base, headers=android_headers)
-            personal = self.client.get(setup_path, base_url=self.base, headers=iphone_headers)
-            after_switch = self.client.get(setup_path, base_url=self.base, headers=iphone_headers)
-            missing_password = self.client.get(setup_path, base_url=self.base, headers=android_headers)
+            shared = self.client.get("/setup", query_string={"client": "cisco"}, base_url=self.base, headers=android_headers)
+            personal = self.client.get(setup_path, query_string={"client": "cisco"}, base_url=self.base, headers=iphone_headers)
+            after_switch = self.client.get(setup_path, query_string={"client": "cisco"}, base_url=self.base, headers=iphone_headers)
+            missing_password = self.client.get(setup_path, query_string={"client": "cisco"}, base_url=self.base, headers=android_headers)
         names = []
         for response, server in ((shared, "active.example.test:4443"), (personal, "active.example.test:4443"),
                                  (after_switch, "backup.example.test"), (missing_password, "active.example.test:4443")):
@@ -489,6 +489,18 @@ class PanelRouteTests(unittest.TestCase):
         self.assertIn(b'id="setup-copy-password" disabled', missing_password.data)
         self.assertIn('placeholder="Parola kaydı yok"', missing_password.get_data(as_text=True))
 
+    def test_personal_setup_offers_both_clients_before_showing_connection_details(self):
+        token = "S" * 43
+        account = {"username": "alice", "network": {"subscription_base_url": self.base},
+                   "endpoints": [{"host": "vpn.example.test"}], "profile_token": "P" * 43,
+                   "password": "test-manual-password"}
+        with patch.object(panel, "helper", return_value=account):
+            page = self.client.get("/setup/" + token, base_url=self.base)
+        self.assertEqual(page.status_code, 200)
+        for client in ("cisco", "openconnect"):
+            self.assertIn(f'href="/setup/{token}?client={client}"', page.get_data(as_text=True))
+        self.assertNotIn(b"test-manual-password", page.data)
+
     def test_setup_store_links_follow_device_and_language(self):
         setup = {
             "network": {"subscription_base_url": self.base},
@@ -508,7 +520,7 @@ class PanelRouteTests(unittest.TestCase):
         with patch.object(panel, "helper", return_value=setup):
             for device, language, label, expected_stores, path in cases:
                 with self.subTest(device=device, language=language):
-                    response = self.client.get(path, base_url=self.base, headers={
+                    response = self.client.get(path, query_string={"client": "cisco"}, base_url=self.base, headers={
                         "User-Agent": f"Mozilla/5.0 ({device})", "Accept-Language": language,
                     })
                     self.assertEqual(response.status_code, 200)
@@ -536,8 +548,8 @@ class PanelRouteTests(unittest.TestCase):
             "web_login_code": "test-one-time-code", "web_login_refresh_seconds": 90,
         }
         with patch.object(panel, "helper", return_value=data):
-            personal = self.client.get("/setup/" + "S" * 43, base_url=self.base)
-            shared = self.client.get("/setup", base_url=self.base)
+            personal = self.client.get("/setup/" + "S" * 43, query_string={"client": "cisco"}, base_url=self.base)
+            shared = self.client.get("/setup", query_string={"client": "cisco"}, base_url=self.base)
         text = personal.get_data(as_text=True)
         link = re.search(r'class="setup-connect" href="([^"]+)"', text)
         params = parse_qs(urlparse(unescape(link[1])).query)
@@ -563,7 +575,7 @@ class PanelRouteTests(unittest.TestCase):
                 ("de-DE,tk-TM;q=0.9,ru;q=0.4", "tk", "AnyConnect-e birik"),
                 ("ru;q=0,es-ES", "tr", "AnyConnect’e bağlan"),
             ):
-                response = self.client.get("/setup", base_url=self.base, headers={"Accept-Language": header})
+                response = self.client.get("/setup", query_string={"client": "cisco"}, base_url=self.base, headers={"Accept-Language": header})
                 self.assertEqual(response.headers["Content-Language"], code)
                 text = response.get_data(as_text=True)
                 self.assertIn(f'<html lang="{code}">', text)
@@ -589,7 +601,7 @@ class PanelRouteTests(unittest.TestCase):
         iphone = guide.format("ios")
         android = guide.format("android")
         with patch.object(panel, "helper", return_value=configuration):
-            response = self.client.get("/setup", base_url=self.base, headers={
+            response = self.client.get("/setup", query_string={"client": "cisco"}, base_url=self.base, headers={
                 "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)",
                 "Accept-Language": "ru-RU",
             })
@@ -601,7 +613,7 @@ class PanelRouteTests(unittest.TestCase):
             self.assertIn("«Внешнее управление» выберите «Подсказка»", text)
             self.assertNotIn('class="brand-mark"', text)
 
-            response = self.client.get("/setup", base_url=self.base, headers={
+            response = self.client.get("/setup", query_string={"client": "cisco"}, base_url=self.base, headers={
                 "User-Agent": "Mozilla/5.0 (Linux; Android 16; Pixel)",
                 "Accept-Language": "en",
             })
@@ -611,7 +623,7 @@ class PanelRouteTests(unittest.TestCase):
             self.assertLess(text.index(android), text.index(iphone))
             self.assertIn("tap the ⋮ menu and choose Settings", text)
 
-            text = self.client.get("/setup", base_url=self.base).get_data(as_text=True)
+            text = self.client.get("/setup", query_string={"client": "cisco"}, base_url=self.base).get_data(as_text=True)
             self.assertIn(android + ">", text)
             self.assertIn(iphone + ">", text)
     def test_missing_primary_subscription_is_reported_before_creating_customer(self):

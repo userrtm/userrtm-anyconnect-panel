@@ -185,20 +185,31 @@ assert 'no-route = ' not in result.read_text()
 module['command']('ocserv', '-t', '-c', str(result))
 PY
 
-# The DNS listener must accept local and VPN ingress and drop the public path.
+# Smart DNS redirects VPN port 53 to 5353 and blocks direct public access.
 ip link add vpns99 netns "$hub_namespace" type veth peer name relay-vpn netns "$relay_namespace"
 hub ip addr add 198.51.100.1/30 dev vpns99
 relay ip addr add 198.51.100.2/30 dev relay-vpn
 hub ip link set vpns99 up
 relay ip link set relay-vpn up
-hub python3 - <<'PY'
-import runpy
-guard = runpy.run_path('helper/ocserv-panel-helper')['adguard_network']
-guard()
-guard()
-PY
-
-hub iptables -S INPUT | awk '/-j USERRTM_ADGUARD_DNS$/ { n++ } END { exit n != 2 }'
+# Point only the two configuration reads at fixtures in the disposable directory.
+python3 - "$tmp_dir" <<'PYFIX'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+(root / 'dns-routing.json').write_text('{"enabled":true}')
+script = Path('scripts/ocserv-nat').read_text()
+for path in ('/etc/ocserv/ocserv.conf', '/etc/ocserv-panel/dns-routing.json'):
+    assert script.count(path) == 1
+    script = script.replace(path, str(root / Path(path).name))
+(root / 'nat').write_text(script)
+PYFIX
+hub ip route add default via 192.0.2.2
+hub bash "$tmp_dir/nat" --apply
+hub bash "$tmp_dir/nat" --apply
+hub bash "$tmp_dir/nat" --check
+for protocol in udp tcp; do
+  hub iptables -t nat -S PREROUTING | awk -v p="$protocol" '/-i vpns\+/ && $0 ~ "-p "p" " && /--to-ports 5353/ {n++} END {exit n != 1}'
+done
 ip netns exec "$hub_namespace" python3 - "$tmp_dir/dns-ready" <<'PY' &
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -207,18 +218,17 @@ import sys
 
 def echo(listener):
     listener.settimeout(10)
-    for _ in range(2):
-        if listener.type == socket.SOCK_STREAM:
-            connection, _ = listener.accept()
-            with connection:
-                connection.sendall(connection.recv(32))
-        else:
-            data, peer = listener.recvfrom(32)
-            listener.sendto(data, peer)
+    if listener.type == socket.SOCK_STREAM:
+        connection, _ = listener.accept()
+        with connection:
+            connection.sendall(connection.recv(32))
+    else:
+        data, peer = listener.recvfrom(32)
+        listener.sendto(data, peer)
 
 with socket.socket(type=socket.SOCK_STREAM) as tcp, socket.socket(type=socket.SOCK_DGRAM) as udp:
     for listener in (tcp, udp):
-        listener.bind(('10.254.53.1', 53))
+        listener.bind(('0.0.0.0', 5353))
     tcp.listen()
     Path(sys.argv[1]).touch()
     with ThreadPoolExecutor() as pool:
@@ -229,7 +239,7 @@ for _ in {1..20}; do [[ -f "$tmp_dir/dns-ready" ]] && break; sleep .1; done
 [[ -f "$tmp_dir/dns-ready" ]]
 
 dns_probe() {
-  "$1" python3 - "$2" <<'PY'
+  relay python3 - "$1" "$2" "$3" <<'PY'
 import socket
 import sys
 
@@ -238,18 +248,17 @@ for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
     with socket.socket(type=kind) as client:
         client.settimeout(1)
         try:
-            client.connect(('10.254.53.1', 53))
+            client.connect((sys.argv[2], int(sys.argv[3])))
             client.sendall(b'dns-guard')
             reached = client.recv(32) == b'dns-guard'
-        except TimeoutError:
+        except (TimeoutError, ConnectionRefusedError):
             reached = False
         assert reached == expected, (kind, reached, expected)
 PY
 }
-relay ip route replace 10.254.53.1/32 via 192.0.2.1
-dns_probe relay blocked
-dns_probe hub ok
-relay ip route replace 10.254.53.1/32 via 198.51.100.1
-dns_probe relay ok
+dns_probe blocked 192.0.2.1 5353
+dns_probe blocked 192.0.2.1 53
+dns_probe ok 198.51.100.1 53
 wait "$transport"
 transport=
+hub bash "$tmp_dir/nat" --remove
