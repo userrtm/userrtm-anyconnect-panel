@@ -8,11 +8,12 @@ import secrets
 import sqlite3
 import subprocess
 import time
+import unicodedata
 import xml.etree.ElementTree as ET
 from functools import lru_cache, wraps
 from hashlib import sha256
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 from urllib.error import URLError
 
 from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
@@ -72,7 +73,8 @@ SETUP_LANGUAGES = {
         "xml_options": "Профиль XML",
         "import_xml": "Импортировать XML",
         "download_xml": "Скачать XML",
-        "unavailable": "Страница настройки сейчас недоступна. Обратитесь к поставщику услуги.",
+        "device_model_note": "Если браузер поддерживает эту функцию, модель телефона будет передана панели для отображения в списке устройств.",
+            "unavailable": "Страница настройки сейчас недоступна. Обратитесь к поставщику услуги.",
     },
     "en": {
         "name": "English",
@@ -110,6 +112,7 @@ SETUP_LANGUAGES = {
         "xml_options": "XML profile",
         "import_xml": "Import XML",
         "download_xml": "Download XML",
+        "device_model_note": "If your browser supports it, your phone model is sent to the panel to show in the device list.",
         "unavailable": "The setup page is currently unavailable. Contact your service provider.",
     },
     "tr": {
@@ -148,6 +151,7 @@ SETUP_LANGUAGES = {
         "xml_options": "XML profili",
         "import_xml": "XML’yi içe aktar",
         "download_xml": "XML’yi indir",
+        "device_model_note": "Tarayıcı destekliyorsa telefon modeli, cihaz listesinde görünmesi için panele bildirilir.",
         "unavailable": "Kurulum sayfası şu anda kullanılamıyor. Hizmet sağlayıcınla iletişime geç.",
     },
     "tk": {
@@ -186,6 +190,7 @@ SETUP_LANGUAGES = {
         "xml_options": "XML profili",
         "import_xml": "XML profilini goş",
         "download_xml": "XML faýlyny ýükle",
+        "device_model_note": "Brauzer goldaýan bolsa, telefon modeli enjamlar sanawynda görkezilmegi üçin panele iberilýär.",
         "unavailable": "Gurnama sahypasy häzir elýeterli däl. Hyzmat üpjün edijiň bilen habarlaş.",
     },
 }
@@ -270,6 +275,7 @@ def db():
     con.execute("CREATE TABLE IF NOT EXISTS admins (username TEXT PRIMARY KEY, password_hash TEXT NOT NULL)")
     con.execute("CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT PRIMARY KEY, failures INTEGER NOT NULL, locked_until REAL NOT NULL, updated_at REAL NOT NULL)")
     con.execute("CREATE TABLE IF NOT EXISTS admin_events (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL, created_at REAL NOT NULL)")
+    con.execute("CREATE TABLE IF NOT EXISTS setup_device_reports (username TEXT PRIMARY KEY, model TEXT NOT NULL, platform TEXT NOT NULL, reported_at REAL NOT NULL)")
     con.commit()
     return con
 
@@ -368,7 +374,7 @@ def csrf_token():
 
 @app.before_request
 def protect_posts():
-    if request.path.startswith("/api/v1/") or request.endpoint in {"api_sync_node", "api_node_usage", "api_tunnel_sync"}:
+    if request.path.startswith("/api/v1/") or request.endpoint in {"api_sync_node", "api_node_usage", "api_tunnel_sync", "report_setup_device"}:
         return None
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         expected = session.get("csrf", "")
@@ -450,10 +456,28 @@ def setup_url(base, token=None):
 
 def add_customer_profile_urls(state):
     base = state.get("settings", {}).get("subscription_base_url")
+    users = state.get("users", [])
+    usernames = [user.get("username") for user in users if user.get("username")]
+    reports = {}
+    if usernames:
+        con = db()
+        try:
+            placeholders = ",".join("?" for _ in usernames)
+            rows = con.execute(
+                f"SELECT username,model,platform FROM setup_device_reports WHERE username IN ({placeholders}) AND reported_at>=?",
+                (*usernames, time.time() - 30 * 86400),
+            ).fetchall()
+            reports = {row["username"]: row for row in rows}
+        finally:
+            con.close()
     for user in state.get("users", []):
         token = user.get("profile_token")
         if base and token:
             user["profile_url"] = customer_profile_url(token, base)
+        report = reports.get(user.get("username"))
+        if report:
+            user["setup_device_model"] = report["model"]
+            user["setup_device_platform"] = report["platform"]
 
 
 def json_body():
@@ -631,6 +655,46 @@ def setup_page(token):
         response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY.replace(
             "script-src 'self';", f"script-src 'self' 'nonce-{nonce}';")
     return response
+
+
+@app.post("/setup/<token>/device-info")
+def report_setup_device(token):
+    origin = request.headers.get("Origin", "")
+    try:
+        origin_parts = urlsplit(origin)
+    except ValueError:
+        origin_parts = None
+    if not origin_parts or origin_parts.scheme != "https" or origin_parts.netloc != request.host:
+        return "", 403
+    try:
+        body = json_body()
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    raw_model = body.get("model")
+    if not isinstance(raw_model, str):
+        return "", 400
+    model = "".join(char for char in unicodedata.normalize("NFKC", raw_model).strip() if char.isprintable())[:80]
+    platform = body.get("platform")
+    if not model or platform not in {"Android", "iOS"}:
+        return "", 400
+    try:
+        details = helper({"op": "customer_setup", "token": token})
+        username = details.get("username")
+        if not isinstance(username, str) or not USERNAME_RE.fullmatch(username):
+            return "", 404
+        con = db()
+        try:
+            con.execute(
+                "INSERT INTO setup_device_reports(username,model,platform,reported_at) VALUES(?,?,?,?) "
+                "ON CONFLICT(username) DO UPDATE SET model=excluded.model,platform=excluded.platform,reported_at=excluded.reported_at",
+                (username, model, platform, time.time()),
+            )
+            con.commit()
+        finally:
+            con.close()
+    except (CustomerProfileNotFound, RuntimeError, OSError, subprocess.TimeoutExpired, sqlite3.Error):
+        return "", 404
+    return "", 204
 
 
 @app.post("/login")

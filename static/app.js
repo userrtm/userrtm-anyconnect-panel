@@ -49,6 +49,7 @@ const words = {
     noSessionRecord: "Henüz kayıt yok",
     reportedDevices: "Bildirilen cihazlar",
     modelNotReported: "Model bilgisi gelmedi",
+    deviceModelFromSetup: "Kurulum sayfasından algılandı",
     sessionLimitLabel: "{count} / {limit} açık oturum",
     installedVersion: "Kurulu sürüm v{version}",
     stageQueued: "Güncelleme başlatılıyor…",
@@ -174,6 +175,7 @@ const words = {
     noSessionRecord: "Сеансы не записаны",
     reportedDevices: "Данные об устройствах",
     modelNotReported: "Модель не сообщена",
+    deviceModelFromSetup: "Определено по странице настройки",
     sessionLimitLabel: "Активные сеансы: {count} / {limit}",
     installedVersion: "Установленная версия v{version}",
     stageQueued: "Запуск обновления…",
@@ -299,6 +301,7 @@ const words = {
     noSessionRecord: "No recorded session",
     reportedDevices: "Reported devices",
     modelNotReported: "Model not reported",
+    deviceModelFromSetup: "Detected from the setup page",
     sessionLimitLabel: "{count} / {limit} live sessions",
     installedVersion: "Installed version v{version}",
     stageQueued: "Starting the update…",
@@ -1117,11 +1120,14 @@ function paintDevices(row, data) {
   const first = devices.find(device => device.model) || devices[0];
   const lastModel = online && !first?.model ? data?.last_device?.model : '';
   const remembered = lastModel ? fill('lastReportedModel', { model:lastModel }) : '';
-  row.querySelector('.customer-device').textContent = first?.model || remembered || first?.platform || '';
+  const openConnectDevice = online && devices.find(device => !device.model && /OpenConnect.*Agent/i.test(device.agent || ''));
+  const setupModel = openConnectDevice ? data?.setup_device_model : '';
+  row.querySelector('.customer-device').textContent = first?.model || setupModel || remembered || first?.platform || '';
   const body = row.querySelector('.device-list');
   let html = devices.map(device => {
-    const title = device.model || device.platform || t('modelNotReported');
-    const rest = [device.model ? device.platform : '', device.agent].filter(Boolean).join(' · ');
+    const detectedModel = device === openConnectDevice ? setupModel : '';
+    const title = device.model || detectedModel || device.platform || t('modelNotReported');
+    const rest = [device.model ? device.platform : '', device.agent, detectedModel ? t('deviceModelFromSetup') : ''].filter(Boolean).join(' · ');
     return `<li><span>${escapeHtml(title)}</span>${rest ? `<small>${escapeHtml(rest)}</small>` : ''}</li>`;
   }).join('');
   if (remembered) html += `<li class="muted">${escapeHtml(remembered)}</li>`;
@@ -2114,16 +2120,21 @@ $('#users-body').onclick = async (event) => {
       menu.hidden = !open;
       menuToggle.setAttribute('aria-expanded', String(open));
       if (open) {
-        menu.style.position = 'fixed';
-        menu.style.right = 'auto';
-        menu.style.bottom = 'auto';
+        menu.style.position = 'absolute';
+        menu.style.left = 'auto';
+        menu.style.right = '0';
+        menu.style.top = 'auto';
+        menu.style.bottom = 'calc(100% + 8px)';
         const anchor = menuToggle.getBoundingClientRect();
         const bounds = menu.getBoundingClientRect();
-        const left = Math.max(12, Math.min(anchor.right - bounds.width, window.innerWidth - bounds.width - 12));
-        const above = anchor.top - bounds.height - 8;
-        const top = above >= 12 ? above : Math.max(12, Math.min(anchor.bottom + 8, window.innerHeight - bounds.height - 12));
-        menu.style.left = `${left}px`;
-        menu.style.top = `${top}px`;
+        const availableAbove = Math.max(0, anchor.top - 20);
+        const availableBelow = Math.max(0, window.innerHeight - anchor.bottom - 20);
+        const opensAbove = availableAbove >= Math.min(bounds.height, 220) || availableAbove >= availableBelow;
+        menu.style.maxHeight = `${Math.max(100, Math.min(window.innerHeight * 0.55, opensAbove ? availableAbove - 8 : availableBelow - 8))}px`;
+        if (!opensAbove) {
+          menu.style.top = 'calc(100% + 8px)';
+          menu.style.bottom = 'auto';
+        }
       }
     }
     return;

@@ -1,6 +1,6 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.8.12**
+**Sürüm: 1.8.13**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
@@ -13,9 +13,15 @@ Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesapların�
 
 ## Sürüm 1.8.12
 
-- Panel güncellemesi OpenConnect, Cisco ve UserrTM marka görsellerini de sunucuya taşır; kurulum sayfası logo URL’leri sürüme göre yenilenir.
-- Müşteri ⋮ menüsü görünür ekran alanına göre açılır ve küçük telefonda yatay/dikey taşma yapmaz.
+- Panel güncellemesi OpenConnect, Cisco ve UserrTM görsellerini yönetilen dosya listesine ekler; eski güncelleme yardımcısı ilk geçişte bu dosyaları taşıyamamıştı.
+- Müşteri ⋮ menüsü için ilk mobil konumlandırma eklendi; animasyonlu kartın sabit konumu sınırlaması v1.8.13'te giderildi.
 - OpenConnect Java istemcisi Android olarak tanımlanır; aynı istemci bilgisinin yinelenen satırları cihaz listesinde tekilleştirilir. İstemci model göndermediğinde gerçek telefon modeli gösterilemez.
+
+## Sürüm 1.8.13
+
+- 1.8.12'de yeni logo dosyaları, o sırada kurulu eski güncelleme yardımcısının dosya listesinde bulunmadığından ilk güncellemede sunucuya aktarılamadı. Güncelleyici dosya listesi ve paket doğrulaması yenilendi; bu sürüm logoları sunucuya taşır.
+- Müşteri ⋮ menüsü sabit koordinatla değil, kendi düğmesine göre açılır. Böylece açılır kart animasyonları menüyü ekran dışına taşımaz.
+- OpenConnect müşterisi kişisel kurulum sayfasını Chrome'da açtığında, tarayıcı destekliyorsa telefon modeli açıklama gösterildikten sonra güvenli cihaz ipucu üzerinden kaydedilir. Bu bilgi sadece OpenConnect Android oturumunda, istemci model bildirmediğinde yedek olarak gösterilir.
 
 ## Sürüm 1.8.8
 

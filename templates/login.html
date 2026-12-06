@@ -65,6 +65,7 @@
     {% set has_password = setup.password is not none %}
     <p class="setup-steps muted">{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_steps }}{% else %}{{ setup_copy.steps_web_login if setup.web_login_refresh_seconds else setup_copy.steps_personal if has_password else setup_copy.steps }}{% endif %}</p>
     {% if setup_selected_client == 'openconnect' %}<p class="setup-openconnect-note muted">{{ setup_client_copy.openconnect_note }}</p>{% endif %}
+    {% if setup_selected_client == 'openconnect' and request.view_args.get('token') %}<p class="setup-device-model-note muted">{{ setup_copy.device_model_note }}</p>{% endif %}
     {% if setup.username is not none %}
     <section class="setup-account" aria-labelledby="setup-account-title">
       <h2 id="setup-account-title">{{ setup_copy.account }}</h2>
@@ -154,6 +155,23 @@
     window.setTimeout(() => {
       if (document.visibilityState === 'visible') window.location.reload();
     }, {{ setup.web_login_refresh_seconds|tojson }} * 1000);
+    {% endif %}
+    {% if setup_selected_client == 'openconnect' and request.view_args.get('token') %}
+    const modelEndpoint = {{ url_for('report_setup_device', token=request.view_args.get('token'))|tojson }};
+    const deviceHints = navigator.userAgentData;
+    if (deviceHints && typeof deviceHints.getHighEntropyValues === 'function') {
+      deviceHints.getHighEntropyValues(['model']).then(details => {
+        const model = typeof details.model === 'string' ? details.model.trim() : '';
+        const platform = typeof deviceHints.platform === 'string' ? deviceHints.platform : '';
+        if (model && ['Android', 'iOS'].includes(platform)) {
+          return fetch(modelEndpoint, {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model, platform })
+          });
+        }
+      }).catch(() => {});
+    }
     {% endif %}
     document.querySelectorAll('[data-copy]').forEach(button => {
       button.addEventListener('click', async () => {

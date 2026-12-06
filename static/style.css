@@ -169,7 +169,7 @@ body:has(dialog.modal[open]){overflow:hidden}
 .customer-action-icon svg,.customer-action-menu-item svg{flex:none}
 .customer-action-icon:focus-visible,.customer-action-menu-item:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .customer-more-wrap{position:relative}
-.customer-more-menu{position:fixed;z-index:100;right:auto;bottom:auto;display:grid;gap:3px;width:min(230px,calc(100vw - 24px));max-height:min(55dvh,360px);overflow:auto;padding:6px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);box-shadow:var(--shadow)}
+.customer-more-menu{position:absolute;z-index:100;right:0;bottom:calc(100% + 8px);display:grid;gap:3px;width:min(230px,calc(100vw - 24px));max-height:min(55dvh,360px);overflow:auto;padding:6px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);box-shadow:var(--shadow)}
 .customer-more-menu[hidden]{display:none}
 .customer-action-menu-item{display:flex;align-items:center;gap:10px;width:100%;min-height:42px;padding:8px 10px;text-align:left}
 .customer-action-menu-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
