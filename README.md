@@ -1,8 +1,12 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.8.5**
+**Sürüm: 1.8.6**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.6
+
+- Hız optimizasyonu ve ağ onarımı VPN istemcilerinin UDP iletim/NAT kurallarını ayrı kontrol eder; aktif UFW’de VPN UDP portuna izin verir. Sağlayıcı güvenlik duvarı ayrıca kontrol edilmelidir. Değişiklik WhatsApp’a özel değildir ve müşteri verilerini değiştirmez.
 
 ## Sürüm 1.8.5
 
