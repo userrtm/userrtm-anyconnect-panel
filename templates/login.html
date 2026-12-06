@@ -39,24 +39,24 @@
     <p class="setup-steps muted">{{ setup_client_copy.choose_hint }}</p>
     <nav class="setup-app-choices" aria-label="{{ setup_client_copy.choose_title }}">
       <a class="setup-app-choice setup-app-cisco" href="{{ url_for('setup_page', token=request.view_args.get('token'), client='cisco') }}">
-        <span class="setup-app-logo" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M24 3 42 10v12c0 11-7.5 18.5-18 23C13.5 40.5 6 33 6 22V10L24 3Z" fill="currentColor"/><path d="m16 24 5 5 11-12" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <img class="setup-app-logo" src="{{ url_for('static', filename='cisco-secure-client-icon.png', v=panel_version) }}" alt="" width="50" height="50">
         <span><strong>{{ setup_client_copy.cisco }}</strong><small>{{ setup_copy.connect }}</small></span><span class="setup-app-arrow" aria-hidden="true">›</span>
       </a>
       <a class="setup-app-choice setup-app-openconnect" href="{{ url_for('setup_page', token=request.view_args.get('token'), client='openconnect') }}">
-        <span class="setup-app-logo" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M18 29 13 34a8 8 0 0 1-11-11l9-9a8 8 0 0 1 11 0" transform="translate(5 4)" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="m30 19 5-5a8 8 0 0 1 11 11l-9 9a8 8 0 0 1-11 0" transform="translate(-5 -4)" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="m18 30 12-12" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg></span>
+        <img class="setup-app-logo" src="{{ url_for('static', filename='openconnect-icon.png', v=panel_version) }}" alt="" width="50" height="50">
         <span><strong>{{ setup_client_copy.openconnect }}</strong><small>{{ setup_client_copy.choose }}</small></span><span class="setup-app-arrow" aria-hidden="true">›</span>
       </a>
     </nav>
     {% elif setup.connect_uri %}
-    <a class="setup-change-app" href="{{ url_for('setup_page', token=request.view_args.get('token')) }}">‹ {{ setup_client_copy.change_app }}</a>
+    <a class="setup-change-app" href="{{ url_for('setup_page', token=request.view_args.get('token')) }}"><span aria-hidden="true">‹</span> {{ setup_client_copy.change_app }}</a>
     {% if setup_selected_client == 'openconnect' %}
     <a class="setup-connect setup-connect-openconnect" href="{{ setup.openconnect_uri }}" aria-label="{{ setup_copy.connect }}">
-      <span class="setup-connect-icon setup-connect-link-icon" aria-hidden="true"></span>
+      <img class="setup-connect-app-icon" src="{{ url_for('static', filename='openconnect-icon.png', v=panel_version) }}" alt="" width="62" height="62">
       <span>{{ setup_copy.connect_label }}</span>
     </a>
     {% else %}
     <a class="setup-connect" href="{{ setup.connect_uri }}" aria-label="{{ setup_copy.connect }}">
-      <span class="setup-connect-icon" aria-hidden="true"></span>
+      <img class="setup-connect-app-icon" src="{{ url_for('static', filename='cisco-secure-client-icon.png', v=panel_version) }}" alt="" width="62" height="62">
       <span>{{ setup_copy.connect_label }}</span>
     </a>
     {% endif %}
@@ -68,7 +68,11 @@
     {% if setup.username is not none %}
     <section class="setup-account" aria-labelledby="setup-account-title">
       <h2 id="setup-account-title">{{ setup_copy.account }}</h2>
-      <label>{{ setup_copy.username }} <input value="{{ setup.username }}" readonly autocomplete="off" spellcheck="false"></label>
+      <label for="setup-username">{{ setup_copy.username }}</label>
+      <div class="setup-copy-row">
+        <input id="setup-username" value="{{ setup.username }}" readonly autocomplete="off" spellcheck="false">
+        <button type="button" class="button ghost" data-copy="setup-username" data-copied="{{ setup_copy.username_copied }}" data-selected="{{ setup_copy.username_selected }}" aria-label="{{ setup_copy.copy_username_aria }}">{{ setup_copy.copy_username }}</button>
+      </div>
       <label for="setup-password">{{ setup_copy.password }}</label>
       <div class="setup-copy-row">
         <input id="setup-password" value="{{ setup.password if has_password else '' }}" readonly autocomplete="off" spellcheck="false"{% if not has_password %} placeholder="{{ setup_copy.password_not_saved }}" aria-describedby="setup-missing-password"{% endif %}>
