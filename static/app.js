@@ -4589,15 +4589,16 @@ $('#expiry-form').onsubmit = async (event) => {
 
 function customerMenuGeometry(card, anchor, viewport, menuHeight) {
   const pad = 8;
-  const width = Math.max(0, Math.min(244,card.width-2*pad,viewport.width-2*pad));
   const minLeft = Math.max(card.left+pad, viewport.left+pad);
-  const maxLeft = Math.min(card.right-pad, viewport.right-pad)-width;
-  const left = Math.max(minLeft,Math.min(anchor.right-width,maxLeft));
+  const maxRight = Math.min(card.right-pad, viewport.right-pad);
+  const width = Math.max(0, Math.min(244,maxRight-minLeft));
+  const right = Math.max(minLeft+width,Math.min(anchor.right,maxRight));
+  const left = right-width;
   const above = Math.max(0,anchor.top-viewport.top-pad);
   const below = Math.max(0,viewport.bottom-anchor.bottom-pad);
   const opensAbove = above >= menuHeight+pad || above >= below;
   const height = Math.max(0,Math.min(menuHeight,(opensAbove?above:below)-pad,viewport.height-2*pad));
-  return {width,left:left-card.left,top:(opensAbove?anchor.top-pad-height:anchor.bottom+pad)-card.top,height};
+  return {width,left:left-card.left,top:(opensAbove?anchor.top-pad-height:anchor.bottom+pad)-card.top,height,side:opensAbove?'above':'below'};
 }
 function positionCustomerMenu(menu, anchor) {
   const card = anchor.closest('.customer-expanded').getBoundingClientRect();
@@ -4608,8 +4609,9 @@ function positionCustomerMenu(menu, anchor) {
   const height = visual?.height || window.innerHeight;
   const viewport = {left,top,width,height,right:left+width,bottom:top+height};
   menu.style.maxHeight = 'none';
-  menu.style.width = Math.max(0, Math.min(244,card.width-16,width-16))+'px';
+  menu.style.width = customerMenuGeometry(card,button,viewport,0).width+'px';
   const geometry = customerMenuGeometry(card,button,viewport,menu.scrollHeight+2);
+  menu.dataset.side = geometry.side;
   menu.style.left = geometry.left+'px';
   menu.style.right = 'auto';
   menu.style.bottom = 'auto';

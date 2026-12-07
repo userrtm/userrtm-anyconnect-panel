@@ -488,7 +488,7 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 .refresh-customers{min-width:42px;min-height:42px}
 .refresh-customers svg{display:block;flex:none;pointer-events:none}
 .refresh-customers.is-loading,.refresh-customers.panel-refreshing,.refresh-customers.panel-updating{color:var(--accent);border-color:var(--accent);background:var(--surface-2);opacity:1}
-.customer-actions{justify-content:flex-start;gap:6px;margin-top:9px}
+.customer-actions{justify-content:flex-end;gap:6px;margin-top:9px}
 .customer-more-wrap{margin-inline-start:0}
 .customer-more-menu:not([hidden]){animation:menu-enter .16s ease-out}
 .customer-action-toggle{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:42px}
@@ -570,7 +570,7 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 
 /* v1.8.21: anchor customer menus to the whole card, not the narrow action button. */
 .customer-expanded{position:relative}
-.customer-actions{justify-content:flex-start;gap:6px;min-width:0}
+.customer-actions{justify-content:flex-end;gap:6px;min-width:0}
 .customer-more-wrap{position:static;flex:none}
 .customer-more-menu{box-sizing:border-box;left:auto;right:8px;bottom:54px;width:min(244px,calc(100% - 16px));max-width:calc(100% - 16px);min-width:0;overscroll-behavior:contain}
 .customer-more-menu:not([hidden]){animation:customer-menu-fade .15s ease-out}
@@ -588,3 +588,8 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 .client-section-title{font-size:13px;margin:6px 0 1px}
 @media(max-width:360px){.customer-actions .button{min-width:36px}.customer-actions{gap:4px}}
 @media(prefers-reduced-motion:reduce){.customer-more-menu:not([hidden]){animation:none!important}.account-switch-track,.account-switch-track:after{transition:none!important}}
+
+/* v1.8.22: customer actions remain aligned to the physical right on wrapped rows. */
+.customer-actions{justify-content:flex-end;direction:ltr}
+.customer-more-menu{transform-origin:top right}
+.customer-more-menu[data-side="above"]{transform-origin:bottom right}
