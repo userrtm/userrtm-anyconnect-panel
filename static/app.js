@@ -3185,6 +3185,8 @@ function applyLanguage() {
   $('#language-select').value = language;
   $('#copy-shared-profile').title = t('copySharedSetup');
   $('#copy-shared-profile').setAttribute('aria-label', t('copySharedSetup'));
+  $('#refresh-nodes').title = t('refresh');
+  $('#refresh-nodes').setAttribute('aria-label', t('refresh'));
   $('#refresh-customers').title = t('refreshCustomers');
   $('#refresh-customers').setAttribute('aria-label', t('refreshCustomers'));
   $('#view-title').textContent = t(viewTitles[document.body.dataset.view] || 'overview');

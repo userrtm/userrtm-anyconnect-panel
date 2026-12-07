@@ -630,3 +630,12 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
   .customer-page-gap{min-width:10px}
 }
 @media(max-height:440px){.customer-sticky:has(#add-form-wrap:not(.hidden)){position:relative}}
+
+/* v1.8.24: compact, icon-only VPN server refresh header. */
+#nodes .node-heading{justify-content:flex-end;margin-bottom:8px;gap:0}
+.node-refresh-icon{display:inline-grid;place-items:center;min-width:42px;min-height:42px;width:42px;height:42px;padding:0!important}
+.node-refresh-icon svg{display:block;flex:none;pointer-events:none}
+.node-refresh-icon.button.is-loading::after{display:none}
+.node-refresh-icon.is-loading{color:var(--accent);border-color:var(--accent);opacity:1}
+.node-refresh-icon.is-loading svg{transform-origin:50% 50%;transform-box:view-box;-webkit-animation:customer-refresh-spin .75s linear infinite;animation:customer-refresh-spin .75s linear infinite}
+@media(prefers-reduced-motion:reduce){.node-refresh-icon.is-loading svg{-webkit-animation:customer-refresh-spin .75s linear infinite!important;animation:customer-refresh-spin .75s linear infinite!important;animation-duration:.75s!important;animation-iteration-count:infinite!important}}
