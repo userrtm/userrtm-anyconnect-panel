@@ -99,7 +99,7 @@ def fetch(config, report, *, action='sync'):
     return json.loads(data)
 
 
-def enrollment():
+def enrollment(preflight=False):
     if CONFIG.is_file():
         current = read_json(CONFIG, {})
         print(f"Registered node: {current['host']}:{current['port']}")
@@ -114,6 +114,9 @@ def enrollment():
         raise ValueError('Invalid VPN hostname in the enrollment response.')
     if type(port) is not int or not 1 <= port <= 65535 or port == 80:
         raise ValueError('Invalid VPN port in the enrollment response.')
+    if preflight:
+        checks = runpy.run_path(str(Path(__file__).with_name('install-preflight.py')))
+        checks['check_node'](host, port)
     config.update(host=host, port=port)
     CONFIG.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     write_json(CONFIG, config)
@@ -449,14 +452,15 @@ disconnect-script = {TRAFFIC}
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='action', required=True)
-    for action in ('enroll', 'prepare', 'sync', 'enable-telemetry', 'repair-transport'):
+    sub.add_parser('enroll').add_argument('--preflight', action='store_true')
+    for action in ('prepare', 'sync', 'enable-telemetry', 'repair-transport'):
         sub.add_parser(action)
     sub.add_parser('certificate').add_argument('--files', nargs=2, metavar=('FULLCHAIN', 'KEY'))
     args = parser.parse_args()
     if os.geteuid() != 0:
         raise ValueError('Run this command as root.')
     if args.action == 'enroll':
-        enrollment()
+        enrollment(args.preflight)
     elif args.action == 'prepare':
         prepare_runtime()
     elif args.action == 'sync':

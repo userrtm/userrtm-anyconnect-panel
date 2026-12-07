@@ -64,7 +64,7 @@ TUNNEL_NET = ipaddress.IPv4Network('10.77.0.0/24')
 TUNNEL_TIMEOUT = 60
 TUNNEL_GATEWAY_ERRORS = ('peer', 'peer_config', 'wireguard', 'route', 'tls', 'firewall')
 TUNNEL_OPERATIONS = ('tunnel_status', 'tunnel_enroll', 'tunnel_key', 'tunnel_route', 'tunnel_remove',
-                     'tunnel_sync', 'tunnel_speed_start', 'tunnel_speed_status')
+                     'tunnel_sync', 'tunnel_speed_start', 'tunnel_speed_status', 'tunnel_traffic_sample')
 TUNNEL_SPEED_FIELDS = {
     'tcp_up': ('mbps', 'retransmits'), 'tcp_down': ('mbps', 'retransmits'),
     'udp_up': ('mbps', 'loss_pct', 'jitter_ms'), 'udp_down': ('mbps', 'loss_pct', 'jitter_ms'),
@@ -831,6 +831,15 @@ def tunnel_action(req):
     if op == 'tunnel_status':
         return {**tunnel_status(state, now), 'hub_ready': bool(read_tunnel_hub()), 'gateways': [
             {'domain': name, 'removing': bool(item.get('removing'))} for name, item in gateways.items()]}
+    if op == 'tunnel_traffic_sample':
+        if not state.get('hub_address') or state.get('removing'):
+            raise ValueError('Choose an enrolled automatic WireGuard gateway.')
+        stamp = state.get('diagnostic_at', 0)
+        if not stamp or not 0 <= now - stamp <= NODE_HEARTBEAT_MAX_AGE:
+            return {'sample_at': None}
+        checks = state.get('diagnostic_checks') or {}
+        fields = ('wg_handshake_at', 'tcp_rx', 'tcp_tx', 'udp_rx', 'udp_tx')
+        return {'sample_at': stamp, **{key: checks[key] for key in fields if key in checks}}
     if op in ('tunnel_speed_start', 'tunnel_speed_status'):
         if not state.get('hub_address') or state.get('removing'):
             raise ValueError('Choose an enrolled automatic WireGuard gateway.')
@@ -2795,7 +2804,13 @@ def action(req):
             enable_entry(username, meta)
         elif op == 'set_expiry':
             previous = record.get('status', 'active')
-            record['expires_at'] = expiry_from_request(req)
+            if 'renew_from' in req:
+                expiry = record.get('expires_at')
+                if type(req['renew_from']) is not int or expiry != req['renew_from'] or not expiry:
+                    raise ValueError('Subscription changed. Refresh the customer list.')
+                record['expires_at'] = expiry_from_request({'expires_at': max(expiry, int(time.time())) + 30 * 86400})
+            else:
+                record['expires_at'] = expiry_from_request(req)
             if previous == 'expired' and (record['expires_at'] is None or record['expires_at'] > int(time.time())):
                 enable_entry(username, meta)
         else:

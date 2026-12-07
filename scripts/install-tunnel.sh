@@ -12,6 +12,7 @@ if [[ "$ROLE" == --tunnel-hub ]]; then
     echo 'Kurulum komutunu ana AnyConnect panel VPS’inde çalıştır.' >&2
     exit 1
   fi
+  /usr/bin/python3 -I "$SCRIPTS/install-preflight.py" hub "$@"
   export DEBIAN_FRONTEND=noninteractive
   apt-get -o Acquire::Retries=3 update
   disable_iperf_package_daemon
@@ -51,10 +52,11 @@ if [[ "$ROLE" == --gateway ]]; then
     echo 'Use a separate gateway VPS.' >&2
     exit 1
   fi
-  if ss -H -lntu 'sport = :443' | grep -q .; then
-    echo 'TCP or UDP port 443 is already in use.' >&2
-    exit 1
+  if [[ ! -f /etc/userrtm-tunnel/gateway.json && ( -z "${1:-}" || "$1" == --* ) ]]; then
+    read -rp "Panel HTTPS address: " ORIGIN
+    set -- "$ORIGIN" "$@"
   fi
+  /usr/bin/python3 -I "$SCRIPTS/install-preflight.py" gateway "$@"
   PACKAGES=(wireguard-tools nftables iproute2 ca-certificates python3 iperf3 iputils-ping)
 else
   if [[ ! -f /etc/ocserv-node/node.json && ! -f /opt/ocserv-panel/VERSION ]]; then
@@ -70,8 +72,14 @@ if [[ "$ROLE" == --tunnel-setup ]]; then
     echo 'Usage: install.sh --tunnel-setup GATEWAY_DOMAIN [--cloudflare-credentials FILE]' >&2
     exit 1
   fi
+  /usr/bin/python3 -I "$SCRIPTS/install-preflight.py" exit --certificate "$GATEWAY"
   PACKAGES=("${PACKAGES[@]}" certbot openssl ca-certificates)
   if (( $# )); then PACKAGES+=(python3-certbot-dns-cloudflare); fi
+fi
+if [[ "$ROLE" == --tunnel-exit ]]; then GATEWAY=""; fi
+if [[ "$ROLE" == --tunnel-exit && ! -f /etc/wireguard/userrtm.conf ]]; then
+  read -rp "Public gateway hostname or IPv4: " GATEWAY
+  /usr/bin/python3 -I "$SCRIPTS/install-preflight.py" exit "$GATEWAY"
 fi
 for package in "${PACKAGES[@]}"; do
   if ! dpkg-query -W -f='${Status}\n' "$package" 2>/dev/null | grep -Fxq 'install ok installed'; then
@@ -89,6 +97,8 @@ if [[ "$ROLE" == --gateway ]]; then
   "$agent" setup-gateway "$@"
 elif [[ "$ROLE" == --tunnel-setup ]]; then
   "$agent" setup-exit "$GATEWAY"
+elif [[ -n "$GATEWAY" ]]; then
+  "$agent" setup-exit --peer-host "$GATEWAY"
 else
   "$agent" setup-exit
 fi

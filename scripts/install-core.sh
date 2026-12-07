@@ -26,6 +26,7 @@ if [[ -z "$ROLE" ]]; then
     esac
   fi
 fi
+echo "Installation role: ${ROLE#--}"
 if [[ "$ROLE" == --node ]]; then
   exec bash "$APP_SRC/scripts/install-node.sh"
 fi
@@ -61,6 +62,15 @@ SUBSCRIPTION_HOST="${SUBSCRIPTION_HOST:-$DOMAIN}"
 
 if [[ ! "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ || ! "$SUBSCRIPTION_HOST" =~ ^[A-Za-z0-9.-]+$ ]]; then echo "Invalid domain."; exit 1; fi
 
+certificate_covers_profile() {
+  local cert="/etc/letsencrypt/live/${DOMAIN}/fullchain.pem"
+  [[ -f "$cert" ]] && LC_ALL=C openssl x509 -in "$cert" -noout -checkhost "$SUBSCRIPTION_HOST" 2>/dev/null |
+    grep -Fq ' does match certificate'
+}
+preflight=(panel "$DOMAIN" "$SUBSCRIPTION_HOST")
+if ! certificate_covers_profile; then preflight+=(--acme); fi
+/usr/bin/python3 -I "$APP_SRC/scripts/install-preflight.py" "${preflight[@]}"
+
 echo "Installing packages..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=3 -o Acquire::ForceIPv4=true update
@@ -85,7 +95,7 @@ if [[ ! -f "/etc/letsencrypt/live/${DOMAIN}/fullchain.pem" ]]; then
   EMAIL="$(/usr/bin/python3 -I "$APP_SRC/helper/ocserv-panel-helper" --acme-email)"
   certbot certonly --standalone --non-interactive --agree-tos --email "$EMAIL" "${CERT_DOMAINS[@]}"
 else
-  if ! openssl x509 -in "/etc/letsencrypt/live/${DOMAIN}/fullchain.pem" -noout -checkhost "$SUBSCRIPTION_HOST" >/dev/null 2>&1; then
+  if ! certificate_covers_profile; then
     if ss -H -lnt 'sport = :80' 2>/dev/null | grep -q .; then
       echo "Port 80 is in use; stop its service before extending the certificate."; exit 1
     fi

@@ -239,14 +239,14 @@ def configure_gateway(origin, panel_ip):
         raise
 
 
-def setup_exit(endpoint=None):
+def setup_exit(endpoint=None, peer_host=None):
     if CONFIG.exists():
         raise ValueError('This VPS is configured as a gateway.')
     if endpoint is not None:
         endpoint = gateway_domain(endpoint)
     if WG_CONFIG.exists():
         return
-    endpoint = endpoint or hostname(input('Public gateway hostname or IPv4: ').strip())
+    endpoint = endpoint or hostname(peer_host or input('Public gateway hostname or IPv4: ').strip())
     peer = input('Gateway WireGuard public key: ').strip()
     if not WG_KEY.fullmatch(peer):
         raise ValueError('Invalid WireGuard public key.')
@@ -859,7 +859,10 @@ def main():
     target = gateway.add_mutually_exclusive_group()
     target.add_argument('--panel-ip', type=panel_ipv4, metavar='IPV4')
     target.add_argument('--panel-dns', action='store_const', const='', dest='panel_ip')
-    sub.add_parser('setup-exit').add_argument('endpoint', nargs='?')
+    exit_role = sub.add_parser('setup-exit')
+    target = exit_role.add_mutually_exclusive_group()
+    target.add_argument('endpoint', nargs='?')
+    target.add_argument('--peer-host', type=hostname)
     issue = sub.add_parser('issue-certificate')
     issue.add_argument('domain')
     issue.add_argument('--cloudflare-credentials')
@@ -881,7 +884,7 @@ def main():
     elif args.operation == 'issue-certificate':
         certbot_installation(args.domain, args.cloudflare_credentials)
     elif args.operation == 'setup-exit':
-        setup_exit(args.endpoint)
+        setup_exit(args.endpoint, args.peer_host)
     elif args.operation == 'setup-gateway':
         setup_gateway(args.origin, args.panel_ip)
     elif args.operation == 'speed':

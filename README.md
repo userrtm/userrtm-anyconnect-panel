@@ -1,8 +1,14 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.8.24**
+**Sürüm: 1.8.25**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.25
+
+- Ayarlar → VPN bağlantı teşhisi bölümünde otomatik WireGuard girişini seçip **Gateway trafiğini ölç** düğmesine bas. Ölçüm sırasında bu girişten VPN kullan. Panel iki gateway raporunu karşılaştırır, TCP ve UDP için iki yöndeki bayt farkını ve son WireGuard el sıkışma zamanını gösterir. Eksik veya geriye giden sayaçlar bilinmiyor olarak görünür.
+- Müşteriler sayfasında bugün veya bugünü içeren 3 ve 7 takvim günü içinde bitecek abonelikleri filtreleyebilirsin. En erken bitecek müşteri üstte görünür. Müşteri satırını açıp **+30 gün uzat** düğmesiyle kalan süreyi koruyabilirsin.
+- Kurulum betiği seçilen role göre DNS çözümlemesini ve gerekli yerel portları paket kurulumundan önce kontrol eder. Yeni node için DNS ve isteğe bağlı sertifika portu uyarı olarak gösterilir. Gateway kurulumunda doğrudan panel IP seçimi desteklenir.
 
 ## Sürüm 1.8.24
 
