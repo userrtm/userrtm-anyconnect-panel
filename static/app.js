@@ -797,6 +797,9 @@ const tunnelDiagnosticWords = {
   backupRestoreFailed: ['Yedek geri yüklenemedi.', 'Backup restore failed.', 'Не удалось восстановить копию.', 'Ätiýaçlyk dikeldilmedi.'],
   backupRestored: ['Yedek geri yüklendi. Panel yeniden açılıyor.', 'Backup restored. The panel is restarting.', 'Копия восстановлена. Панель перезапускается.', 'Ätiýaçlyk dikeldildi. Panel täzeden açylýar.'],
   backupRestoreStarted: ['Geri yükleme başladı. Panel yeniden açıldığında işlem tamamlanacak.', 'Restore started. It will finish as the panel restarts.', 'Восстановление началось. Оно завершится при перезапуске панели.', 'Dikeltmek başlady. Panel täzeden başlanda tamamlanar.'],
+  accountPaused: ['Durduruldu', 'Disabled', 'Остановлен', 'Duryzylan'],
+  showMoreHistory: ['Daha fazlası ({count})', 'Show more ({count})', 'Показать ещё ({count})', 'Has köp ({count})'],
+  showLessHistory: ['Daralt', 'Show less', 'Свернуть', 'Ýygnamak'],
   rollbackTitle: ['Panel sürümleri ve geri alma', 'Panel versions and rollback', 'Версии панели и откат', 'Panel wersiýalary we yzyna gaýtarmak'],
   rollbackHint: ['Her güncellemeden önce panel kodu ve VPN yapılandırması kopyalanır. Müşteri veritabanı korunur.', 'Panel code and VPN configuration are snapshotted before updates. Customer database is preserved.', 'Перед обновлением сохраняется код и конфигурация VPN. База клиентов остаётся без изменений.', 'Täzelenmeden öň panel kody we VPN konfigurasiýasy saklanýar. Müşderi bazasy üýtgemeýär.'],
   rollbackButton: ['Bu sürüme dön', 'Roll back to this version', 'Откатить к версии', 'Şu wersiýa gaýt'],
@@ -836,6 +839,7 @@ function applyLanguage() {
   const theme = document.body.dataset.theme;
   $('#theme-toggle').querySelector('span').textContent = theme === 'dark' ? t('lightTheme') : t('darkTheme');
   if (cachedState) renderState(cachedState);
+  if (cachedSnapshots) renderSnapshots(cachedSnapshots);
   renderUpdate();
   renderDiagnostics();
   renderDiagnosticTargets();
@@ -899,13 +903,22 @@ const eventLabels = {
   'VPN servisi yeniden başlatıldı':'eventRestart','Abonelik ve VPN uçları güncellendi':'eventNetwork'
 };
 
+function compactHistory(items, expanded = false) {
+  const first = items.slice(0, 3).join('');
+  if (items.length <= 3) return first;
+  const more = escapeHtml(fill('showMoreHistory', { count:items.length - 3 }));
+  const less = escapeHtml(t('showLessHistory'));
+  return first + `<details class="history-more" ${expanded ? 'open' : ''}><summary><span class="history-more-label">${more}</span><span class="history-less-label">${less}</span><i class="history-chevron" aria-hidden="true"></i></summary><div class="history-extra">${items.slice(3).join('')}</div></details>`;
+}
+
 function renderEvents(events = []) {
   const box = $('#activity-list');
+  const expanded = Boolean(box.querySelector('.history-more[open]'));
   if (!events.length) { box.innerHTML = `<p class="muted">${escapeHtml(t('noActivity'))}</p>`; return; }
-  box.innerHTML = events.map((event) => {
+  box.innerHTML = compactHistory(events.map((event) => {
     const label = t(eventLabels[event.action] || '') || event.action;
     return `<article class="activity-item"><span class="activity-mark"></span><div><b>${escapeHtml(label)}</b><p>${escapeHtml(event.detail || t('done'))}</p></div><time>${escapeHtml(dateText(event.created_at, { dateStyle:'medium', timeStyle:'short' }))}</time></article>`;
-  }).join('');
+  }), expanded);
 }
 
 let telemetry = null;
@@ -1060,10 +1073,14 @@ function renderUsers(users = []) {
       const expiry = Number(user.expires_at) || '';
       const toggleAction = status === 'active' ? 'disable' : status === 'expired' ? 'expiry' : 'enable';
       const toggleLabel = status === 'active' ? 'stop' : status === 'expired' ? 'extend' : 'enable';
-      const actionButton = (action, key, attrs = '', menu = false) => `<button class="button ghost customer-action-${menu ? 'menu-item' : 'icon'} ${action === 'delete' ? 'danger' : ''}" type="button" data-action="${action}" data-user="${name}" title="${label(key)}" aria-label="${label(key)}" ${attrs}>${customerActionIcon(action)}${menu ? `<span>${label(key)}</span>` : `<span class="sr-only">${label(key)}</span>`}</button>`;
-      return `<details class="customer-detail" data-user="${name}" ${expanded.has(user.username) ? 'open' : ''}>
+      const actionButton = (action, key, attrs = '', menu = false) => {
+        const toggle = action === 'disable' || action === 'enable';
+        const kind = menu ? 'menu-item' : toggle ? 'toggle' : 'icon';
+        return `<button class="button ghost customer-action-${kind} ${action === 'delete' ? 'danger' : ''}" type="button" data-action="${action}" data-user="${name}" title="${label(key)}" aria-label="${label(key)}" ${attrs}>${customerActionIcon(action)}${menu || toggle ? `<span>${label(key)}</span>` : `<span class="sr-only">${label(key)}</span>`}</button>`;
+      };
+      return `<details class="customer-detail" data-user="${name}" data-account-status="${escapeHtml(status)}" ${expanded.has(user.username) ? 'open' : ''}>
           <summary class="customer-summary">
-            <span class="customer-identity"><i class="customer-dot" aria-hidden="true"></i><span><strong title="${name}">${name}</strong><small class="customer-device"></small></span></span>
+            <span class="customer-identity"><i class="customer-dot" aria-hidden="true"></i><span><strong title="${name}">${name}</strong>${status === 'disabled' ? `<small class="customer-paused"><span aria-hidden="true">Ⅱ</span> ${label('accountPaused')}</small>` : ''}<small class="customer-device"></small></span></span>
             <span class="connection-state"></span>
             <span class="traffic-summary"><strong class="traffic-number">—</strong><small class="traffic-rate" hidden></small></span>
             <i class="customer-chevron" aria-hidden="true"></i>
@@ -1087,7 +1104,6 @@ function renderUsers(users = []) {
                 <button class="button ghost customer-action-icon" type="button" data-menu-toggle="${name}" aria-label="${label('moreActions')}" title="${label('moreActions')}" aria-expanded="false" aria-haspopup="true">${customerActionIcon('more')}<span class="sr-only">${label('moreActions')}</span></button>
                 <div class="customer-more-menu" data-menu-for="${name}" role="group" aria-label="${label('moreActions')}" hidden>
                   ${actionButton('limit', 'deviceLimitAction', `data-limit="${Number(user.max_same_clients) || 1}"`, true)}
-                  ${actionButton('disconnect', 'disconnectSession', '', true)}
                   ${actionButton('password', 'password', '', true)}
                   ${actionButton('delete', 'delete', '', true)}
                 </div>
@@ -2133,7 +2149,11 @@ $('#users-body').onclick = async (event) => {
         menu.style.bottom = 'calc(100% + 8px)';
         const anchor = menuToggle.getBoundingClientRect();
         menu.style.maxHeight = '';
+        menu.style.left = '0';
         const bounds = menu.getBoundingClientRect();
+        // Keep the left-aligned menu inside even a narrow mobile viewport.
+        const shift = Math.min(0, window.innerWidth - 12 - bounds.right);
+        menu.style.left = `${Math.max(12 - bounds.left, shift)}px`;
         const availableAbove = Math.max(0, anchor.top - 20);
         const availableBelow = Math.max(0, window.innerHeight - anchor.bottom - 20);
         const opensAbove = availableAbove >= Math.min(bounds.height, 220) || availableAbove >= availableBelow;
@@ -2175,11 +2195,6 @@ $('#users-body').onclick = async (event) => {
       if (!Number.isInteger(limit) || limit < 1 || limit > 4) throw new Error(t('limitInvalid'));
       await api(`${path}/limit`, 'POST', { max_same_clients:limit });
       toast(t('limitUpdated'));
-    } else if (action === 'disconnect') {
-      if (!await askAction({ title:'disconnectSession', message:fill('confirmDisconnectSession', { user }), confirmLabel:'disconnectSession' })) return;
-      const result = await api(`${path}/disconnect`, 'POST', {});
-      const message = result.queued ? 'sessionResetQueued' : result.disconnected ? 'sessionDisconnected' : 'noSessionToReset';
-      toast([t(message), result.unavailable ? t('sessionResetUnavailable') : ''].filter(Boolean).join(' '));
     } else if (action === 'delete') {
       if (!await askAction({ title:'deleteAccount', message:fill('confirmDelete', { user }), confirmLabel:'delete', danger:true })) return;
       await api(path, 'DELETE');
@@ -2323,11 +2338,12 @@ $('#restore-backup').onclick = async (event) => {
   } catch (error) { toast(error.message, true); }
   finally { setBusy(button, false); }
 };
-async function loadSnapshots() {
-  try {
-    const { snapshots = [] } = await api('/api/versions/snapshots');
-    $('#snapshot-list').innerHTML = snapshots.length ? snapshots.map(item => `<div class="snapshot-row"><span><strong>v${escapeHtml(item.version)}</strong><small>${escapeHtml(item.name)}</small></span><button type="button" class="button ghost rollback-button" data-snapshot="${escapeHtml(item.id)}">${escapeHtml(t('rollbackButton'))}</button></div>`).join('') : `<p class="muted">${escapeHtml(t('noSnapshots'))}</p>`;
-    $$('#snapshot-list .rollback-button').forEach(button => button.onclick = async () => {
+let cachedSnapshots = null;
+function renderSnapshots(snapshots) {
+  const box = $('#snapshot-list');
+  const expanded = Boolean(box.querySelector('.history-more[open]'));
+  box.innerHTML = snapshots.length ? compactHistory(snapshots.map(item => `<div class="snapshot-row"><span><strong>v${escapeHtml(item.version)}</strong><small>${escapeHtml(item.name)}</small></span><button type="button" class="button ghost rollback-button" data-snapshot="${escapeHtml(item.id)}">${escapeHtml(t('rollbackButton'))}</button></div>`), expanded) : `<p class="muted">${escapeHtml(t('noSnapshots'))}</p>`;
+  $$('#snapshot-list .rollback-button').forEach(button => button.onclick = async () => {
       if (!window.confirm(t('confirmRollback'))) return;
       setBusy(button, true);
       try {
@@ -2336,8 +2352,27 @@ async function loadSnapshots() {
         pollRollback();
       } catch (error) { toast(error.message, true); }
       finally { setBusy(button, false); }
-    });
-  } catch (error) { $('#snapshot-list').textContent = error.message; }
+  });
+}
+let snapshotsRequest = null;
+async function loadSnapshots() {
+  if (snapshotsRequest) return snapshotsRequest;
+  const button = $('#refresh-snapshots');
+  setBusy(button, true);
+  snapshotsRequest = (async () => {
+    try {
+      const { snapshots = [] } = await api('/api/versions/snapshots');
+      cachedSnapshots = snapshots;
+      renderSnapshots(snapshots);
+    } catch (error) {
+      if (cachedSnapshots === null) $('#snapshot-list').textContent = error.message;
+      else toast(error.message, true);
+    } finally {
+      setBusy(button, false);
+      snapshotsRequest = null;
+    }
+  })();
+  return snapshotsRequest;
 }
 function $$(selector) { return [...document.querySelectorAll(selector)]; }
 let rollbackPoll = null;
@@ -2441,6 +2476,7 @@ $('#refresh-customers').onclick = async (event) => {
   const button = event.currentTarget;
   setBusy(button, true);
   button.setAttribute('aria-busy', 'true');
+  const visibleFeedback = new Promise(resolve => setTimeout(resolve, 750));
   try {
     const [synced, live] = await Promise.all([
       syncCustomers({ force:true, reportError:true }),
@@ -2451,6 +2487,7 @@ $('#refresh-customers').onclick = async (event) => {
       toast(live ? message : `${message} ${t('telemetryUnavailable')}.`, !live);
     }
   } finally {
+    await visibleFeedback;
     button.removeAttribute('aria-busy');
     setBusy(button, false);
   }
@@ -2835,6 +2872,7 @@ setInterval(() => { if (!document.hidden) void refreshUpdate(); }, 300000);
 
 applyLanguage();
 $('#refresh-customers').classList.add('panel-refreshing');
-load({ waitForTelemetry:true }).finally(() => $('#refresh-customers').classList.remove('panel-refreshing'));
+Promise.all([load({ waitForTelemetry:true }), new Promise(resolve => setTimeout(resolve, 750))])
+  .finally(() => $('#refresh-customers').classList.remove('panel-refreshing'));
 refreshUpdate();
 

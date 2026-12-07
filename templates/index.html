@@ -161,16 +161,19 @@
           <p id="dns-test-result" class="muted" role="status" hidden></p>
           <button id="repair-whatsapp-dns" class="button ghost" type="button" data-i18n="repairWhatsAppDns">WhatsApp medya DNS’ini onar</button>
         </div>
-        <div class="setting-block maintenance-block">
-          <h3 data-i18n="smartDnsTitle">Platform / alan adına göre akıllı DNS</h3>
+        <details class="setting-block maintenance-block compact-setting">
+          <summary><span data-i18n="smartDnsTitle">Platform / alan adına göre akıllı DNS</span><i class="history-chevron" aria-hidden="true"></i></summary>
+          <div class="compact-setting-body">
           <p class="muted" data-i18n="smartDnsHint">Her satır bir JSON kuralı: domains alanına domainleri, upstream alanına IP veya HTTPS DoH adresi yaz. Diğer domainler varsayılan DNS’i kullanır.</p>
           <label><span data-i18n="dnsFallbackLabel">Varsayılan DNS / DoH</span><textarea id="dns-routing-defaults" rows="2" spellcheck="false" placeholder="1.1.1.1"></textarea></label>
-          <label><span data-i18n="dnsRulesLabel">Kurallar (JSON listesi)</span><textarea id="dns-routing-rules" rows="7" spellcheck="false" placeholder='[{"domains":["youtube.com","googlevideo.com","ytimg.com","youtu.be"],"upstream":"https://dns.google/dns-query"}]'></textarea></label>
+          <label><span data-i18n="dnsRulesLabel">Kurallar (JSON listesi)</span><textarea id="dns-routing-rules" rows="4" spellcheck="false" placeholder='[{"domains":["youtube.com","googlevideo.com","ytimg.com","youtu.be"],"upstream":"https://dns.google/dns-query"}]'></textarea></label>
           <p id="smart-dns-status" class="muted" role="status"></p>
           <div class="button-row"><button id="save-smart-dns" class="button primary" type="button" data-i18n="saveSmartDns">Akıllı DNS’i etkinleştir ve kaydet</button><button id="disable-smart-dns" class="button ghost" type="button" data-i18n="disableSmartDns">Akıllı DNS’i kapat</button></div>
-        </div>
-        <div class="setting-block maintenance-block">
-          <h3 data-i18n="telegramBackupTitle">Telegram yedekleme ve geri yükleme</h3>
+          </div>
+        </details>
+        <details class="setting-block maintenance-block compact-setting">
+          <summary><span data-i18n="telegramBackupTitle">Telegram yedekleme ve geri yükleme</span><i class="history-chevron" aria-hidden="true"></i></summary>
+          <div class="compact-setting-body">
           <p class="muted" data-i18n="telegramBackupHint">Yedek, müşteri parolaları ve VPN yapılandırması gibi hassas veriler içerir. Telegram’a yalnızca güvendiğin özel sohbet veya gruba gönder.</p>
           <label><span data-i18n="telegramTokenLabel">Telegram Bot Token</span><input id="telegram-token" type="password" autocomplete="new-password" placeholder="123456:bot-token"></label>
           <label><span data-i18n="telegramChatLabel">Telegram Chat ID</span><input id="telegram-chat-id" inputmode="numeric" autocomplete="off"></label>
@@ -179,7 +182,8 @@
           <label><span data-i18n="restoreBackupLabel">Yedek ZIP dosyasını yükle</span><input id="restore-backup-file" type="file" accept=".zip,application/zip"></label>
           <button id="restore-backup" class="button danger" type="button" data-i18n="restoreBackupButton">Yedekten geri yükle</button>
           <p id="backup-status" class="muted" role="status"></p>
-        </div>
+          </div>
+        </details>
         <div class="setting-block maintenance-block">
           <div class="panel-head"><h3 data-i18n="rollbackTitle">Panel sürümleri ve geri alma</h3><button id="refresh-snapshots" class="button ghost" type="button" data-i18n="refresh">Yenile</button></div>
           <p class="muted" data-i18n="rollbackHint">Her panel güncellemesinden önce kod ve VPN yapılandırması için geri dönüş kopyası oluşturulur. Müşteri veritabanı korunur.</p>
