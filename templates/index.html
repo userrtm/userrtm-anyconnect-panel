@@ -87,8 +87,13 @@
     <div id="auth-warning" class="overview-notice notice error hidden" role="alert"><span data-i18n="authWarning">VPN kullanıcı dosyası</span> <code id="auth-path"></code> <span data-i18n="authWarningEnd">bulunamadı. Panelde oluşturulan hesaplar bağlanamayabilir.</span></div>
 
     <section id="customers" class="panel">
+      <div id="customer-sticky" class="customer-sticky">
       <div class="panel-head customer-heading">
-        <h2 data-i18n="customerList">Müşteri listesi</h2>
+        <div class="customer-heading-title"><h2 data-i18n="customerList">Müşteri listesi</h2>
+          <span id="shared-profile" hidden><button id="copy-shared-profile" type="button" class="button ghost shared-profile-icon" title="Ortak kurulum linkini kopyala" aria-label="Ortak kurulum linkini kopyala">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7.1-7.1l-1.7 1.7M14 11a5 5 0 0 0-7.1 0l-3 3A5 5 0 0 0 11 21.1l1.7-1.7"/></svg>
+          </button></span>
+        </div>
         <div class="customer-heading-actions">
           <div class="customer-refresh-group">
           <button type="button" class="button ghost refresh-customers" id="refresh-customers" aria-label="Müşteri listesini yenile" title="Müşteri listesini yenile" aria-controls="users-body">
@@ -111,9 +116,6 @@
         </div>
       </div>
       <p id="subscription-warning" class="notice warning hidden" role="status" data-i18n="subscriptionRequired">Müşteri oluşturmadan önce Ayarlar bölümünde ana abonelik adresini kaydet.</p>
-      <div id="shared-profile" class="copy-setup-link" hidden>
-        <button id="copy-shared-profile" type="button" class="button ghost" data-i18n="copySharedSetup">Ortak kurulum linkini kopyala</button>
-      </div>
       <div id="add-form-wrap" class="add-form-wrap hidden"><form id="add-form" class="add-form">
         <label><span data-i18n="username">Kullanıcı adı</span><input name="username" placeholder="musteri01" required maxlength="32" autocomplete="off"></label>
         <label><span data-i18n="vpnPassword">VPN şifresi</span><div class="password-field"><input name="password" type="text" placeholder="İstediğin parolayı yaz veya üret" data-i18n-placeholder="passwordPlaceholder" required maxlength="128" autocomplete="new-password"><button class="text-button" id="generate-password" type="button" data-i18n="generatePassword">Güvenli şifre üret</button></div></label>
@@ -127,9 +129,21 @@
         <label><span data-i18n="searchCustomers">Müşteri ara</span><input id="customer-search" type="search" autocomplete="off"></label>
         <label><span data-i18n="connection">Bağlantı</span><select id="customer-filter"><option value="all" data-i18n="allCustomers">Tüm müşteriler</option><option value="online" data-i18n="online">Çevrimiçi</option><option value="offline" data-i18n="offline">Çevrimdışı</option></select></label>
       </div>
-      <div class="customer-register">
         <div class="customer-register-head" aria-hidden="true"><span data-i18n="username">Kullanıcı adı</span><span data-i18n="connection">Bağlantı</span><span data-i18n="dataUsage">Veri kullanımı</span><span></span></div>
+      </div>
+      <div class="customer-register">
         <div id="users-body"><p class="customer-empty muted" data-i18n="customersLoading">Müşteriler yükleniyor…</p></div>
+      </div>
+      <div class="customer-pager" id="customer-pager" hidden>
+        <nav class="customer-page-navigation" aria-label="Customer pages">
+          <button type="button" class="button ghost customer-page-arrow" id="customer-page-prev" disabled><span aria-hidden="true">←</span><span data-i18n="customerPrevious">Önceki</span></button>
+          <div class="customer-page-numbers" id="customer-page-numbers"></div>
+          <button type="button" class="button ghost customer-page-arrow" id="customer-page-next" disabled><span data-i18n="customerNext">Sonraki</span><span aria-hidden="true">→</span></button>
+        </nav>
+        <div class="customer-page-meta">
+          <label><select id="customer-page-size"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option></select><span data-i18n="customerPageSize">Sayfa başına müşteri</span></label>
+          <small id="customer-page-range" class="muted" aria-live="polite"></small>
+        </div>
       </div>
     </section>
 

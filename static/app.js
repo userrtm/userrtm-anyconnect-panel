@@ -3134,6 +3134,11 @@ const tunnelDiagnosticWords = {
   currentDevices: ['Bildirilen cihazlar', 'Reported devices', 'Устройства клиента', 'Habar berlen enjamlar'],
   historyDevices: ['Cihaz geçmişi', 'Device history', 'История устройств', 'Enjamlaryň taryhy'],
   repeatedLog: ['{count} kez tekrarlandı', 'Repeated {count} times', 'Повторено {count} раз', '{count} gezek gaýtalandy'],
+  customerPrevious: ['Önceki', 'Previous', 'Назад', 'Öňki'],
+  customerNext: ['Sonraki', 'Next', 'Далее', 'Indiki'],
+  customerPageSize: ['Sayfa başına müşteri', 'Customers per page', 'Клиентов на странице', 'Her sahypadaky müşderi'],
+  customerPageRange: ['{start}–{end} / {total} müşteri', '{start}–{end} / {total} customers', '{start}–{end} из {total}', '{start}–{end} / {total} müşderi'],
+  customerPageLabel: ['Sayfa {page}', 'Page {page}', 'Страница {page}', 'Sahypa {page}'],
   accountPaused: ['Durduruldu', 'Disabled', 'Остановлен', 'Duryzylan'],
   showMoreHistory: ['Daha fazlası ({count})', 'Show more ({count})', 'Показать ещё ({count})', 'Has köp ({count})'],
   showLessHistory: ['Daralt', 'Show less', 'Свернуть', 'Ýygnamak'],
@@ -3165,6 +3170,10 @@ const refreshChoices = [0,5,15,30,60];
 let customerRefreshSeconds = Number(localStorage.getItem('oc-customer-refresh') ?? '15');
 if (!refreshChoices.includes(customerRefreshSeconds)) customerRefreshSeconds = 15;
 let customerRefreshTimer = null;
+const customerPageSizes = [10,25,50,100];
+let customerPageSize = Number(localStorage.getItem('oc-customer-page-size') || '10');
+if (!customerPageSizes.includes(customerPageSize)) customerPageSize = 10;
+let customerPage = 1;
 const t = (key) => (words[language] && words[language][key]) || words.tr[key] || key;
 const fill = (key, values = {}) => Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, value), t(key));
 const locale = () => ({ tr:'tr-TR', ru:'ru-RU', en:'en-US' }[language] || 'tr-TR');
@@ -3174,6 +3183,8 @@ function applyLanguage() {
   document.querySelectorAll('[data-i18n]').forEach((node) => { node.textContent = t(node.dataset.i18n); });
   document.querySelectorAll('[data-i18n-placeholder]').forEach((node) => { node.placeholder = t(node.dataset.i18nPlaceholder); });
   $('#language-select').value = language;
+  $('#copy-shared-profile').title = t('copySharedSetup');
+  $('#copy-shared-profile').setAttribute('aria-label', t('copySharedSetup'));
   $('#refresh-customers').title = t('refreshCustomers');
   $('#refresh-customers').setAttribute('aria-label', t('refreshCustomers'));
   $('#view-title').textContent = t(viewTitles[document.body.dataset.view] || 'overview');
@@ -3402,10 +3413,44 @@ function visibleCustomers(users) {
       || a.username.localeCompare(b.username, locale()));
 }
 
+function paginateCustomers(items, requestedPage, size) {
+  const pages = Math.max(1, Math.ceil(items.length / size));
+  const page = Math.max(1, Math.min(pages, requestedPage));
+  const start = (page - 1) * size;
+  return { page, pages, total:items.length, start:items.length ? start+1 : 0,
+    end:Math.min(start+size,items.length), rows:items.slice(start,start+size) };
+}
+function customerPageNumbers(page, pages) {
+  if (pages <= 5) return Array.from({length:pages},(_,i)=>i+1);
+  if (page <= 3) return [1,2,3,4,'…',pages];
+  if (page >= pages-2) return [1,'…',pages-3,pages-2,pages-1,pages];
+  return [1,'…',page-1,page,page+1,'…',pages];
+}
+function currentCustomerPage(users) {
+  const result = paginateCustomers(visibleCustomers(users),customerPage,customerPageSize);
+  customerPage = result.page;
+  return result;
+}
+function renderCustomerPager(info) {
+  const pager = $('#customer-pager');
+  const previous = $('#customer-page-prev'), next = $('#customer-page-next');
+  previous.disabled = info.page <= 1;
+  next.disabled = info.page >= info.pages;
+  const numbers = $('#customer-page-numbers');
+  const markup = customerPageNumbers(info.page,info.pages).map(value => value === '…'
+    ? '<span class="customer-page-gap" aria-hidden="true">…</span>'
+    : `<button type="button" class="button ghost customer-page-number" data-page="${value}" aria-label="${escapeHtml(fill('customerPageLabel',{page:value}))}" ${value===info.page?'aria-current="page"':''}>${value}</button>`).join('');
+  if (numbers.dataset.rendered !== markup) { numbers.innerHTML=markup; numbers.dataset.rendered=markup; }
+  $('#customer-page-size').value=String(customerPageSize);
+  $('#customer-page-range').textContent=fill('customerPageRange',{start:info.start,end:info.end,total:info.total});
+  pager.hidden = !cachedState;
+}
 function renderUsers(users = []) {
   $('#user-count').textContent = users.length;
   const list = $('#users-body');
-  const visible = visibleCustomers(users);
+  const info = currentCustomerPage(users);
+  const visible = info.rows;
+  renderCustomerPager(info);
   const expanded = new Set([...list.querySelectorAll('details[open]')].map(node => node.dataset.user));
   if (!visible.length) {
     list.innerHTML = `<p class="customer-empty muted">${escapeHtml(t(users.length ? 'noMatchingCustomers' : 'noCustomers'))}</p>`;
@@ -3631,9 +3676,10 @@ async function loadTelemetry() {
   finally {
     const users = cachedState?.users || [];
     const inView = [...$('#users-body').querySelectorAll('.customer-detail')].map(row => row.dataset.user);
-    const expected = visibleCustomers(users).map(user => user.username);
+    const info = currentCustomerPage(users);
+    const expected = info.rows.map(user => user.username);
     if (inView.length !== expected.length || inView.some((name, index) => name !== expected[index])) renderUsers(users);
-    else paintCustomers(users);
+    else { renderCustomerPager(info); paintCustomers(users); }
   }
   return Boolean(telemetry?.available);
 }
@@ -3802,7 +3848,10 @@ showView(location.hash.slice(1) || 'customers');
 
 $('#show-add').onclick = () => {
   $('#add-form-wrap').classList.toggle('hidden');
-  if (!$('#add-form-wrap').classList.contains('hidden')) $('#add-form input[name="username"]').focus();
+  if (!$('#add-form-wrap').classList.contains('hidden')) {
+    $('#customers').scrollIntoView({block:'start',behavior:'auto'});
+    $('#add-form input[name="username"]').focus();
+  }
 };
 $('#cancel-add').onclick = () => $('#add-form-wrap').classList.add('hidden');
 $('#new-expiry-mode').onchange = () => setExpiryInputs($('#new-expiry-mode'), $('#new-days-wrap'), $('#new-date-wrap'), $('#add-form [name="days"]'), $('#add-form [name="expiry_date"]'));
@@ -4535,6 +4584,7 @@ $('#add-form').onsubmit = async (event) => {
     $('#add-form-wrap').classList.add('hidden');
     $('#customer-search').value = '';
     $('#customer-filter').value = 'all';
+    customerPage = 1;
     await load();
     const row = [...$('#users-body').querySelectorAll('.customer-detail')].find((item) => item.dataset.user === username);
     if (row) { row.classList.add('row-new'); row.scrollIntoView({ behavior:'smooth', block:'nearest' }); }
@@ -4607,7 +4657,9 @@ function positionCustomerMenu(menu, anchor) {
   const left = visual?.offsetLeft || 0, top = visual?.offsetTop || 0;
   const width = visual?.width || document.documentElement.clientWidth;
   const height = visual?.height || window.innerHeight;
-  const viewport = {left,top,width,height,right:left+width,bottom:top+height};
+  const sticky = $('#customer-sticky').getBoundingClientRect();
+  const topLimit = Math.max(top,Math.min(top+height,sticky.bottom));
+  const viewport = {left,top:topLimit,width,height:Math.max(0,top+height-topLimit),right:left+width,bottom:top+height};
   menu.style.maxHeight = 'none';
   menu.style.width = customerMenuGeometry(card,button,viewport,0).width+'px';
   const geometry = customerMenuGeometry(card,button,viewport,menu.scrollHeight+2);
@@ -5408,7 +5460,29 @@ $('#repair-network').onclick = async (event) => {
   } catch (error) { toast(error.message, true); }
   finally { setBusy(button, false); }
 };
-$('#customer-search').oninput = $('#customer-filter').onchange = () => renderUsers(cachedState?.users || []);
+function goToCustomerPage(page) {
+  customerPage = page;
+  renderUsers(cachedState?.users || []);
+  // Keep the search and headings at the top after moving to another page.
+  $('#customers').scrollIntoView({block:'start',behavior:'auto'});
+}
+$('#customer-page-prev').onclick=()=>goToCustomerPage(customerPage-1);
+$('#customer-page-next').onclick=()=>goToCustomerPage(customerPage+1);
+$('#customer-page-numbers').onclick=event=>{
+  const button=event.target.closest('button[data-page]');
+  if (button) goToCustomerPage(Number(button.dataset.page));
+};
+$('#customer-page-size').onchange=event=>{
+  const size=Number(event.target.value);
+  if (!customerPageSizes.includes(size)) return;
+  customerPageSize=size;
+  localStorage.setItem('oc-customer-page-size',String(size));
+  goToCustomerPage(1);
+};
+$('#customer-search').oninput = $('#customer-filter').onchange = () => {
+  customerPage=1;
+  renderUsers(cachedState?.users || []);
+};
 document.addEventListener('visibilitychange', () => { if (!document.hidden && customerRefreshSeconds) void runCustomerRefresh(false); });
 startCustomerRefresh();
 setInterval(() => { if (cachedState && !document.hidden) paintCustomers(cachedState.users || []); }, 30000);

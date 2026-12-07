@@ -1,8 +1,15 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.8.22**
+**Sürüm: 1.8.23**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.23
+
+- Müşteri listesinde 10/25/50/100 kayıtlık sayfalama; önceki/sonraki, numaralı sayfalar ve toplam kayıt sayısı. Sayfa boyutu tarayıcıda saklanır.
+- Arama ve bağlantı filtresi tüm müşterilerde çalışır, otomatik yenileme geçerli sayfayı korur.
+- Ortak kurulum bağlantısı başlık yanındaki küçük bağlantı simgesinden kopyalanır.
+- Müşteri araç çubuğu ve tablo başlıkları kaydırma sırasında üstte kalır. Müşteri ekleme formu açıldığında normal kaydırma kullanılır.
 
 ## Sürüm 1.8.22
 

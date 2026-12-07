@@ -593,3 +593,40 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 .customer-actions{justify-content:flex-end;direction:ltr}
 .customer-more-menu{transform-origin:top right}
 .customer-more-menu[data-side="above"]{transform-origin:bottom right}
+
+/* v1.8.23: sticky customer controls and responsive pagination. */
+#customers{overflow:visible;animation:none}
+.customer-sticky{position:sticky;top:0;z-index:120;background:var(--surface);padding-top:8px;margin-top:-8px;isolation:isolate}
+.customer-sticky:has(#add-form-wrap:not(.hidden)){position:relative}
+.customer-heading{gap:8px;margin-bottom:10px}
+.customer-heading-title{display:flex;align-items:center;gap:6px;min-width:0}
+.customer-heading-title h2{min-width:0;overflow-wrap:anywhere}
+#shared-profile{display:inline-flex;flex:none}
+#shared-profile[hidden]{display:none}
+.shared-profile-icon{display:inline-grid;place-items:center;padding:5px!important;width:32px;height:32px;min-width:32px;min-height:32px;color:var(--accent)}
+.customer-heading-actions{margin-left:auto;justify-content:flex-end}
+.customer-sticky .customer-register-head{border:1px solid var(--border);border-radius:11px 11px 0 0}
+#customers .customer-register{border-top:0;border-radius:0 0 12px 12px}
+#customers .customer-toolbar{max-width:none}
+.customer-pager{display:grid;gap:10px;margin-top:12px;min-width:0}
+.customer-pager[hidden]{display:none}
+.customer-page-navigation,.customer-page-numbers{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:3px;min-width:0}
+.customer-page-navigation .button{min-width:32px;min-height:34px;padding:5px 8px;white-space:nowrap;font-size:12px}
+.customer-page-number[aria-current="page"]{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:700}
+.customer-page-arrow{display:inline-flex;align-items:center;gap:5px}
+.customer-page-arrow:disabled{opacity:.42}
+.customer-page-gap{display:inline-grid;place-items:center;min-width:15px;color:var(--muted)}
+.customer-page-meta{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 14px}
+.customer-page-meta label{display:flex;align-items:center;gap:7px;font-size:12px}
+.customer-page-meta select{width:auto;min-width:62px;padding:6px 8px;font-size:13px}
+.customer-page-meta small{font-size:11px}
+@media(max-width:520px){
+  .customer-heading-title{gap:4px}
+  .shared-profile-icon{width:29px;height:29px;min-width:29px;min-height:29px}
+  .customer-heading-actions{gap:5px}
+  .customer-page-navigation,.customer-page-numbers{gap:2px}
+  .customer-page-navigation .button{min-width:27px;min-height:34px;padding:5px 6px;font-size:11px}
+  .customer-page-arrow span[data-i18n]{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .customer-page-gap{min-width:10px}
+}
+@media(max-height:440px){.customer-sticky:has(#add-form-wrap:not(.hidden)){position:relative}}
