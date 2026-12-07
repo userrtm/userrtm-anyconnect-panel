@@ -158,6 +158,27 @@ class TrafficTests(unittest.TestCase):
                 self.assertEqual(customer["last_device"]["model"], "iPhone 16 Pro")
                 self.assertEqual(customer["download"], 12)
 
+    def test_multiple_reported_device_types_are_retained_after_disconnect(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "ocserv.conf"
+            config.write_text(f"disconnect-script = {traffic.HOOK}\n")
+            with patch.multiple(traffic, DB=root / "traffic.db", CONFIG=config):
+                for model, platform, identifier, stamp in (("iPhone 16 Pro","iOS","10",100),("SM-F966B","Android","11",200),("iPhone 16 Pro","iOS","12",300)):
+                    with patch.dict(os.environ, REASON="connect", USERNAME="alice", ID=identifier,
+                                    DEVICE_TYPE=model, DEVICE_PLATFORM=platform, USER_AGENT="Cisco Secure Client"):
+                        with patch.object(traffic.time,"time",return_value=stamp):
+                            traffic.save_session()
+                    with patch.dict(os.environ, REASON="disconnect", USERNAME="alice", ID=identifier,
+                                    DEVICE_TYPE="", DEVICE_PLATFORM="", USER_AGENT="", STATS_BYTES_IN="0", STATS_BYTES_OUT="0"):
+                        with patch.object(traffic.time,"time",return_value=stamp+20):
+                            traffic.save_session()
+                with patch.object(traffic,"live_sessions",return_value=[]):
+                    records = traffic.usage_report()["users"]["alice"]["device_history"]
+                self.assertEqual([entry["model"] for entry in records], ["iPhone 16 Pro","SM-F966B"])
+                self.assertEqual((records[0]["first_seen"],records[0]["last_seen"]),(100,320))
+                self.assertEqual((records[1]["first_seen"],records[1]["last_seen"]),(200,220))
+
     def test_generic_client_info_does_not_invent_a_phone_model(self):
         self.assertEqual(traffic.client_details("iPhone", "", "Cisco AnyConnect on iOS 27.3"),
                          {"model": "", "platform": "iOS 27.3", "agent": "Cisco AnyConnect on iOS 27.3"})

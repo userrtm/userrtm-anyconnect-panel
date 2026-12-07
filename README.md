@@ -1,8 +1,15 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.8.19**
+**Sürüm: 1.8.20**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.20
+
+- Müşteri pencerelerinde dış alana dokunarak güvenli kapatma; kaydetme işlemi sırasında kapanmaz.
+- Yenileme menüsü: manuel, 5/15/30/60 saniye; seçim tarayıcıda saklanır. Yenileme simgesi azaltılmış hareket ayarında da dönmeye çalışır, diğer animasyonlar sistem tercihine uyar.
+- Kişisel kurulum QR kodu tarayıcıda oluşturulur; PNG kaydetme, kopyalama ve desteklenen telefonlarda paylaşım. Üçüncü taraf QR isteği yoktur. MIT lisanslı Kazuhiko Arase QR Code Generator kaynak kodu dahil edilmiştir.
+- Son 30 bildirilen cihaz/istemci türü, ilk/son görülme zamanı ile trafik veritabanında saklanır; ana sunucu ve güncel yönetilen node kayıtları birleştirilir. Eski son cihaz bilgisi korunur; geçmişte saklanmayan cihazlar geri getirilemez. Aynı bildirilen bilgiler fiziksel cihaz kimliği değildir.
 
 ## Sürüm 1.8.19
 

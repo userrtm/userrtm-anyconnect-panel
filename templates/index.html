@@ -90,11 +90,23 @@
       <div class="panel-head customer-heading">
         <h2 data-i18n="customerList">Müşteri listesi</h2>
         <div class="customer-heading-actions">
+          <div class="customer-refresh-group">
           <button type="button" class="button ghost refresh-customers" id="refresh-customers" aria-label="Müşteri listesini yenile" title="Müşteri listesini yenile" aria-controls="users-body">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M20 8a8 8 0 0 0-13.6-2.4L4 8m0 8a8 8 0 0 0 13.6 2.4L20 16M4 3v5h5m11 13v-5h-5"/>
             </svg>
           </button>
+          <button type="button" class="button ghost refresh-options-toggle" id="refresh-options-toggle" aria-label="Otomatik yenileme" aria-expanded="false" aria-controls="customer-refresh-menu"><i class="history-chevron" aria-hidden="true"></i></button>
+          <div class="customer-refresh-menu" id="customer-refresh-menu" hidden>
+            <strong data-i18n="autoRefresh">Otomatik yenileme</strong><small id="refresh-options-current"></small>
+            <button type="button" class="button ghost refresh-now" id="refresh-options-now"><span aria-hidden="true">↻</span><span data-i18n="refreshNow">Şimdi yenile</span></button>
+            <button type="button" class="button ghost refresh-choice" data-refresh-seconds="0" aria-pressed="false"><span></span><i aria-hidden="true">✓</i></button>
+            <button type="button" class="button ghost refresh-choice" data-refresh-seconds="5" aria-pressed="false"><span></span><i aria-hidden="true">✓</i></button>
+            <button type="button" class="button ghost refresh-choice" data-refresh-seconds="15" aria-pressed="false"><span></span><i aria-hidden="true">✓</i></button>
+            <button type="button" class="button ghost refresh-choice" data-refresh-seconds="30" aria-pressed="false"><span></span><i aria-hidden="true">✓</i></button>
+            <button type="button" class="button ghost refresh-choice" data-refresh-seconds="60" aria-pressed="false"><span></span><i aria-hidden="true">✓</i></button>
+          </div>
+          </div>
           <button type="button" class="button primary" id="show-add"><span data-i18n="addCustomer">＋ Müşteri ekle</span></button>
         </div>
       </div>
@@ -327,6 +339,28 @@
           <button type="button" class="button ghost" id="cancel-action" data-i18n="cancel" autofocus>Vazgeç</button>
           <button type="submit" class="button primary" id="submit-action"></button>
         </div>
+      </form>
+    </dialog>
+    <dialog id="profile-qr-dialog" class="modal" aria-labelledby="profile-qr-title">
+      <form method="dialog">
+        <div class="modal-head"><h2 id="profile-qr-title"></h2></div>
+        <p class="muted" data-i18n="qrHint">Kamerayla taratıp kişisel kurulum sayfasını açın.</p>
+        <canvas id="profile-qr-canvas" class="profile-qr-canvas" role="img" aria-labelledby="profile-qr-title"></canvas>
+        <input id="profile-qr-link" readonly aria-labelledby="profile-qr-title" autocomplete="off" spellcheck="false">
+        <div class="qr-actions">
+          <button type="button" class="button ghost" id="copy-profile-qr" data-i18n="personalSetup">Kişisel kurulum bağlantısı</button>
+          <button type="button" class="button ghost" id="save-profile-qr" data-i18n="qrDownload">QR kodunu kaydet</button>
+          <button type="button" class="button ghost" id="share-profile-qr" data-i18n="qrShare">Paylaş</button>
+        </div>
+        <div class="modal-actions"><button type="submit" class="button primary" data-i18n="closeModal">Kapat</button></div>
+      </form>
+    </dialog>
+    <dialog id="client-history-dialog" class="modal" aria-labelledby="client-history-title">
+      <form method="dialog">
+        <div class="modal-head"><h2 id="client-history-title"></h2></div>
+        <p class="muted" data-i18n="clientHistoryHint">Son 30 bildirilen cihaz/istemci türü.</p>
+        <div id="client-history-list" class="client-history-list" aria-live="polite"></div>
+        <div class="modal-actions"><button type="submit" class="button primary" data-i18n="closeModal">Kapat</button></div>
       </form>
     </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div><footer>UserrTM Servers · <span data-i18n="panelVersion">Panel sürümü</span> v{{ panel_version }}</footer>

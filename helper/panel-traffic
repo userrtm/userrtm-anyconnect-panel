@@ -161,6 +161,43 @@ def ensure_tables(connection):
     """)
 
 
+    # Preserve the last known client from earlier releases once, without changing counters.
+    exists = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='device_history'").fetchone()
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS device_history (
+            username TEXT NOT NULL, model TEXT NOT NULL, platform TEXT NOT NULL, agent TEXT NOT NULL,
+            first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+            PRIMARY KEY (username, model, platform, agent)
+        )
+    """)
+    if not exists:
+        connection.execute("""
+            INSERT OR IGNORE INTO device_history
+            SELECT username, model, platform, agent,
+                   COALESCE(NULLIF(connected_at,0), disconnected_at,0),
+                   MAX(COALESCE(connected_at,0),COALESCE(disconnected_at,0))
+              FROM client_history
+             WHERE (model != '' OR platform != '' OR agent != '')
+               AND MAX(COALESCE(connected_at,0),COALESCE(disconnected_at,0)) > 0
+        """)
+
+
+def remember_device(connection, user, client, first_seen, last_seen):
+    model, platform, agent = (client.get(key, "") for key in ("model", "platform", "agent"))
+    if not any((model, platform, agent)):
+        return
+    connection.execute("""
+        INSERT INTO device_history VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(username, model, platform, agent) DO UPDATE SET
+            first_seen=MIN(first_seen,excluded.first_seen),
+            last_seen=MAX(last_seen,excluded.last_seen)
+    """, (user, model, platform, agent, first_seen, last_seen))
+    connection.execute("""
+        DELETE FROM device_history WHERE username=? AND rowid NOT IN
+        (SELECT rowid FROM device_history WHERE username=? ORDER BY last_seen DESC,rowid DESC LIMIT 30)
+    """, (user, user))
+
+
 def save_session():
     user, reason = os.environ.get("USERNAME", ""), os.environ.get("REASON")
     if reason not in ("connect", "disconnect") or not USER.fullmatch(user):
@@ -171,6 +208,7 @@ def save_session():
     with sqlite3.connect(DB, timeout=5) as connection:
         ensure_tables(connection)
         if reason == "connect":
+            remember_device(connection, user, client, now, now)
             connection.execute("""
                 INSERT INTO client_history (username, session_id, connected_at, model, platform, agent)
                 VALUES (?, ?, ?, ?, ?, ?)
@@ -181,6 +219,17 @@ def save_session():
             duration = os.environ.get("STATS_DURATION", "")
             seconds = int(duration) if re.fullmatch(r"[0-9]{1,12}", duration) else None
             connected_at = now - seconds if seconds is not None and seconds < now else None
+            if any(client.values()):
+                remember_device(connection, user, client, connected_at or now, now)
+            elif session_id != "0":
+                # A disconnect hook sometimes omits client details. Only reuse the matching session.
+                previous = connection.execute(
+                    "SELECT model,platform,agent,connected_at FROM client_history WHERE username=? AND session_id=?",
+                    (user, session_id),
+                ).fetchone()
+                if previous:
+                    remember_device(connection, user, dict(zip(("model","platform","agent"),previous[:3])),
+                                    previous[3] or connected_at or now, now)
             connection.execute("""
                 INSERT INTO usage VALUES (?, ?, ?)
                 ON CONFLICT(username) DO UPDATE SET up=up+excluded.up, down=down+excluded.down
@@ -444,6 +493,14 @@ def usage_report():
                 item.update({"connected_at": connected, "disconnected_at": disconnected,
                              "last_device": {"model": iphone_model_name(model), "platform": platform, "agent": agent}})
                 history[user] = identifier
+            for user, model, platform, agent, first, last in connection.execute("""
+                SELECT username,model,platform,agent,first_seen,last_seen FROM device_history
+                ORDER BY username,last_seen DESC
+            """):
+                entries = users.setdefault(user, blank_usage()).setdefault("device_history", [])
+                if len(entries) < 30:
+                    entries.append({"model": iphone_model_name(model), "platform": platform, "agent": agent,
+                                    "first_seen": first, "last_seen": last})
     try:
         rows = live_sessions()
     except (OSError, ValueError, subprocess.TimeoutExpired):

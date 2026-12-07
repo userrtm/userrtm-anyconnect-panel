@@ -1005,6 +1005,35 @@ def usage_device(value):
     return device
 
 
+def normalize_device_history(value, now):
+    if not isinstance(value, list):
+        return []
+    entries = []
+    for item in value[:30]:
+        device = usage_device(item)
+        if not any(device.values()):
+            continue
+        last = usage_integer(item.get('last_seen'), now + 300)
+        first = usage_integer(item.get('first_seen'), last)
+        if last:
+            entries.append({**device, 'first_seen': first, 'last_seen': last})
+    return entries
+
+
+def combine_device_history(existing, incoming):
+    entries = {}
+    for item in existing + incoming:
+        signature = tuple(item.get(key, '') for key in ('model','platform','agent'))
+        if signature not in entries:
+            entries[signature] = dict(item)
+            continue
+        old = entries[signature]
+        firsts = [stamp for stamp in (old.get('first_seen'), item.get('first_seen')) if stamp]
+        old['first_seen'] = min(firsts) if firsts else 0
+        old['last_seen'] = max(old.get('last_seen',0), item.get('last_seen',0))
+    return sorted(entries.values(), key=lambda item: item['last_seen'], reverse=True)[:30]
+
+
 def normalize_usage(report, now):
     if not isinstance(report, dict) or not isinstance(report.get('users'), dict):
         raise ValueError('Invalid node customer usage report.')
@@ -1034,6 +1063,8 @@ def normalize_usage(report, now):
                                      if isinstance(key, str) and SESSION_KEY.fullmatch(key)]
         if isinstance(row.get('devices'), list):
             entry['devices'] = list(filter(None, (usage_device(device) for device in row['devices'][:4])))
+        if isinstance(row.get('device_history'), list):
+            entry['device_history'] = normalize_device_history(row['device_history'], now)
         users[name] = entry
     live = report.get('live_traffic') or {}
     if not isinstance(live, dict):
@@ -2540,6 +2571,11 @@ def merge_usage(local, nodes, now):
                 row['last_device'] = item['last_device']
             for key in ('connected_at', 'disconnected_at'):
                 row[key] = max(row.get(key, 0), item.get(key) or 0)
+            reported = normalize_device_history(item.get('device_history'), now)
+            if not reported and item.get('last_device') and last_seen:
+                reported = normalize_device_history([{**item['last_device'], 'first_seen':0, 'last_seen':last_seen}], now)
+            if reported:
+                row['device_history'] = combine_device_history(row.get('device_history', []), reported)
             if available and item.get('sessions'):
                 counters = item.get('live_counters') or {}
                 active[username] = {'sessions': item['sessions'], 'live_counters': counters}

@@ -578,7 +578,8 @@ class NodeTests(unittest.TestCase):
                   'live_traffic': {'upload': 23, 'download': 37},
                   'users': {'customer': {'upload': 40, 'download': 60, 'sessions': 1, 'dtls': 1,
                                          'live_counters': {'41:100': [23, 37]}, 'connected_at': self.now - 200,
-                                         'devices': [{'model': 'Node device', 'ip': 'not needed'}]}}}
+                                         'devices': [{'model': 'Node device', 'ip': 'not needed'}],
+                                         'device_history': [{'model':'Node device','first_seen':self.now-400,'last_seen':self.now-200,'ip':'not needed'}]}}}
         self.assertIsNone(self.panel('node_usage', key='invalid', usage=sample))
         self.assertEqual(self.panel('node_usage', key=created['key'], usage=sample), {'received': True})
         stored = helper.read_node_usage(created['id'])
@@ -591,6 +592,8 @@ class NodeTests(unittest.TestCase):
         self.assertEqual((user['sessions'], user['dtls'], user['counter_count']), (2, 1, 2))
         self.assertEqual((user['upload'], user['download']), (45, 75))
         self.assertEqual(user['connected_at'], self.now - 100)
+        self.assertEqual(user['device_history'][0]['model'],'Node device')
+        self.assertEqual(user['device_history'][0]['first_seen'],self.now-400)
         self.assertEqual(both['memory'], {'used': 100})
         self.assertTrue(both['coverage_complete'])
         self.assertEqual(both['sources']['local']['server_time'], 500)

@@ -539,6 +539,31 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
   #settings .settings-grid{gap:8px}
 }
 @media(prefers-reduced-motion:reduce){
-  .refresh-customers.is-loading svg,.refresh-customers.panel-refreshing svg,.refresh-customers.panel-updating svg{-webkit-animation:none!important;animation:none!important}
+  /* Explicit operator preference for the functional progress indicator only. */
+  .refresh-customers.is-loading svg,.refresh-customers.panel-refreshing svg,.refresh-customers.panel-updating svg{-webkit-animation:customer-refresh-spin .75s linear infinite!important;animation:customer-refresh-spin .75s linear infinite!important;animation-duration:.75s!important;animation-iteration-count:infinite!important}
   .history-more[open] .history-extra,.compact-setting[open] .compact-setting-body,.customer-more-menu:not([hidden]){animation:none!important}
 }
+
+/* v1.8.20 customer refresh, QR and client history */
+.customer-refresh-group{display:inline-flex;position:relative;align-items:stretch;flex:none}
+.customer-refresh-group .refresh-customers{border-radius:9px 0 0 9px}
+.customer-refresh-group .refresh-options-toggle{border-radius:0 9px 9px 0;border-left:0;min-width:30px;display:grid;place-items:center;padding:0 8px;min-height:42px}
+.refresh-options-toggle[aria-expanded="true"] .history-chevron{transform:rotate(225deg)}
+.customer-refresh-menu{position:absolute;z-index:110;top:calc(100% + 6px);left:0;width:min(240px,calc(100vw - 32px));padding:8px;display:grid;gap:3px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2);box-shadow:var(--shadow);animation:menu-enter .16s ease-out}
+.customer-refresh-menu[hidden]{display:none}
+.customer-refresh-menu>strong,.customer-refresh-menu>small{padding:3px 8px}
+.customer-refresh-menu>small{color:var(--muted);font-size:11px}
+.customer-refresh-menu .button{display:flex;align-items:center;justify-content:space-between;text-align:left;width:100%;min-height:36px;border-color:transparent;padding:7px 8px;font-size:12px}
+.customer-refresh-menu .refresh-now{justify-content:flex-start;gap:8px;border-block-end:1px solid var(--border)}
+.refresh-choice i{visibility:hidden;font-style:normal}
+.refresh-choice[aria-pressed="true"]{background:var(--surface);color:var(--accent);border-color:var(--border)}
+.refresh-choice[aria-pressed="true"] i{visibility:visible}
+.profile-qr-canvas{display:block;width:min(100%,290px);height:auto;aspect-ratio:1;margin:auto;image-rendering:pixelated;background:#fff;border-radius:6px}
+.qr-actions{display:flex;gap:6px;flex-wrap:wrap}
+.qr-actions .button{flex:1 1 auto;min-height:42px}
+.qr-actions .button[hidden]{display:none}
+.client-history-list{display:grid;gap:7px}
+.client-history-row{display:grid;gap:3px;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2);overflow-wrap:anywhere}
+.client-history-row small,.client-history-row span{color:var(--muted);font-size:11px}
+@media(max-width:650px){.customer-refresh-menu{max-width:min(240px,calc(100vw - 42px))}.customer-heading-actions{max-width:100%}}
+@media(prefers-reduced-motion:reduce){.customer-refresh-menu{animation:none!important}}
