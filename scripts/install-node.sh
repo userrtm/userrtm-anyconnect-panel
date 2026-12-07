@@ -24,7 +24,7 @@ if [[ ! -f "$NODE_CONFIG" && -f /etc/ocserv/ocserv.conf ]]; then
   exit 1
 fi
 
-/usr/bin/python3 -I "$SCRIPTS/node-agent.py" enroll
+/usr/bin/python3 -I "$SCRIPTS/node-agent.py" enroll --preflight
 if [[ ! -x "$AGENT" ]]; then
   export DEBIAN_FRONTEND=noninteractive
   systemctl mask ocserv.service ocserv.socket

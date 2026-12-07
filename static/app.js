@@ -3028,6 +3028,19 @@ const dashboardWords = {
 };
 for (const [code, entries] of Object.entries(nodeWords)) Object.assign(words[code], entries, dashboardWords[code]);
 const tunnelDiagnosticWords = {
+  customerFilter: ['Müşterileri filtrele','Filter customers','Фильтр клиентов','Müşderileri süz'],
+  expiryToday: ['Bugün bitecekler','Expiring today','Истекают сегодня','Şu gün möhleti dolýanlar'],
+  expiryThree: ['3 gün içinde bitecekler','Expiring within 3 days','Истекают за 3 дня','3 günüň içinde möhleti dolýanlar'],
+  expirySeven: ['7 gün içinde bitecekler','Expiring within 7 days','Истекают за 7 дней','7 günüň içinde möhleti dolýanlar'],
+  renewMonth: ['+30 gün uzat','Extend by 30 days','Продлить на 30 дней','30 gün uzalt'],
+  gatewayTraffic: ['Gateway trafiğini ölç','Measure gateway traffic','Измерить трафик шлюза','Şlýuzyň traffigini ölçe'],
+  trafficWaiting: ['Gateway raporları bekleniyor. Bu giriş üzerinden VPN kullanırken ölçüm yapabilirsin.','Waiting for gateway reports. Use the VPN through this gateway during measurement.','Ожидание отчётов. Во время замера используйте VPN через этот шлюз.','Şlýuzyň hasabatlaryna garaşylýar. Ölçeg wagtynda şu şlýuz arkaly VPN ulanyň.'],
+  trafficMissing: ['Karşılaştırılabilir iki güncel sayaç raporu alınamadı.','Two comparable recent counter samples are unavailable.','Нет двух сопоставимых свежих отчётов.','Deňeşdirmek üçin iki sany täze hasabat ýok.'],
+  trafficWindow: ['{seconds} saniyelik ölçüm · İstemciden hub’a / hub’dan istemciye','{seconds}-second sample · Client to hub / hub to client','Замер за {seconds} с · От клиента к хабу / от хаба к клиенту','{seconds} sekuntlyk ölçeg · Müşderiden haba / habdan müşderä'],
+  flowBoth: ['İki yönde trafik var','Traffic in both directions','Трафик в обе стороны','Iki tarapa hem traffik bar'],
+  flowInbound: ['Yalnızca hub’a doğru trafik var','Traffic only toward hub','Трафик только к хабу','Diňe haba tarap traffik bar'],
+  flowOutbound: ['Yalnızca istemciye doğru trafik var','Traffic only toward client','Трафик только к клиенту','Diňe müşderä tarap traffik bar'],
+  flowIdle: ['Trafik görülmedi','No traffic observed','Трафик не наблюдался','Traffik görünmedi'],
   dnsNote: ['DNS değişikliği yeni VPN oturumlarında uygulanır.', 'DNS changes apply to new VPN sessions.', 'Настройки DNS применяются к новым VPN-сеансам.', 'DNS üýtgeşmeleri täze VPN sessiýalarynda ulanylýar.'],
   roamingAllowed: ['Ağ değişiminde oturum devamı', 'Session roaming', 'Сохранение сеанса при смене сети', 'Tor üýtgände sessiýany dowam etdirmek'],
   sessionTimeoutsDisabled: ['Sunucu oturum süre sınırı kapalı', 'Server session time limits disabled', 'Ограничения времени сеанса отключены', 'Serweriň sessiýa wagt çäkleri öçürilen'],
@@ -3163,6 +3176,7 @@ let nodeRequest = null;
 let nodeMutation = false;
 let diagnosticTargets = null;
 let selectedDiagnosticTarget = 'local';
+let gatewayMeasurement = null;
 let diagnosticTargetRequest = null;
 let speedPollTarget = null;
 let language = localStorage.getItem('oc-language') || 'tr';
@@ -3406,13 +3420,19 @@ function fleetTrafficRates(report) {
   return { users, total:measured ? total : null, status };
 }
 
-function visibleCustomers(users) {
+function visibleCustomers(users, now = new Date()) {
   const query = $('#customer-search').value.trim().toLowerCase();
   const filter = $('#customer-filter').value;
-  return users.filter(user => user.username.toLowerCase().includes(query)
-    && (filter === 'all' || connectionFor(user) === filter))
-    .sort((a, b) => (Number(b.created_at) || 0) - (Number(a.created_at) || 0)
-      || a.username.localeCompare(b.username, locale()));
+  const days = {expiry1:1, expiry3:3, expiry7:7}[filter];
+  const end = new Date(now);
+  end.setHours(0, 0, 0, 0);
+  end.setDate(end.getDate() + (days || 0));
+  return users.filter(user => {
+    if (!user.username.toLowerCase().includes(query)) return false;
+    if (days) return user.expires_at * 1000 > now.getTime() && user.expires_at * 1000 < end.getTime();
+    return filter === 'all' || connectionFor(user) === filter;
+  }).sort((a, b) => (days ? a.expires_at - b.expires_at : (Number(b.created_at) || 0) - (Number(a.created_at) || 0))
+    || a.username.localeCompare(b.username, locale()));
 }
 
 function paginateCustomers(items, requestedPage, size) {
@@ -3488,6 +3508,7 @@ function renderUsers(users = []) {
               ${status === 'active' && user.setup_url ? actionButton('qr', 'profileQr', `data-url="${escapeHtml(user.setup_url)}"`) : ''}
               ${actionButton('clients', 'clientHistory')}
               ${actionButton('expiry', 'term', `data-expires="${expiry}"`)}
+              ${expiry && $('#customer-filter').value.startsWith('expiry') ? `<button type="button" class="button ghost" data-action="renew-month" data-user="${name}" data-expires="${expiry}">${label('renewMonth')}</button>` : ''}
               <div class="customer-more-wrap">
                 <button class="button ghost customer-action-icon" type="button" data-menu-toggle="${name}" aria-label="${label('moreActions')}" title="${label('moreActions')}" aria-expanded="false" aria-haspopup="true">${customerActionIcon('more')}<span class="sr-only">${label('moreActions')}</span></button>
                 <div class="customer-more-menu" data-menu-for="${name}" role="group" aria-label="${label('moreActions')}" hidden>
@@ -4711,6 +4732,17 @@ $('#users-body').onclick = async (event) => {
   }
   if (action === 'qr') { openProfileQr(user, button.dataset.url); return; }
   if (action === 'clients') { void openClientHistory(user); return; }
+  if (action === 'renew-month') {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      await api(`${path}/expiry`, 'POST', {renew_from:Number(button.dataset.expires)});
+      toast(t('expiryUpdated'));
+    } catch (error) { toast(error.message, true); }
+    finally { button.disabled = false; }
+    await load();
+    return;
+  }
   if (action === 'expiry') { openExpiryDialog(user, Number(button.dataset.expires) || null); return; }
   if (action === 'account-switch') {
     if (button.disabled) return;
@@ -5280,6 +5312,7 @@ $('#diagnostic-target').onchange = (event) => {
 };
 
 function renderDiagnostics() {
+  renderGatewayTraffic();
   const note = $('#diagnostic-note');
   note.hidden = !diagnosticsReport || selectedDiagnosticTarget === 'local';
   note.textContent = t('testExternal');
@@ -5414,6 +5447,66 @@ async function pollTunnelSpeed(target, start = false) {
   }
 }
 $('#run-tunnel-speed').onclick = () => pollTunnelSpeed(selectedDiagnosticTarget, true);
+
+function gatewayFlow(first, last, protocol) {
+  const delta = direction => {
+    const key = protocol + '_' + direction;
+    return Number.isSafeInteger(first[key]) && first[key] >= 0 && Number.isSafeInteger(last[key]) && last[key] >= first[key]
+      ? last[key] - first[key] : null;
+  };
+  const rx = delta('rx'), tx = delta('tx');
+  const status = rx === null || tx === null ? 'unknown' : rx ? (tx ? 'flowBoth' : 'flowInbound') : (tx ? 'flowOutbound' : 'flowIdle');
+  return {rx, tx, status};
+}
+
+function renderGatewayTraffic() {
+  const visible = selectedDiagnosticTarget.startsWith('tunnel:') && diagnosticsReport?.automatic_gateway !== false;
+  if (!visible || gatewayMeasurement?.target !== selectedDiagnosticTarget) gatewayMeasurement = null;
+  const measurement = gatewayMeasurement;
+  const button = $('#gateway-traffic'), note = $('#gateway-traffic-note'), list = $('#gateway-traffic-result');
+  button.classList.toggle('hidden', !visible);
+  button.disabled = measurement?.state === 'trafficWaiting';
+  note.hidden = !measurement;
+  note.textContent = measurement ? fill(measurement.state, {seconds:measurement.seconds}) : '';
+  list.hidden = !measurement?.last;
+  list.replaceChildren();
+  if (!measurement?.last) return;
+  const {first, last} = measurement;
+  const rows = ['tcp','udp'].map(protocol => {
+    const {rx, tx, status} = gatewayFlow(first, last, protocol);
+    const bytes = value => value === null ? t('unknown') : trafficText(value);
+    return diagnosticRow(protocol.toUpperCase(), t(status) + ' · ' + bytes(rx) + ' / ' + bytes(tx));
+  });
+  rows.push(diagnosticRow('wgHandshake', last.wg_handshake_at ? dateText(last.wg_handshake_at, {dateStyle:'short', timeStyle:'medium'}) : t('unknown')));
+  list.innerHTML = rows.join('');
+}
+
+$('#gateway-traffic').onclick = async () => {
+  const target = selectedDiagnosticTarget;
+  const current = {target, state:'trafficWaiting'};
+  gatewayMeasurement = current;
+  renderGatewayTraffic();
+  const path = '/api/diagnostics/gateway-traffic?gateway=' + encodeURIComponent(target.slice('tunnel:'.length));
+  const deadline = Date.now() + 75000;
+  let first = null;
+  try {
+    while (gatewayMeasurement === current && Date.now() < deadline) {
+      const sample = await api(path);
+      if (gatewayMeasurement !== current) return;
+      if (first && sample.sample_at > first.sample_at && sample.sample_at - first.sample_at <= 65) {
+        const measured = ['tcp','udp'].some(protocol => gatewayFlow(first, sample, protocol).status !== 'unknown');
+        Object.assign(current, {first, last:sample, seconds:sample.sample_at - first.sample_at, state:measured ? 'trafficWindow' : 'trafficMissing'});
+        return;
+      }
+      if (sample.sample_at) first = sample;
+      await new Promise(resolve => setTimeout(resolve, 3000));
+    }
+    current.state = 'trafficMissing';
+  } catch (error) {
+    current.state = 'trafficMissing';
+    if (gatewayMeasurement === current) toast(error.message, true);
+  } finally { renderGatewayTraffic(); }
+};
 
 async function testConnection() {
   const button = $('#run-diagnostics');

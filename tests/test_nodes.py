@@ -305,6 +305,19 @@ class NodeTests(unittest.TestCase):
         self.assertNotIn('dport 8443', rules)
         self.assertIn('iifname "userrtm-hub" drop', tunnel_hub.access_rules(443, 4443))
 
+    def test_gateway_traffic_only_exposes_recent_samples_from_selected_gateway(self):
+        domain = 'relay.example.test'
+        sample = dict(wg_handshake_at=self.now - 14, tcp_rx=100, tcp_tx=0, udp_rx=5)
+        registry = {'gateways': {domain: {'hub_address': '10.78.0.2', 'diagnostic_at': self.now,
+                                          'diagnostic_checks': {**sample, 'speed_ready': True}}}}
+        with patch.object(helper, 'load_tunnels', return_value=registry):
+            result = self.panel('tunnel_traffic_sample', gateway=domain)
+            self.assertEqual(result, {'sample_at': self.now, **sample})
+            with self.assertRaises(ValueError):
+                self.panel('tunnel_traffic_sample', gateway='other.example.test')
+            registry['gateways'][domain]['diagnostic_at'] -= 70
+            self.assertEqual(self.panel('tunnel_traffic_sample', gateway=domain), {'sample_at': None})
+
     def test_gateway_speed_job_is_single_use_and_bound_to_registered_gateway(self):
         helper.HUB_CONFIG.write_text(json.dumps({'endpoint': 'exit.example.test:51821',
                                                  'public_key': 'C' * 43 + '=',

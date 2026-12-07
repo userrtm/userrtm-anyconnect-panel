@@ -127,7 +127,7 @@
       </form></div>
       <div class="customer-toolbar">
         <label><span data-i18n="searchCustomers">Müşteri ara</span><input id="customer-search" type="search" autocomplete="off"></label>
-        <label><span data-i18n="connection">Bağlantı</span><select id="customer-filter"><option value="all" data-i18n="allCustomers">Tüm müşteriler</option><option value="online" data-i18n="online">Çevrimiçi</option><option value="offline" data-i18n="offline">Çevrimdışı</option></select></label>
+        <label><span data-i18n="customerFilter">Müşterileri filtrele</span><select id="customer-filter"><option value="all" data-i18n="allCustomers">Tüm müşteriler</option><option value="online" data-i18n="online">Çevrimiçi</option><option value="offline" data-i18n="offline">Çevrimdışı</option><option value="expiry1" data-i18n="expiryToday">Bugün bitecekler</option><option value="expiry3" data-i18n="expiryThree">3 gün içinde bitecekler</option><option value="expiry7" data-i18n="expirySeven">7 gün içinde bitecekler</option></select></label>
       </div>
         <div class="customer-register-head" aria-hidden="true"><span data-i18n="username">Kullanıcı adı</span><span data-i18n="connection">Bağlantı</span><span data-i18n="dataUsage">Veri kullanımı</span><span></span></div>
       </div>
@@ -171,6 +171,9 @@
           <ul id="resolver-list" class="diagnostic-list resolver-list"></ul>
           <p id="dns-repair-hint" class="muted hidden" data-i18n="dnsRepairHint">Bazı VPN DNS adresleri yanıt vermiyor. Onarım yanıt veren DNS’leri kaydeder. Değişikliği almak için VPN’e yeniden bağlan.</p>
           <button id="run-diagnostics" type="button" class="button ghost" data-i18n="runDiagnostics">Bağlantıyı test et</button>
+          <button id="gateway-traffic" type="button" class="button ghost hidden" data-i18n="gatewayTraffic">Gateway trafiğini ölç</button>
+          <p id="gateway-traffic-note" role="status" class="muted" hidden></p>
+          <ul id="gateway-traffic-result" class="diagnostic-list" aria-live="polite" hidden></ul>
           <button id="run-tunnel-speed" type="button" class="button ghost hidden" data-i18n="detailedSpeedTest">Detaylı hız testi</button>
           <p id="tunnel-speed-status" class="muted" role="status" hidden></p>
           <ul id="tunnel-speed-list" class="diagnostic-list" aria-live="polite"></ul>

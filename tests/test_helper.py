@@ -87,6 +87,15 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(helper.PASSWD.read_text(), "")
         self.assertEqual(helper.snapshot(helper.load_meta()), [])
 
+    def test_renewal_preserves_remaining_time_and_rejects_repeated_click(self):
+        helper.locked_action({'op': 'add_user', 'username': 'soon', 'password': 'test', 'days': 3})
+        before = helper.load_meta()['users']['soon']['expires_at']
+        request = {'op': 'set_expiry', 'username': 'soon', 'renew_from': before}
+        helper.locked_action(request)
+        with self.assertRaisesRegex(ValueError, 'Subscription changed'):
+            helper.locked_action(request)
+        self.assertEqual(helper.load_meta()['users']['soon']['expires_at'], before + 30 * 86400)
+
     def test_customer_can_use_a_simple_password(self):
         helper.action({"op": "add_user", "username": "simple", "password": "123", "days": None})
         self.assertEqual(helper.snapshot(helper.load_meta())[0]["username"], "simple")

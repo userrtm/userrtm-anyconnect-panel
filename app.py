@@ -321,7 +321,9 @@ def record_event(payload):
     detail = f"Kullanıcı: {username}" if username else ""
     if op == "queue_node_update":
         detail = f"VPN sunucusu {payload['id']} · v{payload['version']}"
-    if op == "set_expiry":
+    if op == "set_expiry" and "renew_from" in payload:
+        detail += " · +30 gün"
+    elif op == "set_expiry":
         days = payload.get("days")
         detail += f" · Süre: {'sınırsız' if days in (None, '') else str(days) + ' gün'}"
     con = db()
@@ -929,6 +931,15 @@ def api_diagnostic_targets():
     return api_operation({"op": "diagnostic_targets"})
 
 
+@app.get("/api/diagnostics/gateway-traffic")
+@login_required
+def api_gateway_traffic():
+    gateway = request.args.get("gateway")
+    if not gateway:
+        return jsonify(error="Choose a VPN gateway."), 400
+    return api_operation({"op": "tunnel_traffic_sample", "gateway": gateway})
+
+
 @app.route("/api/diagnostics/tunnel-speed", methods=["GET", "POST"])
 @login_required
 def api_tunnel_speed():
@@ -1220,6 +1231,11 @@ def api_user_limit(username):
 def api_user_expiry(username):
     try:
         body = json_body()
+        if "renew_from" in body:
+            expiry = body["renew_from"]
+            if type(expiry) is not int or expiry <= 0:
+                raise ValueError("Geçerli bir abonelik bitiş tarihi gerekli.")
+            return api_operation({"op": "set_expiry", "username": username, "renew_from": expiry})
         if "expires_at" in body:
             expires_at = body.get("expires_at")
             if expires_at is not None and (not isinstance(expires_at, int) or isinstance(expires_at, bool)):

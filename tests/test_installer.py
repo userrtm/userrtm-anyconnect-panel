@@ -1,4 +1,7 @@
 import re
+import runpy
+from subprocess import CompletedProcess
+from unittest.mock import patch
 import unittest
 from pathlib import Path
 
@@ -32,6 +35,23 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("lines.append('route = default')", self.source)
         self.assertIn('max-same-clients|route)', self.source)
         self.assertIn("['ocserv_configuration']", self.source)
+
+    def test_preflight_detects_a_second_listener_even_with_allowed_ocserv(self):
+        check = runpy.run_path(str(INSTALLER.with_name('install-preflight.py')))['check_port']
+        listeners = 'LISTEN *:443 users:(("ocserv",pid=10,fd=1))'
+        with patch('subprocess.run', return_value=CompletedProcess([], 0, stdout=listeners)) as run:
+            check(443, 'tcp', owner='ocserv')
+            run.return_value.stdout += '\nLISTEN [::]:443 users:(("nginx",pid=11,fd=1))'
+            with self.assertRaisesRegex(ValueError, 'nginx'):
+                check(443, 'tcp', owner='ocserv')
+            run.return_value.stdout = 'UNCONN *:443'
+            with self.assertRaisesRegex(ValueError, '443/UDP'):
+                check(443, 'udp', owner='ocserv')
+
+    def test_preflight_precedes_package_changes_and_preserves_panel_update_path(self):
+        check = self.source.index('install-preflight.py')
+        self.assertLess(check, self.source.index('apt-get'))
+        self.assertLess(self.source.index('Existing panel updated.'), check)
 
     def test_nat_uses_the_configured_vpn_pool(self):
         rules = INSTALLER.with_name("ocserv-nat").read_text(encoding="utf-8")
