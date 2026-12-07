@@ -54,6 +54,18 @@ class PanelRouteTests(unittest.TestCase):
         self.assertIn(b"M\xc3\xbc\xc5\x9fteriler", response.data)
         self.assertTrue(csrf)
 
+    def test_admin_session_lasts_seven_days_without_sliding(self):
+        self.sign_in()
+        with self.client.session_transaction(base_url=self.base) as session:
+            started = session["login_at"]
+            self.assertTrue(session.permanent)
+        self.assertEqual(panel.app.permanent_session_lifetime.total_seconds(), 7 * 86400)
+        self.assertFalse(panel.app.config["SESSION_REFRESH_EACH_REQUEST"])
+        with patch.object(panel.time, "time", return_value=started + 6 * 86400):
+            self.assertEqual(self.client.get("/", base_url=self.base).status_code, 200)
+        with patch.object(panel.time, "time", return_value=started + 7 * 86400):
+            self.assertEqual(self.client.get("/api/state", base_url=self.base).status_code, 401)
+
     def test_speed_test_job_requires_admin_and_csrf(self):
         path = "/api/diagnostics/tunnel-speed?gateway=relay.example.test"
         self.assertEqual(self.client.get(path, base_url=self.base).status_code, 401)

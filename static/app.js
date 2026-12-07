@@ -3130,6 +3130,10 @@ const tunnelDiagnosticWords = {
   firstSeen: ["İlk görülme","First seen","Первое появление","Ilkinji görülen wagty"],
   lastSeen: ["Son görülme","Last seen","Последнее появление","Soňky görülen wagty"],
   noClientHistory: ["Henüz cihaz geçmişi yok.","No device history yet.","Истории устройств пока нет.","Enjam taryhy entek ýok."],
+  accountSwitch: ['Hesap durumu', 'Account status', 'Статус аккаунта', 'Hasabyň ýagdaýy'],
+  currentDevices: ['Bildirilen cihazlar', 'Reported devices', 'Устройства клиента', 'Habar berlen enjamlar'],
+  historyDevices: ['Cihaz geçmişi', 'Device history', 'История устройств', 'Enjamlaryň taryhy'],
+  repeatedLog: ['{count} kez tekrarlandı', 'Repeated {count} times', 'Повторено {count} раз', '{count} gezek gaýtalandy'],
   accountPaused: ['Durduruldu', 'Disabled', 'Остановлен', 'Duryzylan'],
   showMoreHistory: ['Daha fazlası ({count})', 'Show more ({count})', 'Показать ещё ({count})', 'Has köp ({count})'],
   showLessHistory: ['Daralt', 'Show less', 'Свернуть', 'Ýygnamak'],
@@ -3411,12 +3415,9 @@ function renderUsers(users = []) {
       const name = escapeHtml(user.username);
       const status = user.status || 'active';
       const expiry = Number(user.expires_at) || '';
-      const toggleAction = status === 'active' ? 'disable' : status === 'expired' ? 'expiry' : 'enable';
-      const toggleLabel = status === 'active' ? 'stop' : status === 'expired' ? 'extend' : 'enable';
       const actionButton = (action, key, attrs = '', menu = false) => {
-        const toggle = action === 'disable' || action === 'enable';
-        const kind = menu ? 'menu-item' : toggle ? 'toggle' : 'icon';
-        return `<button class="button ghost customer-action-${kind} ${action === 'delete' ? 'danger' : ''}" type="button" data-action="${action}" data-user="${name}" title="${label(key)}" aria-label="${label(key)}" ${attrs}>${customerActionIcon(action)}${menu || toggle ? `<span>${label(key)}</span>` : `<span class="sr-only">${label(key)}</span>`}</button>`;
+        const kind = menu ? 'menu-item' : 'icon';
+        return `<button class="button ghost customer-action-${kind} ${action === 'delete' ? 'danger' : ''}" type="button" data-action="${action}" data-user="${name}" title="${label(key)}" aria-label="${label(key)}" ${attrs}>${customerActionIcon(action)}${menu ? `<span>${label(key)}</span>` : `<span class="sr-only">${label(key)}</span>`}</button>`;
       };
       return `<details class="customer-detail" data-user="${name}" data-account-status="${escapeHtml(status)}" ${expanded.has(user.username) ? 'open' : ''}>
           <summary class="customer-summary">
@@ -3434,19 +3435,18 @@ function renderUsers(users = []) {
               <div><dt>${label('lastDisconnect')}</dt><dd><time class="last-disconnect"></time></dd></div>
               <div><dt>${label('lastConnect')}</dt><dd><time class="last-connect"></time></dd></div>
             </dl>
-            <div class="device-info"><strong>${label('reportedDevices')}</strong><ul class="device-list"></ul></div>
             ${status === 'active' && user.setup_url && user.setup_password_saved === false ? `<p class="customer-setup-note muted">${label('setupPasswordMissing')}</p>` : ''}
             <div class="customer-actions">
               ${status === 'active' && user.setup_url ? actionButton('copy-setup', 'personalSetup', `data-url="${escapeHtml(user.setup_url)}"`) : ''}
               ${status === 'active' && user.setup_url ? actionButton('qr', 'profileQr', `data-url="${escapeHtml(user.setup_url)}"`) : ''}
-              ${actionButton(toggleAction, toggleLabel, `data-expires="${expiry}"`)}
-              ${toggleAction === 'expiry' ? '' : actionButton('expiry', 'term', `data-expires="${expiry}"`)}
+              ${actionButton('clients', 'clientHistory')}
+              ${actionButton('expiry', 'term', `data-expires="${expiry}"`)}
               <div class="customer-more-wrap">
                 <button class="button ghost customer-action-icon" type="button" data-menu-toggle="${name}" aria-label="${label('moreActions')}" title="${label('moreActions')}" aria-expanded="false" aria-haspopup="true">${customerActionIcon('more')}<span class="sr-only">${label('moreActions')}</span></button>
                 <div class="customer-more-menu" data-menu-for="${name}" role="group" aria-label="${label('moreActions')}" hidden>
                   ${actionButton('limit', 'deviceLimitAction', `data-limit="${Number(user.max_same_clients) || 1}"`, true)}
-                  ${actionButton('clients', 'clientHistory', '', true)}
                   ${actionButton('password', 'password', '', true)}
+                  <button type="button" class="button ghost customer-account-switch" role="switch" aria-checked="${status === 'active'}" aria-label="${label('accountSwitch')}" data-action="account-switch" data-user="${name}" data-status="${escapeHtml(status)}" data-expires="${expiry}"><span class="account-switch-copy"><strong>${label('accountSwitch')}</strong><small>${label(status === 'disabled' ? 'accountPaused' : status)}</small></span><i class="account-switch-track" aria-hidden="true"></i></button>
                   ${actionButton('delete', 'delete', '', true)}
                 </div>
               </div>
@@ -3470,36 +3470,34 @@ function showTimestamp(element, epoch) {
   element.textContent = date.toLocaleString(locale(), format);
 }
 
-function paintDevices(row, data, user) {
+function reportedDevices(data, user) {
   const known = device => device && (device.model || device.platform || device.agent);
-  const devices = data?.devices?.filter(known) || [];
+  const devices = (data?.devices || []).filter(known);
   const online = Boolean(data?.sessions);
   if (!online && !devices.length && known(data?.last_device)) devices.push(data.last_device);
   const first = devices.find(device => device.model) || devices[0];
   const lastModel = online && !first?.model ? data?.last_device?.model : '';
   const remembered = lastModel ? fill('lastReportedModel', { model:lastModel }) : '';
   const missingOpenConnectModel = device => !device.model && /OpenConnect.*Agent/i.test(device.agent || '');
-  const setupModel = user.setup_device_platform === 'Android' && devices.some(missingOpenConnectModel)
-    ? user.setup_device_model : '';
+  const setupModel = user.setup_device_platform === 'Android' && devices.some(missingOpenConnectModel) ? user.setup_device_model : '';
   const setupLabel = setupModel ? `${setupModel} · ${t('deviceModelFromSetup')}` : '';
   const singleDevice = devices.length === 1 && (data?.sessions || 0) <= 1;
-  const summary = row.querySelector('.customer-device');
-  summary.textContent = first?.model || setupLabel || remembered
-    || (first && missingOpenConnectModel(first) ? t('modelNotReported') : first?.platform) || '';
-  summary.title = summary.textContent;
-  const body = row.querySelector('.device-list');
-  let html = devices.map(device => {
+  const summary = first?.model || setupLabel || remembered || (first && missingOpenConnectModel(first) ? t('modelNotReported') : first?.platform) || '';
+  const details = devices.map(device => {
     const showSetup = singleDevice && setupModel && missingOpenConnectModel(device);
     const fallback = missingOpenConnectModel(device) ? t('modelNotReported') : device.platform;
     const title = device.model || (showSetup && setupModel) || fallback || t('modelNotReported');
-    const rest = [showSetup && t('deviceModelFromSetup'), device.platform !== title && device.platform, device.agent]
-      .filter(Boolean).join(' · ');
-    return `<li><span>${escapeHtml(title)}</span>${rest ? `<small>${escapeHtml(rest)}</small>` : ''}</li>`;
-  }).join('');
-  if (setupModel && !singleDevice) html += `<li><span>${escapeHtml(setupModel)}</span><small>${escapeHtml(t('deviceModelFromSetup'))}</small></li>`;
-  if (remembered) html += `<li class="muted">${escapeHtml(remembered)}</li>`;
-  if (!html) html = `<li class="muted">${escapeHtml(t('modelNotReported'))}</li>`;
-  if (body.dataset.rendered !== html) { body.innerHTML = html; body.dataset.rendered = html; }
+    const rest = [showSetup && t('deviceModelFromSetup'), device.platform !== title && device.platform, device.agent].filter(Boolean).join(' · ');
+    return { title, rest };
+  });
+  if (setupModel && !singleDevice) details.push({title:setupModel,rest:t('deviceModelFromSetup')});
+  if (remembered) details.push({title:remembered,rest:''});
+  return { summary, details };
+}
+function paintDevices(row, data, user) {
+  const summary = row.querySelector('.customer-device');
+  summary.textContent = reportedDevices(data,user).summary;
+  summary.title = summary.textContent;
 }
 
 function paintDashboard(users, speedFormat) {
@@ -3641,6 +3639,16 @@ async function loadTelemetry() {
 }
 
 let cachedState = null;
+function compactServiceLogs(logs) {
+  if (!logs) return '';
+  const groups = [];
+  for (const line of String(logs).trimEnd().split('\n')) {
+    const previous = groups[groups.length - 1];
+    if (previous && previous.line === line && line.trim()) previous.count++;
+    else groups.push({line,count:1});
+  }
+  return groups.map(({line,count}) => count > 1 ? line + ' (' + fill('repeatedLog',{count}) + ')' : line).join('\n');
+}
 function renderState(data) {
   cachedState = data;
   const settings = data.settings || {};
@@ -3679,7 +3687,7 @@ function renderState(data) {
     if (address.textContent !== value) address.textContent = value;
   }
   $('#node-published-endpoint').hidden = !endpoint;
-  $('#logs-output').textContent = data.logs || t('noLogs');
+  $('#logs-output').textContent = compactServiceLogs(data.logs) || t('noLogs');
 }
 
 async function load({ waitForTelemetry = false } = {}) {
@@ -3968,12 +3976,15 @@ function renderClientHistory(user) {
     if (stamp >= created && stamp) records = [{...data.last_device, first_seen:0, last_seen:stamp}];
   }
   const stamp = value => value ? dateText(value,{dateStyle:'medium',timeStyle:'short'}) : t('unknown');
-  box.innerHTML = records.length ? records.map(device => {
+  const reported = reportedDevices(data,user).details;
+  const current = `<strong class="client-section-title">${escapeHtml(t('currentDevices'))}</strong>` + (reported.length ? reported.map(device => `<article class="client-history-row"><strong>${escapeHtml(device.title)}</strong><small>${escapeHtml(device.rest)}</small></article>`).join('') : `<p class="muted">${escapeHtml(t('modelNotReported'))}</p>`);
+  const history = records.length ? records.map(device => {
     const model = device.model || t('modelNotReported');
     const client = [device.platform,device.agent].filter(Boolean).join(' · ');
     const first = Number(device.first_seen) >= created ? device.first_seen : 0;
     return `<article class="client-history-row"><strong>${escapeHtml(model)}</strong><small>${escapeHtml(client)}</small><span>${escapeHtml(t('firstSeen'))}: ${escapeHtml(stamp(first))}</span><span>${escapeHtml(t('lastSeen'))}: ${escapeHtml(stamp(device.last_seen))}</span></article>`;
   }).join('') : `<p class="muted">${escapeHtml(t('noClientHistory'))}</p>`;
+  box.innerHTML = current + `<strong class="client-section-title">${escapeHtml(t('historyDevices'))}</strong>` + history;
 }
 let clientHistoryRequest = 0;
 async function openClientHistory(username) {
@@ -4576,6 +4587,35 @@ $('#expiry-form').onsubmit = async (event) => {
   }
 };
 
+function customerMenuGeometry(card, anchor, viewport, menuHeight) {
+  const pad = 8;
+  const width = Math.max(0, Math.min(244,card.width-2*pad,viewport.width-2*pad));
+  const minLeft = Math.max(card.left+pad, viewport.left+pad);
+  const maxLeft = Math.min(card.right-pad, viewport.right-pad)-width;
+  const left = Math.max(minLeft,Math.min(anchor.right-width,maxLeft));
+  const above = Math.max(0,anchor.top-viewport.top-pad);
+  const below = Math.max(0,viewport.bottom-anchor.bottom-pad);
+  const opensAbove = above >= menuHeight+pad || above >= below;
+  const height = Math.max(0,Math.min(menuHeight,(opensAbove?above:below)-pad,viewport.height-2*pad));
+  return {width,left:left-card.left,top:(opensAbove?anchor.top-pad-height:anchor.bottom+pad)-card.top,height};
+}
+function positionCustomerMenu(menu, anchor) {
+  const card = anchor.closest('.customer-expanded').getBoundingClientRect();
+  const button = anchor.getBoundingClientRect();
+  const visual = window.visualViewport;
+  const left = visual?.offsetLeft || 0, top = visual?.offsetTop || 0;
+  const width = visual?.width || document.documentElement.clientWidth;
+  const height = visual?.height || window.innerHeight;
+  const viewport = {left,top,width,height,right:left+width,bottom:top+height};
+  menu.style.maxHeight = 'none';
+  menu.style.width = Math.max(0, Math.min(244,card.width-16,width-16))+'px';
+  const geometry = customerMenuGeometry(card,button,viewport,menu.scrollHeight+2);
+  menu.style.left = geometry.left+'px';
+  menu.style.right = 'auto';
+  menu.style.bottom = 'auto';
+  menu.style.top = geometry.top+'px';
+  menu.style.maxHeight = geometry.height+'px';
+}
 $('#users-body').onclick = async (event) => {
   const menuToggle = event.target.closest('button[data-menu-toggle]');
   if (menuToggle) {
@@ -4587,23 +4627,7 @@ $('#users-body').onclick = async (event) => {
       menu.hidden = !open;
       menuToggle.setAttribute('aria-expanded', String(open));
       if (open) {
-        menu.style.top = 'auto';
-        menu.style.bottom = 'calc(100% + 8px)';
-        const anchor = menuToggle.getBoundingClientRect();
-        menu.style.maxHeight = '';
-        menu.style.left = '0';
-        const bounds = menu.getBoundingClientRect();
-        // Keep the left-aligned menu inside even a narrow mobile viewport.
-        const shift = Math.min(0, window.innerWidth - 12 - bounds.right);
-        menu.style.left = `${Math.max(12 - bounds.left, shift)}px`;
-        const availableAbove = Math.max(0, anchor.top - 20);
-        const availableBelow = Math.max(0, window.innerHeight - anchor.bottom - 20);
-        const opensAbove = availableAbove >= Math.min(bounds.height, 220) || availableAbove >= availableBelow;
-        menu.style.maxHeight = `${Math.max(100, Math.min(window.innerHeight * 0.55, opensAbove ? availableAbove - 8 : availableBelow - 8))}px`;
-        if (!opensAbove) {
-          menu.style.top = 'calc(100% + 8px)';
-          menu.style.bottom = 'auto';
-        }
+        positionCustomerMenu(menu, menuToggle);
       }
     }
     return;
@@ -4613,10 +4637,12 @@ $('#users-body').onclick = async (event) => {
   const row = button.closest('.customer-detail');
   const openMenuButton = row?.querySelector('[data-menu-toggle]');
   const menu = row?.querySelector('.customer-more-menu');
-  if (menu) menu.hidden = true;
-  openMenuButton?.setAttribute('aria-expanded', 'false');
   const user = button.dataset.user;
   const action = button.dataset.action;
+  if (action !== 'account-switch') {
+    if (menu) menu.hidden = true;
+    openMenuButton?.setAttribute('aria-expanded', 'false');
+  }
   const path = `/api/users/${encodeURIComponent(user)}`;
   if (action === 'copy-setup') {
     try {
@@ -4630,6 +4656,31 @@ $('#users-body').onclick = async (event) => {
   if (action === 'qr') { openProfileQr(user, button.dataset.url); return; }
   if (action === 'clients') { void openClientHistory(user); return; }
   if (action === 'expiry') { openExpiryDialog(user, Number(button.dataset.expires) || null); return; }
+  if (action === 'account-switch') {
+    if (button.disabled) return;
+    if (button.dataset.status === 'expired') {
+      if (menu) menu.hidden = true;
+      openMenuButton?.setAttribute('aria-expanded','false');
+      openExpiryDialog(user, Number(button.dataset.expires) || null);
+      return;
+    }
+    const active = button.dataset.status !== 'active';
+    button.disabled = true;
+    button.setAttribute('aria-busy','true');
+    try {
+      await api(`${path}/status`, 'POST', {active});
+      // Change the switch only after the backend confirms the mutation.
+      button.setAttribute('aria-checked',String(active));
+      button.dataset.status = active ? 'active' : 'disabled';
+      button.querySelector('small').textContent = t(active?'active':'accountPaused');
+      const current = cachedState?.users?.find(item=>item.username===user);
+      if (current) { current.status = active ? 'active' : 'disabled'; renderUsers(cachedState.users); }
+      toast(t(active?'enabledToast':'disabledToast'));
+      await load();
+    } catch (error) { toast(error.message,true); }
+    finally { button.disabled=false; button.removeAttribute('aria-busy'); }
+    return;
+  }
   try {
     if (action === 'limit') {
       const value = await askAction({ title:'deviceLimitAction', message:t('daysPrompt'),
@@ -4643,10 +4694,6 @@ $('#users-body').onclick = async (event) => {
       if (!await askAction({ title:'deleteAccount', message:fill('confirmDelete', { user }), confirmLabel:'delete', danger:true })) return;
       await api(path, 'DELETE');
       toast(t('customerDeleted'));
-    } else if (action === 'disable' || action === 'enable') {
-      if (action === 'disable' && !await askAction({ title:'disableAccount', message:fill('confirmDisable', { user }), confirmLabel:'stop', danger:true })) return;
-      await api(`${path}/status`, 'POST', { active:action === 'enable' });
-      toast(action === 'enable' ? t('enabledToast') : t('disabledToast'));
     } else if (action === 'password') {
       const password = await askAction({ title:'editVpnPassword', message:fill('passwordPrompt', { user }), field:{ type:'password' } });
       if (password === null) return;
@@ -4677,7 +4724,8 @@ window.addEventListener('resize', () => {
   $('#users-body')?.querySelectorAll('.customer-more-menu:not([hidden])').forEach(menu => { menu.hidden = true; });
   $('#users-body')?.querySelectorAll('[data-menu-toggle]').forEach(button => button.setAttribute('aria-expanded', 'false'));
 });
-window.addEventListener('scroll', () => {
+window.addEventListener('scroll', (event) => {
+  if (event.target instanceof Element && event.target.closest('.customer-more-menu')) return;
   $('#users-body')?.querySelectorAll('.customer-more-menu:not([hidden])').forEach(menu => { menu.hidden = true; });
   $('#users-body')?.querySelectorAll('[data-menu-toggle]').forEach(button => button.setAttribute('aria-expanded', 'false'));
 }, true);

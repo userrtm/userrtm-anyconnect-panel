@@ -238,17 +238,31 @@ def cert_request(domain, email):
 
 
 def legacy_vhost_udp():
-    version = command('ocserv', '--version', check=False)
-    match = re.search(r'(?im)^(?:OpenConnect VPN Server|ocserv)\s+(\d+)\.(\d+)\.(\d+)',
-                      version.stdout + '\n' + version.stderr)
-    # Older parsers copy the global UDP port only when they see it in the vhost.
-    # Starting with 1.4.2 the directive is rejected inside a vhost.
-    return match is not None and tuple(map(int, match.groups())) < (1, 4, 2)
+    try:
+        version = command('ocserv', '--version', check=False)
+        match = re.search(r'(?im)^(?:OpenConnect VPN Server|ocserv)\s+(\d+)\.(\d+)\.(\d+)',
+                          version.stdout + '\n' + version.stderr)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    # 1.4.1 fixes vhost DTLS (#612); 1.4.2 rejects global-only vhost directives.
+    # Unknown versions use the conservative legacy compatibility path.
+    return match is None or tuple(map(int, match.groups())) < (1, 4, 1)
 
 
 def vhost_config(original, domains, *, copy_legacy_udp=False):
     managed = re.compile(r'^' + re.escape(BEGIN) + r'\n.*?^' + re.escape(END) + r'\n?', re.M | re.S)
     stripped = managed.sub('', original).rstrip()
+    if not copy_legacy_udp:
+        # Keep global listener configuration and remove only vhost duplicates.
+        in_vhost = False
+        lines = []
+        for line in stripped.splitlines(keepends=True):
+            if re.match(r'^\s*\[', line):
+                in_vhost = bool(re.match(r'^\s*\[vhost:', line, re.I))
+            if in_vhost and re.match(r'^[ \t]*udp-port[ \t]*=', line, re.I):
+                continue
+            lines.append(line)
+        stripped = ''.join(lines).rstrip()
     if not domains:
         return stripped + '\n' if stripped != original.rstrip() else original
     own = set(re.findall(r'^\s*\[vhost:([^\]]+)\]', stripped, re.M | re.I))
@@ -284,7 +298,7 @@ def reconcile_vhosts(helper, domains):
         fcntl.flock(lock, fcntl.LOCK_EX)
         original = config.read_text()
         updated = helper['enforce_mtu'](vhost_config(helper['enforce_mtu'](original), domains,
-                                                    copy_legacy_udp=bool(domains) and legacy_vhost_udp()))
+                                                    copy_legacy_udp=legacy_vhost_udp()))
         if updated == original:
             return
         with tempfile.NamedTemporaryFile(dir=config.parent, mode='w') as staged:

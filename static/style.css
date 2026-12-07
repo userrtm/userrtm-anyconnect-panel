@@ -567,3 +567,24 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 .client-history-row small,.client-history-row span{color:var(--muted);font-size:11px}
 @media(max-width:650px){.customer-refresh-menu{max-width:min(240px,calc(100vw - 42px))}.customer-heading-actions{max-width:100%}}
 @media(prefers-reduced-motion:reduce){.customer-refresh-menu{animation:none!important}}
+
+/* v1.8.21: anchor customer menus to the whole card, not the narrow action button. */
+.customer-expanded{position:relative}
+.customer-actions{justify-content:flex-start;gap:6px;min-width:0}
+.customer-more-wrap{position:static;flex:none}
+.customer-more-menu{box-sizing:border-box;left:auto;right:8px;bottom:54px;width:min(244px,calc(100% - 16px));max-width:calc(100% - 16px);min-width:0;overscroll-behavior:contain}
+.customer-more-menu:not([hidden]){animation:customer-menu-fade .15s ease-out}
+@keyframes customer-menu-fade{from{opacity:0}to{opacity:1}}
+.customer-action-menu-item{min-width:0}
+.customer-action-menu-item span{white-space:normal;overflow-wrap:anywhere}
+.customer-account-switch{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;width:100%;min-height:44px}
+.account-switch-copy{display:grid;min-width:0;gap:3px;white-space:normal;overflow-wrap:anywhere}
+.account-switch-copy small{color:var(--muted);font-size:11px}
+.account-switch-track{display:block;position:relative;flex:0 0 42px;width:42px;height:24px;border-radius:20px;background:#68717e;transition:background .18s ease}
+.account-switch-track:after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0004;transition:transform .18s ease}
+.customer-account-switch[aria-checked="true"] .account-switch-track{background:#5486dc}
+.customer-account-switch[aria-checked="true"] .account-switch-track:after{transform:translateX(18px)}
+.customer-account-switch[aria-busy="true"]{opacity:.6;cursor:progress}
+.client-section-title{font-size:13px;margin:6px 0 1px}
+@media(max-width:360px){.customer-actions .button{min-width:36px}.customer-actions{gap:4px}}
+@media(prefers-reduced-motion:reduce){.customer-more-menu:not([hidden]){animation:none!important}.account-switch-track,.account-switch-track:after{transition:none!important}}

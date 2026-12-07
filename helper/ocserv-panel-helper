@@ -2427,7 +2427,8 @@ def repair_connection():
             nat = run([NAT], timeout=25)
             if nat.returncode:
                 raise RuntimeError('VPN forwarding rules could not be applied. Check ocserv-nat.service.')
-            ports = re.findall(r'(?m)^\s*udp-port\s*=\s*(\d+)', original.decode())
+            global_lines, _ = global_config_lines(original.decode())
+            ports = re.findall(r'(?m)^\s*udp-port\s*=\s*(\d+)', ''.join(global_lines))
             udp_firewall = ufw_udp_status(int(ports[-1]) if ports else 443, apply=True)
             if changed:
                 reload_vpn_settings()

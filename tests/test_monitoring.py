@@ -365,6 +365,23 @@ class UpdateTests(unittest.TestCase):
                         update_panel.fetch_release("1.5.0", sha, target)
                         self.assertEqual((target / "VERSION").read_text(), "1.5.0\n")
 
+    def test_vhost_udp_cleanup_keeps_global_ports_and_legacy_dtls(self):
+        source = ("tcp-port = 443\nudp-port = 444\n"
+                  "[vhost:one.example]\nudp-port = 444\nmtu = 1320\n"
+                  "[vhost:two.example]\n  udp-port = 444\ndns = 1.1.1.1\n")
+        stripped = update_panel.remove_vhost_udp_ports(source)
+        self.assertEqual(stripped.count("udp-port = 444"), 1)
+        self.assertIn("tcp-port = 443", stripped)
+        self.assertIn("dns = 1.1.1.1", stripped)
+        self.assertEqual(update_panel.remove_vhost_udp_ports(stripped), stripped)
+        with patch.object(update_panel, "modern_vhost_udp", return_value=False):
+            self.assertEqual(update_panel.ocserv_configuration(source).count("udp-port = 444"), 3)
+        with patch.object(update_panel, "modern_vhost_udp", return_value=True):
+            self.assertEqual(update_panel.ocserv_configuration(source).count("udp-port = 444"), 1)
+        hub = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts" / "tunnel-hub.py"))
+        self.assertEqual(hub["vhost_config"](source, set(), copy_legacy_udp=True), source)
+        self.assertEqual(hub["vhost_config"](source, set(), copy_legacy_udp=False).count("udp-port = 444"), 1)
+
     def test_existing_custom_disconnect_hook_is_preserved(self):
         vhost = "[vhost:test.example]\nconnect-script = /usr/local/sbin/vhost-connect\n"
         source = "route = default\nuse-occtl = false\ndisconnect-script = /usr/local/sbin/custom\n" + vhost

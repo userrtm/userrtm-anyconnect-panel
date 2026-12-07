@@ -471,6 +471,29 @@ def enforce_mtu(text):
     return "".join(parts)
 
 
+def remove_vhost_udp_ports(text):
+    """Remove only active udp-port directives within virtual hosts, never global ports."""
+    in_vhost = False
+    output = []
+    for line in text.splitlines(keepends=True):
+        if re.match(r"^\s*\[", line):
+            in_vhost = bool(re.match(r"^\s*\[vhost:", line, re.I))
+        if in_vhost and re.match(r"^[ \t]*udp-port[ \t]*=", line, re.I):
+            continue
+        output.append(line)
+    return "".join(output)
+
+
+def modern_vhost_udp():
+    try:
+        version = command("ocserv", "--version", check=False)
+        match = re.search(r"(?im)^(?:OpenConnect VPN Server|ocserv)\s+(\d+)\.(\d+)\.(\d+)",
+                          version.stdout + "\n" + version.stderr)
+        return bool(match and tuple(map(int, match.groups())) >= (1, 4, 1))
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def ocserv_configuration(text):
     # Older releases added a marked block and copied its entries into managed ingress hosts.
     old_rules = re.compile(r"(?ms)^# BEGIN UserrTM direct IPv4 routes\n(.*?)^# END UserrTM direct IPv4 routes\n?")
@@ -491,7 +514,11 @@ def ocserv_configuration(text):
     for name in ("connect-script", "disconnect-script"):
         if not re.search(rf"(?m)^[ \t]*{name}[ \t]*=", global_config):
             global_config = global_config.rstrip() + f"\n{name} = {HOOK}\n"
-    return enforce_mtu(global_config + vhosts)
+    result = enforce_mtu(global_config + vhosts)
+    cleaned = remove_vhost_udp_ports(result)
+    # Older ocserv releases require the duplicated directive for vhost DTLS (#612).
+    # Existing upgrader/installer validates the staged result with ocserv -t.
+    return cleaned if cleaned != result and modern_vhost_udp() else result
 
 
 def wait_for_panel(version):

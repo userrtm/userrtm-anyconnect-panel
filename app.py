@@ -257,7 +257,8 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SECURE=True,
     SESSION_COOKIE_SAMESITE="Strict",
-    PERMANENT_SESSION_LIFETIME=3600,
+    PERMANENT_SESSION_LIFETIME=7 * 24 * 60 * 60,
+    SESSION_REFRESH_EACH_REQUEST=False,
     MAX_CONTENT_LENGTH=66 * 1024 * 1024,
 )
 
@@ -372,6 +373,16 @@ def csrf_token():
         token = secrets.token_urlsafe(32)
         session["csrf"] = token
     return token
+
+
+@app.before_request
+def expire_admin_session():
+    # Absolute seven-day login window, regardless of automatic dashboard requests.
+    if session.get("admin"):
+        started = session.get("login_at")
+        now = time.time()
+        if type(started) not in (int, float) or not 0 <= now - started < 7 * 86400:
+            session.clear()
 
 
 @app.before_request
@@ -759,6 +770,7 @@ def login_post():
         con.close()
         session.clear()
         session["admin"] = username
+        session["login_at"] = now
         session["csrf"] = secrets.token_urlsafe(32)
         session.permanent = True
         return redirect(url_for("index"))
