@@ -256,8 +256,8 @@ if not app.secret_key:
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SECURE=True,
-    SESSION_COOKIE_SAMESITE="Strict",
-    PERMANENT_SESSION_LIFETIME=7 * 24 * 60 * 60,
+    SESSION_COOKIE_SAMESITE="Lax",
+    PERMANENT_SESSION_LIFETIME=30 * 24 * 60 * 60,
     SESSION_REFRESH_EACH_REQUEST=False,
     MAX_CONTENT_LENGTH=66 * 1024 * 1024,
 )
@@ -379,11 +379,11 @@ def csrf_token():
 
 @app.before_request
 def expire_admin_session():
-    # Absolute seven-day login window, regardless of automatic dashboard requests.
+    # Count from sign-in even if a later dashboard request writes another cookie.
     if session.get("admin"):
         started = session.get("login_at")
         now = time.time()
-        if type(started) not in (int, float) or not 0 <= now - started < 7 * 86400:
+        if type(started) not in (int, float) or not 0 <= now - started < app.permanent_session_lifetime.total_seconds():
             session.clear()
 
 

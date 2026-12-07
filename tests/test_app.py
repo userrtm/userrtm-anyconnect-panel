@@ -54,17 +54,25 @@ class PanelRouteTests(unittest.TestCase):
         self.assertIn(b"M\xc3\xbc\xc5\x9fteriler", response.data)
         self.assertTrue(csrf)
 
-    def test_admin_session_lasts_seven_days_without_sliding(self):
+    def test_admin_session_persists_on_reopen_and_expires_30_days_after_login(self):
         self.sign_in()
         with self.client.session_transaction(base_url=self.base) as session:
             started = session["login_at"]
             self.assertTrue(session.permanent)
-        self.assertEqual(panel.app.permanent_session_lifetime.total_seconds(), 7 * 86400)
+        cookie = self.client.get_cookie(panel.app.config["SESSION_COOKIE_NAME"], domain="panel.example.test")
+        self.assertAlmostEqual(cookie.expires.timestamp(), started + 30 * 86400, delta=3)
+        self.assertTrue(cookie.secure and cookie.http_only)
+        self.assertEqual(cookie.same_site, "Lax")
+        reopened = panel.app.test_client()
+        reopened.set_cookie(cookie.key, cookie.value, domain="panel.example.test")
         self.assertFalse(panel.app.config["SESSION_REFRESH_EACH_REQUEST"])
-        with patch.object(panel.time, "time", return_value=started + 6 * 86400):
-            self.assertEqual(self.client.get("/", base_url=self.base).status_code, 200)
-        with patch.object(panel.time, "time", return_value=started + 7 * 86400):
-            self.assertEqual(self.client.get("/api/state", base_url=self.base).status_code, 401)
+        with patch.object(panel.time, "time", return_value=started + 30 * 86400 - 1):
+            response = reopened.get("/login", base_url=self.base)
+            self.assertEqual(response.location, "/")
+            self.assertNotIn("Set-Cookie", response.headers)
+            self.assertEqual(reopened.get("/", base_url=self.base).status_code, 200)
+        with patch.object(panel.time, "time", return_value=started + 30 * 86400):
+            self.assertEqual(reopened.get("/api/state", base_url=self.base).status_code, 401)
 
     def test_speed_test_job_requires_admin_and_csrf(self):
         path = "/api/diagnostics/tunnel-speed?gateway=relay.example.test"
