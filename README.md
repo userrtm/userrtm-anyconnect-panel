@@ -6,6 +6,10 @@ Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesapların�
 
 ## Sürüm 1.8.29
 
+- Dördüncü bağımsız inceleme sonrası: node kayıtları ve node kullanım dosyaları geri yüklenen arşive göre değiştirilir; arşivde bulunmayan eski node kayıtları ve kullanım dosyaları temizlenir. Kayıtlı olmayan node kullanım verileri geri yüklenmez; geri alma eski dosyaları korur.
+- Parolası bulunmayan süresi dolmuş/durdurulmuş müşterilerin etkisiz cihaz ayarları yedeklemeyi engellemez. Parola kaydı bulunan müşterilerin mevcut cihaz ayar dosyalarında tek ve doğru max-same-clients değeri zorunludur; boş, yorumdan ibaret veya yinelenen limit dosyaları reddedilir.
+- Bu işlem ana panelde tutulan node verilerini kapsar. Uzak node üzerindeki birikmiş trafik geçmişi fiziksel olarak silinmez; node yeniden rapor gönderirse kendi geçmiş verilerini içerebilir.
+
 - Üçüncü bağımsız inceleme sonrası: yedek oluşturma, yükleme ve geri yükleme aşamalarında zorunlu müşteri verileri, JSON kayıtları, parola/cihaz limiti tutarlılığı ve SQLite bütünlüğü doğrulanır. Bozuk veya eksik müşteri verisi olan arşivler reddedilir.
 - Müşterisiz eski yedeklerde eksik metadata boş liste olarak uygulanır; eski müşteri limitleri ve arşivde bulunmayan trafik veritabanı geri yükleme işleminde temizlenir. Başarısız geri yüklemede bu dosyalar da emniyet yedeğinden geri alınır.
 - Otomatik geri alma sonrasında panelin HTTPS sağlık kontrolü tekrar yapılır. Emniyet yedeği oluşturulamayan bozuk sistemlerde otomatik geri yükleme güvenlik nedeniyle durdurulur.

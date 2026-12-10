@@ -696,6 +696,86 @@ class HelperTests(unittest.TestCase):
         self.assertEqual((root / helper.BACKUP_PASSWORDS).read_bytes(), b"")
         self.assertFalse((root / (helper.BACKUP_LIMIT_PREFIX + "alice")).exists())
 
+    def test_backup_accepts_inactive_customer_without_password_and_old_limit(self):
+        files = self.complete_backup_files()
+        files[helper.BACKUP_META] = json.dumps({"users": {
+            "alice": {"status": "expired", "expires_at": 1, "max_same_clients": 6}}}).encode()
+        files[helper.BACKUP_LIMIT_PREFIX + "alice"] = b"max-same-clients = 6\n"
+        self.assertEqual(helper.validate_backup_data(files, files.__getitem__)["users"]["alice"]["status"], "expired")
+        with patch.object(helper, "backup_sources", return_value=(
+                {name: (raw, 0o600, 0, 0) for name, raw in files.items()}, {})), \
+                patch.object(helper, "BACKUP_DIR", Path(self.temp.name) / "backups"), \
+                patch.object(helper, "write_config_file", side_effect=lambda path, content, mode: path.write_bytes(content)):
+            path, content = helper.create_backup()
+        self.assertTrue(path.is_file())
+        bundle, manifest = helper.validate_backup_archive(content)
+        with bundle:
+            helper.validate_backup_payload(bundle, manifest)
+            self.assertEqual(bundle.read("root/" + helper.BACKUP_LIMIT_PREFIX + "alice"), b"max-same-clients = 6\n")
+
+    def test_backup_rejects_empty_comment_only_or_duplicate_device_limit(self):
+        files = self.complete_backup_files(("alice",))
+        files[helper.BACKUP_META] = json.dumps({"users": {
+            "alice": {"status": "active", "max_same_clients": 10}}}).encode()
+        path = helper.BACKUP_LIMIT_PREFIX + "alice"
+        for invalid in (b"", b"# comment\n", b"max-same-clients = 4\n",
+                        b"max-same-clients = 10\nmax-same-clients = invalid\n"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                files[path] = invalid
+                helper.validate_backup_data(files, files.__getitem__)
+        files[path] = b"max-same-clients = 10\n"
+        helper.validate_backup_data(files, files.__getitem__)
+
+    def test_restore_replaces_node_registry_and_usage_and_rolls_back(self):
+        root = Path(self.temp.name)
+        node_id = "a" * 24
+        old = self.complete_backup_files(("alice",))
+        old[helper.BACKUP_NODES] = json.dumps({"nodes": {node_id: {"name": "Old node", "last_seen": 1}},
+            "active": node_id, "standby": ""}).encode()
+        usage_path = helper.BACKUP_NODE_USAGE_PREFIX + node_id + ".json"
+        old[usage_path] = json.dumps({"available": True, "sample_time": 1, "users": {
+            "alice": {"upload": 1000, "download": 2500, "last_device": {"model": "Old Phone"}}}}).encode()
+        for name, raw in old.items():
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+        new = self.complete_backup_files(("alice",))
+        new[helper.BACKUP_META] = json.dumps({"users": {
+            "alice": {"status": "active", "max_same_clients": 10}}}).encode()
+        new[helper.BACKUP_LIMIT_PREFIX + "alice"] = b"max-same-clients = 10\n"
+        active = {"ocserv.service", "ocserv-panel.service"}
+        def run(args, input_text=None, timeout=30):
+            if args[0] == "ocserv":
+                return SimpleNamespace(returncode=0)
+            _, op, service = args
+            if op == "is-active":
+                return SimpleNamespace(returncode=0 if service in active else 3)
+            if op == "stop":
+                active.discard(service)
+            elif op == "start":
+                active.add(service)
+            return SimpleNamespace(returncode=0)
+        def write(path, content, mode, owner=(0, 0)):
+            path.write_bytes(content)
+        with patch.object(helper, "create_backup", return_value=(root / "safety.zip", self.pack_complete_backup(old))), \
+                patch.object(helper, "run", side_effect=run), \
+                patch.object(helper, "write_config_file", side_effect=write), \
+                patch.object(helper, "verify_restored_panel", side_effect=[RuntimeError("HTTP failure"), None]):
+            with self.assertRaisesRegex(RuntimeError, "previous files and service states restored"):
+                helper.apply_backup_archive(self.pack_complete_backup(new), root=root)
+        self.assertEqual((root / helper.BACKUP_NODES).read_bytes(), old[helper.BACKUP_NODES])
+        self.assertEqual((root / usage_path).read_bytes(), old[usage_path])
+        with patch.object(helper, "create_backup", return_value=(root / "safety.zip", self.pack_complete_backup(old))), \
+                patch.object(helper, "run", side_effect=run), \
+                patch.object(helper, "write_config_file", side_effect=write), \
+                patch.object(helper, "verify_restored_panel"):
+            self.assertTrue(helper.apply_backup_archive(self.pack_complete_backup(new), root=root)["restored"])
+        self.assertFalse((root / helper.BACKUP_NODES).exists())
+        self.assertFalse((root / usage_path).exists())
+        with patch.object(helper, "NODES", root / helper.BACKUP_NODES):
+            self.assertEqual(helper.load_nodes()["nodes"], {})
+        self.assertEqual((root / (helper.BACKUP_LIMIT_PREFIX + "alice")).read_bytes(), b"max-same-clients = 10\n")
+
     def test_identical_models_are_retained_as_separate_live_sessions(self):
         now = int(helper.time.time())
         device = {"model": "Phone", "platform": "Android", "agent": "Client"}
