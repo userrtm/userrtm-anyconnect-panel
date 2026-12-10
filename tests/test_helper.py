@@ -508,6 +508,100 @@ class HelperTests(unittest.TestCase):
             self.assertFalse((root / added).exists())
             self.assertEqual(active, {"ocserv.service", "ocserv-panel.service"})
 
+    def test_revocation_cursor_prevents_starvation_across_expiry_runs(self):
+        for name in ("aaa", "bbb", "ccc", "ddd"):
+            helper.action({"op": "add_user", "username": name, "password": "long-password"})
+        meta = helper.load_meta()
+        for row in meta["users"].values():
+            row["expires_at"] = 1
+        helper.save_meta(meta)
+        calls = []
+        clock = [0.0]
+        def run(args, input_text=None, timeout=30):
+            if args == ["occtl", "--json", "show", "users"]:
+                return SimpleNamespace(returncode=0, stdout=json.dumps(
+                    [{"Username": name} for name in ("aaa", "bbb", "ccc", "ddd")]))
+            if args[:4] == ["occtl", "--", "disconnect", "user"]:
+                calls.append(args[-1])
+                clock[0] += 3
+                return SimpleNamespace(returncode=1)
+            return self.fake_run(args, input_text, timeout)
+        with patch.object(helper, "run", side_effect=run), \
+                patch.object(helper.time, "monotonic", side_effect=lambda: clock[0]):
+            helper.action({"op": "expire"})
+            self.assertEqual(calls, ["aaa", "bbb", "ccc"])
+            helper.action({"op": "expire"})
+        self.assertEqual(calls[3], "ddd")
+
+    def test_backup_rejects_unreadable_customer_metadata(self):
+        root = Path(self.temp.name)
+        helper.action({"op": "add_user", "username": "alice", "password": "long-password"})
+        original_read = Path.read_bytes
+        def read(path):
+            if path == helper.META:
+                raise PermissionError("test")
+            return original_read(path)
+        # Restrict the fixture to its explicit files; no host files are read.
+        database = root / "panel.db"
+        with helper.sqlite3.connect(database):
+            pass
+        with patch.object(Path, "read_bytes", read), \
+                patch.object(helper, "PANEL_DATABASE", database):
+            with self.assertRaisesRegex(RuntimeError, "Cannot read backup file:.*users.json"):
+                helper.backup_sources()
+
+    def test_restore_safety_snapshot_after_stop_and_preserves_inactive_vpn(self):
+        root = Path(self.temp.name)
+        name = "etc/ocserv/ocserv.conf"
+        live = root / name
+        live.parent.mkdir(parents=True)
+        live.write_bytes(b"old")
+        def archive(raw):
+            manifest = {"schema": 1, "files": {name: {
+                "sha256": helper.hashlib.sha256(raw).hexdigest(), "mode": 0o600}}, "symlinks": {}}
+            out = helper.io.BytesIO()
+            with helper.zipfile.ZipFile(out, "w") as bundle:
+                bundle.writestr("root/" + name, raw)
+                bundle.writestr("manifest.json", json.dumps(manifest))
+            return out.getvalue()
+        active = {"ocserv-panel.service"}
+        def run(args, input_text=None, timeout=30):
+            if args[0] == "ocserv":
+                return SimpleNamespace(returncode=0)
+            _, op, service = args
+            if op == "is-active":
+                return SimpleNamespace(returncode=0 if service in active else 3)
+            if op == "stop":
+                active.discard(service)
+                if service == "ocserv-panel.service":
+                    live.write_bytes(b"latest")
+            elif op == "start":
+                active.add(service)
+            return SimpleNamespace(returncode=0)
+        def backup():
+            self.assertFalse(active)
+            return root / "safety.zip", archive(live.read_bytes())
+        def write(path, content, mode, owner=(0, 0)):
+            path.write_bytes(content)
+        with patch.object(helper, "CONFIG", live), \
+                patch.object(helper, "create_backup", side_effect=backup), \
+                patch.object(helper, "run", side_effect=run), \
+                patch.object(helper, "write_config_file", side_effect=write), \
+                patch.object(helper, "verify_restored_panel", side_effect=RuntimeError("HTTP failure")):
+            with self.assertRaisesRegex(RuntimeError, "previous files and service states restored"):
+                helper.apply_backup_archive(archive(b"new"), root=root)
+        self.assertEqual(live.read_bytes(), b"latest")
+        self.assertEqual(active, {"ocserv-panel.service"})
+        with patch.object(helper, "CONFIG", live), \
+                patch.object(helper, "create_backup", side_effect=backup), \
+                patch.object(helper, "run", side_effect=run), \
+                patch.object(helper, "write_config_file", side_effect=write), \
+                patch.object(helper, "verify_restored_panel") as health:
+            self.assertTrue(helper.apply_backup_archive(archive(b"new"), root=root)["restored"])
+        health.assert_called_once_with()
+        self.assertEqual(active, {"ocserv-panel.service"})
+        self.assertEqual(live.read_bytes(), b"new")
+
     def test_identical_models_are_retained_as_separate_live_sessions(self):
         now = int(helper.time.time())
         device = {"model": "Phone", "platform": "Android", "agent": "Client"}
