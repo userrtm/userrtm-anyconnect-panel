@@ -1,8 +1,16 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.8.28**
+**Sürüm: 1.8.29**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.29
+
+- Otomatik Telegram yedeklemesi kapalıyken manuel gönderim çalışır; zaman aralığı yalnızca otomatik gönderimde değerlendirilir.
+- Yedek arşivinde bulunan `/etc/sysctl.d/90-userrtm-speed.conf` dosyası geri yükleme doğrulamasında kabul edilir; diğer sistem dosyalarına izin verilmez.
+- Süresi dolan, durdurulan ve silinen hesapların ana sunucudaki açık oturumları kullanıcı bazında kapatılır. Süre kontrolü, durdurulmuş/süresi dolmuş hesaplar için başarısız kapatma işlemlerini yeniden dener. Node tarafındaki mevcut iptal mekanizması korunur.
+- Canlı cihaz telemetrisi ana sunucu ve node birleşiminde 10 cihaza kadar raporlanır. Node'ları da güncelleyin. Fiziksel cihaz kimliği doğrulaması ve tüm sunucularda ortak cihaz sınırı bu sürümün kapsamı dışındadır.
+- Müşteri listesi eşitlemesi hesap işlemleriyle aynı dosya kilidini kullanır.
 
 ## Sürüm 1.8.28
 

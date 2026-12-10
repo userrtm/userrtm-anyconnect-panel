@@ -71,6 +71,8 @@ class HelperTests(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout="valid", stderr="")
         if args[0] == "systemctl":
             return SimpleNamespace(returncode=0, stdout="active\n", stderr="")
+        if args == ["occtl", "--json", "show", "users"]:
+            return SimpleNamespace(returncode=0, stdout="[]", stderr="")
         if args[0] == "journalctl":
             return SimpleNamespace(returncode=0, stdout="", stderr="")
         self.fail(f"Unexpected command: {args}")
@@ -333,6 +335,68 @@ class HelperTests(unittest.TestCase):
         helper.action({"op": "set_limit", "username": "limituser", "max_same_clients": 5})
         self.assertEqual((helper.USER_CONFIG_DIR / "limituser").read_text(), "max-same-clients = 5\n")
         self.assertEqual(helper.load_meta()["users"]["limituser"]["max_same_clients"], 5)
+
+    def test_manual_backup_works_with_schedule_off(self):
+        root = Path(self.temp.name)
+        settings = root / "telegram.json"
+        status = root / "backup-status.json"
+        settings.write_text(json.dumps({"token": "test", "chat_id": "1", "interval_hours": "off"}))
+        def write(path, content, mode):
+            path.write_bytes(content)
+        with patch.multiple(helper, TELEGRAM_BACKUP=settings, BACKUP_STATUS=status), \
+                patch.object(helper.os, "geteuid", return_value=0), \
+                patch.object(helper, "write_config_file", side_effect=write), \
+                patch.object(helper, "send_panel_backup", return_value={"sent": True, "name": "test.zip"}) as send, \
+                patch.object(helper.sys, "argv", ["helper", "--telegram-backup", "--force"]):
+            helper.main()
+        send.assert_called_once_with()
+        self.assertEqual(json.loads(status.read_text())["phase"], "sent")
+        self.assertEqual(json.loads(settings.read_text())["interval_hours"], "off")
+        self.assertIn("last_sent_at", json.loads(settings.read_text()))
+
+    def test_backup_accepts_only_the_managed_sysctl_file(self):
+        def archive(name):
+            raw = b"net.core.default_qdisc = fq\n"
+            manifest = {"schema": 1, "files": {name: {"sha256": helper.hashlib.sha256(raw).hexdigest()}}, "symlinks": {}}
+            buffer = helper.io.BytesIO()
+            with helper.zipfile.ZipFile(buffer, "w") as bundle:
+                bundle.writestr("root/" + name, raw)
+                bundle.writestr("manifest.json", json.dumps(manifest))
+            return buffer.getvalue()
+        bundle, manifest = helper.validate_backup_archive(archive("etc/sysctl.d/90-userrtm-speed.conf"))
+        bundle.close()
+        self.assertIn("etc/sysctl.d/90-userrtm-speed.conf", manifest["files"])
+        with self.assertRaisesRegex(ValueError, "outside"):
+            helper.validate_backup_archive(archive("etc/sysctl.d/other.conf"))
+
+    def test_expiration_disconnects_only_revoked_accounts_and_retries(self):
+        helper.action({"op": "add_user", "username": "monthly", "password": "long-password"})
+        helper.action({"op": "add_user", "username": "valid", "password": "long-password"})
+        meta = helper.load_meta()
+        meta["users"]["monthly"]["expires_at"] = 1
+        helper.save_meta(meta)
+        calls = []
+        def run(args, input_text=None, timeout=30):
+            if args == ["occtl", "--json", "show", "users"]:
+                return SimpleNamespace(returncode=0, stdout=json.dumps([{"Username": "monthly"}, {"Username": "valid"}]))
+            if args[:4] == ["occtl", "--", "disconnect", "user"]:
+                calls.append(args[-1])
+                return SimpleNamespace(returncode=1 if len(calls) == 1 else 0)
+            return self.fake_run(args, input_text, timeout)
+        with patch.object(helper, "run", side_effect=run):
+            self.assertEqual(helper.action({"op": "expire"})["expired"], ["monthly"])
+            self.assertEqual(helper.action({"op": "expire"})["expired"], [])
+        self.assertEqual(calls, ["monthly", "monthly"])
+        self.assertEqual(helper.load_meta()["users"]["valid"]["status"], "active")
+
+    def test_ten_reported_devices_survive_node_normalization_and_merge(self):
+        now = int(helper.time.time())
+        devices = [{"model": f"Phone {i}", "platform": "Android", "agent": "Client"} for i in range(10)]
+        report = helper.normalize_usage({"available": True, "sample_time": now,
+            "users": {"alice": {"sessions": 10, "devices": devices}}}, now)
+        self.assertEqual(len(report["users"]["alice"]["devices"]), 10)
+        merged = helper.merge_usage({"available": True, "users": {}}, {"node": report}, now)
+        self.assertEqual(len(merged["users"]["alice"]["devices"]), 10)
 
     def test_expiration_locks_account(self):
         helper.action({"op": "add_user", "username": "monthly", "password": "long-password", "days": 30})

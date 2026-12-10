@@ -95,7 +95,7 @@ WEB_CODE_TTL = 120
 USERNAME_RE = re.compile(r'^[A-Za-z0-9_-]{1,32}$')
 PROFILE_TOKEN_RE = re.compile(r'[A-Za-z0-9_-]{40,}')
 CUSTOMER_OPERATIONS = {
-    'state', 'add_user', 'delete_user', 'disable_user', 'enable_user', 'set_expiry',
+    'state', 'customers', 'add_user', 'delete_user', 'disable_user', 'enable_user', 'set_expiry',
     'reset_password', 'disconnect_user_sessions', 'set_limit', 'expire', 'customer_profile', 'customer_setup',
     'nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key',
 }
@@ -254,7 +254,35 @@ def enable_entry(username, meta):
     record['updated_at'] = int(time.time())
 
 
-def expire_users(meta=None):
+def revoke_local_sessions(usernames):
+    """Disconnect only revoked local accounts; periodic expiry retries failures."""
+    if not usernames:
+        return
+    try:
+        result = run(['occtl', '--json', 'show', 'users'], timeout=5)
+        if result.returncode:
+            raise RuntimeError('Could not read the local VPN session list.')
+        rows = json.loads(result.stdout)
+        if not isinstance(rows, list):
+            raise ValueError('Invalid local VPN session list.')
+        online = {row.get('Username') for row in rows
+                  if isinstance(row, dict) and isinstance(row.get('Username'), str)}
+        deadline = time.monotonic() + 8
+        for username in sorted(online & set(usernames)):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                disconnected = run(['occtl', '--', 'disconnect', 'user', username], timeout=min(remaining, 3))
+                if disconnected.returncode:
+                    print('Could not disconnect a revoked VPN account; will retry on expiry check.', file=sys.stderr)
+            except (OSError, subprocess.SubprocessError):
+                print('Could not disconnect a revoked VPN account; will retry on expiry check.', file=sys.stderr)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        print('Local VPN session revocation could not be checked; will retry on expiry check.', file=sys.stderr)
+
+
+def expire_users(meta=None, *, retry_inactive=False):
     meta = meta or load_meta()
     now = int(time.time())
     changed = []
@@ -265,6 +293,11 @@ def expire_users(meta=None):
             changed.append(username)
     if changed:
         save_meta(meta)
+    revoked = set(changed)
+    if retry_inactive:
+        revoked.update(name for name, record in meta['users'].items()
+                       if USERNAME_RE.fullmatch(name) and record.get('status') in ('disabled', 'expired'))
+    revoke_local_sessions(revoked)
     return changed
 
 
@@ -1071,7 +1104,7 @@ def normalize_usage(report, now):
             entry['session_keys'] = [key for key in row['session_keys'][:sessions]
                                      if isinstance(key, str) and SESSION_KEY.fullmatch(key)]
         if isinstance(row.get('devices'), list):
-            entry['devices'] = list(filter(None, (usage_device(device) for device in row['devices'][:4])))
+            entry['devices'] = list(filter(None, (usage_device(device) for device in row['devices'][:10])))
         if isinstance(row.get('device_history'), list):
             entry['device_history'] = normalize_device_history(row['device_history'], now)
         users[name] = entry
@@ -2157,7 +2190,8 @@ def validate_backup_archive(content):
         total = 0
         allowed_roots = ('etc/ocserv/', 'etc/ocserv-panel/', 'etc/letsencrypt/', 'var/lib/ocserv-panel/')
         for name, metadata in manifest['files'].items():
-            if name.startswith('/') or '..' in Path(name).parts or not name.startswith(allowed_roots):
+            if (name.startswith('/') or '..' in Path(name).parts
+                    or not (name.startswith(allowed_roots) or name == 'etc/sysctl.d/90-userrtm-speed.conf')):
                 raise ValueError('Backup contains a path outside the allowed panel data directories.')
             entry = 'root/' + name
             info = bundle.getinfo(entry)
@@ -2596,7 +2630,7 @@ def merge_usage(local, nodes, now):
                          for device in row['devices']}
                 for device in item.get('devices', []):
                     signature = (device.get('model', ''), device.get('platform', ''), device.get('agent', ''))
-                    if signature not in known and len(row['devices']) < 4:
+                    if signature not in known and len(row['devices']) < 10:
                         row['devices'].append(device)
                         known.add(signature)
         if available:
@@ -2770,6 +2804,7 @@ def action(req):
         meta['users'].pop(username, None)
         (USER_CONFIG_DIR / username).unlink(missing_ok=True)
         save_meta(meta)
+        revoke_local_sessions({username})
         return {'message': 'Customer permanently removed.'}
     if op == 'disconnect_user_sessions':
         return disconnect_user_sessions(req.get('username', ''))
@@ -2828,9 +2863,11 @@ def action(req):
             record.update(setup_credentials(username, encrypted_password))
         record['updated_at'] = int(time.time())
         save_meta(meta)
+        if op == 'disable_user':
+            revoke_local_sessions({username})
         return {'message': 'Customer updated.'}
     if op == 'expire':
-        return {'expired': expire_users()}
+        return {'expired': expire_users(retry_inactive=True)}
     if op == 'save_dns':
         return save_dns(req.get('dns', []))
     if op == 'restart':
@@ -2924,14 +2961,15 @@ def main():
             if not force and interval in ('off', None):
                 print(json.dumps({'ok': True, 'data': {'skipped': True}}))
                 return
-            last_sent = settings.get('last_sent_at') or settings.get('configured_at') or TELEGRAM_BACKUP.stat().st_mtime
-            try:
-                due = int(interval) * 3600
-            except (TypeError, ValueError):
-                raise RuntimeError('Telegram backup interval is invalid.')
-            if not force and time.time() - float(last_sent or 0) < due:
-                print(json.dumps({'ok': True, 'data': {'skipped': True}}))
-                return
+            if not force:
+                last_sent = settings.get('last_sent_at') or settings.get('configured_at') or TELEGRAM_BACKUP.stat().st_mtime
+                try:
+                    due = int(interval) * 3600
+                except (TypeError, ValueError):
+                    raise RuntimeError('Telegram backup interval is invalid.')
+                if time.time() - float(last_sent or 0) < due:
+                    print(json.dumps({'ok': True, 'data': {'skipped': True}}))
+                    return
             write_config_file(BACKUP_STATUS, json.dumps({'phase': 'running', 'updated_at': int(time.time())}).encode(), 0o600)
             result = send_panel_backup()
             settings['last_sent_at'] = int(time.time())
