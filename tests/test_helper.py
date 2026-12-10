@@ -322,6 +322,18 @@ class HelperTests(unittest.TestCase):
         self.assertFalse(helper.DEFAULT_PAM_BACKUP.exists())
         self.assertFalse(helper.WEB_PAM_FILE.exists())
 
+    def test_connection_limit_up_to_ten(self):
+        for value in (1, 4, 5, 10):
+            self.assertEqual(helper.validate_connection_limit(value), value)
+        for value in (0, 11, True, 1.5, "10", None):
+            with self.assertRaises(ValueError):
+                helper.validate_connection_limit(value)
+        helper.action({"op": "add_user", "username": "limituser", "password": "long-password", "max_same_clients": 10})
+        self.assertEqual((helper.USER_CONFIG_DIR / "limituser").read_text(), "max-same-clients = 10\n")
+        helper.action({"op": "set_limit", "username": "limituser", "max_same_clients": 5})
+        self.assertEqual((helper.USER_CONFIG_DIR / "limituser").read_text(), "max-same-clients = 5\n")
+        self.assertEqual(helper.load_meta()["users"]["limituser"]["max_same_clients"], 5)
+
     def test_expiration_locks_account(self):
         helper.action({"op": "add_user", "username": "monthly", "password": "long-password", "days": 30})
         meta = helper.load_meta()

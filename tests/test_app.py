@@ -45,6 +45,18 @@ class PanelRouteTests(unittest.TestCase):
         with self.client.session_transaction(base_url=self.base) as session:
             return session["csrf"]
 
+    def test_customer_device_limit_accepts_ten_and_rejects_out_of_range(self):
+        csrf = self.sign_in()
+        path = "/api/users/customer/limit"
+        with patch.object(panel, "helper", return_value={"max_same_clients": 10}) as helper:
+            response = self.client.post(path, base_url=self.base, json={"max_same_clients": 10}, headers={"X-CSRF-Token": csrf})
+            self.assertEqual(response.status_code, 200)
+            helper.assert_called_once_with({"op": "set_limit", "username": "customer", "max_same_clients": 10})
+            for value in (0, 11, True, 2.5):
+                response = self.client.post(path, base_url=self.base, json={"max_same_clients": value}, headers={"X-CSRF-Token": csrf})
+                self.assertEqual(response.status_code, 400)
+            self.assertEqual(helper.call_count, 1)
+
     def test_login_and_authentication_required(self):
         response = self.client.get("/api/state", base_url=self.base)
         self.assertEqual(response.status_code, 401)

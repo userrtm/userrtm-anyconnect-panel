@@ -258,7 +258,7 @@ def validate_accounts(accounts, revision):
         if (len(fields) != 3 or fields[0] != user
                 or not re.fullmatch(r'[A-Za-z0-9_.,* @/-]{0,256}', fields[1])
                 or not re.fullmatch(r'[A-Za-z0-9./$+_=,-]{13,512}', fields[2])
-                or type(expires) is not int or expires < 0 or type(limit) is not int or not 1 <= limit <= 4):
+                or type(expires) is not int or expires < 0 or type(limit) is not int or not 1 <= limit <= 10):
             raise ValueError('Invalid VPN account credentials or limits.')
     if hashlib.sha256(json.dumps(accounts, sort_keys=True).encode()).hexdigest() != revision:
         raise ValueError('VPN account snapshot revision does not match its contents.')

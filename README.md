@@ -1,8 +1,13 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.8.26**
+**Sürüm: 1.8.27**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.27
+
+- Süresi dolan müşteriler kapalı satırda sarı renk ve “Süresi doldu” etiketiyle görünür; müşteri filtresinden ayrıca seçilebilir. Durdurulan hesapların kırmızı görünümü korunur.
+- Yeni müşteri ve mevcut müşteri cihaz sınırı 1–10 eşzamanlı oturum olarak genişletildi; varsayılan 1 olarak kaldı. API ve node doğrulamaları da güncellendi. 4 üzeri bir limit atamadan önce bağlı VPN node'larını bu sürüme güncelleyin. Limit her node üzerinde ayrı uygulanır.
 
 ## Sürüm 1.8.26
 
@@ -467,7 +472,7 @@ Temel adres: `https://PANEL-DOMAIN:8443/api/v1`
 | Müşteriyi sil | `DELETE /customers/{username}` |
 | Etkin/devre dışı | `POST /customers/{username}/status` |
 | Süre | `POST /customers/{username}/expiry` |
-| Cihaz limiti (1–4) | `POST /customers/{username}/limit` |
+| Cihaz limiti (1–10) | `POST /customers/{username}/limit` |
 | VPN parolası | `POST /customers/{username}/password` |
 
 Müşteri oluşturma örnek gövdesi:
@@ -488,7 +493,7 @@ Müşteri ekleme veya süre güncelleme isteğinde gün yerine `expires_at` alan
 
 Kurulum sayfasındaki düğmelerle Cisco Secure Client’ı aç. Uygulama izin isterse içe aktarmayı onayla. Düğmeler çalışmazsa uygulamadaki **Dış Denetim → Sor** ayarını kullan veya sayfanın altında görünen XML linkini **Profile Management → Import Profile → Network Location (URI)** yoluyla ekle. XML, VPN sunucularını listeler. Kullanıcı adı ve VPN şifresi bağlantı sırasında girilir.
 
-1–4 eşzamanlı oturum sınırı müşteri başına uygulanır. Hesabın sona ermesi, durdurulması veya silinmesi ilgili kullanıcının VPN erişimini iptal eder. Bayi API’sinde kullanılan veya önceden paylaşılmış kişisel profil linkleri de hesap etkin olduğu sürece çalışır.
+1–10 eşzamanlı oturum sınırı müşteri başına uygulanır. Hesabın sona ermesi, durdurulması veya silinmesi ilgili kullanıcının VPN erişimini iptal eder. Bayi API’sinde kullanılan veya önceden paylaşılmış kişisel profil linkleri de hesap etkin olduğu sürece çalışır.
 
 ## Güvenlik
 

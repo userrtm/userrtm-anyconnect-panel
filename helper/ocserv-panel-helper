@@ -200,8 +200,8 @@ def remove_password(username):
 
 
 def validate_connection_limit(value):
-    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 4:
-        raise ValueError('The simultaneous device limit must be between 1 and 4.')
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 10:
+        raise ValueError('The simultaneous device limit must be between 1 and 10.')
     return value
 
 

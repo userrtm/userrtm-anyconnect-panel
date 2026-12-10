@@ -1141,8 +1141,8 @@ def api_v1_customer_expiry(username):
 def api_v1_customer_limit(username):
     try:
         limit = json_body().get("max_same_clients")
-        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 4:
-            raise ValueError("max_same_clients must be between 1 and 4.")
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 10:
+            raise ValueError("max_same_clients must be between 1 and 10.")
         return api_operation({"op": "set_limit", "username": username, "max_same_clients": limit})
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
@@ -1219,8 +1219,8 @@ def api_user_limit(username):
     try:
         body = json_body()
         limit = body.get("max_same_clients")
-        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 4:
-            raise ValueError("Eşzamanlı cihaz sınırı 1–4 arasında olmalı.")
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 10:
+            raise ValueError("Eşzamanlı cihaz sınırı 1–10 arasında olmalı.")
         return api_operation({"op": "set_limit", "username": username, "max_same_clients": limit})
     except ValueError as exc:
         return jsonify(error=str(exc)), 400

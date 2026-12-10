@@ -639,3 +639,12 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 .node-refresh-icon.is-loading{color:var(--accent);border-color:var(--accent);opacity:1}
 .node-refresh-icon.is-loading svg{transform-origin:50% 50%;transform-box:view-box;-webkit-animation:customer-refresh-spin .75s linear infinite;animation:customer-refresh-spin .75s linear infinite}
 @media(prefers-reduced-motion:reduce){.node-refresh-icon.is-loading svg{-webkit-animation:customer-refresh-spin .75s linear infinite!important;animation:customer-refresh-spin .75s linear infinite!important;animation-duration:.75s!important;animation-iteration-count:infinite!important}}
+
+/* v1.8.27: distinguish expired subscriptions from offline and disabled accounts. */
+:root{--customer-expired:#f5cb59}
+body[data-theme="light"]{--customer-expired:#946000}
+.customer-detail[data-account-status="expired"]>.customer-summary{background:color-mix(in srgb,var(--customer-expired) 10%,var(--surface));box-shadow:inset 3px 0 var(--customer-expired)}
+.customer-detail[data-account-status="expired"] .customer-dot{background:var(--customer-expired);opacity:1;box-shadow:0 0 0 3px color-mix(in srgb,var(--customer-expired) 18%,transparent)}
+.customer-detail[data-account-status="expired"] .customer-identity strong,.customer-detail[data-account-status="expired"] .time-left{color:var(--customer-expired)}
+.customer-expired{display:block;color:var(--customer-expired);font-size:11px;font-weight:700;line-height:1.2;overflow-wrap:anywhere;margin-top:2px}
+.customer-detail[data-account-status="expired"] .customer-expanded{border-top-color:var(--customer-expired)}
