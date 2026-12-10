@@ -501,7 +501,10 @@ class HelperTests(unittest.TestCase):
         with patch.object(helper, "CONFIG", live), \
                 patch.object(helper, "create_backup", return_value=(root / "safety.zip", previous)), \
                 patch.object(helper, "run", side_effect=run), \
-                patch.object(helper, "write_config_file", side_effect=write):
+                patch.object(helper, "write_config_file", side_effect=write), \
+                patch.object(helper, "validate_backup_payload", return_value={"users": {}}), \
+                patch.object(helper, "validate_live_backup_data"), \
+                patch.object(helper, "verify_restored_panel"):
             with self.assertRaisesRegex(RuntimeError, "previous files and service states restored"):
                 helper.apply_backup_archive(incoming, root=root)
             self.assertEqual(live.read_bytes(), b"old")
@@ -587,20 +590,111 @@ class HelperTests(unittest.TestCase):
                 patch.object(helper, "create_backup", side_effect=backup), \
                 patch.object(helper, "run", side_effect=run), \
                 patch.object(helper, "write_config_file", side_effect=write), \
-                patch.object(helper, "verify_restored_panel", side_effect=RuntimeError("HTTP failure")):
+                patch.object(helper, "validate_backup_payload", return_value={"users": {}}), \
+                patch.object(helper, "validate_live_backup_data"), \
+                patch.object(helper, "verify_restored_panel", side_effect=[RuntimeError("HTTP failure"), None]) as health:
             with self.assertRaisesRegex(RuntimeError, "previous files and service states restored"):
                 helper.apply_backup_archive(archive(b"new"), root=root)
+        self.assertEqual(health.call_count, 2)
         self.assertEqual(live.read_bytes(), b"latest")
         self.assertEqual(active, {"ocserv-panel.service"})
         with patch.object(helper, "CONFIG", live), \
                 patch.object(helper, "create_backup", side_effect=backup), \
                 patch.object(helper, "run", side_effect=run), \
                 patch.object(helper, "write_config_file", side_effect=write), \
+                patch.object(helper, "validate_backup_payload", return_value={"users": {}}), \
+                patch.object(helper, "validate_live_backup_data"), \
                 patch.object(helper, "verify_restored_panel") as health:
             self.assertTrue(helper.apply_backup_archive(archive(b"new"), root=root)["restored"])
         health.assert_called_once_with()
         self.assertEqual(active, {"ocserv-panel.service"})
         self.assertEqual(live.read_bytes(), b"new")
+
+    def complete_backup_files(self, names=()):
+        db = Path(self.temp.name) / "fixture-panel.db"
+        with helper.sqlite3.connect(db) as con:
+            con.execute("CREATE TABLE IF NOT EXISTS admins (username TEXT PRIMARY KEY, password_hash TEXT NOT NULL)")
+            con.execute("INSERT OR REPLACE INTO admins VALUES ('admin', 'test-hash')")
+        return {
+            helper.BACKUP_CONFIG: b"test configuration",
+            helper.BACKUP_SECRET: b"secret",
+            helper.BACKUP_PANEL_DB: db.read_bytes(),
+            helper.BACKUP_PASSWORDS: "".join(f"{name}:*:testhash\n" for name in names).encode(),
+            helper.BACKUP_META: json.dumps({"users": {name: {"status": "active", "max_same_clients": 1} for name in names}}).encode(),
+        }
+
+    def pack_complete_backup(self, files):
+        manifest = {"schema": 1, "files": {}, "symlinks": {}}
+        out = helper.io.BytesIO()
+        with helper.zipfile.ZipFile(out, "w") as bundle:
+            for name, raw in files.items():
+                bundle.writestr("root/" + name, raw)
+                manifest["files"][name] = {"sha256": helper.hashlib.sha256(raw).hexdigest(), "mode": 0o600}
+            bundle.writestr("manifest.json", json.dumps(manifest))
+        return out.getvalue()
+
+    def test_complete_backup_validation_rejects_corruption_and_missing_metadata(self):
+        files = self.complete_backup_files(("bob",))
+        self.assertIn("bob", helper.validate_backup_data(files, files.__getitem__)["users"])
+        for name, bad in (
+                (helper.BACKUP_META, b"{broken"),
+                (helper.BACKUP_META, b'{"users":{"bob":[]}}'),
+                (helper.BACKUP_META, b'{"users":{}}'),
+                (helper.BACKUP_PANEL_DB, b"not a database"),
+                (helper.BACKUP_PANEL_DB, b""),
+                (helper.BACKUP_SECRET, b"")):
+            with self.subTest(name=name, bad=bad[:20]), self.assertRaises(ValueError):
+                invalid = {**files, name: bad}
+                helper.validate_backup_data(invalid, invalid.__getitem__)
+        missing = dict(files)
+        del missing[helper.BACKUP_META]
+        with self.assertRaisesRegex(ValueError, "metadata is missing"):
+            helper.validate_backup_data(missing, missing.__getitem__)
+
+    def test_backup_creation_and_restore_reject_corrupt_customer_payload(self):
+        files = self.complete_backup_files(("bob",))
+        files[helper.BACKUP_META] = b"{broken"
+        with patch.object(helper, "backup_sources", return_value=(
+                {name: (raw, 0o600, 0, 0) for name, raw in files.items()}, {})):
+            with self.assertRaisesRegex(ValueError, "Invalid customer data"):
+                helper.create_backup()
+        with patch.object(helper, "run") as run:
+            with self.assertRaisesRegex(ValueError, "Invalid customer data"):
+                helper.apply_backup_archive(self.pack_complete_backup(files), root=Path(self.temp.name))
+            run.assert_not_called()
+
+    def test_empty_legacy_restore_clears_previous_customer_and_limit(self):
+        root = Path(self.temp.name)
+        old = self.complete_backup_files(("alice",))
+        old[helper.BACKUP_LIMIT_PREFIX + "alice"] = b"max-same-clients = 1\n"
+        for name, raw in old.items():
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+        new = self.complete_backup_files()
+        del new[helper.BACKUP_META]
+        active = {"ocserv.service", "ocserv-panel.service"}
+        def run(args, input_text=None, timeout=30):
+            if args[0] == "ocserv":
+                return SimpleNamespace(returncode=0)
+            _, op, service = args
+            if op == "is-active":
+                return SimpleNamespace(returncode=0 if service in active else 3)
+            if op == "stop":
+                active.discard(service)
+            elif op == "start":
+                active.add(service)
+            return SimpleNamespace(returncode=0)
+        def write(path, content, mode, owner=(0, 0)):
+            path.write_bytes(content)
+        with patch.object(helper, "create_backup", return_value=(root / "safety.zip", self.pack_complete_backup(old))), \
+                patch.object(helper, "run", side_effect=run), \
+                patch.object(helper, "write_config_file", side_effect=write), \
+                patch.object(helper, "verify_restored_panel"):
+            self.assertTrue(helper.apply_backup_archive(self.pack_complete_backup(new), root=root)["restored"])
+        self.assertEqual(json.loads((root / helper.BACKUP_META).read_text()), {"users": {}})
+        self.assertEqual((root / helper.BACKUP_PASSWORDS).read_bytes(), b"")
+        self.assertFalse((root / (helper.BACKUP_LIMIT_PREFIX + "alice")).exists())
 
     def test_identical_models_are_retained_as_separate_live_sessions(self):
         now = int(helper.time.time())

@@ -6,6 +6,10 @@ Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesapların�
 
 ## Sürüm 1.8.29
 
+- Üçüncü bağımsız inceleme sonrası: yedek oluşturma, yükleme ve geri yükleme aşamalarında zorunlu müşteri verileri, JSON kayıtları, parola/cihaz limiti tutarlılığı ve SQLite bütünlüğü doğrulanır. Bozuk veya eksik müşteri verisi olan arşivler reddedilir.
+- Müşterisiz eski yedeklerde eksik metadata boş liste olarak uygulanır; eski müşteri limitleri ve arşivde bulunmayan trafik veritabanı geri yükleme işleminde temizlenir. Başarısız geri yüklemede bu dosyalar da emniyet yedeğinden geri alınır.
+- Otomatik geri alma sonrasında panelin HTTPS sağlık kontrolü tekrar yapılır. Emniyet yedeği oluşturulamayan bozuk sistemlerde otomatik geri yükleme güvenlik nedeniyle durdurulur.
+
 - İkinci bağımsız inceleme sonrası: emniyet yedeği panel ve VPN durdurulduktan ve müşteri işlem kilidi alındıktan sonra oluşturulur. Eşzamanlı geri yükleme engellenir; önceki servis durumları korunur ve açık panel için yerel HTTPS sağlık kontrolü yapılır.
 - Okunamayan yedek dosyaları artık sessizce atlanmaz. Zorunlu yapılandırma, parola, gizli anahtar ve panel veritabanı dosyaları doğrulanır; müşteri varsa metadata zorunludur. SQLite panel ve trafik veritabanları tutarlı kopyalanır.
 - Oturum iptal sırası periyodik kontroller arasında saklanır; sürekli zaman aşımına uğrayan hesaplar diğer hesapları aç bırakmaz.

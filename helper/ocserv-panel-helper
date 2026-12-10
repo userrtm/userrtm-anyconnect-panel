@@ -2141,6 +2141,122 @@ def backup_sources():
     return files, links
 
 
+BACKUP_CONFIG = 'etc/ocserv/ocserv.conf'
+BACKUP_PASSWORDS = 'etc/ocserv/ocpasswd'
+BACKUP_META = 'etc/ocserv-panel/users.json'
+BACKUP_SECRET = 'etc/ocserv-panel/secret_key'
+BACKUP_PANEL_DB = 'var/lib/ocserv-panel/panel.db'
+BACKUP_TRAFFIC_DB = 'etc/ocserv-panel/traffic.db'
+BACKUP_LIMIT_PREFIX = 'etc/ocserv/config-per-user/'
+
+
+def validate_backup_database(path, *, panel):
+    if path.stat().st_size == 0:
+        raise ValueError(f'Empty SQLite database: {path.name}')
+    try:
+        with sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=5) as con:
+            if con.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+                raise ValueError(f'SQLite integrity check failed: {path.name}')
+            if panel:
+                rows = con.execute('SELECT username, password_hash FROM admins').fetchall()
+                if not rows or any(not isinstance(name, str) or not name or not isinstance(digest, str) or not digest
+                                   for name, digest in rows):
+                    raise ValueError('Panel database has no valid administrator records.')
+            else:
+                con.execute('SELECT username, up, down FROM usage LIMIT 1').fetchall()
+    except sqlite3.Error as exc:
+        raise ValueError(f'Invalid SQLite database or schema: {path.name}') from exc
+
+
+def validate_backup_data(names, read):
+    """Validate a complete customer dataset without changing live files."""
+    names = set(names)
+    missing = {BACKUP_CONFIG, BACKUP_PASSWORDS, BACKUP_SECRET, BACKUP_PANEL_DB} - names
+    if missing:
+        raise ValueError('Required backup files missing: ' + ', '.join(sorted(missing)))
+    if not read(BACKUP_CONFIG).strip() or not read(BACKUP_SECRET).strip():
+        raise ValueError('Backup VPN configuration or encryption key is empty.')
+    accounts = {}
+    try:
+        for line in read(BACKUP_PASSWORDS).decode('utf-8').splitlines():
+            if not line.strip():
+                continue
+            username, separator, password = line.partition(':')
+            if not separator or not USERNAME_RE.fullmatch(username) or username in accounts or not password.rsplit(':', 1)[-1]:
+                raise ValueError('Invalid or duplicate VPN password record in backup.')
+            accounts[username] = password.rsplit(':', 1)[-1]
+        if BACKUP_META in names:
+            meta = json.loads(read(BACKUP_META))
+        elif accounts:
+            raise ValueError('Customer metadata is missing from a backup containing VPN accounts.')
+        else:
+            meta = {'users': {}}
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError('Invalid customer data in backup: users.json or ocpasswd.') from exc
+    if not isinstance(meta, dict) or not isinstance(meta.get('users'), dict):
+        raise ValueError('Invalid customer metadata structure in users.json.')
+    records = meta['users']
+    for name, record in records.items():
+        if not USERNAME_RE.fullmatch(name) or not isinstance(record, dict):
+            raise ValueError('Invalid customer record in users.json.')
+        status = record.get('status', 'active')
+        expires = record.get('expires_at')
+        if status not in ('active', 'disabled', 'expired') or (expires is not None and (type(expires) is not int or expires < 0)):
+            raise ValueError(f'Invalid customer status or expiry: {name}')
+        validate_connection_limit(record.get('max_same_clients', 1))
+        if status == 'active' and name not in accounts:
+            raise ValueError(f'Active customer has no VPN password record: {name}')
+        if status != 'active' and name in accounts and not accounts[name].startswith(('!', '*')):
+            raise ValueError(f'Inactive customer has an unlocked VPN password: {name}')
+        for field in ('profile_token', 'setup_token', 'setup_password', 'setup_password_revision'):
+            if field in record and not isinstance(record[field], str):
+                raise ValueError(f'Invalid customer credential metadata: {name}')
+        codes = record.get('web_login_codes', [])
+        if not isinstance(codes, list) or any(not isinstance(code, dict) or
+                type(code.get('expires_at')) is not int or not isinstance(code.get('revision'), str) or
+                not isinstance(code.get('digest'), str) for code in codes):
+            raise ValueError(f'Invalid customer web login metadata: {name}')
+    if set(accounts) - set(records):
+        raise ValueError('VPN password records are missing customer metadata.')
+    pending = meta.get('pending_revocations', [])
+    if not isinstance(pending, list) or any(not isinstance(name, str) or not USERNAME_RE.fullmatch(name) for name in pending):
+        raise ValueError('Invalid pending customer revocations.')
+    for path in names:
+        if not path.startswith(BACKUP_LIMIT_PREFIX):
+            continue
+        name = path[len(BACKUP_LIMIT_PREFIX):]
+        if not USERNAME_RE.fullmatch(name):
+            continue
+        if name not in accounts:
+            raise ValueError(f'Customer settings have no corresponding VPN account: {name}')
+        limits = re.findall(r'(?m)^\s*max-same-clients\s*=\s*(\d+)\s*(?:#.*)?$', read(path).decode('utf-8'))
+        if limits and (len(limits) != 1 or int(limits[0]) != records[name].get('max_same_clients', 1)):
+            raise ValueError(f'Customer device limit does not match metadata: {name}')
+    for name in accounts:
+        if records[name].get('max_same_clients', 1) != 1 and BACKUP_LIMIT_PREFIX + name not in names:
+            raise ValueError(f'Customer device settings are missing: {name}')
+    for name in (BACKUP_PANEL_DB, BACKUP_TRAFFIC_DB):
+        if name in names:
+            with tempfile.TemporaryDirectory(prefix='userrtm-db-check-') as directory:
+                db = Path(directory) / Path(name).name
+                db.write_bytes(read(name))
+                validate_backup_database(db, panel=name == BACKUP_PANEL_DB)
+    return meta
+
+
+def validate_backup_payload(bundle, manifest):
+    return validate_backup_data(manifest['files'], lambda name: bundle.read('root/' + name))
+
+
+def validate_live_backup_data(root):
+    paths = {BACKUP_CONFIG, BACKUP_PASSWORDS, BACKUP_META, BACKUP_SECRET, BACKUP_PANEL_DB, BACKUP_TRAFFIC_DB}
+    directory = root / BACKUP_LIMIT_PREFIX
+    if directory.is_dir():
+        paths.update(BACKUP_LIMIT_PREFIX + path.name for path in directory.iterdir() if path.is_file())
+    names = {name for name in paths if (root / name).is_file()}
+    return validate_backup_data(names, lambda name: (root / name).read_bytes())
+
+
 def create_backup(destination=None):
     files, links = backup_sources()
     if len(files) + 1 > 5000 or len(links) > 5000:
@@ -2163,8 +2279,9 @@ def create_backup(destination=None):
     archive.seek(0)
     content = archive.read()
     archive.close()
-    checked, _ = validate_backup_archive(content)
-    checked.close()
+    checked, checked_manifest = validate_backup_archive(content)
+    with checked:
+        validate_backup_payload(checked, checked_manifest)
     BACKUP_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(BACKUP_DIR, 0o700)
     backup_path = destination or BACKUP_DIR / f'userrtm-panel-{time.strftime("%Y%m%d-%H%M%S", time.gmtime())}.zip'
@@ -2366,6 +2483,7 @@ def apply_backup_archive(content, *, root=Path('/')):
     try:
         restore_lock = locks.enter_context(CUSTOMER_LOCK.with_suffix('.restore.lock').open('a'))
         fcntl.flock(restore_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        restored_meta = validate_backup_payload(bundle, manifest)
         # Legacy backups may contain runtime coordination files. Never restore those.
         incoming_files = {name: metadata for name, metadata in manifest['files'].items()
                           if not runtime_backup_path(name)}
@@ -2376,6 +2494,12 @@ def apply_backup_archive(content, *, root=Path('/')):
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(bundle.read('root/' + name))
             os.chmod(destination, int(metadata.get('mode', 0o600)) & 0o777)
+        if BACKUP_META not in incoming_files:
+            # Empty legacy backups must not inherit the previous customer's metadata.
+            destination = staged / BACKUP_META
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(json.dumps(restored_meta) + '\n', encoding='utf-8')
+            incoming_files[BACKUP_META] = {'mode': 0o600}
         for name, target in incoming_links.items():
             link = staged / name
             link.parent.mkdir(parents=True, exist_ok=True)
@@ -2401,7 +2525,12 @@ def apply_backup_archive(content, *, root=Path('/')):
             fcntl.flock(customer_lock, fcntl.LOCK_EX)
             old_path, old_content = create_backup()
             old_bundle, old_manifest = validate_backup_archive(old_content)
+            validate_backup_payload(old_bundle, old_manifest)
             old_names = set(old_manifest['files']) | set(old_manifest.get('symlinks', {}))
+            # Customer-specific configuration and traffic must represent the restored dataset.
+            stale = {name for name in old_names if (name == BACKUP_TRAFFIC_DB or
+                     (name.startswith(BACKUP_LIMIT_PREFIX) and USERNAME_RE.fullmatch(name[len(BACKUP_LIMIT_PREFIX):])))
+                     and name not in incoming_files and name not in incoming_links}
             for name in set(incoming_files) | set(incoming_links):
                 target = root / name
                 if (target.exists() or target.is_symlink()) and name not in old_names:
@@ -2412,8 +2541,11 @@ def apply_backup_archive(content, *, root=Path('/')):
                 touched.add(name)
                 write_config_file(target, (staged / name).read_bytes(), int(metadata.get('mode', 0o600)) & 0o777,
                                   backup_owner(name, metadata))
-            for db in ('var/lib/ocserv-panel/panel.db', 'etc/ocserv-panel/traffic.db'):
-                if db in incoming_files:
+            for name in sorted(stale):
+                touched.add(name)
+                (root / name).unlink(missing_ok=True)
+            for db in (BACKUP_PANEL_DB, BACKUP_TRAFFIC_DB):
+                if db in incoming_files or db in stale:
                     for suffix in ('-wal', '-shm'):
                         (root / (db + suffix)).unlink(missing_ok=True)
             for name, target in incoming_links.items():
@@ -2422,6 +2554,7 @@ def apply_backup_archive(content, *, root=Path('/')):
                 touched.add(name)
                 link.unlink(missing_ok=True)
                 link.symlink_to(target)
+            validate_live_backup_data(root)
             check = run(['ocserv', '-t', '-c', str(CONFIG)], timeout=15)
             if check.returncode:
                 raise RuntimeError('Restored configuration failed validation.')
@@ -2461,6 +2594,8 @@ def apply_backup_archive(content, *, root=Path('/')):
                         restore_service(service, 'start')
                     elif active and not service_states[service]:
                         restore_service(service, 'stop')
+                if service_states.get('ocserv-panel.service'):
+                    verify_restored_panel()
             except Exception as rollback:
                 raise RuntimeError(f'Restore failed and automatic rollback needs VPS intervention; safety backup: {old_path.name if old_path else "not created"}.') from rollback
             raise RuntimeError(f'Restore failed; previous files and service states restored. {failure}') from failure
@@ -2864,7 +2999,9 @@ def action(req):
             content = base64.b64decode(req.get('archive_b64', ''), validate=True)
         except (ValueError, TypeError):
             raise ValueError('Backup upload is not valid base64.') from None
-        validate_backup_archive(content)
+        checked, checked_manifest = validate_backup_archive(content)
+        with checked:
+            validate_backup_payload(checked, checked_manifest)
         BACKUP_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
         restore_id = secrets.token_hex(8)
         upload = BACKUP_DIR / f'restore-upload-{restore_id}.zip'
