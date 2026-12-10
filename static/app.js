@@ -3504,8 +3504,8 @@ function renderUsers(users = []) {
       };
       return `<details class="customer-detail" data-user="${name}" data-account-status="${escapeHtml(status)}" ${expanded.has(user.username) ? 'open' : ''}>
           <summary class="customer-summary">
-            <span class="customer-identity"><i class="customer-dot" aria-hidden="true"></i><span><strong title="${name}">${name}</strong>${status === 'expired' ? `<small class="customer-expired">${label('expired')}</small>` : status === 'disabled' ? `<small class="customer-paused"><span aria-hidden="true">Ⅱ</span> ${label('accountPaused')}</small>` : ''}<small class="customer-device"></small></span></span>
-            <span class="connection-state"></span>
+            <span class="customer-identity"><i class="customer-dot" aria-hidden="true"></i><span><strong title="${name}">${name}</strong>${status === 'disabled' ? `<small class="customer-paused"><span aria-hidden="true">Ⅱ</span> ${label('accountPaused')}</small>` : ''}<small class="customer-device"></small></span></span>
+            <span class="connection-state">${status === 'expired' ? `<span class="expiry-status-icon" role="img" aria-label="${label('expired')}" title="${label('expired')}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>` : ''}</span>
             <span class="traffic-summary"><strong class="traffic-number">—</strong><small class="traffic-rate" hidden></small></span>
             <i class="customer-chevron" aria-hidden="true"></i>
           </summary>
@@ -3653,7 +3653,7 @@ function paintCustomers(users) {
     const state = connectionFor(user);
     const data = telemetryFor(user);
     row.dataset.connection = state;
-    row.querySelector('.connection-state').textContent = t(state);
+    if (customerAccountStatus(user) !== 'expired') row.querySelector('.connection-state').textContent = t(state);
     const count = state === 'unknown' ? '—' : data?.sessions || 0;
     row.querySelector('.device-count').textContent = fill('sessionLimitLabel', { count, limit:Number(user.max_same_clients) || 1 });
     const transport = row.querySelector('.session-transport');
