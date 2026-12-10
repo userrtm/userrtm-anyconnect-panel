@@ -6,6 +6,10 @@ Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesapların�
 
 ## Sürüm 1.8.29
 
+- Bağımsız inceleme sonrası: geri yükleme servis başlangıcını doğrular, başarısızlıkta önceki dosyaları ve servis durumunu geri almayı dener; yedek oluşturma aynı boyut ve bütünlük sınırlarını uygular. Büyük yedekler sessizce gönderilmez.
+- Eksik parola kaydı bulunan süresi dolmuş hesaplar diğer hesapları engellemez; silinen hesapların oturum iptali doğrulanana kadar bekleme kaydı tutulur.
+- Telegram gönderimi sırasında yapılan ayar değişiklikleri korunur. Aynı modeldeki canlı oturumlar ayrı raporlanır; bu fiziksel cihaz kimliği doğrulaması değildir.
+
 - Otomatik Telegram yedeklemesi kapalıyken manuel gönderim çalışır; zaman aralığı yalnızca otomatik gönderimde değerlendirilir.
 - Yedek arşivinde bulunan `/etc/sysctl.d/90-userrtm-speed.conf` dosyası geri yükleme doğrulamasında kabul edilir; diğer sistem dosyalarına izin verilmez.
 - Süresi dolan, durdurulan ve silinen hesapların ana sunucudaki açık oturumları kullanıcı bazında kapatılır. Süre kontrolü, durdurulmuş/süresi dolmuş hesaplar için başarısız kapatma işlemlerini yeniden dener. Node tarafındaki mevcut iptal mekanizması korunur.

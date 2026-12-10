@@ -254,10 +254,16 @@ def enable_entry(username, meta):
     record['updated_at'] = int(time.time())
 
 
+def pending_revocations(meta):
+    return {name for name in meta.get('pending_revocations', [])
+            if isinstance(name, str) and USERNAME_RE.fullmatch(name)}
+
+
 def revoke_local_sessions(usernames):
     """Disconnect only revoked local accounts; periodic expiry retries failures."""
+    usernames = set(usernames)
     if not usernames:
-        return
+        return set()
     try:
         result = run(['occtl', '--json', 'show', 'users'], timeout=5)
         if result.returncode:
@@ -267,8 +273,9 @@ def revoke_local_sessions(usernames):
             raise ValueError('Invalid local VPN session list.')
         online = {row.get('Username') for row in rows
                   if isinstance(row, dict) and isinstance(row.get('Username'), str)}
+        remaining_users = online & usernames
         deadline = time.monotonic() + 8
-        for username in sorted(online & set(usernames)):
+        for username in sorted(remaining_users):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
@@ -278,28 +285,54 @@ def revoke_local_sessions(usernames):
                     print('Could not disconnect a revoked VPN account; will retry on expiry check.', file=sys.stderr)
             except (OSError, subprocess.SubprocessError):
                 print('Could not disconnect a revoked VPN account; will retry on expiry check.', file=sys.stderr)
+        # Retain deleted accounts until a later session list confirms absence.
+        return remaining_users
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
         print('Local VPN session revocation could not be checked; will retry on expiry check.', file=sys.stderr)
+        return usernames
 
 
 def expire_users(meta=None, *, retry_inactive=False):
     meta = meta or load_meta()
     now = int(time.time())
     changed = []
+    revoked = set()
     for username, record in list(meta['users'].items()):
-        expires = record.get('expires_at')
-        if record.get('status', 'active') == 'active' and expires and int(expires) <= now:
-            disable_entry(username, meta, 'expired')
+        if not USERNAME_RE.fullmatch(username) or not isinstance(record, dict):
+            continue
+        try:
+            expires = record.get('expires_at')
+            if record.get('status', 'active') != 'active' or not expires or int(expires) > now:
+                continue
+            revoked.add(username)
+            if username not in users_list():
+                # No credential exists to lock, but the expired profile and any old sessions must still be revoked.
+                record['status'] = 'expired'
+                record.pop('web_login_codes', None)
+                record['updated_at'] = now
+            else:
+                disable_entry(username, meta, 'expired')
             changed.append(username)
+        except (OSError, RuntimeError, ValueError, TypeError, subprocess.SubprocessError):
+            print(f'Could not expire VPN account {username}; will retry.', file=sys.stderr)
     if changed:
         save_meta(meta)
-    revoked = set(changed)
+    pending = pending_revocations(meta)
     if retry_inactive:
         revoked.update(name for name, record in meta['users'].items()
-                       if USERNAME_RE.fullmatch(name) and record.get('status') in ('disabled', 'expired'))
-    revoke_local_sessions(revoked)
+                       if USERNAME_RE.fullmatch(name) and isinstance(record, dict)
+                       and record.get('status') in ('disabled', 'expired'))
+        # Never disconnect a newly created account from a stale deletion marker.
+        pending.difference_update(users_list())
+        pending.difference_update(meta['users'])
+        revoked.update(pending)
+    unresolved = revoke_local_sessions(revoked)
+    if retry_inactive:
+        remaining = pending & unresolved
+        if remaining != pending_revocations(meta):
+            meta['pending_revocations'] = sorted(remaining)
+            save_meta(meta)
     return changed
-
 
 def get_settings():
     content = CONFIG.read_text(encoding='utf-8')
@@ -2016,6 +2049,13 @@ def save_dns_routing(payload):
             'client_dns': vpn_dns if enabled else restore_dns, 'changed': changed}
 
 
+def runtime_backup_path(name):
+    # Runtime coordination files and prior update archives are not customer data.
+    return (name in ('etc/ocserv-panel/users.lock', 'etc/ocserv-panel/telegram-backup.lock',
+                     'etc/ocserv-panel/backup-status.json', 'etc/ocserv-panel/restore-status.json')
+            or name.startswith('etc/ocserv/userrtm-panel-update-backup-'))
+
+
 def backup_sources():
     roots = (CONFIG, PASSWD, USER_CONFIG_DIR, META, SECRET_KEY, NETWORK, VPN_DOMAIN, NODES,
              TUNNEL, HUB_CONFIG, Path('/etc/ocserv-panel'), Path('/var/lib/ocserv-panel'),
@@ -2032,6 +2072,8 @@ def backup_sources():
                 continue
             try:
                 rel = path.relative_to('/').as_posix()
+                if runtime_backup_path(rel):
+                    continue
                 if path.is_symlink():
                     target = os.readlink(path)
                     resolved = path.resolve(strict=True)
@@ -2057,6 +2099,12 @@ def backup_sources():
 
 def create_backup(destination=None):
     files, links = backup_sources()
+    if len(files) + 1 > 5000 or len(links) > 5000:
+        raise ValueError('Backup contains too many files or certificate links.')
+    if any(len(entry[0]) > 64 * 1024 * 1024 for entry in files.values()):
+        raise ValueError('A backup file exceeds the 64 MiB per-file restore limit.')
+    if sum(len(entry[0]) for entry in files.values()) > 160 * 1024 * 1024:
+        raise ValueError('Backup exceeds the 160 MiB expanded restore limit.')
     version_path = Path('/opt/ocserv-panel/VERSION')
     manifest = {'schema': 1, 'created_at': int(time.time()),
                 'panel_version': version_path.read_text(encoding='ascii').strip() if version_path.is_file() else 'unknown',
@@ -2071,6 +2119,8 @@ def create_backup(destination=None):
     archive.seek(0)
     content = archive.read()
     archive.close()
+    checked, _ = validate_backup_archive(content)
+    checked.close()
     BACKUP_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(BACKUP_DIR, 0o700)
     backup_path = destination or BACKUP_DIR / f'userrtm-panel-{time.strftime("%Y%m%d-%H%M%S", time.gmtime())}.zip'
@@ -2105,6 +2155,12 @@ def telegram_send_document(token, chat_id, path, content):
 
 
 def configure_telegram_backup(token, chat_id, interval):
+    with TELEGRAM_BACKUP.with_suffix('.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _configure_telegram_backup(token, chat_id, interval)
+
+
+def _configure_telegram_backup(token, chat_id, interval):
     if not isinstance(token, str):
         raise ValueError('Enter a valid Telegram bot token.')
     if not token.strip():
@@ -2184,25 +2240,32 @@ def validate_backup_archive(content):
         names = bundle.namelist()
         if len(names) > 5000 or len(set(names)) != len(names):
             raise ValueError('Backup contains too many or duplicate files.')
+        if bundle.getinfo('manifest.json').file_size > 8 * 1024 * 1024:
+            raise ValueError('Backup manifest is too large.')
         manifest = json.loads(bundle.read('manifest.json'))
         if manifest.get('schema') != 1 or not isinstance(manifest.get('files'), dict):
             raise ValueError('Unsupported or invalid backup format.')
         total = 0
         allowed_roots = ('etc/ocserv/', 'etc/ocserv-panel/', 'etc/letsencrypt/', 'var/lib/ocserv-panel/')
         for name, metadata in manifest['files'].items():
-            if (name.startswith('/') or '..' in Path(name).parts
+            if (name.startswith('/') or '..' in Path(name).parts or posixpath.normpath(name) != name
                     or not (name.startswith(allowed_roots) or name == 'etc/sysctl.d/90-userrtm-speed.conf')):
                 raise ValueError('Backup contains a path outside the allowed panel data directories.')
             entry = 'root/' + name
             info = bundle.getinfo(entry)
             total += info.file_size
-            if total > 160 * 1024 * 1024 or info.file_size > 64 * 1024 * 1024:
-                raise ValueError('Backup expands beyond the 160 MB restore limit.')
+            if info.file_size > 64 * 1024 * 1024:
+                raise ValueError('A backup file exceeds the 64 MiB per-file restore limit.')
+            if total > 160 * 1024 * 1024:
+                raise ValueError('Backup expands beyond the 160 MiB restore limit.')
             raw = bundle.read(entry)
             if not secrets.compare_digest(hashlib.sha256(raw).hexdigest(), str(metadata.get('sha256', ''))):
                 raise ValueError('Backup integrity check failed.')
-        for name, target in manifest.get('symlinks', {}).items():
-            if name.startswith('/') or '..' in Path(name).parts or not name.startswith('etc/letsencrypt/'):
+        links = manifest.get('symlinks', {})
+        if not isinstance(links, dict) or len(links) > 5000 or set(links) & set(manifest['files']):
+            raise ValueError('Backup contains invalid or conflicting certificate links.')
+        for name, target in links.items():
+            if name.startswith('/') or '..' in Path(name).parts or posixpath.normpath(name) != name or not name.startswith('etc/letsencrypt/'):
                 raise ValueError('Backup contains an invalid certificate link.')
             resolved_target = posixpath.normpath(posixpath.join(posixpath.dirname(name), target)) if isinstance(target, str) else ''
             if not isinstance(target, str) or target.startswith('/') or not resolved_target.startswith('etc/letsencrypt/'):
@@ -2230,18 +2293,34 @@ def backup_owner(name, metadata):
     return 0, 0
 
 
-def apply_backup_archive(content):
+def restore_service(service, operation):
+    result = run(['systemctl', operation, service], timeout=25)
+    if result.returncode:
+        raise RuntimeError(f'{service} could not {operation}.')
+    active = run(['systemctl', 'is-active', service], timeout=5).returncode == 0
+    if active != (operation == 'start'):
+        raise RuntimeError(f'{service} did not reach the expected state after {operation}.')
+
+
+def apply_backup_archive(content, *, root=Path('/')):
     bundle, manifest = validate_backup_archive(content)
     staged = Path(tempfile.mkdtemp(prefix='userrtm-restore-'))
-    previous_path = None
+    services = ('ocserv.service', 'ocserv-panel.service')
     service_states = {}
+    touched = set()
+    old_bundle = None
     try:
-        for name, metadata in manifest['files'].items():
+        # Legacy backups may contain runtime coordination files. Never restore those.
+        incoming_files = {name: metadata for name, metadata in manifest['files'].items()
+                          if not runtime_backup_path(name)}
+        incoming_links = {name: target for name, target in manifest.get('symlinks', {}).items()
+                          if not runtime_backup_path(name)}
+        for name, metadata in incoming_files.items():
             destination = staged / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(bundle.read('root/' + name))
             os.chmod(destination, int(metadata.get('mode', 0o600)) & 0o777)
-        for name, target in manifest.get('symlinks', {}).items():
+        for name, target in incoming_links.items():
             link = staged / name
             link.parent.mkdir(parents=True, exist_ok=True)
             link.symlink_to(target)
@@ -2256,52 +2335,78 @@ def apply_backup_archive(content):
             if check.returncode:
                 raise ValueError('The backup ocserv configuration is invalid; live files were left unchanged.')
         old_path, old_content = create_backup()
-        previous_path = old_path
-        for service in ('ocserv.service', 'ocserv-panel.service'):
-            active = run(['systemctl', 'is-active', service], timeout=5)
-            service_states[service] = active.returncode == 0
-            if service_states[service]:
-                run(['systemctl', 'stop', service], timeout=20)
+        old_bundle, old_manifest = validate_backup_archive(old_content)
+        old_names = set(old_manifest['files']) | set(old_manifest.get('symlinks', {}))
+        for name in set(incoming_files) | set(incoming_links):
+            target = root / name
+            if (target.exists() or target.is_symlink()) and name not in old_names:
+                raise RuntimeError('Safety backup is incomplete; live files were left unchanged.')
+        for service in services:
+            service_states[service] = run(['systemctl', 'is-active', service], timeout=5).returncode == 0
         try:
-            for name, metadata in manifest['files'].items():
-                source = staged / name
-                target = Path('/') / name
+            # Stop the web panel first so new requests cannot modify the database during replacement.
+            for service in reversed(services):
+                if service_states[service]:
+                    restore_service(service, 'stop')
+            for name, metadata in incoming_files.items():
+                target = root / name
                 target.parent.mkdir(parents=True, exist_ok=True)
-                write_config_file(target, source.read_bytes(), int(metadata.get('mode', 0o600)) & 0o777,
+                touched.add(name)
+                write_config_file(target, (staged / name).read_bytes(), int(metadata.get('mode', 0o600)) & 0o777,
                                   backup_owner(name, metadata))
             for suffix in ('-wal', '-shm'):
-                PANEL_DATABASE.with_name(PANEL_DATABASE.name + suffix).unlink(missing_ok=True)
-            for name, target in manifest.get('symlinks', {}).items():
-                link = Path('/') / name
+                if 'var/lib/ocserv-panel/panel.db' in incoming_files:
+                    PANEL_DATABASE.with_name(PANEL_DATABASE.name + suffix).unlink(missing_ok=True)
+            for name, target in incoming_links.items():
+                link = root / name
                 link.parent.mkdir(parents=True, exist_ok=True)
+                touched.add(name)
                 link.unlink(missing_ok=True)
                 link.symlink_to(target)
             check = run(['ocserv', '-t', '-c', str(CONFIG)], timeout=15)
             if check.returncode:
                 raise RuntimeError('Restored configuration failed validation.')
-        except Exception:
-            # Recover the pre-restore files if applying the incoming package fails.
-            old_bundle, old_manifest = validate_backup_archive(old_content)
-            for name, metadata in old_manifest['files'].items():
-                target = Path('/') / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                write_config_file(target, old_bundle.read('root/' + name), int(metadata.get('mode', 0o600)) & 0o777,
-                                  backup_owner(name, metadata))
-            for name, target in old_manifest.get('symlinks', {}).items():
-                link = Path('/') / name
-                link.parent.mkdir(parents=True, exist_ok=True)
-                link.unlink(missing_ok=True)
-                link.symlink_to(target)
-            for service, active in service_states.items():
-                if active:
-                    run(['systemctl', 'start', service], timeout=25)
-            raise
-        for service, active in service_states.items():
-            if active:
-                run(['systemctl', 'start', service], timeout=25)
+            for service in services:
+                restore_service(service, 'start')
+            # Check both again after the second service starts.
+            for service in services:
+                if run(['systemctl', 'is-active', service], timeout=5).returncode:
+                    raise RuntimeError(f'{service} is not active after restore.')
+        except Exception as failure:
+            try:
+                if touched:
+                    for service in reversed(services):
+                        if run(['systemctl', 'is-active', service], timeout=5).returncode == 0:
+                            restore_service(service, 'stop')
+                    for name in sorted(touched):
+                        target = root / name
+                        if name in old_manifest['files']:
+                            metadata = old_manifest['files'][name]
+                            write_config_file(target, old_bundle.read('root/' + name),
+                                              int(metadata.get('mode', 0o600)) & 0o777, backup_owner(name, metadata))
+                        elif name in old_manifest.get('symlinks', {}):
+                            target.unlink(missing_ok=True)
+                            target.symlink_to(old_manifest['symlinks'][name])
+                        else:
+                            target.unlink(missing_ok=True)
+                    if 'var/lib/ocserv-panel/panel.db' in touched:
+                        for suffix in ('-wal', '-shm'):
+                            PANEL_DATABASE.with_name(PANEL_DATABASE.name + suffix).unlink(missing_ok=True)
+                for service in services:
+                    active = run(['systemctl', 'is-active', service], timeout=5).returncode == 0
+                    if service_states[service] and not active:
+                        restore_service(service, 'start')
+                    elif active and not service_states[service]:
+                        restore_service(service, 'stop')
+            except Exception as rollback:
+                raise RuntimeError(f'Restore failed and automatic rollback needs VPS intervention; safety backup: {old_path.name}.') from rollback
+            raise RuntimeError(f'Restore failed; previous files and service states restored. {failure}') from failure
         return {'restored': True, 'panel_version': manifest.get('panel_version', 'unknown'),
-                'safety_backup': previous_path.name if previous_path else ''}
+                'safety_backup': old_path.name}
     finally:
+        bundle.close()
+        if old_bundle is not None:
+            old_bundle.close()
         shutil.rmtree(staged, ignore_errors=True)
 
 
@@ -2626,13 +2731,8 @@ def merge_usage(local, nodes, now):
                 row['sessions'] += item['sessions']
                 row['dtls'] += item.get('dtls', 0)
                 row['counter_count'] += len(counters)
-                known = {(device.get('model', ''), device.get('platform', ''), device.get('agent', ''))
-                         for device in row['devices']}
-                for device in item.get('devices', []):
-                    signature = (device.get('model', ''), device.get('platform', ''), device.get('agent', ''))
-                    if signature not in known and len(row['devices']) < 10:
-                        row['devices'].append(device)
-                        known.add(signature)
+                # Live entries represent sessions, not unique physical device identities.
+                row['devices'].extend(item.get('devices', [])[:max(0, 10 - len(row['devices']))])
         if available:
             sample = report.get('sample_time', report.get('server_time', now))
             sources[source] = {'available': True, 'server_time': sample, 'users': active}
@@ -2772,6 +2872,11 @@ def action(req):
         meta = load_meta()
         if username in users_list() or username in meta['users']:
             raise ValueError('Customer already exists. Use password reset or re-enable instead.')
+        if username in pending_revocations(meta):
+            if username in revoke_local_sessions({username}):
+                raise ValueError('Previous VPN sessions are still being revoked. Try again after the expiry check.')
+            meta['pending_revocations'] = sorted(pending_revocations(meta) - {username})
+            save_meta(meta)
         expires_at = expiry_from_request(req)
         encrypted_password = setup_cipher().encrypt(password.encode()).decode()
         set_password(username, password)
@@ -2803,8 +2908,11 @@ def action(req):
             raise ValueError('Customer not found.')
         meta['users'].pop(username, None)
         (USER_CONFIG_DIR / username).unlink(missing_ok=True)
+        meta['pending_revocations'] = sorted(pending_revocations(meta) | {username})
         save_meta(meta)
-        revoke_local_sessions({username})
+        if username not in revoke_local_sessions({username}):
+            meta['pending_revocations'] = sorted(pending_revocations(meta) - {username})
+            save_meta(meta)
         return {'message': 'Customer permanently removed.'}
     if op == 'disconnect_user_sessions':
         return disconnect_user_sessions(req.get('username', ''))
@@ -2972,8 +3080,13 @@ def main():
                     return
             write_config_file(BACKUP_STATUS, json.dumps({'phase': 'running', 'updated_at': int(time.time())}).encode(), 0o600)
             result = send_panel_backup()
-            settings['last_sent_at'] = int(time.time())
-            write_config_file(TELEGRAM_BACKUP, (json.dumps(settings) + '\n').encode(), 0o600)
+            with TELEGRAM_BACKUP.with_suffix('.lock').open('a') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                current = json.loads(TELEGRAM_BACKUP.read_text(encoding='utf-8'))
+                # Preserve edits made during the send; don't mark a different destination as sent.
+                if (current.get('token'), current.get('chat_id')) == (settings.get('token'), settings.get('chat_id')):
+                    current['last_sent_at'] = int(time.time())
+                    write_config_file(TELEGRAM_BACKUP, (json.dumps(current) + '\n').encode(), 0o600)
             write_config_file(BACKUP_STATUS, json.dumps({'phase': 'sent', **result, 'updated_at': int(time.time())}).encode(), 0o600)
             print(json.dumps({'ok': True, 'data': result}))
         except Exception as exc:
