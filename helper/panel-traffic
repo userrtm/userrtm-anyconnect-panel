@@ -541,7 +541,7 @@ def usage_report():
         if identifier != "0" and identifier == history.get(user):
             client = {field: value or item["last_device"][field] for field, value in client.items()}
         devices = item.setdefault("devices", [])
-        if len(devices) < 4:
+        if len(devices) < 10:
             devices.append(client)
     return {
         "available": rows is not None, "recording": recording_enabled(), "users": users,

@@ -1,8 +1,32 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.8.28**
+**Sürüm: 1.8.29**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.29
+
+- Dördüncü bağımsız inceleme sonrası: node kayıtları ve node kullanım dosyaları geri yüklenen arşive göre değiştirilir; arşivde bulunmayan eski node kayıtları ve kullanım dosyaları temizlenir. Kayıtlı olmayan node kullanım verileri geri yüklenmez; geri alma eski dosyaları korur.
+- Parolası bulunmayan süresi dolmuş/durdurulmuş müşterilerin etkisiz cihaz ayarları yedeklemeyi engellemez. Parola kaydı bulunan müşterilerin mevcut cihaz ayar dosyalarında tek ve doğru max-same-clients değeri zorunludur; boş, yorumdan ibaret veya yinelenen limit dosyaları reddedilir.
+- Bu işlem ana panelde tutulan node verilerini kapsar. Uzak node üzerindeki birikmiş trafik geçmişi fiziksel olarak silinmez; node yeniden rapor gönderirse kendi geçmiş verilerini içerebilir.
+
+- Üçüncü bağımsız inceleme sonrası: yedek oluşturma, yükleme ve geri yükleme aşamalarında zorunlu müşteri verileri, JSON kayıtları, parola/cihaz limiti tutarlılığı ve SQLite bütünlüğü doğrulanır. Bozuk veya eksik müşteri verisi olan arşivler reddedilir.
+- Müşterisiz eski yedeklerde eksik metadata boş liste olarak uygulanır; eski müşteri limitleri ve arşivde bulunmayan trafik veritabanı geri yükleme işleminde temizlenir. Başarısız geri yüklemede bu dosyalar da emniyet yedeğinden geri alınır.
+- Otomatik geri alma sonrasında panelin HTTPS sağlık kontrolü tekrar yapılır. Emniyet yedeği oluşturulamayan bozuk sistemlerde otomatik geri yükleme güvenlik nedeniyle durdurulur.
+
+- İkinci bağımsız inceleme sonrası: emniyet yedeği panel ve VPN durdurulduktan ve müşteri işlem kilidi alındıktan sonra oluşturulur. Eşzamanlı geri yükleme engellenir; önceki servis durumları korunur ve açık panel için yerel HTTPS sağlık kontrolü yapılır.
+- Okunamayan yedek dosyaları artık sessizce atlanmaz. Zorunlu yapılandırma, parola, gizli anahtar ve panel veritabanı dosyaları doğrulanır; müşteri varsa metadata zorunludur. SQLite panel ve trafik veritabanları tutarlı kopyalanır.
+- Oturum iptal sırası periyodik kontroller arasında saklanır; sürekli zaman aşımına uğrayan hesaplar diğer hesapları aç bırakmaz.
+
+- Bağımsız inceleme sonrası: geri yükleme servis başlangıcını doğrular, başarısızlıkta önceki dosyaları ve servis durumunu geri almayı dener; yedek oluşturma aynı boyut ve bütünlük sınırlarını uygular. Büyük yedekler sessizce gönderilmez.
+- Eksik parola kaydı bulunan süresi dolmuş hesaplar diğer hesapları engellemez; silinen hesapların oturum iptali doğrulanana kadar bekleme kaydı tutulur.
+- Telegram gönderimi sırasında yapılan ayar değişiklikleri korunur. Aynı modeldeki canlı oturumlar ayrı raporlanır; bu fiziksel cihaz kimliği doğrulaması değildir.
+
+- Otomatik Telegram yedeklemesi kapalıyken manuel gönderim çalışır; zaman aralığı yalnızca otomatik gönderimde değerlendirilir.
+- Yedek arşivinde bulunan `/etc/sysctl.d/90-userrtm-speed.conf` dosyası geri yükleme doğrulamasında kabul edilir; diğer sistem dosyalarına izin verilmez.
+- Süresi dolan, durdurulan ve silinen hesapların ana sunucudaki açık oturumları kullanıcı bazında kapatılır. Süre kontrolü, durdurulmuş/süresi dolmuş hesaplar için başarısız kapatma işlemlerini yeniden dener. Node tarafındaki mevcut iptal mekanizması korunur.
+- Canlı cihaz telemetrisi ana sunucu ve node birleşiminde 10 cihaza kadar raporlanır. Node'ları da güncelleyin. Fiziksel cihaz kimliği doğrulaması ve tüm sunucularda ortak cihaz sınırı bu sürümün kapsamı dışındadır.
+- Müşteri listesi eşitlemesi hesap işlemleriyle aynı dosya kilidini kullanır.
 
 ## Sürüm 1.8.28
 

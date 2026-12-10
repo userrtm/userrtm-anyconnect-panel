@@ -45,6 +45,18 @@ class PanelRouteTests(unittest.TestCase):
         with self.client.session_transaction(base_url=self.base) as session:
             return session["csrf"]
 
+    def test_local_health_checks_real_database_access(self):
+        path = "/_local_health"
+        self.assertEqual(self.client.get(path, base_url=self.base).status_code, 200)
+        with tempfile.TemporaryDirectory() as directory:
+            broken = Path(directory) / "panel.db"
+            broken.write_bytes(b"invalid sqlite data")
+            with patch.object(panel, "DB_PATH", broken):
+                self.assertEqual(self.client.get(path, base_url=self.base).status_code, 503)
+            self.assertEqual(broken.read_bytes(), b"invalid sqlite data")
+        self.assertEqual(self.client.get(path, base_url=self.base,
+            environ_overrides={"REMOTE_ADDR": "192.0.2.1"}).status_code, 404)
+
     def test_customer_device_limit_accepts_ten_and_rejects_out_of_range(self):
         csrf = self.sign_in()
         path = "/api/users/customer/limit"

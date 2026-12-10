@@ -833,6 +833,17 @@ def api_customers():
 def local_health():
     if request.remote_addr not in ("127.0.0.1", "::1"):
         return "", 404
+    try:
+        # Use the running panel's own permissions and do not create or migrate a broken database.
+        con = sqlite3.connect(DB_PATH.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+        try:
+            admin = con.execute("SELECT username, password_hash FROM admins LIMIT 1").fetchone()
+            if not admin or not all(isinstance(value, str) and value for value in admin):
+                return jsonify(error="Panel administrator data is unavailable."), 503
+        finally:
+            con.close()
+    except (OSError, sqlite3.Error):
+        return jsonify(error="Panel database is unavailable."), 503
     return jsonify(version=PANEL_VERSION)
 
 
