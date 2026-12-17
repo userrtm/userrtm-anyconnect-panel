@@ -1,0 +1,125 @@
+name: Publish v1.8.33
+on:
+  push:
+    branches: [release-run-v1.8.33-8943e46a]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'userrtm/userrtm-anyconnect-panel' && github.ref == 'refs/heads/release-run-v1.8.33-8943e46a'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET: 8943e46a018945122c4407449e9a9907d5722379
+      CHECK_RUN: '50179265111'
+    steps:
+      - name: Require successful validation and the approved main commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          for check in 50178632048 50178632078; do
+            pr_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$check")
+            test "$(jq -r .head_sha <<< "$pr_run")" = "1b234acaeac816a15e4ae66d0548623602128114"
+            test "$(jq -r .event <<< "$pr_run")" = pull_request
+            test "$(jq -r .conclusion <<< "$pr_run")" = success
+          done
+          for _ in {1..75}; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CHECK_RUN")
+            test "$(jq -r .head_sha <<< "$result")" = "$TARGET"
+            test "$(jq -r .name <<< "$result")" = 'Tunnel validation'
+            test "$(jq -r .event <<< "$result")" = push
+            test "$(jq -r .head_branch <<< "$result")" = main
+            if [[ $(jq -r .status <<< "$result") == completed ]]; then break; fi
+            sleep 5
+          done
+          test "$(jq -r .conclusion <<< "$result")" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$TARGET"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$TARGET" --jq .tree.sha)" = "8b958d2845c299f2936d5c3d183bae8e079c5c71"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=$TARGET" --jq .content | base64 -d)" = 1.8.33
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v1.8.33" | jq -e 'all(.[]; .ref != "refs/tags/v1.8.33")'
+      - name: Check public updater downloads against the tested files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsS --retry 4 --retry-all-errors --max-time 25 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$TARGET/VERSION" -o candidate-version
+          test "$(cat candidate-version)" = '1.8.33'
+          curl -fsS --retry 4 --retry-all-errors --max-time 30 "https://codeload.github.com/$GITHUB_REPOSITORY/tar.gz/$TARGET" -o candidate.tar.gz
+          test "$(stat -c %s candidate.tar.gz)" -le 8388608
+          mkdir unpacked
+          tar --extract --gzip --file=candidate.tar.gz --strip-components=1 --directory=unpacked --no-same-owner
+          cd unpacked
+          sha256sum --check - <<'DIGESTS'
+          73922285036a9a54accd740e2c45c2115a094e4c716bf88ad34309484a23ce70  VERSION
+          4bb46d02ba56a83bc0e9b21f733bcc15c496f08b9a5011fe2d86b67ec6f43b8e  app.py
+          8b85c7d993b2636ca2021d1fe59df6770b8a02e13127a217d3763df5f19320f2  helper/dns-router.py
+          4b3112778495138dff28018625cfab9d47ae08b396a6a9c8dd3d5d5a37322c40  helper/ocserv-panel-helper
+          155dda66b1ce180a5566ced05afe2afb720d1e9844ba13c8806f1893c914315f  helper/panel-traffic
+          f455d3ba93909e4f8d894d1ebf28a36b2b50a2e93b18709ca91a1671f4891f0b  install.sh
+          ca9056e25f025df2a476e1996b8579e51a0a67abe4eb7b0400d93812b6e8c692  requirements.txt
+          ec469b02feaf59f9bb702ce999bdb7c58d44fee028ec999cb5394eef31f57587  scripts/any-menu.sh
+          0fc8f41206e068dbab74ee8d1474a9895188c1de3426c1c43532fc5f8db5eda2  scripts/install-core.sh
+          9015d8209148e0439b9b9ee04185c8d613d5ecef7e2855ec3eae2cf368a3e49b  scripts/install-node.sh
+          2d435927c040a49a9e1d6c692a97fe4a57bbf35bcaf5b389f6ca5491665b2601  scripts/install-preflight.py
+          d8d85e194011a8e78adc488f23c70fbbfa4eede6f2071ebcc46c815e8ac1d922  scripts/install-tunnel.sh
+          93435a609db690da9e6ec92b7b6461ea35e4a367734d0553e072629d0881a667  scripts/node-agent.py
+          a9b4340b836d0b8f389a5f3ba328b7cf655a6f0f4a178811bd64451075c44f53  scripts/ocserv-nat
+          d7a3e1022b6c7be7a1a89eefb5003bc17f72c1201923ad71f1d4c96805e2eea9  scripts/tunnel-agent.py
+          1c793ac7613f110f3efe3d2e1dbbc584c2b52ddd62e6ec5ec07f56f7bd99ae47  scripts/tunnel-hub.py
+          47e2fabb0a89dc741ffffcd8195506c5e977b331de1193de07e975badb0005fb  static/app.js
+          7cd372f9fac7fd2bcd1ce99e5362e5100d416189653ba4acd62706ca1236d413  static/cisco-secure-client-icon.png
+          03642c34394050ac919dd6ee2b4961b7517140da586f66072f7aef4c74066720  static/openconnect-icon.png
+          ffd119d2c74fb1ad92b677243e2719f169e3bc22b55cdbe5fe3f1ae002ffc32c  static/style.css
+          e68970b0b492012ce19f528e266707113ea808cf3bd66540e5e45fad8f2f46be  static/userrtm-vpn-logo.svg
+          24c5431f279c7881d12bd6f095cc9e6c9e97b44342ca31f6ccaaea4619839481  templates/index.html
+          e33e295cade17cbe033a7e08ea202bd40fcbabb783c7d3cce0b044a1d95b094c  templates/login.html
+          a516e121df9474d2ec8dc157a68636b96f5c0b7372c17043c1c97be3d12ae7eb  update_panel.py
+          DIGESTS
+          echo "Verified panel, VPN node and installation files at $TARGET"
+      - name: Create the stable tag and GitHub release
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create v1.8.33 --target "$TARGET" --repo "$GITHUB_REPOSITORY" --latest --title 'UserrTM AnyConnect Panel v1.8.33' --notes-file - <<'RELEASE_EOF'
+          ## UserrTM AnyConnect Panel v1.8.33
+
+          [Kurulum kılavuzu](https://github.com/userrtm/userrtm-anyconnect-panel/blob/v1.8.33/README.md#tek-komutla-kurulum) · [PR #46](https://github.com/userrtm/userrtm-anyconnect-panel/pull/46) · [v1.8.32 ile karşılaştır](https://github.com/userrtm/userrtm-anyconnect-panel/compare/v1.8.32...v1.8.33)
+
+          ### OpenConnect telefon modeli
+
+          - Müşteri listesindeki model gösterimi düzeltildi. VPN istemcisi model bildirirse panel öncelikle o bilgiyi gösterir. Yeni model alanları ana sunucuda ve VPN node’larında okunur.
+          - Android’de OpenConnect model bildirmiyorsa müşteri kendi telefonunda **kişisel kurulum bağlantısını** Chrome ile açıp **OpenConnect** seçebilir. Tarayıcı modeli paylaşırsa listeyi yenileyin. Tek oturumda **Kurulum · model** etiketi, bağlantıyı açan tarayıcıdan gelen bilgiyi ayırt eder. Bu etiket, VPN’e aynı telefonun bağlandığını doğrulamaz.
+          - Ortak kurulum bağlantısı hiçbir hesaba model kaydetmez. Birden çok oturumda kurulum bilgisi cihaz ayrıntılarında ayrı gösterilir. İki kaynak da model paylaşmazsa panel model tahmin etmez.
+
+          ### Yükseltme
+
+          1. Sunucu yedeğinizin geri yüklenebilir olduğunu doğrulayın.
+          2. v1.8.31 veya v1.8.32 için **Ayarlar → Panel güncellemesi → Sürümü kontrol et → Güncellemeyi yükle** yolunu izleyin. v1.8.30’dan ilk yükseltme için ana panel sunucusunda [kurulum kılavuzundaki komutu](https://github.com/userrtm/userrtm-anyconnect-panel/blob/v1.8.33/README.md#tek-komutla-kurulum) kullanın.
+          3. Açık panel sekmelerini yenileyip kurulu sürümün v1.8.33 olduğunu kontrol edin. Yönetilen VPN node’larını **VPN sunucuları → Node’u güncelle** ile tek tek güncelleyin. Her birinin sürümünü kendi kartında kontrol edin.
+
+          ### Doğrulama
+
+          [Çoklu sunucu, OpenConnect ve tarayıcı testleri](https://github.com/userrtm/userrtm-anyconnect-panel/actions/runs/50178632048) · [Ubuntu yükseltme, yeniden başlatma ve geri dönüş](https://github.com/userrtm/userrtm-anyconnect-panel/actions/runs/50178632078) · [Ana dal testleri](https://github.com/userrtm/userrtm-anyconnect-panel/actions/runs/50179265111)
+
+          Üç sunucu testinde Linux OpenConnect’e verilen örnek model yalnızca ilgili bağlantıya kaydedildi. Fiziksel Android ve iPhone cihazlarında bu sürüm henüz doğrulanmadı.
+          RELEASE_EOF
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.8.33" --jq .object.sha)" = "$TARGET"
+          gh release view v1.8.33 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url | tee "$RUNNER_TEMP/release.json"
+          jq -e '.tagName == "v1.8.33" and .isDraft == false and .isPrerelease == false' "$RUNNER_TEMP/release.json"
+          for _ in {1..10}; do
+            latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            if [[ "$latest" == v1.8.33 ]]; then break; fi
+            sleep 3
+          done
+          test "$latest" = v1.8.33
+          echo "Verified stable latest release $latest at $TARGET"
+      - name: Verify the public tag installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsS --retry 5 --retry-delay 4 --retry-all-errors --max-time 20 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/v1.8.33/install.sh" -o install.sh
+          cmp unpacked/install.sh install.sh
+          echo "Verified installer at v1.8.33"
