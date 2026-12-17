@@ -1,20 +1,26 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.32](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.32)**
+**[Kararlı sürüm v1.8.33](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.33)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
-## v1.8.33 için OpenConnect model gösterimi
+## Sürüm 1.8.33
+
+**Yükseltmeden önce** sunucu yedeğinizin geri yüklenebilir olduğunu doğrulayın.
+
+1. v1.8.31 veya v1.8.32 kullanıyorsanız **Ayarlar → Panel güncellemesi → Sürümü kontrol et → Güncellemeyi yükle** yolunu izleyin. v1.8.30 kullanıyorsanız ilk yükseltmeyi ana panel sunucusunda [sürüme sabitlenmiş kurulum komutuyla](#tek-komutla-kurulum) yapın.
+2. Açık panel sekmelerini yenileyip kurulu sürümün v1.8.33 olduğunu kontrol edin.
+3. Yönetilen VPN node’larında da yeni model alanlarını okumak için **VPN sunucuları** bölümünde ilgili karttan **Node’u güncelle** seçeneğini kullanın. Her node’un sürümünü aynı karttan kontrol edin.
+
+### OpenConnect telefon modeli
 
 Öncelik VPN oturumunun bildirdiği modeldedir. Android OpenConnect model göndermiyorsa müşterinin kendi telefonunda **kişisel kurulum bağlantısını** Chrome ile açıp **OpenConnect** seçin. Tarayıcı model paylaşırsa müşteri listesini yenileyin. Tek oturumda model, örneğin **Kurulum · SM-S948B** şeklinde görünür. Bu etiket kurulum sayfasını açan telefonu belirtir. Kurulum bağlantısını yönetici telefonunda açmayın.
 
-Ortak kurulum bağlantısı hiçbir müşteri adına model kaydetmez. Birden fazla oturumda tarayıcı bilgisi cihaz ayrıntılarında ayrı gösterilir. İstemci ve tarayıcı model paylaşmazsa panel model tahmin etmez. Güncellemeden sonra açık panel sekmelerini yenileyin. VPN oturumunun bildirdiği yeni model alanlarını okuyabilmek için ilgili VPN node’larını da güncelleyin.
+Ortak kurulum bağlantısı hiçbir müşteri adına model kaydetmez. Birden fazla oturumda tarayıcı bilgisi cihaz ayrıntılarında ayrı gösterilir. İstemci ve tarayıcı model paylaşmazsa panel model tahmin etmez.
 
 ## Sürüm 1.8.32
 
-**Yükseltme öncesinde** sunucu yedeğinizin geri yüklenebilir olduğunu doğrulayın. v1.8.31’de **Ayarlar → Panel güncellemesi → Sürümü kontrol et → Güncellemeyi yükle** yolunu izleyin. Güncellemeden sonra açık panel sekmelerini yenileyin ve kurulu sürümün v1.8.32 olduğunu kontrol edin.
-
-v1.8.30 kullanıyorsanız ilk yükseltmeyi [sürüme sabitlenmiş kurulum komutuyla](#tek-komutla-kurulum) ana panel sunucusunda yapın. Bu sürümde node ve gateway yazılımı v1.8.31 ile aynıdır.
+v1.8.32’de node ve gateway yazılımı v1.8.31 ile aynıdır.
 
 Müşteri menüsündeki **Sil** seçeneği tek onayla yalnızca seçilen hesabı kaldırır. Aynı kullanıcı adına ait yinelenen parola satırları, kişisel bağlantılar, cihaz sınırı, cihaz geçmişi ve trafik kayıtları temizlenir. Yönetici işlem geçmişi ve daha önce alınmış yedekler korunur. Hesabı geçici olarak kapatmak için **Hesap durumu** anahtarını kullanın.
 
@@ -240,7 +246,7 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te şu komutu çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.32 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.32/install.sh)
+USERRTM_INSTALL_REF=v1.8.33 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.33/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.
