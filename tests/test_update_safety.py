@@ -6,6 +6,7 @@ import os
 import runpy
 import sqlite3
 import sys
+import subprocess
 import tarfile
 import threading
 import time
@@ -284,3 +285,104 @@ def test_bootstrap_retains_per_domain_tls_and_routes(installation):
     assert result.endswith(vhost)
     assert 'tcp-port = 443\n' in result and 'udp-port = 443\n' in result
     assert 'server-cert = /etc/letsencrypt/live/vpn.example.test/fullchain.pem' in result
+
+
+def test_unmodified_v1830_refuses_transition_before_writes(installation):
+    env = installation
+    base = os.environ.get('USERRTM_PRIOR_RELEASE')
+
+    def legacy_bytes(name):
+        if base:
+            return (Path(base) / name).read_bytes()
+        result = subprocess.run(['git', 'show', '7506692a3d64b147fa294481edfe0ca17d64b238:' + name],
+                                cwd=ROOT, capture_output=True)
+        if result.returncode:
+            pytest.skip('Set USERRTM_PRIOR_RELEASE to the original v1.8.30 tree in a shallow checkout.')
+        return result.stdout
+
+    legacy = {}
+    exec(compile(legacy_bytes('update_panel.py'), 'v1.8.30/update_panel.py', 'exec'), legacy)
+    (updater.APP / 'requirements.txt').write_bytes(legacy_bytes('requirements.txt'))
+    legacy.update(APP=updater.APP, CONFIG=updater.CONFIG, FILES=updater.FILES,
+                  command=lambda *_a, **_kw: pytest.fail('A legacy system operation was attempted.'),
+                  replace_file=lambda *_a, **_kw: pytest.fail('A legacy file write was attempted.'))
+    with pytest.raises(RuntimeError, match='server-side upgrade'):
+        legacy['upgrade'](ROOT)
+    assert not updater.list_snapshots()
+    assert all(p.read_bytes() == data for p, data in env.original.items())
+    assert updater.CONFIG.read_bytes() == env.retained['etc/ocserv/ocserv.conf']
+    env.cli('--local', str(ROOT))
+    assert json.loads(updater.STATUS.read_text())['phase'] == 'installed'
+
+
+def test_installed_settings_survive_upgrade_and_boot_guard(installation):
+    env = installation
+    env.active.update(['ocserv.service', 'ocserv-nat.service'])
+    custom = {
+        updater.CONFIG: updater.CONFIG.read_bytes() + b'[vhost:ingress.example.test]\nmtu = 1280\n',
+        updater.DNS_ROUTER_UNIT: b'[Service]\nRestartSec=10\n',
+        updater.BACKUP_TIMER: b'[Timer]\nOnBootSec=15min\n',
+        env.root / 'etc/wireguard/userrtm-hub.conf': b'[Interface]\nPrivateKey = test-only\n',
+        env.root / 'etc/ocserv-panel/dns-routing.json': b'{"enabled":true,"default_upstreams":["9.9.9.9"]}',
+    }
+    for path, data in custom.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    env.cli('--local', str(ROOT))
+    env.cli('--mtu-guard')
+    assert all(path.read_bytes() == data for path, data in custom.items())
+    assert not any(c[0] == 'systemctl' and c[1] in ('restart', 'enable', 'start', 'kill')
+                   and c[-1] != 'ocserv-panel.service' for c in env.commands)
+
+
+def test_failed_crypto_check_leaves_all_software_in_place(installation):
+    env = installation
+    with patch.object(updater, 'check_crypto', side_effect=RuntimeError('scrypt unavailable')):
+        with pytest.raises(RuntimeError, match='scrypt'):
+            env.cli('--local', str(ROOT))
+    assert all(p.read_bytes() == data for p, data in env.original.items())
+    assert not env.commands and not env.backups.exists()
+    assert not updater.list_snapshots()
+
+
+@pytest.mark.parametrize('previously_active', [True, False])
+def test_offline_recovery_after_loss_of_panel_files(installation, previously_active):
+    env = installation
+    if not previously_active:
+        env.active.clear()
+    env.cli('--local', str(ROOT))
+    env.commands.clear()
+    env.active.clear()  # No panel process available at recovery time.
+    for name in ('app.py', 'update_panel.py', 'VERSION'):
+        updater.FILES[name].unlink()
+    users = env.root / 'etc/ocserv-panel/users.json'
+    users.write_bytes(b'{"users":{"alice":{},"newuser":{}}}')
+    tool = updater.FILES['helper/ocserv-panel-helper'].with_name('userrtm-panel-recover')
+    assert tool.stat().st_mode & 0o777 == 0o700
+    # Load the separate executable with only its host paths and system calls redirected.
+    isolated = runpy.run_path(str(tool))['main']
+    path_names = [name for name, value in vars(updater).items() if isinstance(value, Path)]
+    health = []
+    isolated.__globals__.update({name: getattr(updater, name) for name in path_names})
+    isolated.__globals__.update(FILES=updater.FILES, command=updater.command, wait_for_panel=health.append,
+                                urlopen=lambda *_a, **_kw: pytest.fail('Recovery must work offline'))
+    with patch.object(sys, 'argv', [str(tool), '--recover']), patch.object(os, 'geteuid', return_value=0):
+        isolated()
+    assert json.loads(updater.STATUS.read_text())['phase'] == 'rolled_back'
+    assert all(p.read_bytes() == data for p, data in env.original.items())
+    assert 'newuser' in json.loads(users.read_text())['users']
+    assert health == (['1.8.30'] if previously_active else [])
+    assert (('systemctl', 'restart', 'ocserv-panel.service') in env.commands) is previously_active
+
+
+def test_recovery_rejects_modified_archive_even_if_tar_members_are_intact(installation):
+    env = installation
+    env.cli('--local', str(ROOT))
+    marker = json.loads(updater.recovery_marker().read_bytes())
+    with updater.CONFIG.with_name(marker['file']).open('ab') as archive:
+        archive.write(b'changed')
+    env.commands.clear()
+    with pytest.raises(ValueError, match='verified update record'):
+        env.cli('--recover')
+    assert not env.commands
+    assert (updater.APP / 'VERSION').read_text().strip() == CANDIDATE

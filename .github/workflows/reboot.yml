@@ -1,0 +1,59 @@
+name: Ubuntu VM upgrade and reboot
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ubuntu-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build a fresh Ubuntu guest from signed packages
+        run: |
+          sudo apt-get -q update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends debootstrap qemu-system-x86 initramfs-tools
+          lab=$(mktemp -d)
+          echo "LAB=$lab" >> "$GITHUB_ENV"
+          packages=systemd-sysv,dbus,wireguard-tools,iproute2,ocserv,openconnect,python3-flask,gunicorn,python3-cryptography,kmod,openssl,iputils-ping,ca-certificates
+          sudo debootstrap --variant=minbase --components=main,universe --include="$packages" noble "$lab/root" https://archive.ubuntu.com/ubuntu/
+          sudo cp -a "/lib/modules/$(uname -r)" "$lab/root/usr/lib/modules/"
+          sudo mkinitramfs -o "$lab/initrd" "$(uname -r)"
+          sudo cp "/boot/vmlinuz-$(uname -r)" "$lab/kernel"
+          sudo chmod 644 "$lab/kernel" "$lab/initrd"
+      - name: Upgrade, reboot and recover with systemd on a private disk
+        run: |
+          root="$LAB/root"
+          sudo mkdir -p "$root/lab/"{old,new}
+          git archive 7506692a3d64b147fa294481edfe0ca17d64b238 | sudo tar -x -C "$root/lab/old"
+          git archive HEAD | sudo tar -x -C "$root/lab/new"
+          sudo touch "$root/lab/isolated-test-image"
+          sudo tee "$root/etc/systemd/system/lab.service" >/dev/null <<'UNIT'
+          [Unit]
+          Description=Isolated UserrTM upgrade test
+          After=network.target ocserv.service ocserv-panel.service wg-quick@userrtm-hub.service
+          ConditionPathExists=/lab/isolated-test-image
+          [Service]
+          Type=oneshot
+          ExecStart=/bin/bash /lab/new/tests/reboot-guest.sh
+          StandardOutput=journal+console
+          StandardError=journal+console
+          TimeoutStartSec=260
+          [Install]
+          WantedBy=multi-user.target
+          UNIT
+          sudo systemctl --root="$root" enable lab.service
+          sudo systemctl --root="$root" disable ocserv.service || true
+          truncate -s 5G "$LAB/guest.img"
+          sudo mkfs.ext4 -q -F -d "$root" "$LAB/guest.img"
+          accel=(-accel tcg -cpu max)
+          if [[ -w /dev/kvm ]]; then accel=(-accel kvm -cpu host); fi
+          timeout 520 qemu-system-x86_64 "${accel[@]}" -m 2048 -smp 2 -display none -nic none \
+            -serial stdio -monitor none -drive "file=$LAB/guest.img,if=virtio,format=raw" \
+            -kernel "$LAB/kernel" -initrd "$LAB/initrd" \
+            -append "root=/dev/vda rw console=ttyS0 quiet noresume fsck.mode=skip systemd.show_status=false userrtm.lab=1" | tee "$LAB/boot.log"
+          grep -q 'USERRTM_REBOOT_AND_RECOVERY_OK' "$LAB/boot.log"

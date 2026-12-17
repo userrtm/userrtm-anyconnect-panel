@@ -154,7 +154,7 @@ if relay iperf3 -c 10.78.0.1 -p 5202 --connect-timeout 900 -t 1; then
 fi
 
 export USERRTM_TEST_DIR="$tmp_dir"
-openssl req -x509 -nodes -newkey rsa:2048 -subj /CN=relay.example.test -days 1 \
+openssl req -x509 -nodes -newkey rsa:2048 -subj /CN=relay.example.test -addext subjectAltName=DNS:relay.example.test -days 1 \
   -keyout "$tmp_dir/privkey.pem" -out "$tmp_dir/fullchain.pem" 2>/dev/null
 hub python3 tests/check-dtls.py "$tmp_dir" 10.78.0.1:443 192.0.2.2:443
 touch "$tmp_dir/ocpasswd"

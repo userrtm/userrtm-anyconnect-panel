@@ -372,9 +372,12 @@ def renew_certificate(primary):
 
 def mtu_guard():
     original = CONFIG.read_bytes()
-    candidate = enforce_mtu(original.decode()).encode()
-    if candidate == original:
+    # The boot hook must not undo the administrator's MTU after an update.
+    sections = re.split(r"(?m)(?=^[ \t]*\[|^# BEGIN UserrTM ingress vhosts$)", original.decode(), maxsplit=1)
+    if re.search(r"(?m)^[ \t]*mtu[ \t]*=", sections[0]):
         return
+    sections[0] = sections[0].rstrip("\n") + "\nmtu = 1320\n"
+    candidate = "".join(sections).encode()
     stat = CONFIG.stat()
     owner = (stat.st_uid, stat.st_gid)
     with tempfile.NamedTemporaryFile(dir=CONFIG.parent) as staged:
@@ -560,12 +563,33 @@ def wait_for_panel(version):
     raise RuntimeError("The panel did not start with the new version.")
 
 
+def check_crypto():
+    """Verify the same system interpreter used by the privileged Telegram worker."""
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+        key = Scrypt(salt=os.urandom(16), length=32, n=2**14, r=8, p=1).derive(os.urandom(16))
+        cipher = AESGCM(key)
+        nonce = os.urandom(12)
+        body = cipher.encrypt(nonce, b"backup", None)
+        if cipher.decrypt(nonce, body, None) != b"backup":
+            raise ValueError('Encryption self-test failed.')
+    except Exception as exc:
+        raise RuntimeError('Install Ubuntu python3-cryptography with AES-GCM and scrypt before upgrading.') from exc
+
+
+def pip_requirements(path):
+    # v1.8.30 compares the whole file. Its first transition requires the new
+    # installer. Ignore documentation differences only after the system check.
+    return [line for line in path.read_bytes().splitlines() if line.strip() and not line.lstrip().startswith(b'#')]
+
+
 def upgrade(source, *, report=ignore_progress):
     version = (source / "VERSION").read_text().strip()
     installed_version = version_number((APP / "VERSION").read_text().strip())
     if version_number(version) < installed_version:
         raise RuntimeError("This package is older than the installed panel.")
-    if (source / "requirements.txt").read_bytes() != (APP / "requirements.txt").read_bytes():
+    if pip_requirements(source / "requirements.txt") != pip_requirements(APP / "requirements.txt"):
         raise RuntimeError("This release changes Python dependencies and requires a server-side upgrade.")
     for name in ("app.py", "update_panel.py", "helper/ocserv-panel-helper", "helper/dns-router.py", "helper/panel-traffic", "scripts/tunnel-hub.py"):
         code = (source / name).read_bytes()
@@ -576,7 +600,11 @@ def upgrade(source, *, report=ignore_progress):
                for name, target in FILES.items()}
     changed = {path: value for path, value in changed.items()
                if not path.is_file() or path.read_bytes() != value[0]}
-    changed.update(managed_service_changes())
+    # 1.8.30 already shipped the current unit definitions. Keep local overrides
+    # and intentionally masked services, and install only missing files.
+    for path, state in managed_service_changes().items():
+        if installed_version < (1, 8, 30) or path == CERT_HOOK or not (path.exists() or path.is_symlink()):
+            changed[path] = state
     original_config = CONFIG.read_bytes()
     # Existing 1.8.30 installations already have the transport migration. A
     # software-only update must not reset administrator-selected VPN settings.
@@ -597,7 +625,7 @@ def upgrade(source, *, report=ignore_progress):
             stat = path.stat()
             owner = stat.st_uid, stat.st_gid
         staged[path] = content, mode, owner
-    apply_release(staged, report=report)
+    apply_release(staged, report=report, recovery_source=source / 'update_panel.py')
     return version
 
 
@@ -644,7 +672,7 @@ def software_backup(paths):
             snapshot.addfile(member, io.BytesIO(contents))
     backup_path = CONFIG.with_name(f"userrtm-panel-update-backup-{time.time_ns()}.tar.gz")
     replace_file(backup_path, archive.getvalue(), 0o600)
-    if read_snapshot(backup_path) != previous:
+    if read_snapshot(backup_path, allow_incomplete=True) != previous:
         raise RuntimeError("The software safety snapshot failed read-back verification.")
     print(f"Update backup: {backup_path}", flush=True)
     return previous, backup_path
@@ -668,19 +696,62 @@ def service_active(service):
     return True
 
 
-def apply_release(staged, *, report=ignore_progress):
+def recovery_marker():
+    # The helper excludes this prefix from customer backups and uploaded restores.
+    return CONFIG.with_name('userrtm-panel-update-backup-verified.json')
+
+
+def prepare_recovery(source, archive, active, old_version):
+    """Install a standalone, standard-library-only recovery tool outside /opt."""
+    tool = FILES['helper/ocserv-panel-helper'].with_name('userrtm-panel-recover')
+    script = b'#!/usr/bin/python3 -I\n' + source.read_bytes()
+    compile(script, str(tool), 'exec')
+    marker = {'file': archive.name, 'sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
+              'version': old_version, 'panel_active': active['ocserv-panel.service']}
+    tool.parent.mkdir(parents=True, exist_ok=True)
+    replace_file(tool, script, 0o700)
+    if tool.read_bytes() != script:
+        raise RuntimeError('Could not verify the offline recovery command.')
+    replace_file(recovery_marker(), json.dumps(marker).encode(), 0o600)
+    if json.loads(recovery_marker().read_bytes()) != marker:
+        raise RuntimeError('Could not verify the offline recovery record.')
+    print(f'Offline software rollback: sudo {tool} --recover', flush=True)
+
+
+def recover_last_update():
+    marker = recovery_marker()
+    if marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 4096:
+        raise ValueError('No verified update record found.')
+    saved = json.loads(marker.read_bytes())
+    if (not isinstance(saved, dict) or not isinstance(saved.get('file'), str)
+            or not re.fullmatch(r'userrtm-panel-update-backup-\d{10,20}\.tar\.gz', saved['file'])
+            or type(saved.get('panel_active')) is not bool):
+        raise ValueError('Invalid update record.')
+    path = CONFIG.with_name(saved['file'])
+    staged = read_snapshot(path)
+    if (hashlib.sha256(path.read_bytes()).hexdigest() != saved.get('sha256')
+            or not set(FILES.values()).issubset(staged)
+            or staged[APP / 'VERSION'][0].decode('ascii').strip() != saved.get('version')):
+        raise ValueError('Recovery snapshot differs from the verified update record.')
+    return apply_release(staged, recovering=True, restart_panel=saved['panel_active'])
+
+
+def apply_release(staged, *, report=ignore_progress, recovery_source=None, recovering=False, restart_panel=False):
     """Use one transaction for upgrades and manual rollbacks, including rollback of a failed rollback."""
     if CONFIG in staged:
         with tempfile.NamedTemporaryFile(dir=CONFIG.parent) as candidate:
             candidate.write(staged[CONFIG][0])
             candidate.flush()
             command('ocserv', '-t', '-c', candidate.name)
-    old_version = (APP / 'VERSION').read_text().strip()
+    old_version = ((APP / 'VERSION').read_text().strip()
+                   if not recovering or (APP / 'VERSION').is_file() else 'unknown')
     version = staged[APP / 'VERSION'][0].decode('ascii').strip() if APP / 'VERSION' in staged else old_version
     version_number(version)
     active = {name: service_active(name) for name in ('ocserv.service', 'ocserv-panel.service', 'ocserv-nat.service')}
     previous, safety = software_backup(staged)
     changes = {target: state for target, state in staged.items() if previous[target] != state}
+    if recovery_source is not None and changes:
+        prepare_recovery(recovery_source, safety, active, old_version)
     nat = FILES["scripts/ocserv-nat"]
     units_changed = any(path in changes for path in (MTU_UNIT, UNIT, DNS_ROUTER_UNIT, BACKUP_UNIT, BACKUP_TIMER,
                                                      PANEL_SPEED_ACCESS, RECOVERY_UNIT))
@@ -702,11 +773,11 @@ def apply_release(staged, *, report=ignore_progress):
             reload_attempted = True
             reload_ocserv()
         report("restarting")
-        if active['ocserv-panel.service'] and any(path.is_relative_to(APP) for path in changes):
+        if restart_panel or active['ocserv-panel.service'] and any(path.is_relative_to(APP) for path in changes):
             panel_restart_attempted = True
             command("systemctl", "restart", "ocserv-panel.service")
         report("health")
-        if active['ocserv-panel.service']:
+        if active['ocserv-panel.service'] or restart_panel:
             wait_for_panel(version)
     except (Exception, KeyboardInterrupt) as failure:
         try:
@@ -736,7 +807,7 @@ def apply_release(staged, *, report=ignore_progress):
                     command("systemctl", "start", "ocserv.service")
             recover(recover_vpn)
         if panel_restart_attempted:
-            recover(command, "systemctl", "restart", "ocserv-panel.service")
+            recover(command, "systemctl", "restart" if active['ocserv-panel.service'] else "stop", "ocserv-panel.service")
         if active['ocserv-panel.service']:
             recover(wait_for_panel, old_version)
         if errors:
@@ -766,7 +837,7 @@ def list_snapshots():
     return result[:30]
 
 
-def read_snapshot(path):
+def read_snapshot(path, *, allow_incomplete=False):
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 32 * 1024 * 1024:
         raise ValueError('The selected panel snapshot is not available.')
     targets = rollback_targets()
@@ -795,8 +866,8 @@ def read_snapshot(path):
             raise ValueError('Invalid snapshot metadata.')
         for name in absent:
             target = Path(name)
-            if target not in targets or target in staged or target in (
-                    CONFIG, APP / 'VERSION', APP / 'app.py', APP / 'update_panel.py'):
+            if target not in targets or target in staged or (not allow_incomplete and target in (
+                    CONFIG, APP / 'VERSION', APP / 'app.py', APP / 'update_panel.py')):
                 raise ValueError('Invalid snapshot removal target.')
             staged[target] = None
         expected = archive.pax_headers.get('userrtm.files')
@@ -880,6 +951,8 @@ def main():
     parser = argparse.ArgumentParser()
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--online", action="store_true")
+    source.add_argument("--check-crypto", action="store_true")
+    source.add_argument("--recover", action="store_true", help="Restore the last verified pre-update software snapshot")
     source.add_argument("--local", type=Path)
     source.add_argument("--setup", action="store_true")
     source.add_argument("--speed-sysctl", choices=("auto", "fq", "bbr"))
@@ -891,6 +964,9 @@ def main():
     source.add_argument("--list-snapshots", action="store_true")
     source.add_argument("--rollback", metavar="SNAPSHOT_ID")
     options = parser.parse_args()
+    if options.check_crypto:
+        check_crypto()
+        return
     if os.geteuid() != 0:
         parser.error("Run as root.")
     if options.node_local or options.node_online:
@@ -904,12 +980,12 @@ def main():
     if options.list_snapshots:
         print(json.dumps({'snapshots': list_snapshots()}))
         return
-    if options.rollback:
+    if options.rollback or options.recover:
         with CONFIG_LOCK.open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             update_status('running', stage='rollback')
             try:
-                result = rollback_snapshot(options.rollback)
+                result = recover_last_update() if options.recover else rollback_snapshot(options.rollback)
                 update_status('rolled_back', result.get('version', ''), stage='complete')
                 print(json.dumps(result))
             except Exception as exc:
@@ -950,12 +1026,14 @@ def main():
                 report("downloading")
                 with tempfile.TemporaryDirectory(prefix="ocserv-update-") as directory:
                     fetch_release(version, revision, Path(directory), report=report)
+                    check_crypto()
                     data_backup(Path(directory) / "helper/ocserv-panel-helper")
                     upgrade(Path(directory), report=report)
             else:
                 local = options.local.resolve()
                 version = (local / "VERSION").read_text().strip()
                 report("validating")
+                check_crypto()
                 data_backup(local / "helper/ocserv-panel-helper")
                 version = upgrade(local, report=report)
             update_status("installed", version, run_id=run_id)

@@ -50,8 +50,14 @@ class InstallerTests(unittest.TestCase):
 
     def test_preflight_precedes_package_changes_and_preserves_panel_update_path(self):
         check = self.source.index('install-preflight.py')
-        self.assertLess(check, self.source.index('apt-get'))
-        self.assertLess(self.source.index('Existing panel updated.'), check)
+        end_of_upgrade = self.source.index('Existing panel updated.')
+        self.assertLess(end_of_upgrade, check)
+        self.assertLess(check, self.source.index('apt-get', end_of_upgrade))
+        upgrade = self.source[:end_of_upgrade]
+        self.assertLess(upgrade.index('if ! /usr/bin/python3 -I "$APP_SRC/update_panel.py" --check-crypto'),
+                        upgrade.index('apt-get'))
+        self.assertLess(upgrade.index('apt-get'), upgrade.rindex('--check-crypto'))
+        self.assertLess(upgrade.rindex('--check-crypto'), upgrade.index('--local "$APP_SRC"'))
 
     def test_nat_uses_the_configured_vpn_pool(self):
         rules = INSTALLER.with_name("ocserv-nat").read_text(encoding="utf-8")

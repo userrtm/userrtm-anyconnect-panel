@@ -14,7 +14,7 @@ cleanup_vpn() {
     if [[ -n "$server" ]]; then kill "$server" 2>/dev/null || true; wait "$server" || true; fi
     if (( rc )); then
         # Do not log full connection credentials or cookies.
-        grep -Eiv 'cookie|passwd|password|token|secret|session[- ]?id|authorization|set-cookie|key material' "$tmp_dir"/server.log "$tmp_dir"/client*.log 2>/dev/null | tail -55 || true
+        grep -Eiv 'cookie|passwd|password|token|secret|session[- ]?id|authorization|set-cookie|key material|session:|app-id|X-DTLS' "$tmp_dir"/server.log "$tmp_dir"/client*.log 2>/dev/null | tail -55 || true
     fi
 }
 trap cleanup_vpn EXIT

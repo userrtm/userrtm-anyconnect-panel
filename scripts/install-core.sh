@@ -47,6 +47,14 @@ if [[ -f /etc/ocserv-node/node.json ]]; then
   exit 1
 fi
 if [[ -f /opt/ocserv-panel/VERSION && -f /etc/systemd/system/ocserv-panel.service ]]; then
+  # The privileged helper runs under the system interpreter, outside the panel venv.
+  if ! /usr/bin/python3 -I "$APP_SRC/update_panel.py" --check-crypto 2>/dev/null; then
+    echo "Checking the Ubuntu encryption package before updating the panel..."
+    export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
+    apt-get -o Acquire::Retries=3 update
+    apt-get install -y --no-install-recommends --no-remove python3-cryptography
+    /usr/bin/python3 -I "$APP_SRC/update_panel.py" --check-crypto
+  fi
   /usr/bin/python3 -I "$APP_SRC/update_panel.py" --local "$APP_SRC"
   echo "Existing panel updated."
   exit 0
@@ -78,6 +86,7 @@ echo "Installing packages..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=3 -o Acquire::ForceIPv4=true update
 apt-get install -y ocserv certbot iptables python3 python3-venv python3-pip python3-cryptography sudo curl
+/usr/bin/python3 -I "$APP_SRC/update_panel.py" --check-crypto
 
 systemctl stop ocserv-panel.service 2>/dev/null || true
 if ss -H -lntup "sport = :${VPN_PORT}" 2>/dev/null | grep -q .; then
