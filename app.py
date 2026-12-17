@@ -209,6 +209,9 @@ SETUP_CLIENT_COPY = {
         "openconnect_steps": "Bağlan’a dokun. Yeni sunucu profili OpenConnect’e eklenir. Yeni domain için ilk bağlantıda kullanıcı adı ve parolanı bir kez gir; uygulama bu sunucu için kaydeder.",
         "openconnect_download": "Google Play’den indir",
         "openconnect_note": "Sunucu adresi panelde değişirse bu düğme güncel adresle yeni bir profil açar. Eski profil silinmez.",
+        "backup_servers": "Yedek sunucular",
+        "backup_steps": "Bir yedek adresi şimdi OpenConnect’e ekleyebilirsin. Ana sunucuya yeniden bağlanamazsan uygulamanın sunucu listesinden yedeği seç ve aynı VPN hesabıyla bağlan.",
+        "loopback_help": "Bağlantı günlüğünde 127.0.0.1 görünüyorsa başka bir ağda yeniden dene. Sorun sürerse sağlayıcından bir yedek sunucu adresi iste.",
     },
     "tk": {
         "choose_title": "VPN programyny saýla",
@@ -221,6 +224,9 @@ SETUP_CLIENT_COPY = {
         "openconnect_steps": "«Birik» düwmesine bas. Täze serwer profili OpenConnect-e goşular. Täze domen üçin ilkinji gezek ulanyjy adyňy we parolyňy giriz; programma olary şol serwer üçin saklar.",
         "openconnect_download": "Google Play-den ýükläp al",
         "openconnect_note": "Panelde serwer salgysy üýtgese, bu düwme täze salgy bilen täze profil açar. Köne profil pozulmaz.",
+        "backup_servers": "Ätiýaçlyk serwerler",
+        "backup_steps": "Ätiýaçlyk salgyny häzir OpenConnect-e goşup bilersiň. Esasy serwere täzeden birigip bilmeseň, programmanyň serwer sanawyndan ätiýaçlyk serweri saýla we şol bir VPN hasaby bilen birik.",
+        "loopback_help": "Birikme ýazgylarynda 127.0.0.1 görünse, başga torda gaýtadan synanyş. Mesele dowam etse, hyzmat üpjün edijiňden ätiýaçlyk serwer salgysyny sora.",
     },
     "ru": {
         "choose_title": "Выберите VPN-приложение",
@@ -233,6 +239,9 @@ SETUP_CLIENT_COPY = {
         "openconnect_steps": "Нажмите «Подключиться». Новый профиль сервера добавится в OpenConnect. При первом подключении к новому домену введите имя пользователя и пароль один раз; приложение сохранит их для этого сервера.",
         "openconnect_download": "Скачать в Google Play",
         "openconnect_note": "Если адрес сервера изменится в панели, кнопка откроет новый профиль с актуальным адресом. Старый профиль останется.",
+        "backup_servers": "Резервные серверы",
+        "backup_steps": "Добавьте резервный адрес в OpenConnect заранее. Если не удастся снова подключиться к основному серверу, выберите резервный в списке серверов приложения и войдите с теми же данными VPN.",
+        "loopback_help": "Если в журнале подключения виден адрес 127.0.0.1, попробуйте другую сеть. Если проблема сохранится, запросите резервный адрес у поставщика VPN.",
     },
     "en": {
         "choose_title": "Choose your VPN app",
@@ -245,6 +254,9 @@ SETUP_CLIENT_COPY = {
         "openconnect_steps": "Tap Connect. The new server profile is added to OpenConnect. Enter your username and password once when using a new domain; the app saves them for that server.",
         "openconnect_download": "Get it on Google Play",
         "openconnect_note": "If the server address changes in the panel, this button opens a new profile with the current address. The old profile stays.",
+        "backup_servers": "Backup servers",
+        "backup_steps": "You can add a backup address to OpenConnect now. If you can’t reconnect to the main server, select the backup from the app’s server list and use the same VPN account.",
+        "loopback_help": "If the connection log shows 127.0.0.1, try another network. If the problem continues, ask your VPN provider for a backup server address.",
     },
 }
 

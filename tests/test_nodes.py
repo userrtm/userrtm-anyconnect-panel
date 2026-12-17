@@ -576,7 +576,33 @@ class NodeTests(unittest.TestCase):
         fixture = SimpleNamespace(stdout='127.0.0.1 STREAM local\n::ffff:192.168.1.1 STREAM local\n')
         with patch.object(helper, 'run', return_value=fixture), patch.object(helper.socket, 'create_connection') as connect:
             report = helper.public_endpoint_checks('local.example.test', 443)
-        self.assertEqual(report, {'endpoint_dns': True, 'endpoint_tcp': None, 'endpoint_tls': None})
+        self.assertEqual(report, {'endpoint_dns': False, 'endpoint_tcp': None, 'endpoint_tls': None})
+        connect.assert_not_called()
+
+    def test_endpoint_probe_uses_public_answer_with_original_tls_hostname(self):
+        fixture = SimpleNamespace(stdout='::1 STREAM host\n127.0.0.1 STREAM host\n93.184.216.34 STREAM host\n')
+        host = 'vpn.example.test'
+        with patch.object(helper, 'run', return_value=fixture), \
+                patch.object(helper.socket, 'create_connection') as connect, \
+                patch.object(helper.ssl, 'create_default_context') as context:
+            report = helper.public_endpoint_checks(host, 8443)
+        self.assertEqual(report, {'endpoint_dns': True, 'endpoint_tcp': True, 'endpoint_tls': True})
+        connect.assert_called_once_with(('93.184.216.34', 8443), timeout=1.5)
+        context.return_value.wrap_socket.assert_called_once_with(connect.return_value.__enter__.return_value,
+                                                                 server_hostname=host)
+
+    def test_endpoint_dns_for_literals_and_ipv4_only(self):
+        fixture = SimpleNamespace(stdout='2606:4700:4700::1111 STREAM host\n')
+        with patch.object(helper, 'run', return_value=fixture) as resolve, \
+                patch.object(helper.socket, 'create_connection') as connect:
+            report = helper.public_endpoint_checks('127.0.0.1', 443)
+            self.assertIsNone(report['endpoint_dns'])
+            report = helper.public_endpoint_checks('::1', 443, ipv4_only=True)
+            self.assertFalse(report['endpoint_dns'])
+            resolve.assert_not_called()
+            report = helper.public_endpoint_checks('ipv6.example.test', 443, ipv4_only=True)
+            self.assertFalse(report['endpoint_dns'])
+            resolve.assert_called_once_with(['getent', 'ahostsv4', 'ipv6.example.test'], timeout=1.5)
         connect.assert_not_called()
 
     def test_enrollment_accepts_the_url_copied_from_the_nodes_page(self):
