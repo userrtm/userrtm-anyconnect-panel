@@ -449,8 +449,59 @@ class PanelRouteTests(unittest.TestCase):
         self.assertEqual(customers[0]["setup_device_platform"], "Android")
         self.assertNotIn("setup_device_model", customers[1])
 
+    def test_openconnect_android_browser_model_is_explicit_and_personal(self):
+        token = "Q" * 43
+        account = {"username": "modelua", "network": {"subscription_base_url": self.base},
+                   "endpoints": [{"host": "vpn.example.test"}], "profile_token": "P" * 43}
+        personal = "/setup/" + token
+        ua = "Mozilla/5.0 (Linux; Android 14; tr-TR; Redmi Note 12 Pro Build/UP1A.231005.007; wv)"
+        with patch.object(panel, "helper", return_value=account), patch.object(panel, "save_setup_model") as save:
+            for path in ("/setup?client=openconnect", personal, personal + "?client=cisco"):
+                page = self.client.get(path, base_url=self.base, headers={"User-Agent": ua})
+                self.assertEqual(page.status_code, 200)
+                self.assertNotIn(b"const modelEndpoint", page.data)
+            save.assert_not_called()
+            path = personal + "?client=openconnect"
+            for headers in ({}, {"User-Agent": ua.replace("Redmi Note 12 Pro", "K")},
+                            {"User-Agent": "Mozilla/5.0 (Linux; Android 10; K)"},
+                            {"User-Agent": ua, "Sec-CH-UA-Platform": '"Windows"'},
+                            {"User-Agent": "Mozilla/5.0 (iPhone)", "Sec-CH-UA-Model": '"Pixel 8"',
+                             "Sec-CH-UA-Platform": '"Android"'}):
+                page = self.client.get(path, base_url=self.base, headers=headers)
+                self.assertIn(b"const modelEndpoint", page.data)
+                self.assertNotIn(b"reportDeviceModel('',", page.data)
+            save.assert_not_called()
+            for hint, expected in (("", "Redmi Note 12 Pro"), ("SM-S948B", "SM-S948B")):
+                page = self.client.get(path, base_url=self.base,
+                                       headers={"User-Agent": ua, "Sec-CH-UA-Model": f'"{hint}"'})
+                self.assertNotIn(b"const modelEndpoint", page.data)
+                self.assertIn(b"setup-device-model-note", page.data)
+                save.assert_called_once_with("modelua", expected, "Android", token)
+                save.reset_mock()
+
+    def test_openconnect_javascript_report_rejects_platform_conflicts_and_revoked_token(self):
+        token = "O" * 43
+        path = "/setup/" + token + "/device-info"
+        headers = {"Origin": self.base, "User-Agent": "Mozilla/5.0 (Linux; Android 10; K)"}
+        with patch.object(panel, "helper", return_value={"username": "jsuser"}) as helper, \
+                patch.object(panel, "save_setup_model") as save:
+            for data in ({"model": ""}, {"model": "Pixel 9", "platform": "iOS"}):
+                self.assertEqual(self.client.post(path, base_url=self.base, headers=headers, json=data).status_code, 400)
+            helper.assert_not_called()
+            helper.side_effect = panel.CustomerProfileNotFound()
+            data = {"model": "Pixel 9"}
+            self.assertEqual(self.client.post(path, base_url=self.base, headers=headers, json=data).status_code, 404)
+            save.assert_not_called()
+            helper.side_effect = None
+            self.assertEqual(self.client.post(path, base_url=self.base, headers=headers, json=data).status_code, 204)
+            helper.assert_called_with({"op": "customer_setup", "token": token})
+            save.assert_called_once_with("jsuser", "Pixel 9", "Android", token)
+
     def test_setup_reports_are_scoped_to_account_even_on_same_second_reuse(self):
-        for value in ("Android 14", "iOS 18.1", "iphone os 17_0", "phone", "unknown", "null", "(none)", "N/A"):
+        for value in ("K", "Android SDK built for x86", "sdk_gphone64_x86_64", "emulator",
+                      "generic_x86", "Linux", "Windows NT 10.0", "UP1A.231005.007", "Build/SM-S948B"):
+            self.assertEqual(panel.valid_setup_model(value), "")
+        for value in ("Android 14", "Android phone", "Android 15 tablet", "iOS 18.1", "iphone os 17_0", "phone", "unknown", "null", "(none)", "N/A"):
             self.assertEqual(panel.valid_setup_model(value), "")
         panel.save_setup_model("repeat", "Pixel 9", "Android", "A"*43)
         new_user = {"username": "repeat", "setup_token": "B"*43}

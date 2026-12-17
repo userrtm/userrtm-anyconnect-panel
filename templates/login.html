@@ -175,7 +175,7 @@
     const deviceHints = navigator.userAgentData;
     let deviceModelReport = Promise.resolve(false);
     const reportDeviceModel = (model, platform) => {
-      if (!['Android', 'iOS'].includes(platform)) return Promise.resolve(false);
+      if (model.length < 2 || !['Android', 'iOS'].includes(platform)) return Promise.resolve(false);
       const payload = JSON.stringify({ model, platform });
       const body = new Blob([payload], { type: 'application/json' });
       if (navigator.sendBeacon && navigator.sendBeacon(modelEndpoint, body)) return Promise.resolve(true);
@@ -187,13 +187,9 @@
     if (deviceHints && typeof deviceHints.getHighEntropyValues === 'function') {
       deviceModelReport = deviceHints.getHighEntropyValues(['model']).then(details => {
         const model = typeof details.model === 'string' ? details.model.trim() : '';
-        const platform = typeof deviceHints.platform === 'string' ? deviceHints.platform : '';
+        const platform = deviceHints.platform || details.platform || (/\bAndroid\b/i.test(navigator.userAgent) ? 'Android' : '');
         return reportDeviceModel(model, platform);
       }).catch(() => false);
-    } else {
-      const userAgent = navigator.userAgent || '';
-      if (/Android/i.test(userAgent)) deviceModelReport = reportDeviceModel('', 'Android');
-      else if (/iPhone|iPad|iPod/i.test(userAgent)) deviceModelReport = reportDeviceModel('', 'iOS');
     }
     document.querySelectorAll('[data-openconnect]').forEach(openConnectLink => {
       openConnectLink.addEventListener('click', async event => {

@@ -40,6 +40,28 @@ class ReportedDeviceTests(unittest.TestCase):
                 self.assertEqual(traffic.client_details("apple-ios", "", agent)["model"], "")
                 self.assertEqual(traffic.client_details("iPhone 15", "iOS", agent)["model"], "iPhone 15")
 
+    def test_explicit_openconnect_models_and_build_ids(self):
+        agent = 'OpenConnect VPN Agent (Java)'
+        for generic in ('Android phone', 'Android tablet 14', 'Android 15 mobile', 'Android device'):
+            with self.subTest(generic=generic):
+                self.assertEqual(traffic.client_details(generic, 'Android', agent)['model'], '')
+                self.assertEqual(traffic.client_details(generic, 'Android',
+                                 agent + ' (Linux; Android 15; SM-S948B Build/UP1A)')['model'], 'SM-S948B')
+        for suffix, expected in (
+                (' (Android 13; model=M2101K9G)', 'M2101K9G'),
+                (' (device_model: Xiaomi 14T Pro; Android)', 'Xiaomi 14T Pro'),
+                (' X-AnyConnect-Device-Type="Samsung SM-S948B"', 'Samsung SM-S948B'),
+                (' (Linux; Android 15; Build/SM-S948B)', ''),
+                (' Model=K Build/SM-S948B', ''),
+                (' (model=Android 15)', ''),
+                (' (model=UP1A.231005.007)', ''),
+                (' (Android 15; sdk_gphone64_arm64 Build/TEST)', ''),
+                (' (Android; Build/iPhone18,2)', ''),
+                ('', '')):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(traffic.client_details('', '', agent + suffix)['model'], expected)
+        self.assertEqual(traffic.client_details('SM-S921B', 'Android', agent + ' model=CPH2451')['model'], 'SM-S921B')
+
     def test_two_workers_keep_their_own_device_and_do_not_reuse_an_old_pid(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -58,8 +80,20 @@ class ReportedDeviceTests(unittest.TestCase):
                         traffic.save_session()
                 devices = traffic.usage_report()["users"]["same"]["devices"]
                 self.assertEqual([device["model"] for device in devices], ["SM-S921B", "CPH2451", ""])
+                # ocserv 1.3+ can distinguish two workers with the same PID and
+                # the same displayed start minute. The disconnect key stays stable.
+                clock.return_value = start + 35
+                key = traffic.session_key(sessions[0])
+                sessions[0]["raw_connected_at"] = str(start + 23)
+                sessions[1]["raw_connected_at"] = start + 12
+                devices = traffic.node_report(include_users=True)["usage"]["users"]["same"]["devices"]
+                self.assertEqual([device["model"] for device in devices], ["", "CPH2451", ""])
+                self.assertEqual(traffic.session_key(sessions[0]), key)
                 clock.return_value = start + 75
+                sessions[0]["raw_connected_at"] = "invalid"
                 sessions[0]["Connected at"] = "2025-01-01 10:12"
+                self.assertEqual(traffic.usage_report()["users"]["same"]["devices"][0]["model"], "")
+                sessions[0]["Last connected at"] = sessions[0].pop("Connected at")
                 self.assertEqual(traffic.usage_report()["users"]["same"]["devices"][0]["model"], "")
                 with patch.dict(os.environ, USERNAME="same", REASON="disconnect", ID="12", DEVICE_TYPE="",
                                 USER_AGENT="", DEVICE_PLATFORM=""):

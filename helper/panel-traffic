@@ -33,9 +33,15 @@ MODEL = re.compile(r"\b(?:i(?:Phone|Pad)\s?\d{1,2},\d+|iPhone\s+\d{1,2}(?:\s+(?:
 ANDROID_BUILD_MODEL = re.compile(
     r"\bAndroid(?:[ /][\d.]+)?;\s*(?:[a-z]{2}(?:[-_][a-z]{2})?;\s*)?"
     r"([\w][\w .+/-]{0,79}?)\s+Build/[\w.-]+", re.I)
+MODEL_FIELD = re.compile(
+    r"""(?:^|[\s;(,])(?:(?:device[ _-]?)?model|(?:x-anyconnect-)?device[ _-]?type)\s*[:=]\s*["']?"""
+    r"""(iPhone\d{1,2},\d+|[\w][\w .+/-]{0,79}?)(?=\s*(?:["';),]|$))""", re.I)
+BUILD_ID = re.compile(r"""\bBuild/[^\s;)"']+""", re.I)
 GENERIC_DEVICE = re.compile(
-    r"(?:(?:apple[- ]?)?ios|android|iphone os|ipados|windows(?: nt)?|linux|macos|mac os x)"
-    r"(?:[ /_-][\d._]+)?|iphone|ipad|unknown|none|\(none\)|n/a|null|mobile|phone|tablet|generic|k", re.I)
+    r"(?:(?:apple[- ]?)?ios|android(?:[ /_-](?:phone|mobile|tablet|device))?|iphone os|ipados|windows(?: nt)?|linux|macos|mac os x)"
+    r"(?:[ /_-][\d._]+)?(?:[ /_-](?:phone|mobile|tablet|device))?"
+    r"|(?:generic|sdk|emulator|android sdk|android emulator|aosp)(?:[ _-].*)?|[a-z0-9]{4}\.\d{6}\.\d{3}(?:\.\w+)*"
+    r"|iphone|ipad|unknown|none|\(none\)|n/a|null|mobile|phone|tablet|k", re.I)
 IPHONE_IDENTIFIER = re.compile(r"\biphone\s*(\d{1,2},\d+)\b", re.I)
 
 # iPhone product identifiers from https://api.ipsw.me/v4/devices.
@@ -136,7 +142,8 @@ def iphone_model_name(model):
 
 def reported_type(device_type, platform):
     value = text(device_type)
-    if not value.isprintable() or GENERIC_DEVICE.fullmatch(value) or value.casefold() == text(platform).casefold():
+    if (not value.isprintable() or GENERIC_DEVICE.fullmatch(value) or BUILD_ID.match(value)
+            or value.casefold() == text(platform).casefold()):
         return ""
     return value
 
@@ -150,10 +157,17 @@ def client_details(device_type="", platform="", agent=""):
         build = ANDROID_BUILD_MODEL.search(full_agent)
         if build:
             model = reported_type(build[1], platform)
+    if not model:
+        # A build identifier can resemble a model. Only use the label before
+        # Build/ or a separately reported model elsewhere in the user agent.
+        agent_without_build = BUILD_ID.sub("", full_agent)
+        field = MODEL_FIELD.search(agent_without_build)
+        if field:
+            model = reported_type(field[1], platform)
         else:
-            match = MODEL.search(full_agent) or IPHONE_IDENTIFIER.search(full_agent)
+            match = MODEL.search(agent_without_build) or IPHONE_IDENTIFIER.search(agent_without_build)
             if match:
-                model = match.group().strip()
+                model = reported_type(match.group(), platform)
     if not platform:
         # Android UAs often put the Linux kernel name before the mobile OS.
         match = re.search(r"\b(Android|iOS)(?:[ /][0-9]+(?:[._][0-9]+){0,3})?", agent, re.I)
@@ -686,9 +700,13 @@ def usage_report():
             item.setdefault("live_counters", {})[f"{identifier}:{connected_at or 0}"] = [up, down]
         agent = session.get("User-Agent") or session.get("User Agent")
         started, saved = active.get((user, identifier), (0, {}))
-        # A worker may authenticate some time after it started. Its hook cannot
-        # predate the start minute in occtl, even when the OS reuses a worker PID.
-        if connected_at and started < connected_at:
+        # Match the hook only to this worker lifetime. Newer occtl releases
+        # report seconds and rename the display timestamp. Keep these checks
+        # independent of the legacy session keys used for disconnects.
+        raw_start = byte_counter(session.get("raw_connected_at"))
+        start = raw_start if raw_start and raw_start <= now else (
+            connected_at or live_connected_at(session.get("Last connected at"), now))
+        if start and started < start:
             saved = {}
         # Prefer an explicit type from the connection hook over a model parsed from a UA.
         platform = session.get("Device Platform") or saved.get("platform")

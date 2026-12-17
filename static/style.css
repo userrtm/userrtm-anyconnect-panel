@@ -145,6 +145,7 @@ body:has(dialog.modal[open]){overflow:hidden}
 .customer-identity strong,.customer-device{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .customer-identity strong{font-size:14px}
 .customer-device{color:var(--muted);font-size:11px;margin-top:2px}
+.customer-device.from-setup{white-space:normal;overflow-wrap:anywhere}
 .customer-device:empty{display:none}
 .customer-dot{width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:var(--muted);opacity:.65}
 .customer-detail[data-connection="online"] .customer-dot{background:var(--good);opacity:1;box-shadow:0 0 0 3px color-mix(in srgb,var(--good) 18%,transparent)}

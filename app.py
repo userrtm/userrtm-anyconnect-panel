@@ -682,9 +682,35 @@ def valid_setup_model(value):
         return ""
     if model.casefold() in {"iphone", "ipad", "mobile", "phone", "tablet", "generic", "unknown", "none", "(none)", "null", "n/a"}:
         return ""
-    if re.fullmatch(r"(?:android|(?:apple[- ]?)?ios|iphone os|ipados)(?:[ /_-][\d._]+)?", model, re.I):
+    if re.fullmatch(r"(?:android(?:[ /_-](?:mobile|phone|device|tablet))?|(?:apple[- ]?)?ios|iphone os|ipados|windows(?: nt)?|linux|macos|mac os x)"
+                    r"(?:[ /_-][\d._]+)?(?:[ /_-](?:mobile|phone|device|tablet))?", model, re.I):
+        return ""
+    if re.search(r"^(?:generic|sdk|emulator|android sdk|android emulator|aosp)(?:[\s_-]|$)"
+                 r"|\bbuild/|^[a-z0-9]{4}\.\d{6}\.\d{3}(?:\.\w+)*$", model, re.I):
         return ""
     return model
+
+
+def setup_report_platform(reported=None):
+    hint = request.headers.get("Sec-CH-UA-Platform", "").strip().strip('"')
+    agent = {"android": "Android", "ios": "iOS"}.get(setup_platform())
+    platforms = {value for value in (hint, agent, reported) if isinstance(value, str) and value}
+    if len(platforms) == 1 and platforms <= {"Android", "iOS"}:
+        return platforms.pop()
+    return None
+
+
+def android_setup_model():
+    if setup_report_platform() != "Android":
+        return ""
+    hint = valid_setup_model(request.headers.get("Sec-CH-UA-Model"))
+    if hint:
+        return hint
+    # Older Android browsers may expose the model before Build/. The build
+    # identifier itself is a software release and must never become the model.
+    match = re.search(r"\bAndroid(?:[ /][\d.]+)?;\s*(?:[a-z]{2}(?:[-_][a-z]{2})?;\s*)?"
+                      r"([\w][\w .+/-]{0,79}?)\s+Build/[\w.-]+", request.user_agent.string[:1024], re.I)
+    return valid_setup_model(match[1]) if match else ""
 
 
 def save_setup_model(username, model, platform, token):
@@ -725,13 +751,12 @@ def setup_page(token):
         profile = customer_profile_url(details["profile_token"], base) if token else shared_profile_url(base)
         server = vpn_server_address(details["endpoints"][0])
         username = details.get("username") if token else None
-        # Chrome can send the requested model on the navigation from the app chooser.
-        header_model = valid_setup_model(request.headers.get("Sec-CH-UA-Model"))
-        header_platform = request.headers.get("Sec-CH-UA-Platform", "").strip('"')
+        # A shared link has no account to associate with the browser report.
+        model = android_setup_model() if username and selected_client == "openconnect" else ""
         model_saved = False
-        if username and selected_client == "openconnect" and header_model and header_platform == "Android":
+        if model:
             try:
-                save_setup_model(username, header_model, header_platform, token)
+                save_setup_model(username, model, "Android", token)
                 model_saved = True
             except sqlite3.Error:
                 app.logger.warning("Unable to save the setup device model")
@@ -788,11 +813,9 @@ def report_setup_device(token):
         body = json_body()
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
-    model = valid_setup_model(body.get("model")) or valid_setup_model(request.headers.get("Sec-CH-UA-Model"))
-    platform = body.get("platform")
-    if platform not in ("Android", "iOS"):
-        platform = request.headers.get("Sec-CH-UA-Platform", "").strip().strip('"')
-    if not model or platform not in {"Android", "iOS"}:
+    model = valid_setup_model(request.headers.get("Sec-CH-UA-Model")) or valid_setup_model(body.get("model"))
+    platform = setup_report_platform(body.get("platform"))
+    if not model or not platform:
         return "", 400
     try:
         details = helper({"op": "customer_setup", "token": token})
