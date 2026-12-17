@@ -1,12 +1,12 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm 1.8.31 · Yayın adayı**
+**[Kararlı sürüm v1.8.31](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.31)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
 ## Sürüm 1.8.31
 
-Bu aday v1.8.30 tabanında #42 ve #38 değişikliklerini bir araya getirir. [İlk yükseltme, geri dönüş ve saha testleri](RELEASE-1.8.31.md) için sürüm notlarına bakın. Mevcut v1.8.30 panelindeki güncelleme düğmesi eski güncelleyiciyi çalıştırır. İlk yükseltmeyi yeni kurucu ile yapın.
+Bu sürüm v1.8.30 tabanında #42 ve #38 değişikliklerini bir araya getirir. [İlk yükseltme, geri dönüş ve saha testleri](RELEASE-1.8.31.md) için sürüm notlarına bakın. Mevcut v1.8.30 panelindeki güncelleme düğmesi eski güncelleyiciyi çalıştırır. İlk yükseltmeyi yeni kurucu ile yapın.
 
 - OpenConnect yedek adresleri, DNS teşhisi ve yeniden bağlanma ayarları korunur. XML profilinde ilk giriş **UserrTM Servers**, ek girişler alan adı ile gösterilir. Cisco bağlantı kısayolu çakışmayı önlemek için kısa sunucu kodunu korur.
 - Oturum bilgisi, kurulum tarayıcısı ve geçmiş kayıtlar ayrı gösterilir. Aynı modelde eşzamanlı oturumlar ayrı sayılır. Telefonun paylaşmadığı model tahmin edilmez.

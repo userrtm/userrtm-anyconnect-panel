@@ -1,16 +1,16 @@
 # UserrTM AnyConnect Panel v1.8.31
 
-Bu kılavuz [PR #44](https://github.com/userrtm/userrtm-anyconnect-panel/pull/44) için hazırlandı. PR, v1.8.30 bağlantı ayarlarını, #38 cihaz bilgilerini ve #42 yedekleme özelliklerini bir araya getirir. #38 ve #42’yi ayrıca uygulamayın. Kararlı sürüm etiketi henüz oluşturulmadı.
+[Kararlı sürüm v1.8.31](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.31), [PR #44](https://github.com/userrtm/userrtm-anyconnect-panel/pull/44) ile v1.8.30 bağlantı ayarlarını, #38 cihaz bilgilerini ve #42 yedekleme özelliklerini bir araya getirir. #38 ve #42’yi ayrıca uygulamayın.
 
 ## Test kurulumu ve ilk yükseltme
 
-1. **İlk geçişi v1.8.30 düğmesiyle yapmayın.** O sürümün güncelleyicisi yalnızca yazılımı arşivler ve özel MTU ayarını değiştirebilir. v1.8.31 paketi, bu eski yolu dosyalara yazmadan önce durdurur. PR açıklamasındaki sabit commitli komutu önce yalıtılmış bir Ubuntu test VPS’inde deneyin. Müşteri anahtarlarını, verilerini ve gerçek mesaj hedeflerini test sunucusuna taşımayın.
+1. **İlk geçişi v1.8.30 düğmesiyle yapmayın.** O sürümün güncelleyicisi yalnızca yazılımı arşivler ve özel MTU ayarını değiştirebilir. v1.8.31 paketi, bu eski yolu dosyalara yazmadan önce durdurur. Aşağıdaki sürüme sabitlenmiş komutu önce yalıtılmış bir Ubuntu test VPS’inde deneyin. Müşteri anahtarlarını, verilerini ve gerçek mesaj hedeflerini test sunucusuna taşımayın.
 2. Sunucuların aynı zamana ait harici disk yedeklerini alın. Ana sunucu, gateway ve node kopyalarını ayrı bir ortamda geri açarak sınayın. WireGuard özel anahtarlarını, sertifikaları, veritabanlarını ve panel anahtarını bu kopyada doğrulayın. Panel yedeği tek başına bütün sunucuyu kurtarmaz.
 3. Mevcut müşteri ve oturum sayılarını, DNS ve MTU değerlerini, çalışan ve kapalı servisleri kaydedin. VPN varsayılan olarak TCP ve UDP 443, panel HTTPS 8443 kullanır. Yeni kurulumda VPN ve sabit profil alan adlarını hazırlayın. Sertifika doğrulaması için gereken TCP 80 erişimini kontrol edin.
 4. İlk olarak ana paneli, ardından bir deneme node’unu, sonra diğer node’ları ve gateway’i aynı sürüme alın. Her geçişten sonra kontrol listesini tamamlayın. Her sunucuda yalnızca kendi rolünü kullanın. Node güncellemesinde son seçenek `--node`, gateway için `--gateway` olur. Panelin çevrimiçi node güncellemesi ana dalı kullanır.
 5. Bağımlılık kontrolü sistem Python’unda AES-GCM, HKDF ve scrypt desteğini sınar. Gerekirse Ubuntu’nun `python3-cryptography` paketini kurar. Eksik mevcut panel tespit edilirse yeni kurulum engellenir.
 
-**Etiket yayımlandıktan sonra** Ubuntu’da root Bash kabuğunda ana panel kurulumu veya yükseltme için tek satır aşağıdadır. Aday testi için PR açıklamasındaki commitli karşılığını kullanın.
+Ubuntu’da ana paneli kurmak veya yükseltmek için root Bash kabuğunda şu komutu çalıştırın.
 
 ```bash
 ref=v1.8.31; USERRTM_INSTALL_REF="$ref" bash <(curl -fsSL "https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/$ref/install.sh") --panel
