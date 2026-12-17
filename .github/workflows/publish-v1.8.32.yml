@@ -1,0 +1,73 @@
+name: Publish v1.8.32
+on:
+  push:
+    branches: [release-run-v1.8.32-213e2fd3]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'userrtm/userrtm-anyconnect-panel' && github.ref == 'refs/heads/release-run-v1.8.32-213e2fd3'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET: 213e2fd320bb10262bc9bf639012fe9bf5589455
+      CHECK_RUN: '50169852040'
+    steps:
+      - name: Require successful validation and the approved main commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          for _ in {1..75}; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CHECK_RUN")
+            test "$(jq -r .head_sha <<< "$result")" = "$TARGET"
+            test "$(jq -r .name <<< "$result")" = 'Tunnel validation'
+            if [[ $(jq -r .status <<< "$result") == completed ]]; then break; fi
+            sleep 5
+          done
+          test "$(jq -r .conclusion <<< "$result")" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$TARGET"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$TARGET" --jq .tree.sha)" = "d42f697fa506a9309202290ef0fe209d7809fec5"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=$TARGET" --jq .content | base64 -d)" = 1.8.32
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v1.8.32" | jq -e 'all(.[]; .ref != "refs/tags/v1.8.32")'
+      - name: Create the stable tag and GitHub release
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create v1.8.32 --target "$TARGET" --repo "$GITHUB_REPOSITORY" --latest --title 'UserrTM AnyConnect Panel v1.8.32' --notes-file - <<'RELEASE_EOF'
+          ## UserrTM AnyConnect Panel v1.8.32
+
+          [Kurulum kılavuzu](https://github.com/userrtm/userrtm-anyconnect-panel/blob/v1.8.32/README.md#tek-komutla-kurulum) · [PR #45](https://github.com/userrtm/userrtm-anyconnect-panel/pull/45) · [v1.8.31 ile karşılaştır](https://github.com/userrtm/userrtm-anyconnect-panel/compare/v1.8.31...v1.8.32)
+
+          ### Müşteri silme
+
+          - **Sil** tek onayla yalnızca seçilen müşteriyi kaldırır. Ayrı “Zorla sil” seçeneği kaldırıldı. Müşterinin yinelenen parola satırları, kişisel bağlantıları, cihaz sınırı, cihaz geçmişi ve trafik kayıtları temizlenir. Yönetici işlem geçmişi ve önceden alınmış yedekler korunur.
+          - Eski oturumların kapandığı doğrulandıktan sonra aynı adla yeni hesap açabilirsiniz. Yeni kişisel bağlantıyı müşteriye gönderin. Çevrimdışı node’lar yeniden eşitlendiğinde eski verileri temizler.
+          - Güncel arayüz, silme onayını açıldığı sıradaki hesaba bağlar. Eski bir onay aynı isimle sonradan oluşturulan hesabı silemez. Geçici kapatma için **Hesap durumu** anahtarını kullanın.
+
+          ### Telegram yedekleri
+
+          - Yedek parolası 8–256 karakter olabilir. Özel karakter zorunlu değildir. 8–15 karakterlik parola için onay istenir. Kısa parolaları tahmin etmek daha kolaydır. En az 16 karakterli, benzersiz bir parola önerilir.
+          - Şifreleme biçimi korunur. Önceki dosyalar için eski parolaları saklayın. Kısa parolalı bir yedeği elle açacağınız başka bir sunucuda v1.8.32 veya üstü gerekir.
+
+          ### Yükseltme
+
+          Önce geri yüklenebilir bir sunucu yedeğiniz olduğunu doğrulayın.
+
+          **v1.8.31** kullanıyorsanız **Ayarlar → Panel güncellemesi → Sürümü kontrol et → Güncellemeyi yükle** yolunu izleyin. Açık panel sekmelerini yenileyip kurulu sürümü kontrol edin. v1.8.31 kullanan node ve gateway sunucularında bu değişiklikler için ek işlem gerekmez.
+
+          **v1.8.30** kullanıyorsanız ilk geçişi ana panel sunucusunda root Bash kabuğundan yapın.
+
+          ```bash
+          USERRTM_INSTALL_REF=v1.8.32 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.32/install.sh) --panel
+          ```
+
+          ### Doğrulama
+
+          [Çoklu sunucu, müşteri, tarayıcı ve şifreli yedek testleri](https://github.com/userrtm/userrtm-anyconnect-panel/actions/runs/50167785386) · [Ubuntu yükseltme, yeniden başlatma ve çevrimdışı geri dönüş](https://github.com/userrtm/userrtm-anyconnect-panel/actions/runs/50167785187) · [Ana dal testleri](https://github.com/userrtm/userrtm-anyconnect-panel/actions/runs/50169852040)
+
+          Testler yalıtılmış ortamlarda gerçekleştirildi. Gerçek Telegram teslimatı ve fiziksel Android veya iPhone bağlantıları bu sürümde doğrulanmadı.
+          RELEASE_EOF
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.8.32" --jq .object.sha)" = "$TARGET"
+          gh release view v1.8.32 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url
