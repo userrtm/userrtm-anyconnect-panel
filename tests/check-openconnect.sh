@@ -12,7 +12,7 @@ cleanup_vpn() {
     if [[ -n "$server" ]]; then kill "$server" 2>/dev/null || true; wait "$server" || true; fi
     if (( rc )); then
         # Do not log full connection credentials or cookies.
-        grep -Ei 'error|failed|connect|tunnel|dtls|invalid' "$tmp_dir"/{server,client}.log 2>/dev/null | grep -vi 'cookie' | tail -35 || true
+        grep -Eiv 'cookie|passwd|password|token|secret|session[- ]?id|authorization|set-cookie|key material' "$tmp_dir"/{server,client}.log 2>/dev/null | tail -55 || true
     fi
 }
 trap cleanup_vpn EXIT
@@ -44,11 +44,15 @@ import runpy, sys
 config = Path(sys.argv[1])
 config.write_text(runpy.run_path('helper/panel-traffic')['recovery_config'](config.read_text()))
 PY
+# The unprivileged worker has to reach sec-mod's Unix socket through mktemp's 0700 directory.
+chmod 600 "$tmp_dir"/{ocpasswd,privkey.pem}
+chmod 711 "$tmp_dir"
 ocserv -t -c "$tmp_dir/session.conf"
-ocserv -f -c "$tmp_dir/session.conf" -p "$tmp_dir/session.pid" > "$tmp_dir/server.log" 2>&1 &
+ocserv -f -d 2 -c "$tmp_dir/session.conf" -p "$tmp_dir/session.pid" > "$tmp_dir/server.log" 2>&1 &
 server=$!
 for _ in {1..50}; do ss -H -ltn 'sport = :443' | grep -q . && break; sleep .1; done
 kill -0 "$server"
+for _ in {1..50}; do compgen -G "$tmp_dir/ocserv-socket*" >/dev/null && break; sleep .1; done
 ss -H -ltn 'sport = :443' | grep -q '10.78.0.1:443'
 pin="$(openssl x509 -in "$tmp_dir/fullchain.pem" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)"
 for attempt in 1 2; do
