@@ -161,7 +161,9 @@ def test_manual_gateway_certificate_rolls_back_without_stopping_or_starting_vpn(
                  PANEL_DOMAIN=tmp_path / 'vpn-domain', command=command,
                  verify_loaded_certificate=Mock(side_effect=RuntimeError('SNI mismatch')))
     agent['PANEL_DOMAIN'].write_text(OLD)
-    original = 'server-cert = /old/cert.pem\nserver-key = /old/key.pem\nmtu = 1320\n'
+    old_key = tmp_path / 'old.key'
+    old_key.write_bytes(key.read_bytes())
+    original = f'server-cert = /old/cert.pem\nserver-key = {old_key}\nmtu = 1320\n'
     agent['OCSERV'].write_text(original)
     with pytest.raises(RuntimeError, match='SNI mismatch'):
         agent['attach_certificate'](NAME, cert, key)
@@ -172,6 +174,26 @@ def test_manual_gateway_certificate_rolls_back_without_stopping_or_starting_vpn(
     agent['attach_certificate'](NAME, cert, key)
     assert not service_calls(agent)
     assert str(cert) in agent['OCSERV'].read_text()
+
+
+def test_manual_gateway_refuses_incompatible_private_key_on_running_service(tmp_path):
+    agent = load('scripts/tunnel-agent.py', 'attach_certificate')
+    old_cert, old_key = certificate(tmp_path / 'old', OLD)
+    cert, key = certificate(tmp_path / 'new', NAME)
+    command = Mock(return_value=SimpleNamespace(returncode=0))
+    agent.update(OCSERV=tmp_path / 'vpn.conf', NODE_CONFIG=tmp_path / 'node.json', PANEL_LOCK=tmp_path / 'lock',
+                 PANEL_DOMAIN=tmp_path / 'vpn-domain', command=command)
+    agent['PANEL_DOMAIN'].write_text(OLD)
+    original = f'server-cert = {old_cert}\nserver-key = "{old_key}"\nmtu = 1290\n'
+    agent['OCSERV'].write_text(original)
+    with pytest.raises(RuntimeError, match='private key.*maintenance'):
+        agent['attach_certificate'](NAME, cert, key)
+    assert not service_calls(agent)
+    assert agent['OCSERV'].read_text() == original
+    command.return_value.returncode = 3
+    agent['attach_certificate'](NAME, cert, key)
+    assert not service_calls(agent)
+    assert str(key) in agent['OCSERV'].read_text() and 'mtu = 1290' in agent['OCSERV'].read_text()
 
 
 def test_gateway_retirement_preserves_custom_mtu_and_unchanged_active_domains(hub_config):

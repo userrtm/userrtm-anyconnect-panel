@@ -215,7 +215,7 @@ def repair_transport(*, if_needed=False):
         fcntl.flock(lock, fcntl.LOCK_EX)
         original = OCSERV.read_bytes()
         transport = runpy.run_path(TRAFFIC)['recovery_config']
-        candidate = telemetry_config(transport(original.decode())).encode()
+        candidate = telemetry_config(transport(original.decode(), preserve_mtu=True)).encode()
         changed = candidate != original
         if if_needed and not changed:
             return
@@ -270,7 +270,6 @@ def enable_telemetry():
         config = telemetry_config(original.decode())
         if config.encode() == original:
             return
-        config = enforce_mtu(config)
         with tempfile.NamedTemporaryFile(dir=OCSERV.parent) as staged:
             staged.write(config.encode())
             staged.flush()

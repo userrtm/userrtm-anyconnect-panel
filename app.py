@@ -529,6 +529,20 @@ def json_body():
     return body
 
 
+def agent_json(limit):
+    """Bound the read as well as the declared length, including on Ubuntu Flask 3.0."""
+    length = request.content_length
+    if not request.is_json or not length or length > limit:
+        raise ValueError("Invalid agent payload.")
+    payload = request.stream.read(length + 1)
+    if len(payload) != length:
+        raise ValueError("Inconsistent agent payload length.")
+    body = json.loads(payload)
+    if not isinstance(body, dict):
+        raise ValueError("Invalid agent payload.")
+    return body
+
+
 def api_operation(payload):
     try:
         return jsonify(helper(payload))
@@ -1443,9 +1457,8 @@ def api_tunnel_sync():
         return jsonify(error="Invalid gateway credentials."), 401
     if not request.content_length or request.content_length > 4096:
         return jsonify(error="Invalid gateway report."), 400
-    request.max_content_length = 4096
     try:
-        body = json_body()
+        body = agent_json(4096)
         report = {key: body.get(key) for key in ("applied", "attempt", "error", "peer_config", "wireguard_key", "forwarding_ready")}
         if "checks" in body:
             report["checks"] = body["checks"]
@@ -1546,9 +1559,8 @@ def node_agent_operation(operation, max_size):
         return jsonify(error="Invalid node credentials."), 401
     if not request.content_length or request.content_length > max_size:
         return jsonify(error="Invalid node report."), 400
-    request.max_content_length = max_size
     try:
-        body = json_body()
+        body = agent_json(max_size)
         fields = {name: body.get(name) for name in ("revision", "certificate_expires", "vpn_ready", "telemetry",
                                                      "checks", "version", "update_status")}
         payload = fields if operation == "sync_node" else {"usage": body}

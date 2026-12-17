@@ -895,6 +895,19 @@ def attach_certificate(domain, fullchain, private_key, *, restart=False):
         # The historical 'restart' argument requests a refresh even when the
         # certificate path has not changed. Never terminate active VPN sessions.
         active = command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode == 0
+        if active:
+            # Older sec-mod processes retain the key when its path changes on
+            # HUP. A successful ocserv -t alone cannot detect this mismatch.
+            previous = re.search(r'(?m)^[ \t]*server-key[ \t]*=[ \t]*"?([^"#;\s]+)', original[:end])
+            if not previous or previous[1] != key:
+                try:
+                    if not previous:
+                        raise ValueError('Missing active key path.')
+                    context.load_cert_chain(cert, previous[1], password=lambda: '')
+                except (OSError, ValueError) as error:
+                    raise RuntimeError('Cannot safely switch the active ocserv private key using SIGHUP. '
+                                       'Use a certificate for the existing key or stop ocserv during maintenance, '
+                                       'repeat the certificate command and start ocserv. Configuration unchanged.') from error
         write(OCSERV, updated, original_mode)
         if not active:
             return

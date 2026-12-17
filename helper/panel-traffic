@@ -422,7 +422,7 @@ def recovery_setting(key):
     return re.compile(rf"(?m)^([ \t]*{key}[ \t]*=[ \t]*)([^#;\s]+)")
 
 
-def recovery_config(content):
+def recovery_config(content, *, preserve_mtu=False):
     start = re.search(r"(?m)^(?:[ \t]*\[|# BEGIN UserrTM ingress vhosts$)", content)
     end = start.start() if start else len(content)
     global_config, vhosts = content[:end], content[end:]
@@ -456,7 +456,10 @@ def recovery_config(content):
         body = re.sub(r"(?m)^server-cert[ \t]*=", lambda _: settings + "server-cert =", body)
         return match[1] + body + match[3]
 
-    return enforce_mtu(global_config + managed.sub(update_managed, vhosts))
+    if preserve_mtu and not re.search(r"(?m)^[ \t]*mtu[ \t]*=", global_config):
+        global_config = global_config.rstrip("\n") + "\nmtu = 1320\n"
+    configured = global_config + managed.sub(update_managed, vhosts)
+    return configured if preserve_mtu else enforce_mtu(configured)
 
 
 def recovery_checks(content):

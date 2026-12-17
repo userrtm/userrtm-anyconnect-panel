@@ -7,7 +7,7 @@ grep -qw 'userrtm.lab=1' /proc/cmdline
 [[ $(findmnt -no SOURCE /) == /dev/vda ]]
 failure() {
     echo "Ubuntu guest check failed at line $1"
-    journalctl -b --no-pager -u ocserv -u ocserv-panel -u wg-quick@userrtm-hub -n 25
+    journalctl -b --no-pager -u ocserv -u ocserv-panel -u wg-quick@userrtm-hub -n 40
     systemctl poweroff --no-block
     exit 1
 }
@@ -22,7 +22,14 @@ check() {
     sha256sum --check --quiet /lab/checksums
     python3 - "$1" <<'PY'
 import runpy, sys
-runpy.run_path('/lab/new/update_panel.py')['wait_for_panel'](sys.argv[1])
+try:
+    runpy.run_path('/lab/new/update_panel.py')['wait_for_panel'](sys.argv[1])
+except Exception:
+    import http.client, ssl
+    probe = http.client.HTTPSConnection('127.0.0.1', 8443, timeout=5, context=ssl._create_unverified_context())
+    probe.request('GET', '/_local_health')
+    print('Local HTTPS health code:', probe.getresponse().status)
+    raise
 PY
     echo "HTTPS 8443, VPN TCP/UDP 443, account, WireGuard identity, MTU, DNS and TLS OK on $1"
 }
@@ -90,7 +97,8 @@ PY
 After=ocserv.service
 [Service]
 WorkingDirectory=/opt/ocserv-panel
-ExecStart=/usr/bin/gunicorn --workers 2 --bind 0.0.0.0:8443 --certfile /etc/ocserv-panel/tls/fullchain.pem --keyfile /etc/ocserv-panel/tls/privkey.pem app:app
+Environment=PYTHONPATH=/lab/site
+ExecStart=/usr/bin/python3 -m gunicorn --access-logfile - --capture-output --workers 2 --bind 0.0.0.0:8443 --certfile /etc/ocserv-panel/tls/fullchain.pem --keyfile /etc/ocserv-panel/tls/privkey.pem app:app
 [Install]
 WantedBy=multi-user.target
 UNIT

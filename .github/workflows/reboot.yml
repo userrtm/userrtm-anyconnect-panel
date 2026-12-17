@@ -32,6 +32,8 @@ jobs:
         run: |
           root="$LAB/root"
           sudo mkdir -p "$root/lab/"{old,new}
+          python3 -m pip install --only-binary=:all: --target "$LAB/site" -r requirements.txt
+          sudo cp -a "$LAB/site" "$root/lab/site"
           git archive 7506692a3d64b147fa294481edfe0ca17d64b238 | sudo tar -x -C "$root/lab/old"
           git archive HEAD | sudo tar -x -C "$root/lab/new"
           sudo touch "$root/lab/isolated-test-image"

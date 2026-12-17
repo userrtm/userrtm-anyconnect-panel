@@ -318,3 +318,22 @@ def test_remote_safety_copy_includes_wal_and_fails_closed_before_cleanup(fleet, 
     safety = node.traffic.DB.with_name('traffic-before-restore.db')
     with sqlite3.connect(safety.as_uri() + '?immutable=1', uri=True) as backup:
         assert backup.execute('SELECT up FROM usage').fetchall() == [(456,)]
+
+
+def test_repeated_node_upgrades_retain_global_and_per_domain_mtu(fleet, monkeypatch):
+    _, (node, _) = fleet
+    agent = node.agent
+    original = (f'auth = "plain[passwd={agent.PASSWD}]"\nmtu = 1290\ndns = 9.9.9.9\n'
+                '[vhost:alternate.example.test]\nmtu = 1288\nserver-cert = /custom/name.pem\n')
+    agent.OCSERV = agent.CONFIG.parent / 'ocserv.conf'
+    agent.OCSERV.write_text(original)
+    monkeypatch.setattr(agent, 'runpy', SimpleNamespace(run_path=lambda _: vars(node.traffic)))
+    monkeypatch.setattr(agent, 'command', lambda *args, **kw: SimpleNamespace(returncode=3))
+    agent.repair_transport()
+    first = agent.OCSERV.read_text()
+    assert 'mtu = 1290\ndns = 9.9.9.9\n' in first
+    assert first.endswith('[vhost:alternate.example.test]\nmtu = 1288\nserver-cert = /custom/name.pem\n')
+    assert first.count('mtu =') == 2 and 'mobile-dpd = 300' in first
+    agent.repair_transport(if_needed=True)
+    agent.enable_telemetry()
+    assert agent.OCSERV.read_text() == first
