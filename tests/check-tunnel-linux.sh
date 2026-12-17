@@ -87,13 +87,17 @@ from concurrent.futures import ThreadPoolExecutor
 
 def echo(kind):
     with socket.socket(type=kind) as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind(('10.78.0.1', 443))
         listener.settimeout(8)
         if kind == socket.SOCK_STREAM:
             listener.listen()
             connection, _ = listener.accept()
             with connection:
+                connection.settimeout(4)
                 connection.sendall(connection.recv(32))
+                # Leave TIME_WAIT on the ephemeral client port, not the VPN listener.
+                assert connection.recv(1) == b''
         else:
             data, client = listener.recvfrom(32)
             listener.sendto(data, client)
@@ -110,6 +114,8 @@ for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
         connection.settimeout(3)
         connection.connect(('192.0.2.2', 443))
         connection.sendall(b'UserrTM test')
+        if kind == socket.SOCK_STREAM:
+            connection.shutdown(socket.SHUT_WR)
         assert connection.recv(32) == b'UserrTM test'
 PY
 wait "$transport"

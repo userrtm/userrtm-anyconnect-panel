@@ -3472,10 +3472,10 @@ def diagnose_target(identifier):
             internal.update(mtu_diagnostics())
             internal.update(vpn_service_checks())
             content = CONFIG.read_text(encoding='utf-8')
-            internal.update(check_whatsapp_media(content, identifier.split(':', 1)[1]))
+            internal.update(check_whatsapp_media(content, target['host']))
             if gateway.get('hub_address'):
                 recovery = runpy.run_path(TRAFFIC)['recovery_checks']
-                section = re.search(r'(?m)^\[vhost:' + re.escape(identifier.split(':', 1)[1]) + r'\]\s*$', content)
+                section = re.search(r'(?m)^\[vhost:' + re.escape(target['host']) + r'\]\s*$', content)
                 if section:
                     following = re.split(r'(?m)^\s*\[', content[section.end():], maxsplit=1)[0]
                     internal.update(recovery(following))
@@ -3484,7 +3484,7 @@ def diagnose_target(identifier):
                 active = traffic['live_sessions']()
                 if active is not None:
                     sessions = [session for session in active
-                                if session.get('vhost') == identifier.split(':', 1)[1]
+                                if session.get('vhost') == target['host']
                                 and session.get('State') == 'connected']
                     internal['sessions_dtls'] = sum(traffic['dtls_session'](session) for session in sessions)
                     internal['sessions_tls'] = len(sessions) - internal['sessions_dtls']

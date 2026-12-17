@@ -342,6 +342,23 @@ class NodeTests(unittest.TestCase):
         self.assertEqual(result['phase'], 'complete')
         self.assertEqual(result['gateways'][0]['published'], candidate)
         self.assertEqual(published(), candidate)
+        # Selection IDs remain stable. Diagnostics must use the actual published hostname.
+        selected = 'tunnel:' + original
+        config = self.root / 'ocserv.conf'
+        config.write_text('[vhost:' + candidate + ']\nmtu = 1320\n')
+        traffic = {'recovery_checks': lambda body: {'checked_mtu': 'mtu = 1320' in body},
+                   'live_sessions': lambda: [{'vhost': candidate, 'State': 'connected'},
+                                              {'vhost': original, 'State': 'connected'}],
+                   'dtls_session': lambda session: True}
+        with patch.object(helper, 'CONFIG', config), patch.object(helper, 'vpn_service_checks', return_value={}), \
+                patch.object(helper, 'diagnostic_targets', return_value={selected: {'host': candidate, 'port': 443}}), \
+                patch.object(helper, 'run', return_value=SimpleNamespace(returncode=1)), \
+                patch.object(helper.runpy, 'run_path', return_value=traffic), \
+                patch.object(helper, 'check_whatsapp_media', return_value={}) as media:
+            diagnosis = helper.diagnose_target(selected)
+            media.assert_called_once_with(config.read_text(), candidate)
+            self.assertTrue(diagnosis['checked_mtu'])
+            self.assertEqual(diagnosis['sessions_dtls'], 1)
         self.assertEqual(self.panel('tunnel_sync', key=key, wireguard_key=peer, forwarding_ready=True)['hub'], before)
         self.assertEqual(tunnel_hub.peers(helper.load_tunnels()), {peer: before['address']})
 

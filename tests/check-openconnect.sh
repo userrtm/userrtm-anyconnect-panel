@@ -9,7 +9,7 @@ client=
 cleanup_vpn() {
     local rc=$?
     if [[ -n "$client" ]]; then kill "$client" 2>/dev/null || true; fi
-    if [[ -n "$server" ]]; then kill "$server" 2>/dev/null || true; fi
+    if [[ -n "$server" ]]; then kill "$server" 2>/dev/null || true; wait "$server" || true; fi
     if (( rc )); then
         # Do not log full connection credentials or cookies.
         grep -Ei 'error|failed|connect|tunnel|dtls|invalid' "$tmp_dir"/{server,client}.log 2>/dev/null | grep -vi 'cookie' | tail -35 || true
@@ -22,6 +22,7 @@ mkdir -p "$tmp_dir/limits"
 printf 'max-same-clients = 10\n' > "$tmp_dir/limits/fixture"
 cat >> "$tmp_dir/session.conf" <<CONF
 auth = "plain[passwd=$tmp_dir/ocpasswd]"
+listen-host = 10.78.0.1
 tcp-port = 443
 udp-port = 443
 run-as-user = nobody
@@ -48,6 +49,7 @@ ocserv -f -c "$tmp_dir/session.conf" -p "$tmp_dir/session.pid" > "$tmp_dir/serve
 server=$!
 for _ in {1..50}; do ss -H -ltn 'sport = :443' | grep -q . && break; sleep .1; done
 kill -0 "$server"
+ss -H -ltn 'sport = :443' | grep -q '10.78.0.1:443'
 pin="$(openssl x509 -in "$tmp_dir/fullchain.pem" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)"
 for attempt in 1 2; do
     # The test doesn't install client routes or change the runner's DNS.

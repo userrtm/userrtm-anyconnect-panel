@@ -4,17 +4,29 @@
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
+## Sürüm 1.8.31
+
+Bu aday v1.8.30 tabanında #42 ve #38 değişikliklerini bir araya getirir. [İlk yükseltme, geri dönüş ve saha testleri](RELEASE-1.8.31.md) için sürüm notlarına bakın. Mevcut v1.8.30 panelindeki güncelleme düğmesi eski güncelleyiciyi çalıştırır. İlk yükseltmeyi yeni kurucu ile yapın.
+
+- OpenConnect yedek adresleri, DNS teşhisi ve yeniden bağlanma ayarları korunur. XML profilinde ilk giriş **UserrTM Servers**, ek girişler alan adı ile gösterilir. Cisco bağlantı kısayolu çakışmayı önlemek için kısa sunucu kodunu korur.
+- Oturum bilgisi, kurulum tarayıcısı ve geçmiş kayıtlar ayrı gösterilir. Aynı modelde eşzamanlı oturumlar ayrı sayılır. Telefonun paylaşmadığı model tahmin edilmez.
+- Müşteri silinince ve aynı ad yeniden kullanıldığında eski trafik ile cihaz kayıtları yeni hesaba aktarılmaz. **Zorla sil** için iki onay ve kullanıcı adı gerekir.
+- Telegram’da otomatik gönderim kapalıyken elle yedek gönderilebilir. Zamanlayıcı 5, 10 veya 24 saatte bir gönderim sunar. ZIP içeriği, JSON, SQLite ve eski WAL kayıtları yükleme öncesi doğrulanır.
+- Geri yüklemede paneldeki son doğrulanmış node toplamları başlangıç değeri olur. Güncel node yazılımı eski oturumları kapatır ve yeni sayaçları ayrı tutar. Eski node’lar güncellenene kadar ilgili trafik raporları sınırlanır.
+- Otomatik WireGuard girişinde alan adı değiştirilebilir. Yeni adres aynı gateway IP’sine yönelmeli ve TLS kontrolünü geçmelidir. Bekleyen değişiklik iptal edilebilir.
+- Türkçe, Türkmençe, Rusça ve İngilizce menüler, aydınlık ve koyu görünüm, sabit müşteri araması, yenileme, QR ve paylaşım kontrolleri güncellendi.
+
 ## Sürüm 1.8.30
 
 - OpenConnect telefonda yeniden bağlanırken günlükte `127.0.0.1:443` görünüyorsa, aynı kişisel kurulum linkini açıp **OpenConnect** seç. Panelde yayımlanan yedek adreslerden birine dokun ve uygulamada o sunucuyu seç. Mevcut hesabını kullanabilirsin.
 - Yedek adres eklemek için **Ayarlar → Sabit abonelik ve VPN sunucuları → Yedek VPN domain/IP** alanına, müşteri hesabını kabul eden ve geçerli TLS sertifikası bulunan diğer VPN girişini kaydet. Çalıştığını VPN kapalıyken müşterinin ağından doğrula.
 - **VPN bağlantı teşhisi**, panelin sorguladığı alan adı yalnızca geri döngü veya özel ağ adresleri döndürdüğünde DNS kontrolünü başarısız gösterir. Telefon farklı bir DNS yanıtı alabilir.
 
-## Sürüm 1.8.29
+## 1.8.29 dalındaki değişiklikler (1.8.31’e dahil edildi)
 
 - Dördüncü bağımsız inceleme sonrası: node kayıtları ve node kullanım dosyaları geri yüklenen arşive göre değiştirilir; arşivde bulunmayan eski node kayıtları ve kullanım dosyaları temizlenir. Kayıtlı olmayan node kullanım verileri geri yüklenmez; geri alma eski dosyaları korur.
 - Parolası bulunmayan süresi dolmuş/durdurulmuş müşterilerin etkisiz cihaz ayarları yedeklemeyi engellemez. Parola kaydı bulunan müşterilerin mevcut cihaz ayar dosyalarında tek ve doğru max-same-clients değeri zorunludur; boş, yorumdan ibaret veya yinelenen limit dosyaları reddedilir.
-- Bu işlem ana panelde tutulan node verilerini kapsar. Uzak node üzerindeki birikmiş trafik geçmişi fiziksel olarak silinmez; node yeniden rapor gönderirse kendi geçmiş verilerini içerebilir.
+- 1.8.29 dalında uzak node’ların eski sayaçları tekrar gönderebildiği doğrulandı. 1.8.31’de geri yükleme sonrası eski raporlar reddedilir.
 
 - Üçüncü bağımsız inceleme sonrası: yedek oluşturma, yükleme ve geri yükleme aşamalarında zorunlu müşteri verileri, JSON kayıtları, parola/cihaz limiti tutarlılığı ve SQLite bütünlüğü doğrulanır. Bozuk veya eksik müşteri verisi olan arşivler reddedilir.
 - Müşterisiz eski yedeklerde eksik metadata boş liste olarak uygulanır; eski müşteri limitleri ve arşivde bulunmayan trafik veritabanı geri yükleme işleminde temizlenir. Başarısız geri yüklemede bu dosyalar da emniyet yedeğinden geri alınır.
@@ -527,7 +539,7 @@ Müşteri ekleme veya süre güncelleme isteğinde gün yerine `expires_at` alan
 
 Kurulum sayfasındaki düğmelerle Cisco Secure Client’ı aç. Uygulama izin isterse içe aktarmayı onayla. Düğmeler çalışmazsa uygulamadaki **Dış Denetim → Sor** ayarını kullan veya sayfanın altında görünen XML linkini **Profile Management → Import Profile → Network Location (URI)** yoluyla ekle. XML, VPN sunucularını listeler. Kullanıcı adı ve VPN şifresi bağlantı sırasında girilir.
 
-1–10 eşzamanlı oturum sınırı müşteri başına uygulanır. Hesabın sona ermesi, durdurulması veya silinmesi ilgili kullanıcının VPN erişimini iptal eder. Bayi API’sinde kullanılan veya önceden paylaşılmış kişisel profil linkleri de hesap etkin olduğu sürece çalışır.
+1–10 eşzamanlı oturum sınırı müşteri başına her sunucuda anlık uygulanır. Sunucular arası denetim güncel ve ayırt edilebilir oturumlarla periyodik çalışır. Hesabın sona ermesi, durdurulması veya silinmesi ilgili kullanıcının VPN erişimini iptal eder. Bayi API’sinde kullanılan veya önceden paylaşılmış kişisel profil linkleri de hesap etkin olduğu sürece çalışır.
 
 ## Güvenlik
 
@@ -536,9 +548,11 @@ Web servisi ayrı, yetkileri sınırlı kullanıcıyla çalışır; root işleml
 ## Geliştirme
 
 ```bash
-python3 -m unittest discover -s tests -v
+python3 -m pip install Flask==3.1.3 cryptography pytest playwright
+python3 -m playwright install chromium
+python3 -m pytest -q -rs
 python3 -m py_compile app.py helper/ocserv-panel-helper
-bash -n install.sh scripts/install-core.sh scripts/any-menu.sh
+for script in install.sh scripts/*.sh scripts/ocserv-nat tests/check-*.sh; do bash -n "$script" || exit; done
 node --check static/app.js
 ```
 
