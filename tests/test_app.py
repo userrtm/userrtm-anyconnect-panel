@@ -476,6 +476,40 @@ class PanelRouteTests(unittest.TestCase):
             self.assertEqual(response.headers["Cache-Control"], "no-store, private")
             self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
 
+    def test_openconnect_offers_configured_alternates_on_both_setup_pages(self):
+        endpoints = [{"host": "vpn.example.test"}, {"host": "standby.example.test", "port": 8443},
+                     {"host": "2001:db8::10", "port": 443}]
+        config = {"network": {"subscription_base_url": self.base}, "endpoints": endpoints}
+        account = {**config, "username": "alice", "password": "personal-password", "profile_token": "P" * 43}
+        for path, data in (("/setup", config), ("/setup/" + "S" * 43, account)):
+            for lang in ("tr", "tk", "ru", "en"):
+                with self.subTest(path=path, lang=lang), patch.object(panel, "helper", return_value=data):
+                    response = self.client.get(path, base_url=self.base, query_string={"client": "openconnect"},
+                                               headers={"Accept-Language": lang})
+                    self.assertEqual(response.status_code, 200)
+                    page = response.get_data(as_text=True)
+                    self.assertIn(panel.SETUP_CLIENT_COPY[lang]["backup_servers"], page)
+                    self.assertIn(panel.SETUP_CLIENT_COPY[lang]["backup_steps"], page)
+                    links = re.findall(r'href="openconnect://([^"]+)" data-openconnect', page)
+                    self.assertEqual(links, ["vpn.example.test", "standby.example.test:8443", "[2001:db8::10]"])
+                    self.assertEqual("personal-password" in page, data is account)
+
+    def test_openconnect_reopening_personal_link_uses_current_alternates(self):
+        primary = {"host": "vpn.example.test"}
+        standby = {"host": "alt.example.test"}
+        account = {"network": {"subscription_base_url": self.base}, "username": "alice", "profile_token": "P" * 43}
+        path = "/setup/" + "S" * 43 + "?client=openconnect"
+        for endpoints, expected in (([primary, standby], ["vpn.example.test", "alt.example.test"]),
+                                    ([standby, primary], ["alt.example.test", "vpn.example.test"]),
+                                    ([standby], ["alt.example.test"])):
+            with patch.object(panel, "helper", return_value={**account, "endpoints": endpoints}):
+                response = self.client.get(path, base_url=self.base)
+            self.assertEqual(response.status_code, 200)
+            page = response.get_data(as_text=True)
+            self.assertEqual(re.findall(r'href="openconnect://([^"]+)"', page), expected)
+            self.assertEqual('id="setup-backups-title"' in page, len(endpoints) > 1)
+            self.assertEqual(panel.SETUP_CLIENT_COPY["tr"]["loopback_help"] in page, len(endpoints) == 1)
+
     def test_one_tap_connection_uses_latest_vpn_server_from_the_same_setup_link(self):
         configuration = {
             "network": {"subscription_base_url": self.base},

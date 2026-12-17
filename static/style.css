@@ -292,6 +292,7 @@ body:has(dialog.modal[open]){overflow:hidden}
 .setup-account h2{font-size:14px;margin:0}
 .setup-account input{font-size:16px;min-width:0}
 .setup-account p{margin:0;font-size:13px}
+.setup-backups .button{display:block;text-align:start;text-decoration:none;overflow-wrap:anywhere}
 .setup-copy-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
 .setup-copy-row button{max-width:10em;padding:7px 9px;font-size:12px}
 .setup-copy-row button:disabled{opacity:.55;cursor:default;transform:none;border-color:var(--border)}

@@ -1,8 +1,14 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.8.28**
+**Sürüm: 1.8.30**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.30
+
+- OpenConnect telefonda yeniden bağlanırken günlükte `127.0.0.1:443` görünüyorsa, aynı kişisel kurulum linkini açıp **OpenConnect** seç. Panelde yayımlanan yedek adreslerden birine dokun ve uygulamada o sunucuyu seç. Mevcut hesabını kullanabilirsin.
+- Yedek adres eklemek için **Ayarlar → Sabit abonelik ve VPN sunucuları → Yedek VPN domain/IP** alanına, müşteri hesabını kabul eden ve geçerli TLS sertifikası bulunan diğer VPN girişini kaydet. Çalıştığını VPN kapalıyken müşterinin ağından doğrula.
+- **VPN bağlantı teşhisi**, panelin sorguladığı alan adı yalnızca geri döngü veya özel ağ adresleri döndürdüğünde DNS kontrolünü başarısız gösterir. Telefon farklı bir DNS yanıtı alabilir.
 
 ## Sürüm 1.8.28
 

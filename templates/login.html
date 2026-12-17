@@ -54,7 +54,7 @@
     {% elif setup.connect_uri %}
     <a class="setup-change-app" href="{{ url_for('setup_page', token=request.view_args.get('token')) }}"><span aria-hidden="true">‹</span> {{ setup_client_copy.change_app }}</a>
     {% if setup_selected_client == 'openconnect' %}
-    <a class="setup-connect setup-connect-openconnect" href="{{ setup.openconnect_uri }}" aria-label="{{ setup_copy.connect }}">
+    <a class="setup-connect setup-connect-openconnect" href="{{ setup.openconnect_uri }}" data-openconnect aria-label="{{ setup_copy.connect }}">
       <img class="setup-connect-app-icon" src="{{ setup_app_logos.openconnect }}" alt="" width="62" height="62">
       <span>{{ setup_copy.connect_label }}</span>
     </a>
@@ -69,6 +69,15 @@
     {% set has_password = setup.password is not none %}
     <p class="setup-steps muted">{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_steps }}{% else %}{{ setup_copy.steps_web_login if setup.web_login_refresh_seconds else setup_copy.steps_personal if has_password else setup_copy.steps }}{% endif %}</p>
     {% if setup_selected_client == 'openconnect' %}<p class="setup-openconnect-note muted">{{ setup_client_copy.openconnect_note }}</p>{% endif %}
+    {% if setup_selected_client == 'openconnect' and setup.standby_servers %}
+    <section class="setup-account setup-backups" aria-labelledby="setup-backups-title">
+      <h2 id="setup-backups-title">{{ setup_client_copy.backup_servers }}</h2>
+      <p class="muted">{{ setup_client_copy.backup_steps }}</p>
+      {% for server in setup.standby_servers %}
+      <a class="button ghost" href="openconnect://{{ server }}" data-openconnect dir="ltr">{{ server }}</a>
+      {% endfor %}
+    </section>
+    {% endif %}
     {% if setup_selected_client == 'openconnect' and request.view_args.get('token') %}<p class="setup-device-model-note muted">{{ setup_copy.device_model_note }}</p>{% endif %}
     {% if setup.username is not none %}
     <section class="setup-account" aria-labelledby="setup-account-title">
@@ -133,6 +142,7 @@
         <summary>{{ setup_client_copy.openconnect }}</summary>
         <section class="setup-manual-fields">
           <p class="muted">{{ setup_client_copy.openconnect_steps }}</p>
+          {% if not setup.standby_servers %}<p class="muted">{{ setup_client_copy.loopback_help }}</p>{% endif %}
           <label for="setup-server-address">{{ setup_copy.server_address }}</label>
           <div class="setup-copy-row">
             <input id="setup-server-address" value="{{ setup.server }}" readonly dir="ltr" autocomplete="off" spellcheck="false">
@@ -185,8 +195,7 @@
       if (/Android/i.test(userAgent)) deviceModelReport = reportDeviceModel('', 'Android');
       else if (/iPhone|iPad|iPod/i.test(userAgent)) deviceModelReport = reportDeviceModel('', 'iOS');
     }
-    const openConnectLink = document.querySelector('.setup-connect-openconnect');
-    if (openConnectLink) {
+    document.querySelectorAll('[data-openconnect]').forEach(openConnectLink => {
       openConnectLink.addEventListener('click', async event => {
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
@@ -194,7 +203,7 @@
         await Promise.race([deviceModelReport, new Promise(resolve => window.setTimeout(resolve, 1200))]);
         window.location.assign(destination);
       });
-    }
+    });
     {% endif %}
     document.querySelectorAll('[data-copy]').forEach(button => {
       button.addEventListener('click', async () => {

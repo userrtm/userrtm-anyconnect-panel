@@ -2469,8 +2469,10 @@ def public_endpoint_checks(host, port, *, ipv4_only=False):
     if not host:
         return results
     try:
-        addresses = [ipaddress.ip_address(host)]
+        literal = ipaddress.ip_address(host)
     except ValueError:
+        literal = None
+    if literal is None:
         try:
             service = 'ahostsv4' if ipv4_only else 'ahosts'
             answer = run(['getent', service, host], timeout=1.5 if ipv4_only else 4)
@@ -2478,11 +2480,12 @@ def public_endpoint_checks(host, port, *, ipv4_only=False):
             return {**results, 'endpoint_dns': False}
         addresses = list(dict.fromkeys(ipaddress.ip_address(line.split()[0])
                                        for line in answer.stdout.splitlines() if line.strip()))
-        results['endpoint_dns'] = bool(addresses)
+    else:
+        addresses = [literal]
     addresses = [getattr(address, 'ipv4_mapped', None) or address for address in addresses]
     addresses = [address for address in addresses if address.is_global and not address.is_multicast
                  and (not ipv4_only or address.version == 4)]
-    if ipv4_only:
+    if literal is None or ipv4_only:
         results['endpoint_dns'] = bool(addresses)
     if not addresses:
         return results
