@@ -238,18 +238,33 @@ def validate_connection_limit(value):
     return value
 
 
-def set_connection_limit(username, value):
+def set_connection_limit(username, value, *, preserve_settings=False):
     validate_username(username)
     value = validate_connection_limit(value)
     USER_CONFIG_DIR.mkdir(mode=0o750, parents=True, exist_ok=True)
-    fd, temp_name = tempfile.mkstemp(prefix='.client-limit.', dir=str(USER_CONFIG_DIR), text=True)
+    target = USER_CONFIG_DIR / username
+    contents = b''
+    if preserve_settings and target.is_file() and not target.is_symlink():
+        # A limit edit on an existing account must not drop custom routes,
+        # DNS settings or comments. A new customer never inherits an old file.
+        contents = re.sub(rb'(?m)^[ \t]*max-same-clients\b[^\n]*(?:\n|$)', b'', target.read_bytes())
+        if contents and not contents.endswith(b'\n'):
+            contents += b'\n'
+    contents += f'max-same-clients = {value}\n'.encode()
+    if not target.is_symlink() and target.is_file() and target.read_bytes() == contents:
+        return
+    write_customer_limit(target, contents)
+
+
+def write_customer_limit(target, contents):
+    fd, temp_name = tempfile.mkstemp(prefix='.client-limit.', dir=str(USER_CONFIG_DIR))
     try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            f.write(f'max-same-clients = {value}\n')
+        with os.fdopen(fd, 'wb') as f:
+            f.write(contents)
             f.flush()
             os.fsync(f.fileno())
         os.chmod(temp_name, 0o640)
-        os.replace(temp_name, USER_CONFIG_DIR / username)
+        os.replace(temp_name, target)
     finally:
         try:
             os.unlink(temp_name)
@@ -302,6 +317,8 @@ def enable_entry(username, meta):
         raise ValueError('This account has expired. Extend its expiry before enabling it.')
     if username not in users_list():
         raise RuntimeError('Customer password entry is missing; set a new password before enabling this account.')
+    if 'max_same_clients' in record:
+        set_connection_limit(username, record['max_same_clients'], preserve_settings=True)
     lock_password(username, False)
     record['status'] = 'active'
     record['updated_at'] = int(time.time())
@@ -1231,6 +1248,7 @@ def normalize_usage(report, now):
         live = {}
     return {'available': report.get('available') is True, 'recording': report.get('recording') is True,
             'sample_time': sample_time, 'received_at': now, 'users': users,
+            'sampled_at': usage_integer(report.get('sampled_at'), now + 5),
             'session_control': report.get('session_control') is True,
             'live_traffic': {'upload': usage_integer(live.get('upload')), 'download': usage_integer(live.get('download')),
                              'partial': live.get('partial') is True}}
@@ -1262,20 +1280,17 @@ def isolate_restored_nodes(staged, restored_meta):
     path.write_text(json.dumps(registry), encoding='utf-8')
 
 
-def reset_node_customer_usage(username, *, deleting=False):
+def reset_node_customer_usage(username):
     """Called under CUSTOMER_LOCK. Do not retain a deleted user's counters under a reused name."""
     registry = load_nodes()
     if not registry['nodes']:
         return
-    resets = registry.setdefault('usage_resets', {})
-    if deleting:
-        resets.pop(username, None)
-    else:
-        resets[username] = secrets.token_hex(16)
+    # A deletion must reach offline nodes too. Keep this reset until every
+    # enrolled agent has confirmed a clean sample or the name is reused.
+    registry.setdefault('usage_resets', {})[username] = secrets.token_hex(16)
     for node_id, node in registry['nodes'].items():
         node.pop('usage_ticket', None)
-        if not deleting:
-            node['usage_pending'] = True
+        node['usage_pending'] = True
         node.get('pending_disconnects', {}).pop(username, None)
         path = node_usage_path(node_id)
         if path.is_file():
@@ -1316,9 +1331,18 @@ def include_restored_totals(usage, previous, known):
             row[key] = row.get(key, 0) + saved.get(key, 0)
         for key in ('connected_at', 'disconnected_at'):
             row[key] = max(row.get(key, 0), saved.get(key, 0))
-        if not row.get('last_device'):
+        if not any(row.get('last_device', {}).values()):
             row['last_device'] = saved.get('last_device', {})
         row['device_history'] = combine_device_history(saved.get('device_history', []), row.get('device_history', []))
+
+
+def customer_telemetry(telemetry, usage, now):
+    rows = usage.get('users', {}).values()
+    fresh = 0 <= now - usage.get('received_at', 0) <= NODE_HEARTBEAT_MAX_AGE
+    telemetry['traffic'] = (sum(row.get('upload', 0) + row.get('download', 0) for row in rows)
+                            if usage.get('recording') or usage.get('restored_users') else None)
+    telemetry['sessions'] = (sum(row.get('sessions', 0) for row in rows)
+                             if fresh and usage.get('available') else None)
 
 
 def receive_node_usage(registry, node_id, report, now):
@@ -1337,14 +1361,20 @@ def receive_node_usage(registry, node_id, report, now):
         node.pop('usage_ticket')
         node['usage_scoped'] = True
         node.pop('usage_pending', None)
+        if registry.get('usage_resets') and not any(n.get('usage_pending') for n in registry['nodes'].values()):
+            registry['usage_resets'] = {name: key for name, key in registry['usage_resets'].items() if name in known}
     else:
         # Legacy agents can keep syncing credentials. Never accept their old
         # account data after restore or for a reused name while awaiting upgrade.
         if node.get('usage_scoped') or registry.get('usage_epoch'):
             return {'received': False}
-        if (0 <= now - previous.get('received_at', 0) <= NODE_HEARTBEAT_MAX_AGE
-                and usage['sample_time'] <= previous.get('sample_time', -1)):
-            return {'received': False}
+        if usage['sample_time'] <= previous.get('sample_time', -1):
+            # Monotonic time may restart at boot. Permit a lower stamp only
+            # after an outage and a new authenticated heartbeat.
+            if (usage['sample_time'] == previous['sample_time']
+                    or now - previous.get('received_at', 0) <= NODE_HEARTBEAT_MAX_AGE
+                    or not 0 <= now - node.get('last_seen', 0) <= NODE_HEARTBEAT_MAX_AGE):
+                return {'received': False}
         known.difference_update(registry.get('usage_resets', {}))
     if usage['users'].keys() - known:
         usage['users'] = {name: row for name, row in usage['users'].items() if name in known}
@@ -1354,11 +1384,13 @@ def receive_node_usage(registry, node_id, report, now):
         include_restored_totals(usage, previous, known)
     if node.get('pending_disconnects'):
         node['pending_disconnects'] = pending_disconnects(node, now, usage)
+    if node.get('telemetry') and (registry.get('usage_epoch') or registry.get('usage_resets') or ticket):
+        customer_telemetry(node['telemetry'], usage, now)
     if ticket is not None or 'pending_disconnects' in node:
         save_nodes(registry)
     path = node_usage_path(node_id)
     path.parent.mkdir(mode=0o700, exist_ok=True)
-    write_config_file(path, json.dumps(usage, separators=(',', ':')).encode(), 0o600)
+    write_config_file(path, json.dumps(usage, ensure_ascii=False, separators=(',', ':')).encode(), 0o600)
     return {'received': True}
 
 
@@ -1371,6 +1403,95 @@ def pending_disconnects(node, now, usage=None):
             if usage['sample_time'] > job['sample_time'] and not set(job['keys']).intersection(current):
                 del pending[name]
     return pending
+
+
+def enforce_shared_limits():
+    """Best effort, under CUSTOMER_LOCK. The per-server ocserv cap remains authoritative."""
+    registry = load_nodes()
+    nodes = registry['nodes']
+    now = int(time.time())
+    if not nodes or registry.get('limit_check_until', 0) > now:
+        return
+    accounts, revision = node_accounts()
+    pending = set()
+    sessions = {}
+    samples = {}
+    oldest = now
+    for source, node in nodes.items():
+        if not node.get('last_seen'):  # No enrolled agent has successfully synced yet.
+            continue
+        usage = read_node_usage(source)
+        sampled, received = usage.get('sampled_at', 0), usage.get('received_at', 0)
+        if (not node.get('usage_scoped') or node.get('usage_pending') or node.get('usage_ticket')
+                or node.get('revision') != revision or not usage.get('session_control') or not usage.get('available')
+                or not 0 <= now - node['last_seen'] <= SESSION_RESET_WINDOW
+                or not 0 <= now - received <= SESSION_RESET_WINDOW
+                or not -5 <= received - sampled <= 15 or not -5 <= now - sampled <= SESSION_RESET_WINDOW):
+            return  # Do not infer the oldest session from an incomplete fleet.
+        samples[source] = usage['sample_time']
+        oldest = min(oldest, sampled)
+        pending.update(pending_disconnects(node, now))
+        for name, row in usage['users'].items():
+            if name not in accounts:
+                continue
+            keys = row.get('session_keys', [])
+            if len(keys) != row.get('sessions', 0):
+                pending.add(name)
+            elif keys:
+                sessions.setdefault(name, {})[source] = keys
+    if not sessions:
+        return
+    traffic = runpy.run_path(TRAFFIC)
+    rows = traffic['live_sessions']()
+    if rows is None:
+        return
+    for row in rows:
+        if not isinstance(row, dict) or row.get('State') != 'connected':
+            continue
+        name = row.get('Username')
+        if name in sessions:
+            sessions[name].setdefault('local', []).append(traffic['session_key'](row))
+    requested = {}
+    for name, sources in sessions.items():
+        _, expiry, limit = accounts[name]
+        if name in pending or len(sources) < 2 or (expiry and expiry <= now):
+            continue
+        candidates = []
+        for source, keys in sources.items():
+            seen = set()
+            for key in keys:
+                if not isinstance(key, str) or not SESSION_KEY.fullmatch(key):
+                    pending.add(name)
+                    break
+                worker, started = map(int, key.split(':'))
+                # occtl timestamps only have minute precision. Never act on a
+                # just-roamed session, a reused/duplicate worker or a clock tie.
+                if worker > 2**31 - 1 or worker in seen or started > oldest - 60:
+                    pending.add(name)
+                    break
+                seen.add(worker)
+                candidates.append((started, source, key))
+        if name in pending or len(candidates) <= limit:
+            continue
+        candidates.sort()
+        if candidates[limit - 1][0] == candidates[limit][0]:
+            continue
+        for _, source, key in candidates[limit:]:
+            requested.setdefault(source, {}).setdefault(name, []).append(key)
+    if not requested or int(time.time()) >= oldest + SESSION_RESET_WINDOW:
+        return
+    local = requested.pop('local', {})
+    for source, jobs in requested.items():
+        queue = pending_disconnects(nodes[source], now)
+        for name, keys in jobs.items():
+            queue[name] = {'keys': keys, 'expires': oldest + SESSION_RESET_WINDOW,
+                           'sample_time': samples[source], 'limit_revision': revision}
+        nodes[source]['pending_disconnects'] = queue
+    # Do not reuse the same snapshots if the timer is manually retriggered.
+    registry['limit_check_until'] = now + SESSION_RESET_WINDOW
+    save_nodes(registry)
+    if local:
+        traffic['disconnect_sessions'](local)  # Reads occtl again and matches user + worker + start.
 
 
 def disconnect_user_sessions(username):
@@ -1498,26 +1619,30 @@ def node_action(req):
         node['usage_ticket'] = secrets.token_hex(16)
         if (epoch or resets) and not node.get('usage_scoped'):
             node['usage_pending'] = True
-        if telemetry and (epoch or resets):
+        if telemetry and (epoch or resets or node.get('usage_scoped')):
             # The sync heartbeat is sampled before the node learns of a reset.
             # Only display totals from already accepted per-customer reports.
-            prior = read_node_usage(node_id)
-            rows = prior.get('users', {}).values()
-            fresh = 0 <= now - prior.get('received_at', 0) <= NODE_HEARTBEAT_MAX_AGE
-            telemetry['traffic'] = (sum(row.get('upload', 0) + row.get('download', 0) for row in rows)
-                                    if prior.get('recording') or prior.get('restored_users') else None)
-            telemetry['sessions'] = (sum(row.get('sessions', 0) for row in rows)
-                                     if fresh and prior.get('available') else None)
+            customer_telemetry(telemetry, read_node_usage(node_id), now)
         node.update(last_seen=now, revision=reported if reported == revision else '',
                     certificate_expires=cert if type(cert) is int and now < cert < now + 10 * 365 * 86400 else 0,
                     vpn_ready=req.get('vpn_ready') is True, telemetry=telemetry, checks=checks)
         pending = node['pending_disconnects'] = pending_disconnects(node, now)
+        commands = {}
+        for name, job in list(pending.items()):
+            if 'limit_revision' in job:
+                if job['limit_revision'] != revision or reported != revision or node.get('usage_pending'):
+                    del pending[name]
+                    continue
+                if job.get('sent'):
+                    continue
+                job['sent'] = True
+            commands[name] = job['keys']
         update = report_node_update(node, req, now)
         save_nodes(registry)
         return {'host': node['host'], 'port': node['port'], 'revision': revision, 'customer_usage': True,
                 'accounts': None if reported == revision else accounts,
                 'usage_ticket': node['usage_ticket'], 'usage_epoch': epoch, 'usage_resets': resets,
-                'disconnect_sessions': {name: job['keys'] for name, job in pending.items()}, 'node_update': update}
+                'disconnect_sessions': commands, 'node_update': update}
     if op in ('reveal_node_key', 'recover_node_key'):
         node_id = req.get('id')
         node = nodes.get(node_id) if isinstance(node_id, str) else None
@@ -2277,6 +2402,7 @@ def runtime_backup_path(name):
                      'etc/ocserv-panel/update-status.json',
                      'etc/ocserv-panel/users.restore.lock', 'etc/ocserv-panel/telegram-backup.json',
                      'etc/ocserv-panel/telegram-backup.send.lock')
+            or name.startswith('etc/ocserv-panel/.telegram-backup.json-')
             or name.startswith('var/lib/ocserv-panel/backups/')
             or name.startswith('etc/ocserv/userrtm-panel-update-backup-'))
 
@@ -2287,7 +2413,7 @@ def backup_database_bytes(path):
     deadline = time.monotonic() + 30
 
     def progress(status, remaining, total):
-        if status != sqlite3.SQLITE_DONE and time.monotonic() > deadline:
+        if time.monotonic() > deadline:
             raise RuntimeError(f'Could not finish SQLite backup in time: {path.name}')
 
     with tempfile.TemporaryDirectory(prefix='userrtm-db-backup-') as directory:
@@ -2657,6 +2783,8 @@ def create_backup(destination=None):
     os.chmod(BACKUP_DIR, 0o700)
     backup_path = destination or BACKUP_DIR / f'userrtm-panel-{time.strftime("%Y%m%d-%H%M%S", time.gmtime())}-{secrets.token_hex(4)}.zip'
     write_config_file(backup_path, content, 0o600)
+    if backup_path.read_bytes() != content:
+        raise RuntimeError('Backup file failed read-back verification.')
     # Keep a bounded local history; a failed/old Telegram delivery does not erase the file.
     retained = sorted((item for item in BACKUP_DIR.glob('userrtm-panel-*.zip') if item != backup_path),
                       key=lambda item: item.stat().st_mtime_ns, reverse=True)
@@ -2859,9 +2987,15 @@ def backup_owner(name, metadata):
     return 0, 0
 
 
-def restore_service_active(service):
+def restore_service_active(service, *, quiescing=False):
     status = run(['systemctl', 'is-active', service], timeout=5)
-    if status.returncode not in (0, 3) or getattr(status, 'stdout', '').strip() in ('activating', 'deactivating'):
+    if status.returncode not in (0, 3):
+        raise RuntimeError(f'Could not confirm the state of {service}.')
+    if getattr(status, 'stdout', '').strip() in ('activating', 'deactivating'):
+        # A failed startup can be waiting on systemd's automatic restart. Stop
+        # that pending restart before rollback, never write through a live service.
+        if quiescing:
+            return True
         raise RuntimeError(f'Could not confirm the state of {service}.')
     return status.returncode == 0
 
@@ -2969,6 +3103,7 @@ def apply_backup_archive(content, *, root=Path('/')):
             link.symlink_to(target)
         staged_config = staged / 'etc/ocserv/ocserv.conf'
         if staged_config.exists():
+            (staged / BACKUP_LIMIT_PREFIX).mkdir(parents=True, exist_ok=True)
             config_text = staged_config.read_text(encoding='utf-8')
             for prefix in ('/etc/ocserv/', '/etc/ocserv-panel/', '/etc/letsencrypt/'):
                 config_text = config_text.replace(prefix, str(staged / prefix.lstrip('/')) + '/')
@@ -3023,11 +3158,11 @@ def apply_backup_archive(content, *, root=Path('/')):
             check = run(['ocserv', '-t', '-c', str(CONFIG)], timeout=15)
             if check.returncode:
                 raise RuntimeError('Restored configuration failed validation.')
-            for service in services:
-                if service_states[service]:
-                    restore_service(service, 'start')
             if service_states['ocserv-panel.service']:
+                restore_service('ocserv-panel.service', 'start')
                 verify_restored_panel()
+            if service_states['ocserv.service']:
+                restore_service('ocserv.service', 'start')
             for service in services:
                 active = restore_service_active(service)
                 if active != service_states[service]:
@@ -3036,7 +3171,7 @@ def apply_backup_archive(content, *, root=Path('/')):
             try:
                 if touched:
                     for service in reversed(services):
-                        if restore_service_active(service):
+                        if restore_service_active(service, quiescing=True):
                             restore_service(service, 'stop')
                     clear_database_sidecars(root, BACKUP_DATABASES)
                     for name in sorted(touched):
@@ -3586,7 +3721,7 @@ def action(req):
         if username not in revoke_local_sessions({username}):
             meta['pending_revocations'] = sorted(pending_revocations(meta) - {username})
             save_meta(meta)
-        reset_node_customer_usage(username, deleting=True)
+        reset_node_customer_usage(username)
         reset_local_customer_usage(username)
         return {'message': 'Customer permanently removed.'}
     if op == 'disconnect_user_sessions':
@@ -3599,10 +3734,19 @@ def action(req):
         value = validate_connection_limit(req.get('max_same_clients'))
         meta = load_meta()
         record = meta['users'].setdefault(username, {'status': 'active', 'created_at': int(time.time())})
-        set_connection_limit(username, value)
+        target = USER_CONFIG_DIR / username
+        previous = target.read_bytes() if not target.is_symlink() and target.is_file() else None
+        set_connection_limit(username, value, preserve_settings=True)
         record['max_same_clients'] = value
         record['updated_at'] = int(time.time())
-        save_meta(meta)
+        try:
+            save_meta(meta)
+        except Exception:
+            if previous:
+                write_customer_limit(target, previous)
+            else:
+                target.unlink(missing_ok=True)
+            raise
         return {'message': 'Simultaneous device limit updated.', 'max_same_clients': value}
     if op in ('disable_user', 'enable_user', 'set_expiry', 'reset_password'):
         username = req.get('username', '')
@@ -3650,7 +3794,13 @@ def action(req):
             revoke_local_sessions({username})
         return {'message': 'Customer updated.'}
     if op == 'expire':
-        return {'expired': expire_users(retry_inactive=True)}
+        expired = expire_users(retry_inactive=True)
+        try:
+            enforce_shared_limits()
+        except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+            # A node or occtl outage must never interrupt the local expiry timer.
+            print('Shared device limits could not be checked. Retrying next expiry cycle.', file=sys.stderr)
+        return {'expired': expired}
     if op == 'save_dns':
         return save_dns(req.get('dns', []))
     if op == 'restart':

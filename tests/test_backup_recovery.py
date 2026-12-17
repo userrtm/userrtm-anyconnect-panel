@@ -116,9 +116,12 @@ def test_repeated_backup_and_manifest_mismatch(installed):
     seed(h, 'alice')
     h.time = SimpleNamespace(**vars(h.time))
     h.time.strftime = lambda *a: 'same-second'
+    h.META.with_name('.telegram-backup.json-temp').write_bytes(b'confidential')
     first, content = h.create_backup()
     second, _ = h.create_backup()
     assert first != second and first.exists() and second.exists()
+    with zipfile.ZipFile(first) as z:
+        assert not any('telegram-backup' in name for name in z.namelist())
     extra = io.BytesIO(content)
     with zipfile.ZipFile(extra, 'a') as z:
         z.writestr('root/etc/ocserv-panel/extra.json', b'{}')
@@ -157,16 +160,20 @@ def test_rollback_removes_traffic_created_during_failed_startup(installed):
     _, content = h.create_backup()
     db = h.META.with_name('traffic.db')
     active = {PANEL}
+    restarting = set()
 
     def run(args, **kw):
         if args[0] == 'ocserv':
             return SimpleNamespace(returncode=0)
         _, action, service = args
         if action == 'is-active':
+            if service in restarting:
+                return SimpleNamespace(returncode=3, stdout='activating')
             return SimpleNamespace(returncode=0 if service in active else 3)
         assert service == PANEL
         if action == 'stop':
             active.remove(PANEL)
+            restarting.discard(PANEL)
         elif action == 'start':
             active.add(PANEL)
         return SimpleNamespace(returncode=0)
@@ -176,6 +183,7 @@ def test_rollback_removes_traffic_created_during_failed_startup(installed):
     def health():
         if not calls:
             calls.append('reject')
+            restarting.add(PANEL)
             for suffix in ('', *h.DATABASE_SIDECARS):
                 db.with_name(db.name + suffix).write_bytes(b'stale')
             raise RuntimeError('HTTPS failed')
@@ -188,6 +196,23 @@ def test_rollback_removes_traffic_created_during_failed_startup(installed):
     assert calls == ['reject', 'accept']
     assert active == {PANEL}
     assert list(db.parent.glob('traffic.db*')) == []
+
+
+def test_safety_snapshot_readback_mismatch_aborts_before_replacement(installed):
+    h = installed
+    seed(h, 'alice')
+    _, raw = h.create_backup()
+    h.SECRET_KEY.write_text('current-secret')
+    h.run = stopped
+
+    def short_write(path, content, mode):
+        assert path.parent == h.BACKUP_DIR
+        path.write_bytes(content[:50])
+
+    h.write_config_file = short_write
+    with pytest.raises(RuntimeError, match='read-back verification'):
+        h.apply_backup_archive(raw)
+    assert h.SECRET_KEY.read_text() == 'current-secret'
 
 
 def test_scheduler_preserves_previous_configuration_after_timeout(installed):

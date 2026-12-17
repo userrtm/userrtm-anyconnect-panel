@@ -132,7 +132,13 @@ import sys
 path = Path(sys.argv[1])
 domain = sys.argv[2]
 lines = path.read_text(encoding='utf-8').splitlines()
+# Keep all per-domain TLS and routing directives out of the global migration.
+end = next((i for i, line in enumerate(lines) if line.lstrip().startswith('[')
+            or line.startswith('# BEGIN UserrTM ingress vhosts')), len(lines))
+lines, vhosts = lines[:end], lines[end:]
 settings = {
+    'tcp-port': 'tcp-port = 443',
+    'udp-port': 'udp-port = 443',
     'auth': 'auth = "plain[passwd=/etc/ocserv/ocpasswd]"',
     'server-cert': f'server-cert = /etc/letsencrypt/live/{domain}/fullchain.pem',
     'server-key': f'server-key = /etc/letsencrypt/live/{domain}/privkey.pem',
@@ -141,7 +147,7 @@ settings = {
 }
 found = set()
 for index, line in enumerate(lines):
-    match = re.match(r'^\s*(auth|server-cert|server-key|config-per-user|max-same-clients|route)\s*=', line)
+    match = re.match(r'^\s*(auth|tcp-port|udp-port|server-cert|server-key|config-per-user|max-same-clients|route)\s*=', line)
     if match:
         key = match.group(1)
         if key == 'route':
@@ -162,13 +168,13 @@ for key, value in settings.items():
         lines.append(value)
 lines = [line for line in lines if line]
 lines.append('route = default')
+if not any(re.match(r'^\s*device\s*=', line) for line in lines):
+    lines.append('device = vpns')
+lines.extend(vhosts)
 configure = runpy.run_path(sys.argv[3])['ocserv_configuration']
 recover = runpy.run_path(sys.argv[4])['recovery_config']
 path.write_text(recover(configure('\n'.join(lines) + '\n')), encoding='utf-8')
 PY
-  if ! grep -Eq '^\s*device\s*=' /etc/ocserv/ocserv.conf; then
-    printf '\ndevice = vpns\n' >> /etc/ocserv/ocserv.conf
-  fi
 else
 cat > /etc/ocserv/ocserv.conf <<CONF
 auth = "plain[passwd=/etc/ocserv/ocpasswd]"

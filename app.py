@@ -370,7 +370,7 @@ def recent_events(limit=50):
 
 def helper(payload):
     p = subprocess.run(
-        ["sudo", "-n", HELPER], input=json.dumps(payload), text=True,
+        ["sudo", "-n", HELPER], input=json.dumps(payload, ensure_ascii=False), text=True, encoding="utf-8",
         capture_output=True, timeout=240 if payload.get("op") == "restore_panel_backup" else 45,
     )
     try:
@@ -1481,7 +1481,7 @@ def api_sync_node():
 
 @app.post("/api/nodes/usage")
 def api_node_usage():
-    return node_agent_operation("node_usage", 1024 * 1024)
+    return node_agent_operation("node_usage", 16 * 1024 * 1024)
 
 
 def node_agent_operation(operation, max_size):

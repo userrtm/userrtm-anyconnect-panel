@@ -263,7 +263,7 @@ class PanelRouteTests(unittest.TestCase):
 
     def test_node_usage_allows_larger_authenticated_reports_without_admin_csrf(self):
         path = "/api/nodes/usage"
-        report = {"sample_time": 10, "users": {f"user_{i}": {"upload": 50} for i in range(1000)}}
+        report = {"sample_time": 10, "users": {f"user_{i}": {"upload": 50, "device_history": [{"model": "Galaxy S24"}] * 50} for i in range(1000)}}
         key = "a" * 24 + "." + "b" * 43
         self.assertEqual(self.client.post(path, base_url=self.base, json=report).status_code, 401)
         with patch.object(panel, "helper", return_value={"received": True}) as helper:

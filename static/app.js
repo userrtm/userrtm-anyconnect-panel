@@ -4107,20 +4107,40 @@ function paintCustomers(users) {
 }
 
 let telemetryRequest = null;
+let accountRevision = 0;
+function resetChangedAccounts(users) {
+  if (!cachedState?.users) return false;
+  const previous = new Map(cachedState.users.map(user => [user.username, user]));
+  if (previous.size === users.length && users.every(user => {
+    const old = previous.get(user.username);
+    return old && old.created_at === user.created_at && old.profile_token === user.profile_token;
+  })) return false;
+
+  // A reused username must never inherit a previous response or its speed sample.
+  accountRevision++;
+  telemetry = telemetryRequest = trafficMeasurement = null;
+  rateSources.clear();
+  return true;
+}
 function refreshTelemetry() {
   if (telemetryRequest) return telemetryRequest;
   if (document.hidden || !cachedState || !['customers','overview'].includes(document.body.dataset.view)) return;
-  telemetryRequest = loadTelemetry().finally(() => { telemetryRequest = null; });
+  const revision = accountRevision;
+  telemetryRequest = loadTelemetry(revision).finally(() => {
+    if (revision === accountRevision) telemetryRequest = null;
+  });
   return telemetryRequest;
 }
 
-async function loadTelemetry() {
+async function loadTelemetry(revision) {
   try {
     const result = await api('/api/telemetry');
+    if (revision !== accountRevision) return false;
     trafficMeasurement = fleetTrafficRates(result);
     telemetry = result;
     serverOffset = (result.server_time || Date.now() / 1000) - Date.now() / 1000;
   } catch {
+    if (revision !== accountRevision) return false;
     telemetry = null;
     trafficMeasurement = null;
     rateSources.clear();
@@ -4148,6 +4168,7 @@ function compactServiceLogs(logs) {
   return groups.map(({line,count}) => count > 1 ? line + ' (' + fill('repeatedLog',{count}) + ')' : line).join('\n');
 }
 function renderState(data) {
+  if (data !== cachedState) resetChangedAccounts(data.users || []);
   cachedState = data;
   const settings = data.settings || {};
   renderUsers(data.users || []);
@@ -4210,11 +4231,15 @@ async function syncCustomers({ force = false, reportError = false } = {}) {
   if (!force && (document.querySelector('dialog.modal[open]') || $('#users-body').querySelector('.customer-more-menu:not([hidden])'))) return false;
   customerSyncRequest = (async () => {
     try {
+      const before = cachedState;
       const result = await api('/api/customers');
+      if (before !== cachedState) return false;
       const users = result.users || [];
       if (JSON.stringify(cachedState.users || []) !== JSON.stringify(users)) {
+        const replaced = resetChangedAccounts(users);
         cachedState.users = users;
         renderUsers(users);
+        if (replaced) await refreshTelemetry();
       }
       return true;
     } catch (error) {
@@ -5164,6 +5189,9 @@ $('#users-body').onclick = async (event) => {
       menu.hidden = !open;
       menuToggle.setAttribute('aria-expanded', String(open));
       if (open) {
+        // Mobile browsers can deliver a scroll event after the tap that opened
+        // this menu. Close it only if the page actually moved since the tap.
+        menu.dataset.openY = String(window.scrollY);
         positionCustomerMenu(menu, menuToggle);
       }
     }
@@ -5281,8 +5309,10 @@ window.addEventListener('resize', () => {
 });
 window.addEventListener('scroll', (event) => {
   if (event.target instanceof Element && event.target.closest('.customer-more-menu')) return;
-  $('#users-body')?.querySelectorAll('.customer-more-menu:not([hidden])').forEach(menu => { menu.hidden = true; });
-  $('#users-body')?.querySelectorAll('[data-menu-toggle]').forEach(button => button.setAttribute('aria-expanded', 'false'));
+  const menu = $('#users-body')?.querySelector('.customer-more-menu:not([hidden])');
+  if (!menu || (event.target === document && Number(menu.dataset.openY) === window.scrollY)) return;
+  menu.hidden = true;
+  menu.parentElement.querySelector('[data-menu-toggle]')?.setAttribute('aria-expanded', 'false');
 }, true);
 
 $('#save-dns').onclick = async (event) => {

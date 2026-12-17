@@ -362,10 +362,12 @@ def renew_certificate(primary):
         paths = re.findall(r'(?m)^\s*server-cert\s*=\s*"?([^"\s#;]+)', CONFIG.read_text())
         if str(lineage / 'fullchain.pem') in paths:
             command('ocserv', '-t', '-c', str(CONFIG))
-            reload_ocserv()
+            if service_active('ocserv.service'):
+                reload_ocserv()
         if lineage.name == primary:
             command('/usr/local/sbin/ocserv-panel-sync-cert', str(lineage))
-            command('systemctl', 'restart', 'ocserv-panel.service')
+            if service_active('ocserv-panel.service'):
+                command('systemctl', 'restart', 'ocserv-panel.service')
 
 
 def mtu_guard():
@@ -657,11 +659,13 @@ def apply_file(target, state):
 
 
 def service_active(service):
-    result = command('systemctl', 'is-active', service, check=False, timeout=5)
-    state = getattr(result, 'stdout', '').strip()
-    if result.returncode not in (0, 3, 4) or state in ('activating', 'deactivating'):
-        raise RuntimeError(f'Could not read service state: {service}')
-    return result.returncode == 0
+    try:
+        command('systemctl', 'is-active', service, timeout=5)
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode not in (3, 4) or (exc.stdout or '').strip() in ('activating', 'deactivating'):
+            raise RuntimeError(f'Could not confirm service state: {service}') from exc
+        return False
+    return True
 
 
 def apply_release(staged, *, report=ignore_progress):

@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -90,7 +91,7 @@ def panel_origin(value):
 
 def fetch(config, report, *, action='sync'):
     url = config['panel'] + '/api/nodes/' + action
-    request = Request(url, json.dumps(report, separators=(',', ':')).encode(), {
+    request = Request(url, json.dumps(report, ensure_ascii=False, separators=(',', ':')).encode(), {
         'Authorization': f"Bearer {config['key']}", 'Content-Type': 'application/json',
     })
     with build_opener(ProxyHandler({}), NoRedirects()).open(request, timeout=6) as response:
@@ -305,6 +306,21 @@ def apply_accounts(accounts, *, reset_users=()):
     REVOCATIONS.unlink(missing_ok=True)
 
 
+def backup_before_traffic_restore(database):
+    """Keep the last pre-restore node ledger separate from the reporting database."""
+    # The caller holds BEGIN IMMEDIATE. Use a separate reader so SQLite can
+    # include committed WAL pages without backing up its own write transaction.
+    with tempfile.TemporaryDirectory(dir=database.parent, prefix='.usage-') as folder:
+        copy = Path(folder) / 'traffic.db'
+        with closing(sqlite3.connect(database, timeout=5)) as source, closing(sqlite3.connect(copy)) as target:
+            source.backup(target)
+            target.execute('PRAGMA journal_mode=DELETE')
+            if target.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+                raise RuntimeError('Node traffic safety copy failed integrity verification.')
+        os.chmod(copy, 0o600)
+        os.replace(copy, database.with_name('traffic-before-restore.db'))
+
+
 def reconcile_usage(reply, accounts, deadline):
     """Fence old sessions before new credentials, committing the generation with the counters."""
     epoch, resets = reply.get('usage_epoch', ''), reply.get('usage_resets', {})
@@ -318,7 +334,8 @@ def reconcile_usage(reply, accounts, deadline):
     # Keep these markers with the node SQLite file, not in /run. A reboot or
     # failed usage upload must not reset traffic a second time.
     database = CONFIG.parent / 'traffic.db'
-    with sqlite3.connect(database, timeout=5) as db:
+    tables = ('usage', 'client_history', 'device_history', 'parallel_history', 'active_devices')
+    with closing(sqlite3.connect(database, timeout=5)) as db, db:
         db.execute('CREATE TABLE IF NOT EXISTS node_usage_scope (id INTEGER PRIMARY KEY, epoch TEXT, resets TEXT)')
         saved = db.execute('SELECT epoch, resets FROM node_usage_scope WHERE id=1').fetchone()
         old_epoch, previous = (saved[0], json.loads(saved[1])) if saved else ('', {})
@@ -327,7 +344,7 @@ def reconcile_usage(reply, accounts, deadline):
             affected.update(accounts)
             affected.update(line.split(':', 1)[0] for line in PASSWD.read_text().splitlines())
             traffic['ensure_tables'](db)
-            for table in ('usage', 'client_history', 'device_history', 'parallel_history', 'active_devices'):
+            for table in tables:
                 affected.update(name for name, in db.execute(f'SELECT DISTINCT username FROM {table}'))
         elif not affected and resets == previous:
             return False
@@ -337,8 +354,10 @@ def reconcile_usage(reply, accounts, deadline):
         safe = {name: record for name, record in accounts.items() if name not in affected}
         write_json(SNAPSHOT, {'revision': '', 'accounts': safe, 'deadline': deadline})
         apply_accounts(safe, reset_users=affected)
-    with sqlite3.connect(database, timeout=5) as db:
+    with closing(sqlite3.connect(database, timeout=5)) as db, db:
         db.execute('BEGIN IMMEDIATE')
+        if epoch != old_epoch and any(db.execute(f'SELECT 1 FROM {table} LIMIT 1').fetchone() for table in tables):
+            backup_before_traffic_restore(database)
         traffic['ensure_tables'](db)
         for name in affected:
             traffic['reset_customer_usage'](db, name)

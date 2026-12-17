@@ -1,10 +1,12 @@
 """Exercise the actual updater against an isolated installation, with no system services."""
+import io
 import itertools
 import json
 import os
 import runpy
 import sqlite3
 import sys
+import tarfile
 import threading
 import time
 import zipfile
@@ -93,7 +95,10 @@ def installation(tmp_path, monkeypatch):
     def command(*args, **kwargs):
         commands.append(args)
         code = 3 if args[:2] == ('systemctl', 'is-active') and args[-1] not in active else 0
-        return CompletedProcess(args, code, stdout='', stderr='')
+        result = CompletedProcess(args, code, stdout='', stderr='')
+        if kwargs.get('check', True):
+            result.check_returncode()
+        return result
 
     monkeypatch.setattr(updater, 'command', command)
     monkeypatch.setattr(updater, 'wait_for_panel', lambda version: None)
@@ -236,3 +241,46 @@ def test_https_health_on_real_panel_and_recovery(installation, bad_health):
         server.shutdown()
         thread.join(timeout=3)
         server.server_close()
+
+
+def test_online_candidate_verifies_archive_and_takes_data_backup(installation):
+    env = installation
+    revision = 'd' * 40
+    body = io.BytesIO()
+    with tarfile.open(fileobj=body, mode='w:gz') as archive:
+        for name in [*updater.FILES, 'requirements.txt']:
+            archive.add(ROOT / name, arcname='release/' + name)
+    body.seek(0)
+    body.geturl = lambda: f'https://codeload.github.com/{updater.REPO}/tar.gz/{revision}'
+    with patch.object(updater, 'update_candidate', return_value=(CANDIDATE, revision)), \
+            patch.object(updater, 'urlopen', return_value=body):
+        env.cli('--online')
+    assert json.loads(updater.STATUS.read_text())['phase'] == 'installed'
+    assert len(list(env.backups.glob('userrtm-panel-pre-update-*.zip'))) == 1
+    assert updater.list_snapshots()[0]['version'] == '1.8.30'
+
+
+def test_certificate_renewal_does_not_activate_stopped_services(installation, monkeypatch):
+    env = installation
+    env.active.clear()
+    lineage = env.root / 'live' / 'vpn.example.test'
+    updater.CONFIG.write_text(f'server-cert = {lineage}/fullchain.pem\n')
+    monkeypatch.setattr(updater, 'CERT_DIR', lineage.parent)
+    monkeypatch.setenv('RENEWED_LINEAGE', str(lineage))
+    updater.renew_certificate('vpn.example.test')
+    assert ('/usr/local/sbin/ocserv-panel-sync-cert', str(lineage)) in env.commands
+    assert all(c[1] == 'is-active' for c in env.commands if c[0] == 'systemctl')
+
+
+def test_bootstrap_retains_per_domain_tls_and_routes(installation):
+    config = updater.CONFIG
+    vhost = '[vhost:gateway.example.test]\nserver-cert = /gateway/fullchain.pem\nserver-key = /gateway/privkey.pem\nroute = 10.1.0.0/16\n'
+    config.write_text('auth = "pam"\ntcp-port = 443\n' + vhost)
+    script = (ROOT / 'scripts/install-core.sh').read_text().split("<<'PY'\n", 1)[1].split('\nPY\n', 1)[0]
+    with patch.object(sys, 'argv', ['-', str(config), 'vpn.example.test',
+                                   str(ROOT / 'update_panel.py'), str(ROOT / 'helper/panel-traffic')]):
+        exec(compile(script, 'install-core-migration', 'exec'), {})
+    result = config.read_text()
+    assert result.endswith(vhost)
+    assert 'tcp-port = 443\n' in result and 'udp-port = 443\n' in result
+    assert 'server-cert = /etc/letsencrypt/live/vpn.example.test/fullchain.pem' in result

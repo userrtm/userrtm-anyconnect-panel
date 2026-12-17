@@ -655,7 +655,8 @@ def node_report(include_users=False):
     if not include_users:
         return summary
     usage = {key: report[key] for key in ("available", "recording", "sample_time", "users", "live_traffic")}
-    return {"summary": summary, "usage": {**usage, "session_control": True}}
+    return {"summary": summary, "usage": {**usage, "session_control": True,
+                                         "sampled_at": int(report["server_time"])}}
 
 
 if __name__ == "__main__":

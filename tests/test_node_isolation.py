@@ -103,6 +103,11 @@ def test_restore_preserves_archived_totals_and_discards_offline_node_replays(fle
         with sqlite3.connect(node.traffic.DB) as db:
             assert db.execute('SELECT * FROM usage').fetchall() == []
             assert db.execute('SELECT * FROM device_history').fetchall() == []
+        safety = node.traffic.DB.with_name('traffic-before-restore.db')
+        assert safety.stat().st_mode & 0o777 == 0o600
+        with sqlite3.connect(safety.as_uri() + '?immutable=1', uri=True) as db:
+            assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
+            assert db.execute("SELECT up FROM usage WHERE username='alice'").fetchone() == (800000,)
         # A reboot loses /run but must not run the reset twice.
         node.agent.SNAPSHOT.unlink()
         record(node, 'alice', 10, 'Current')
@@ -124,7 +129,8 @@ def test_reused_name_isolated_even_if_node_missed_deletion_and_password_is_ident
         record(node, 'alice', 700, 'Previous')
         record(node, 'bob', 80, 'Unaffected')
         node.agent.synchronize()
-    h.reset_node_customer_usage('alice', deleting=True)
+    # Simulate both hooks inside the lock, without an intervening heartbeat.
+    h.reset_node_customer_usage('alice')
     h.reset_node_customer_usage('alice')
     assert all(n['usage_pending'] for n in panel(h, 'nodes')['nodes'])
     for node in nodes:
@@ -261,3 +267,54 @@ def test_gateway_recovers_a_missing_peer_without_replacing_working_rules(tmp_pat
     agent.synchronize()
     assert added == [(route['address'], route['public_key'])]
     assert agent.read_json(agent.STATE / 'status.json') == {'applied': route['id']}
+
+
+def test_force_delete_purges_remote_history_and_totals_on_each_nodes_return(fleet):
+    h, nodes = fleet
+    h.run = lambda *a, **kw: SimpleNamespace(stdout='[]', returncode=0)
+    for node in nodes:
+        record(node, 'alice', 555, 'Old')
+        record(node, 'bob', 13, 'Current')
+        node.agent.synchronize()
+    panel(h, 'delete_user', username='alice', force=True)
+    for node in nodes:
+        assert 'alice' in h.load_nodes()['usage_resets']
+        node.agent.synchronize()
+        node.agent.synchronize()
+        assert 'alice' not in node.agent.PASSWD.read_text()
+        with sqlite3.connect(node.traffic.DB) as db:
+            assert db.execute('SELECT username FROM usage').fetchall() == [('bob',)]
+            assert db.execute('SELECT username FROM device_history').fetchall() == [('bob',)]
+    assert not h.load_nodes()['usage_resets']
+    assert [n['telemetry']['traffic'] for n in panel(h, 'nodes')['nodes']] == [39, 39]
+
+
+def test_remote_safety_copy_includes_wal_and_fails_closed_before_cleanup(fleet, monkeypatch):
+    h, (node, _) = fleet
+    agent = node.agent
+    record(node, 'alice', 123, 'Previous')
+    agent.synchronize()
+    registry = h.load_nodes()
+    registry['usage_epoch'] = 'a' * 32
+    h.save_nodes(registry)
+    with sqlite3.connect(node.traffic.DB) as writer:
+        assert writer.execute('PRAGMA journal_mode=WAL').fetchone() == ('wal',)
+        writer.execute('PRAGMA wal_autocheckpoint=0')
+        writer.execute('UPDATE usage SET up=456')
+        writer.commit()
+        assert Path(str(node.traffic.DB) + '-wal').stat().st_size > 32
+
+        def fail(_):
+            raise OSError('disk full')
+
+        with monkeypatch.context() as patch:
+            patch.setattr(agent, 'backup_before_traffic_restore', fail)
+            with pytest.raises(OSError, match='disk full'):
+                agent.synchronize()
+        assert writer.execute('SELECT up FROM usage').fetchall() == [(456,)]
+        assert writer.execute('SELECT * FROM node_usage_scope').fetchall() == []
+        agent.synchronize()
+        assert writer.execute('SELECT * FROM usage').fetchall() == []
+    safety = node.traffic.DB.with_name('traffic-before-restore.db')
+    with sqlite3.connect(safety.as_uri() + '?immutable=1', uri=True) as backup:
+        assert backup.execute('SELECT up FROM usage').fetchall() == [(456,)]

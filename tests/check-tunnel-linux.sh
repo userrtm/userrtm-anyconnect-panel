@@ -68,6 +68,18 @@ module = runpy.run_path('scripts/tunnel-hub.py')
 module['reconcile_firewall'](443, 443, ['10.78.0.2'])
 PY
 relay ping -n -W 1 -c 2 10.78.0.1
+# Exercise the production peer reconciler after loss of runtime state.
+hub wg set userrtm-hub peer "$relay_pub" remove
+hub python3 - "$relay_pub" <<'PYWG'
+import runpy, sys
+sync = runpy.run_path('scripts/tunnel-hub.py')['reconcile_peers']
+for _ in range(2):
+    sync({sys.argv[1]: '10.78.0.2'})
+PYWG
+relay wg set userrtm peer "$hub_pub" remove
+relay wg set userrtm peer "$hub_pub" allowed-ips 10.78.0.1/32 endpoint 192.0.2.1:51821 persistent-keepalive 25
+# Exact inner IP packet size = 1,292 payload + 28 ICMP/IPv4.
+relay ping -n -M do -s 1292 -W 2 -c 3 10.78.0.1
 
 ip netns exec "$hub_namespace" python3 - <<'PY' &
 import socket
@@ -138,6 +150,7 @@ fi
 export USERRTM_TEST_DIR="$tmp_dir"
 openssl req -x509 -nodes -newkey rsa:2048 -subj /CN=relay.example.test -days 1 \
   -keyout "$tmp_dir/privkey.pem" -out "$tmp_dir/fullchain.pem" 2>/dev/null
+hub python3 tests/check-dtls.py "$tmp_dir" 10.78.0.1:443 192.0.2.2:443
 touch "$tmp_dir/ocpasswd"
 hub python3 - <<'PY'
 import os
@@ -184,6 +197,12 @@ result.write_text(migration(legacy_config))
 assert 'no-route = ' not in result.read_text()
 module['command']('ocserv', '-t', '-c', str(result))
 PY
+
+if command -v openconnect >/dev/null; then
+  hub bash tests/check-openconnect.sh "$tmp_dir"
+else
+  echo "OpenConnect executable unavailable, skipping client handshake."
+fi
 
 # Smart DNS redirects VPN port 53 to 5353 and blocks direct public access.
 ip link add vpns99 netns "$hub_namespace" type veth peer name relay-vpn netns "$relay_namespace"

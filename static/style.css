@@ -158,7 +158,7 @@ body:has(dialog.modal[open]){overflow:hidden}
 .speed-upload[hidden]{display:none}
 .customer-chevron{width:7px;height:7px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);transition:transform .18s}
 .customer-detail[open] .customer-chevron{transform:rotate(225deg)}
-.customer-expanded{padding:13px 14px;background:color-mix(in srgb,var(--surface-2) 40%,var(--surface));border-top:1px solid var(--border);animation:panel-enter .18s ease both}
+.customer-expanded{padding:13px 14px;background:color-mix(in srgb,var(--surface-2) 40%,var(--surface));border-top:1px solid var(--border);animation:customer-menu-fade .18s ease both}
 .customer-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 12px}
 .customer-facts dt{color:var(--muted);font-size:11px;margin:0 0 4px}
 .customer-facts dd{margin:0;font-size:13px;overflow-wrap:anywhere}
@@ -596,7 +596,8 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 .customer-more-menu[data-side="above"]{transform-origin:bottom right}
 
 /* v1.8.23: sticky customer controls and responsive pagination. */
-#customers{overflow:visible;animation:none}
+/* Keep the tapped row in place while other customer details change height. */
+#customers{overflow:visible;animation:none;overflow-anchor:none}
 .customer-sticky{position:sticky;top:0;z-index:120;background:var(--surface);padding-top:8px;margin-top:-8px;isolation:isolate}
 .customer-sticky:has(#add-form-wrap:not(.hidden)){position:relative}
 .customer-heading{gap:8px;margin-bottom:10px}
@@ -651,3 +652,4 @@ body[data-theme="light"]{--customer-expired:#946000}
 .login-preferences{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}
 .login-preferences select,.login-preferences button{flex:1 1 112px;min-width:0}
 .login-page[data-theme="light"]{background:var(--bg)}
+body[data-theme="light"] .button.primary{color:#fff}

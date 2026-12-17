@@ -32,7 +32,7 @@ jobs:
       - run: |
           python3 -m py_compile app.py update_panel.py helper/ocserv-panel-helper helper/panel-traffic scripts/*.py
           node --check static/app.js
-          for script in install.sh scripts/*.sh scripts/ocserv-nat tests/check-tunnel-linux.sh; do bash -n "$script" || exit; done
+          for script in install.sh scripts/*.sh scripts/ocserv-nat tests/check-*.sh; do bash -n "$script" || exit; done
       - run: |
           printf 'iperf3 iperf3/start_daemon boolean false\n' | sudo debconf-set-selections
           sudo apt-get -q update

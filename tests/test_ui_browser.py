@@ -67,13 +67,17 @@ def panel(browser, request):
         "member02": {"sessions": 1, "devices": [{"agent": "OpenConnect", "platform": "Android"}],
                      "last_device": {"model": "Previous"}},
     }}
+    gateway = "old.example.test"
+    applied = {"id": "live", "target": "local", "domain": gateway}
+    tunnel = {"mode": "automatic", "connected": True, "gateways": [{"domain": gateway}],
+              "domain": gateway, "desired": applied, "applied": applied, "phase": "complete"}
     replies = {
         "/api/state": state, "/api/customers": {"users": users}, "/api/telemetry": telemetry,
         "/api/update": {"current": "1.8.31", "latest": "1.8.31"}, "/api/versions/snapshots": {},
         "/api/nodes": {"nodes": [{"id": f"n{i}", "host": f"node{i}.example.test", "port": 443,
-                                   "name": f"Node {i}", "status": "ready"} for i in range(2)],
+                                   "name": f"Node {i}", "status": "ready", "usage_pending": bool(i)} for i in range(2)],
                        "active": "local", "standby": "n1"},
-        "/api/tunnel": {"gateways": [], "domain": None}, "/api/diagnostics/targets": {},
+        "/api/tunnel": tunnel, "/api/diagnostics/targets": {},
     }
 
     def intercept(route):
@@ -90,6 +94,13 @@ def panel(browser, request):
             return route.fulfill(path=ROOT / path[1:])
         if path.startswith("/api/"):
             calls.append((path, req.method, req.post_data_json))
+            if path == "/api/tunnel/domain":
+                domain = req.post_data_json["domain"]
+                if domain == gateway:
+                    tunnel.update(desired=applied, phase="complete")
+                else:
+                    tunnel.update(desired={**applied, "domain": domain, "id": "pending"}, phase="queued")
+                return route.fulfill(json={"status": tunnel})
             return route.fulfill(json=replies.get(path, {}))
         return route.fulfill(status=204)
 
@@ -102,7 +113,7 @@ def panel(browser, request):
 def dashboard(page):
     page.goto(BASE)
     page.wait_for_selector(".customer-paused")
-    page.wait_for_function("() => !document.querySelector('#refresh-customers').classList.contains('panel-refreshing')")
+    page.wait_for_selector("#refresh-customers:not(.panel-refreshing)")
 
 
 def fits(page):
@@ -142,8 +153,8 @@ def test_languages_themes_and_layout(panel):
             if view == "nodes":
                 page.wait_for_selector(".node-card")
                 assert page.locator(".node-card").count() == 2
+                assert page.locator(".node-usage-pending").count() == 1
             if view == "settings":
-                page.click('[data-i18n="telegramBackupTitle"]')
                 if not page.is_visible("#backup-interval"):
                     page.click('[data-i18n="telegramBackupTitle"]')
                 assert page.locator("#backup-interval option").evaluate_all("options=>options.map(o=>o.value)") == ["off", "5", "10", "24"]
@@ -200,6 +211,7 @@ def test_customer_controls(panel):
     paused.locator("summary").click()
     for typed in ("wrong", "member01"):
         paused.locator("[data-menu-toggle]").click()
+        page.evaluate("document.dispatchEvent(new Event('scroll'))")
         assert paused.locator("[role=switch]").is_disabled()
         paused.locator("[data-action=force-delete]").click()
         page.click("#submit-action")
@@ -208,5 +220,49 @@ def test_customer_controls(panel):
         page.wait_for_selector("#action-dialog", state="hidden")
         if typed == "wrong":
             assert not any(method == "DELETE" for _, method, _ in calls)
-    page.wait_for_function("document.querySelector('#toast').textContent === t('customerDeleted')")
+    pw.expect(page.locator("#toast")).to_have_text(page.evaluate("t('customerDeleted')"))
     assert [call for call in calls if call[1] == "DELETE"] == [("/api/users/member01", "DELETE", {"force": True})]
+
+
+def test_replaced_account_drops_cached_and_late_traffic(panel):
+    page, _ = panel
+    dashboard(page)
+    # Recreate at the same timestamp. The account token changes even if the
+    # name and creation time do not, and pending replies must not repopulate it.
+    assert page.evaluate("""async () => {
+        const previous = telemetry;
+        const oldApi = api;
+        let release;
+        api = () => new Promise(resolve => { release = resolve; });
+        const pending = refreshTelemetry();
+        const users = cachedState.users.map(user =>
+            user.username === 'member00' ? {...user, profile_token:'new'} : user);
+        renderState({...cachedState, users});
+        const cleared = !telemetry && !trafficMeasurement && !rateSources.size;
+        api = oldApi;
+        release(previous);
+        await pending;
+        return cleared && !telemetry && !document.querySelector('[data-user=member00] .customer-device').textContent;
+    }""")
+
+
+def test_gateway_domain_request_and_cancel(panel):
+    page, calls = panel
+    dashboard(page)
+    page.click("#panel-menu > summary")
+    page.click('a[href="#nodes"]')
+    page.click("#tunnel-settings > summary")
+    domain = page.locator("#tunnel-domain")
+    pw.expect(domain).to_have_text("old.example.test")
+    page.click("#tunnel-change-domain")
+    page.fill("#action-input", "new.example.test")
+    page.click("#submit-action")
+    pw.expect(domain).to_have_text("old.example.test → new.example.test")
+    fits(page)
+    page.click("#tunnel-change-domain")
+    page.click("#submit-action")
+    pw.expect(domain).to_have_text("old.example.test")
+    assert [body for path, method, body in calls if method == "POST" and path == "/api/tunnel/domain"] == [
+        {"gateway": "old.example.test", "domain": "new.example.test", "expected": "live"},
+        {"gateway": "old.example.test", "domain": "old.example.test", "expected": "pending"},
+    ]

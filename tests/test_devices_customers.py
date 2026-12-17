@@ -1,7 +1,6 @@
 """Reproduce the session, history and account edge cases in isolated files."""
 import importlib.machinery
 import importlib.util
-import json
 import os
 import shutil
 import sqlite3
@@ -207,6 +206,21 @@ class CustomerTests(unittest.TestCase):
             self.action('enable_user')
             self.assertEqual(panel.users_list()['client'], 'client:*:HASH')
 
+    def test_limit_update_preserves_customer_routes_and_recovers_on_failed_metadata_save(self):
+        panel.PASSWD.write_text('client:*:HASH\n')
+        panel.save_meta({'users': {'client': {'status': 'active', 'max_same_clients': 2}}})
+        panel.USER_CONFIG_DIR.mkdir()
+        limit = panel.USER_CONFIG_DIR / 'client'
+        custom = b'# branch office\nroute = 192.0.2.0/24\n'
+        limit.write_bytes(custom + b'max-same-clients = 2\n  max-same-clients = bad\n')
+        self.action('set_limit', max_same_clients=10)
+        expected = custom + b'max-same-clients = 10\n'
+        self.assertEqual(limit.read_bytes(), expected)
+        with patch.object(panel, 'save_meta', side_effect=OSError('disk error')), self.assertRaises(OSError):
+            self.action('set_limit', max_same_clients=3)
+        self.assertEqual(limit.read_bytes(), expected)
+        self.assertEqual(panel.load_meta()['users']['client']['max_same_clients'], 10)
+
     def test_failed_password_relock_leaves_original_file_and_metadata_untouched(self):
         panel.PASSWD.write_text('client:*:!older\nother:*:safe\n')
         panel.save_meta({'users': {'client': {'status': 'disabled'}}})
@@ -243,3 +257,104 @@ class CustomerTests(unittest.TestCase):
             self.assertTrue(panel.verify_vpn_password(b'test-fresh-credential', panel.users_list()['client'].rsplit(':', 1)[-1]))
             self.action('delete_user')
             self.assertEqual(panel.users_list(), {})
+
+
+class SharedDeviceLimitTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.multiple(panel, META=root / 'users.json', NODES=root / 'nodes.json',
+                                         SECRET_KEY=root / 'key', PASSWD=root / 'ocpasswd',
+                                         CUSTOMER_LOCK=root / 'lock'))
+        panel.SECRET_KEY.write_text('fixture')
+        panel.PASSWD.write_text('alice:*:$6$example$fixtureCredential\nbob:*:$6$other$fixtureCredential\n')
+        panel.save_meta({'users': {'alice': {'status': 'active', 'max_same_clients': 2},
+                                    'bob': {'status': 'active', 'max_same_clients': 10}}})
+        self.clock = self.enterContext(patch.object(panel.time, 'time', return_value=1800000000))
+        self.now = self.clock.return_value
+        self.revision = panel.node_accounts()[1]
+        write = panel.write_config_file
+        self.enterContext(patch.object(panel, 'write_config_file',
+                                       side_effect=lambda path, value, mode: write(path, value, mode, (os.getuid(), os.getgid()))))
+        self.local = [{'ID': 51, 'Username': 'alice', 'State': 'connected', 'Connected at': '2027-01-15 07:56'},
+                      {'ID': 52, 'Username': 'bob', 'State': 'connected', 'Connected at': '2027-01-15 07:57'}]
+        self.closed = []
+        self.enterContext(patch.object(panel.runpy, 'run_path',
+                                       return_value={'live_sessions': lambda: self.local,
+                                                     'session_key': traffic.session_key,
+                                                     'disconnect_sessions': self.closed.append}))
+        self.first = self.node('first')
+        self.second = self.node('second')
+
+    def node(self, name):
+        return panel.locked_action({'op': 'add_node', 'name': name, 'host': name + '.example.test', 'port': 443})
+
+    def sync(self, node):
+        return panel.locked_action({'op': 'sync_node', 'key': node['key'], 'revision': self.revision})
+
+    def report(self, node, keys, **overrides):
+        reply = self.sync(node)
+        report = {'usage_ticket': reply['usage_ticket'], 'session_control': True, 'sample_time': 123,
+                  'available': True, 'sampled_at': self.now, 'users': {
+                      'alice': {'session_keys': keys, 'sessions': len(keys)},
+                      'bob': {'session_keys': [f'109:{self.now - 360}'], 'sessions': 1}}}
+        report.update(overrides)
+        result = panel.locked_action({'op': 'node_usage', 'key': node['key'], 'usage': report})
+        self.assertTrue(result['received'])
+
+    def test_limit_keeps_oldest_and_closes_only_newer_exact_local_and_remote_workers(self):
+        self.report(self.first, [f'101:{self.now - 600}'])
+        self.report(self.second, [f'102:{self.now - 420}', f'103:{self.now - 120}'])
+        self.assertEqual(traffic.session_key(self.local[0]), f'51:{self.now - 240}')
+        # A dashboard refresh calls expire_users without the scheduled cross-server action.
+        panel.expire_users()
+        self.assertEqual(self.closed, [])
+        panel.locked_action({'op': 'expire'})
+        self.assertEqual(self.closed, [{'alice': [f'51:{self.now - 240}']}])
+        panel.locked_action({'op': 'expire'})
+        self.assertEqual(len(self.closed), 1)
+        self.assertEqual(self.sync(self.first)['disconnect_sessions'], {})
+        self.assertEqual(self.sync(self.second)['disconnect_sessions'], {'alice': [f'103:{self.now - 120}']})
+        self.assertEqual(self.sync(self.second)['disconnect_sessions'], {})
+
+    def test_queued_action_is_canceled_when_limit_changes_or_data_ages(self):
+        self.report(self.first, [f'101:{self.now - 600}'])
+        self.report(self.second, [f'102:{self.now - 120}'])
+        panel.locked_action({'op': 'expire'})
+        registry = panel.load_nodes()
+        self.assertIn('alice', registry['nodes'][self.second['id']]['pending_disconnects'])
+        meta = panel.load_meta()
+        meta['users']['alice']['max_same_clients'] = 3
+        panel.save_meta(meta)
+        self.assertEqual(self.sync(self.second)['disconnect_sessions'], {})
+        meta['users']['alice']['max_same_clients'] = 2
+        panel.save_meta(meta)
+        self.clock.return_value += panel.SESSION_RESET_WINDOW + 1
+        panel.locked_action({'op': 'expire'})
+        self.assertEqual(self.closed, [])
+        self.assertEqual(self.sync(self.second)['disconnect_sessions'], {})
+
+    def test_no_enforcement_for_incomplete_stale_ambiguous_or_inflight_sessions(self):
+        self.report(self.first, [f'101:{self.now - 600}'])
+        for keys, overrides in [
+            ([f'102:{self.now - 420}'], {'sampled_at': self.now - 100}),
+            ([f'102:{self.now - 420}'], {'available': False}),
+            ([f'102:{self.now - 420}'], {'session_control': False}),
+            ([f'102:{self.now - 420}', 'invalid'], {}),
+            ([f'102:{self.now - 420}', f'102:{self.now - 480}'], {}),
+            ([f'102:{self.now - 240}'], {}),
+            ([f'102:{self.now - 10}'], {}),
+        ]:
+            with self.subTest(keys=keys, overrides=overrides):
+                self.report(self.second, keys, **overrides)
+                panel.enforce_shared_limits()
+                self.assertEqual(self.closed, [])
+                self.assertFalse(panel.load_nodes().get('limit_check_until'))
+        self.report(self.second, [f'102:{self.now - 420}'])
+        registry = panel.load_nodes()
+        first = registry['nodes'][self.first['id']]
+        first['pending_disconnects'] = {'alice': {'keys': [f'101:{self.now - 600}'],
+                                                  'sample_time': 123, 'expires': self.now + 30}}
+        panel.save_nodes(registry)
+        panel.enforce_shared_limits()
+        self.assertEqual(self.closed, [])
+        self.assertEqual(self.sync(self.first)['disconnect_sessions'], {'alice': [f'101:{self.now - 600}']})
