@@ -8,6 +8,7 @@ import json
 import re
 import runpy
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -292,9 +293,35 @@ def reloadable_vhost_change(original, updated):
     return re.sub(pattern, '', original) == re.sub(pattern, '', updated)
 
 
+def wait_for_ingress(host, port, domain, cert, *, timeout=8):
+    """Pin the served SNI leaf to the staged certificate, including during local HUP checks."""
+    leaf = cert.read_text().partition('-----END CERTIFICATE-----')
+    expected = ssl.PEM_cert_to_DER_cert(leaf[0] + leaf[1])
+    context = ssl.create_default_context(cafile=str(cert))
+    context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection((host, port), timeout=1) as conn:
+                with context.wrap_socket(conn, server_hostname=domain) as tls:
+                    if tls.getpeercert(binary_form=True) == expected:
+                        return
+        except OSError:
+            pass
+        time.sleep(0.25)
+    raise RuntimeError(f'ocserv did not serve the new certificate for {domain} after SIGHUP. '
+                       'Check ocserv logs and virtual host reload support before retrying.')
+
+
+def reload_vhosts():
+    # Sending HUP to a process group also signals active workers. Target the main PID only.
+    command('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service', timeout=10)
+    command('systemctl', 'is-active', '--quiet', 'ocserv.service')
+
+
 def reconcile_vhosts(helper, domains):
     config = helper['CONFIG']
-    with Path('/run/ocserv-panel-update.lock').open('a') as lock:
+    with helper['CONFIG_LOCK'].open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode:
             raise RuntimeError('VPN service is stopped. Ingress change deferred.')
@@ -302,7 +329,7 @@ def reconcile_vhosts(helper, domains):
         updated = helper['enforce_mtu'](vhost_config(helper['enforce_mtu'](original), domains,
                                                     copy_legacy_udp=legacy_vhost_udp()))
         if updated == original:
-            return
+            return False
         with tempfile.NamedTemporaryFile(dir=config.parent, mode='w') as staged:
             staged.write(updated)
             staged.flush()
@@ -311,15 +338,21 @@ def reconcile_vhosts(helper, domains):
         write_config = helper['write_config_file']
         write_config(config.with_name(config.name + '.userrtm-previous'), original.encode(), 0o600)
         write_config(config, updated.encode(), owner.st_mode & 0o777, (owner.st_uid, owner.st_gid))
-        reload_only = reloadable_vhost_change(original, updated)
-        apply = ('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service') if reload_only else ('systemctl', 'restart', 'ocserv.service')
         try:
-            command(*apply, timeout=35)
-            command('systemctl', 'is-active', '--quiet', 'ocserv.service')
-        except (OSError, subprocess.SubprocessError):
+            reload_vhosts()
+            if not reloadable_vhost_change(original, updated):
+                existing = set(re.findall(r'(?im)^\s*\[vhost:([^\]]+)\]', original))
+                for domain in sorted(domains - existing):
+                    wait_for_ingress(HUB, vpn_ports(helper)[0], domain, lineage(domain) / 'fullchain.pem')
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as failure:
             write_config(config, original.encode(), owner.st_mode & 0o777, (owner.st_uid, owner.st_gid))
-            command(*apply, check=False, timeout=35)
-            raise
+            try:
+                reload_vhosts()
+            except (OSError, subprocess.SubprocessError) as rollback:
+                raise RuntimeError('Prior VPN configuration restored on disk. Check ocserv service and '
+                                   'SIGHUP support before applying another domain change.') from rollback
+            raise RuntimeError(f'Prior VPN configuration restored. {failure}') from failure
+        return True
 
 
 def update_results(helper, results):
@@ -397,8 +430,9 @@ def synchronize_hub(helper):
             if (expected and state.get('desired') == expected and registration not in errors
                     and valid_cert(expected['domain'])):
                 valid.add(expected['domain'])
+        changed = False
         try:
-            reconcile_vhosts(helper, valid)
+            changed = reconcile_vhosts(helper, valid)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             print(f'Could not apply the ingress certificates to ocserv: {error}', file=sys.stderr)
             for registration in ready:
@@ -413,6 +447,19 @@ def synchronize_hub(helper):
             elif not error:
                 continue
             results[registration] = state['desired'], error
+        if changed is True:
+            # A failed public probe must not leave an unverified extra hostname
+            # installed. Keep all previously published names and successful peers.
+            published = {(state.get('applied') or {}).get('domain') for state in current.values()}
+            failed = {expected['domain'] for expected, error in results.values() if error} - published
+            if failed.intersection(valid):
+                try:
+                    reconcile_vhosts(helper, valid - failed)
+                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                    print(f'Could not remove the unverified ingress: {error}', file=sys.stderr)
+                    for name, (expected, _) in list(results.items()):
+                        if expected['domain'] in failed:
+                            results[name] = expected, 'hub_install'
         update_results(helper, results)
 
 
