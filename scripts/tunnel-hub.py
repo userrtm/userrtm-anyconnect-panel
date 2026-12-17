@@ -292,22 +292,20 @@ def vhost_config(original, domains, *, copy_legacy_udp=False, retired=frozenset(
     defined = {line.partition('=')[0].strip() for line in settings}
     settings.extend(f'{name} = {value}' for name, value in recovery_defaults.items() if name not in defined)
     settings.sort(key=lambda line: line.partition('=')[0].strip() in RECOVERY_OPTIONS)
-    sections = []
-    for domain in sorted(domains):
+    def section(domain):
         cert = lineage(domain)
-        sections.append('\n'.join([
+        return '\n'.join([
             f'[vhost:{domain}]', *settings,
             f'server-cert = {cert}/fullchain.pem', f'server-key = {cert}/privkey.pem',
-        ]))
+        ])
+
+    sections = [section(domain) for domain in sorted(domains)]
     if retired:
-        # Some ocserv versions retain all live vhost names when reloading.
-        # Omitting even one block can terminate sec-mod and every active user.
-        # Retire its dedicated certificate now and discard this whole inner
-        # block only during a subsequent normal service start, before ocserv runs.
-        defaults = primary_certificate_lines(stripped)
-        if {line.partition('=')[0].strip() for line in defaults} != {'server-cert', 'server-key'}:
-            raise RuntimeError('A primary TLS certificate and key are required for safe vhost retirement.')
-        placeholders = ['\n'.join([f'[vhost:{domain}]', *settings, *defaults]) for domain in sorted(retired)]
+        # Legacy ocserv retains the vhost name and private key across HUP.
+        # Removing the block can terminate sec-mod. Switching its key path can
+        # break TLS on every listener. Unpublish it from profiles now, retain
+        # the matching pair for live clients, and prune only at normal startup.
+        placeholders = [section(domain) for domain in sorted(retired)]
         sections.append(RETIRED_BEGIN + '\n' + '\n\n'.join(placeholders) + '\n' + RETIRED_END)
     return stripped + '\n\n' + BEGIN + '\n' + '\n\n'.join(sections) + '\n' + END + '\n'
 
@@ -370,12 +368,17 @@ def reconcile_vhosts(helper, domains):
                 staged.write(rollback_text)
                 staged.flush()
                 helper['config_check'](Path(staged.name))
+        # Reclassifying already-loaded names changes comments and ordering
+        # only. There is no runtime configuration change to signal in this case.
+        signal_required = bool(domains - installed) or original != vhost_config(
+            original, active, copy_legacy_udp=compatible, retired=retired)
         owner = config.stat()
         write_config = helper['write_config_file']
         write_config(config.with_name(config.name + '.userrtm-previous'), original.encode(), 0o600)
         write_config(config, updated.encode(), owner.st_mode & 0o777, (owner.st_uid, owner.st_gid))
         try:
-            reload_vhosts()
+            if signal_required:
+                reload_vhosts()
             if not reloadable_vhost_change(original, updated):
                 port = vpn_ports(helper)[0]
                 for domain in sorted(domains - active):
@@ -389,7 +392,8 @@ def reconcile_vhosts(helper, domains):
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as failure:
             write_config(config, rollback_text.encode(), owner.st_mode & 0o777, (owner.st_uid, owner.st_gid))
             try:
-                reload_vhosts()
+                if signal_required:
+                    reload_vhosts()
             except (OSError, subprocess.SubprocessError) as rollback:
                 raise RuntimeError('Prior VPN configuration restored on disk. Check ocserv service and '
                                    'SIGHUP support before applying another domain change.') from rollback
@@ -466,7 +470,9 @@ def synchronize_hub(helper):
             if not state.get('hub_key') or state.get('removing'):
                 continue
             live = (state.get('applied') or {}).get('domain')
-            if live and valid_cert(live):
+            # A transient validation failure must not retire an already
+            # published domain. Staging validates the complete configuration.
+            if live:
                 valid.add(live)
             expected = (ready.get(registration) or {}).get('desired')
             if (expected and state.get('desired') == expected and registration not in errors

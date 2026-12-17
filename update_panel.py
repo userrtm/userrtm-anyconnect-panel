@@ -383,7 +383,9 @@ def mtu_guard():
         outer = '# BEGIN UserrTM ingress vhosts\n'
         start = text.index(begin)
         finish = text.index(end) + len(end)
-        if (start < finish and outer in text[:start] and text.startswith('# END UserrTM ingress vhosts', finish)
+        if (start < finish and text[:start].endswith('\n') and text[finish - len(end) - 1] == '\n'
+                and text[:start].rfind(outer) > text[:start].rfind('# END UserrTM ingress vhosts')
+                and text.startswith('# END UserrTM ingress vhosts', finish)
                 and text[start + len(begin):finish - len(end)].lstrip().startswith('[vhost:')):
             process = command('systemctl', 'show', '-p', 'MainPID', '--value', 'ocserv.service',
                               check=False, timeout=5)
@@ -584,10 +586,13 @@ def wait_for_panel(version):
 def check_crypto():
     """Verify the same system interpreter used by the privileged Telegram worker."""
     try:
+        from cryptography.hazmat.primitives import hashes
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from cryptography.hazmat.primitives.kdf.hkdf import HKDF
         from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
         key = Scrypt(salt=os.urandom(16), length=32, n=2**14, r=8, p=1).derive(os.urandom(16))
-        cipher = AESGCM(key)
+        per_file = HKDF(algorithm=hashes.SHA256(), length=32, salt=os.urandom(16), info=b'probe').derive(key)
+        cipher = AESGCM(per_file)
         nonce = os.urandom(12)
         body = cipher.encrypt(nonce, b"backup", None)
         if cipher.decrypt(nonce, body, None) != b"backup":
@@ -781,7 +786,7 @@ def hold_telegram(previous, changes, locks):
         return True
     if settings.is_file():
         raw = settings.read_bytes()
-        if hold.exists() and hold.read_bytes() != raw:
+        if hold.exists() and migrated_settings(hold.read_bytes()) != migrated_settings(raw):
             raise RuntimeError('Conflicting saved Telegram settings. No credentials were replaced.')
         replace_file(hold, raw, 0o600)
         if hold.read_bytes() != raw:
@@ -799,10 +804,7 @@ def encrypted_helper(state):
     return state is not None and b'def encrypt_telegram_archive(' in state[0]
 
 
-def resume_telegram():
-    settings = STATUS.with_name('telegram-backup.json')
-    hold = PRIVATE_RECOVERY / 'telegram-settings.json'
-    raw = hold.read_bytes()
+def migrated_settings(raw):
     if raw:
         try:
             values = json.loads(raw)
@@ -812,22 +814,50 @@ def resume_telegram():
             token = values.pop('token')
             values.setdefault('bot_token', token)
             raw = (json.dumps(values) + '\n').encode()
+    return raw
+
+
+def resume_telegram():
+    settings = STATUS.with_name('telegram-backup.json')
+    hold = PRIVATE_RECOVERY / 'telegram-settings.json'
+    raw = migrated_settings(hold.read_bytes())
     if settings.is_dir():
         settings.rmdir()
-    if raw:
-        replace_file(settings, raw, 0o600)
-    hold.unlink()
+    try:
+        if raw:
+            replace_file(settings, raw, 0o600)
+            if settings.read_bytes() != raw:
+                raise RuntimeError('Telegram settings failed read-back verification.')
+        hold.unlink()
+    except Exception:
+        # Keep the protected copy and block legacy writes even on a full disk.
+        if settings.is_file():
+            settings.unlink()
+        settings.mkdir(mode=0o700, exist_ok=True)
+        raise
 
 
 def apply_release(staged, *, report=ignore_progress, recovery_source=None, recovering=False, restart_panel=False):
     """Use one transaction for upgrades and manual rollbacks, including rollback of a failed rollback."""
+    if CONFIG in staged and CONFIG.is_file() and recovery_source is None:
+        # Legacy software snapshots sometimes include an earlier VPN topology.
+        # Removing a loaded vhost via HUP (even on failure recovery) can kill
+        # active ocserv workers. Keep the current VPN config in both directions.
+        pattern = rb'(?im)^[ \t]*\[vhost:([^\]]+)\]'
+        if set(re.findall(pattern, CONFIG.read_bytes())) != set(re.findall(pattern, staged[CONFIG][0])):
+            staged = {path: value for path, value in staged.items() if path != CONFIG}
+            command('ocserv', '-t', '-c', str(CONFIG))
     if CONFIG in staged:
         with tempfile.NamedTemporaryFile(dir=CONFIG.parent) as candidate:
             candidate.write(staged[CONFIG][0])
             candidate.flush()
             command('ocserv', '-t', '-c', candidate.name)
-    old_version = ((APP / 'VERSION').read_text().strip()
-                   if not recovering or (APP / 'VERSION').is_file() else 'unknown')
+    try:
+        old_version = (APP / 'VERSION').read_text().strip()
+    except (FileNotFoundError, UnicodeError):
+        if not recovering:
+            raise
+        old_version = 'unknown'
     version = staged[APP / 'VERSION'][0].decode('ascii').strip() if APP / 'VERSION' in staged else old_version
     version_number(version)
     active = {name: service_active(name) for name in ('ocserv.service', 'ocserv-panel.service', 'ocserv-nat.service')}

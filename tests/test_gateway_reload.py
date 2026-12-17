@@ -80,7 +80,7 @@ def test_rejected_new_sni_restores_old_config_without_restart(hub_config):
     current = helper['CONFIG'].read_text()
     assert hub['managed_names'](current) == ({OLD}, {NAME})
     assert original.decode().split(hub['BEGIN'])[0] == current.split(hub['BEGIN'])[0]
-    assert str(hub['lineage'](NAME)) not in current
+    assert str(hub['lineage'](NAME)) in current
     assert service_calls(hub) == [('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service')] * 2
 
 
@@ -114,9 +114,9 @@ def test_failed_external_tls_rolls_back_only_the_candidate_and_preserves_profile
     current = action('tunnel_status', gateway=OLD)
     assert current['error'] == 'public_tls' and current['applied'] == active
     assert hub['managed_names'](h['CONFIG'].read_text()) == ({OLD}, {NAME})
-    assert str(hub['lineage'](NAME)) not in h['CONFIG'].read_text()
+    assert str(hub['lineage'](NAME)) in h['CONFIG'].read_text()
     assert h['customer_profile']('a' * 43) == profile and h['node_accounts']() == accounts
-    assert service_calls(hub) == [('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service')] * 2
+    assert service_calls(hub) == [('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service')]
 
 
 def test_loopback_tls_rejects_another_leaf_for_the_same_name(tmp_path):
@@ -172,3 +172,54 @@ def test_manual_gateway_certificate_rolls_back_without_stopping_or_starting_vpn(
     agent['attach_certificate'](NAME, cert, key)
     assert not service_calls(agent)
     assert str(cert) in agent['OCSERV'].read_text()
+
+
+def test_gateway_retirement_preserves_custom_mtu_and_unchanged_active_domains(hub_config):
+    h, hub = hub_config
+    config = h['CONFIG']
+    config.write_text(config.read_text().replace('mtu = 1320', 'mtu = 1290'))
+    assert hub['reconcile_vhosts'](h, {OLD, NAME})
+    assert hub['reconcile_vhosts'](h, {NAME})
+    assert not hub['reconcile_vhosts'](h, {NAME})
+    candidate = config.read_text()
+    assert hub['managed_names'](candidate) == ({NAME}, {OLD})
+    assert str(hub['lineage'](NAME)) in candidate and str(hub['lineage'](OLD)) in candidate
+    assert candidate.count('mtu = 1290') == 3 and 'mtu = 1320' not in candidate
+    assert str(hub['lineage'](OLD) / 'privkey.pem') in candidate.split(hub['RETIRED_BEGIN'])[1]
+    assert len(service_calls(hub)) == 1
+    assert hub['reconcile_vhosts'](h, {OLD})
+    assert hub['managed_names'](config.read_text()) == ({OLD}, {NAME})
+    assert str(hub['lineage'](OLD)) in config.read_text()
+
+
+def test_primary_tls_failure_does_not_publish_candidate(hub_config):
+    h, hub = hub_config
+    hub['wait_for_ingress'].side_effect = [None, RuntimeError('primary certificate mismatch')]
+    with pytest.raises(RuntimeError, match='primary certificate mismatch'):
+        hub['reconcile_vhosts'](h, {OLD, NAME})
+    assert hub['managed_names'](h['CONFIG'].read_text()) == ({OLD}, {NAME})
+    assert str(hub['lineage'](NAME)) in h['CONFIG'].read_text()
+
+
+def test_domain_cannot_take_a_managed_nodes_address(hub_config):
+    h, _ = hub_config
+    h['locked_action']({'op': 'add_node', 'name': 'Node', 'host': NAME, 'port': 443})
+    with pytest.raises(ValueError, match='managed node'):
+        h['locked_action']({'op': 'tunnel_enroll', 'domain': NAME, 'automatic': True, 'public_ip': '8.8.8.8'})
+
+
+def test_node_certificate_deploy_hook_skips_unrelated_or_inactive_services(tmp_path):
+    installer = (ROOT / 'scripts/install-node.sh').read_text()
+    hook = installer.split('cat > "$node_hook" <<\'HOOK\'\n')[1].split('\nHOOK\n')[0]
+    node = tmp_path / 'node.json'
+    node.write_text(json.dumps({'host': NAME}))
+    config = tmp_path / 'ocserv.conf'
+    config.write_text(f'server-cert = /etc/letsencrypt/live/{NAME}/fullchain.pem\n')
+    hook = hook.replace('/etc/ocserv-node/node.json', str(node)).replace('/etc/ocserv/ocserv.conf', str(config))
+    prefix = 'systemctl() { echo "$*"; if [ "$1" = is-active ]; then return "$state"; fi; }\nocserv() { echo "checked"; }\n'
+    for name, state, expected in ((OLD, 0, False), (NAME, 3, False), (NAME, 0, True)):
+        result = subprocess.run(['/bin/sh'], input=f'state={state}\n{prefix}{hook}\n',
+                                env={'RENEWED_LINEAGE': '/etc/letsencrypt/live/' + name},
+                                check=True, text=True, capture_output=True)
+        assert ('--signal=HUP' in result.stdout) == expected
+        assert ('checked' in result.stdout) == expected and 'restart' not in result.stdout

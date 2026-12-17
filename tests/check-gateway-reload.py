@@ -83,9 +83,9 @@ def main():
         assert (directory / 'limits/fixture').read_bytes() == limit
         os.kill(server, 0)
     current = helper['CONFIG'].read_text()
-    assert len(signals) == 2 and current.partition(hub['BEGIN'])[0].strip() == original.strip()
+    assert len(signals) == 1 and current.partition(hub['BEGIN'])[0].strip() == original.strip()
     assert hub['managed_names'](current) == (set(), {domain})
-    assert str(path / 'fullchain.pem') not in current
+    assert str(path / 'fullchain.pem') in current and str(path / 'privkey.pem') in current
     print('Gateway SNI activation and rollback verified over WireGuard with unchanged TLS and DTLS client sockets.')
 
 

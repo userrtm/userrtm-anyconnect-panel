@@ -920,6 +920,9 @@ def check_gateway_domain(value, gateways, owner=None):
     domain = validate_endpoint_host(value)
     if '.' not in domain or ':' in domain or re.fullmatch(r'[0-9.]+', domain):
         raise ValueError('Enter the public VPN gateway DNS name.')
+    current = (gateways.get(owner, {}).get('applied') or {}).get('domain')
+    if domain != current and any(domain == node.get('host') for node in load_nodes()['nodes'].values()):
+        raise ValueError('This VPN domain is already registered to a managed node.')
     for key, gateway in gateways.items():
         if key != owner and domain in (key, (gateway.get('desired') or {}).get('domain'),
                                       (gateway.get('applied') or {}).get('domain')):

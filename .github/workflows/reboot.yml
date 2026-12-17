@@ -16,11 +16,14 @@ jobs:
       - name: Build a fresh Ubuntu guest from signed packages
         run: |
           sudo apt-get -q update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends debootstrap qemu-system-x86 initramfs-tools
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mmdebstrap qemu-system-x86 initramfs-tools ubuntu-keyring
           lab=$(mktemp -d)
           echo "LAB=$lab" >> "$GITHUB_ENV"
           packages=systemd-sysv,dbus,wireguard-tools,iproute2,ocserv,openconnect,python3-flask,gunicorn,python3-cryptography,kmod,openssl,iputils-ping,ca-certificates
-          sudo debootstrap --variant=minbase --components=main,universe --include="$packages" noble "$lab/root" https://archive.ubuntu.com/ubuntu/
+          sudo mmdebstrap --variant=minbase --components=main,universe --include="$packages" \
+            --keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg --aptopt='Acquire::Retries "3"' \
+            noble "$lab/root" https://archive.ubuntu.com/ubuntu/
+          sudo mkdir -p "$lab/root/usr/lib/modules"
           sudo cp -a "/lib/modules/$(uname -r)" "$lab/root/usr/lib/modules/"
           sudo mkinitramfs -o "$lab/initrd" "$(uname -r)"
           sudo cp "/boot/vmlinuz-$(uname -r)" "$lab/kernel"

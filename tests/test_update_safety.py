@@ -47,6 +47,7 @@ def installation(tmp_path, monkeypatch):
             target.chmod(0o755)
     if base == ROOT:
         files['VERSION'].write_text('1.8.30\n')
+        files['helper/ocserv-panel-helper'].write_bytes(b'# Prior helper without encrypted delivery.\n')
         files['app.py'].write_bytes(files['app.py'].read_bytes() + b'\n# prior release\n')
     (updater.APP / 'requirements.txt').write_bytes((base / 'requirements.txt').read_bytes())
     updater.CONFIG.write_text('tcp-port = 443\nudp-port = 443\nmtu = 1290\nserver-cert = /custom/cert.pem\n'
@@ -400,3 +401,91 @@ def test_retired_vhosts_removed_only_on_cold_start(installation, pid):
     assert updater.CONFIG.read_text() == prefix + ('' if pid == '0' else retired) + suffix
     assert not any(c.args[1] in ('kill', 'reload', 'restart') for c in command.call_args_list)
     assert sum(c.args[0] == 'ocserv' for c in command.call_args_list) == (2 if pid == '0' else 0)
+
+
+@pytest.mark.parametrize('downgrade', ['manual', 'offline'])
+def test_legacy_telegram_never_sends_plaintext_on_downgrade(installation, downgrade):
+    env = installation
+    path = updater.STATUS.with_name('telegram-backup.json')
+    token = '123456:' + 'X' * 32
+    path.write_text(json.dumps({'token': token, 'chat_id': '123', 'interval_hours': '5'}))
+    env.cli('--local', str(ROOT))
+    migrated = json.loads(path.read_bytes())
+    assert migrated == {'bot_token': token, 'chat_id': '123', 'interval_hours': '5'}
+    secret = 'fixture-non-exportable-key'
+    migrated['encryption'] = {'key': secret}
+    path.write_text(json.dumps(migrated))
+    if downgrade == 'manual':
+        env.cli('--rollback', updater.list_snapshots()[0]['id'])
+    else:
+        env.cli('--recover')
+    hold = updater.PRIVATE_RECOVERY / 'telegram-settings.json'
+    assert path.is_dir() and not list(path.iterdir())
+    assert json.loads(hold.read_bytes()) == migrated
+    assert (hold.stat().st_mode & 0o777, hold.parent.stat().st_mode & 0o777) == (0o600, 0o700)
+    assert not hold.is_relative_to(path.parent)
+    for archive in updater.CONFIG.parent.glob('*.tar.gz'):
+        with tarfile.open(archive) as snapshot:
+            for entry in snapshot:
+                assert secret.encode() not in snapshot.extractfile(entry).read()
+    if os.environ.get('USERRTM_PRIOR_RELEASE'):
+        legacy = runpy.run_path(str(updater.FILES['helper/ocserv-panel-helper']))['send_panel_backup'].__globals__
+        legacy.update(CONFIG=updater.CONFIG, TELEGRAM_BACKUP=path, TELEGRAM_BACKUP_UNIT=updater.BACKUP_UNIT,
+                      TELEGRAM_BACKUP_TIMER=updater.BACKUP_UNIT, NAT='test-nat', BACKUP_DIR=env.backups,
+                      run=lambda *_a, **_kw: CompletedProcess([], 0, stdout='', stderr=''),
+                      telegram_send_document=lambda *_: pytest.fail('A plaintext send was attempted.'))
+        assert legacy['maintenance_state']()['telegram_backup']['configured'] is False
+        with pytest.raises(RuntimeError):
+            legacy['send_panel_backup']()
+        with pytest.raises(RuntimeError):
+            legacy['queue_panel_backup']()
+        with pytest.raises(IsADirectoryError):
+            legacy['configure_telegram_backup'](token, '456', '5')
+    env.cli('--local', str(ROOT))
+    assert json.loads(path.read_bytes()) == migrated
+    assert not hold.exists()
+
+
+def test_failed_initial_transition_cannot_resume_old_plaintext_schedule(installation):
+    env = installation
+    path = updater.STATUS.with_name('telegram-backup.json')
+    path.write_text(json.dumps({'token': 'old', 'chat_id': '1', 'interval_hours': '10'}))
+    with patch.object(updater, 'wait_for_panel', side_effect=[RuntimeError('test outage'), None]):
+        with pytest.raises(RuntimeError, match='test outage'):
+            env.cli('--local', str(ROOT))
+    assert path.is_dir()
+    assert not list(path.iterdir())
+    assert (updater.APP / 'VERSION').read_text().strip() == '1.8.30'
+    env.cli('--local', str(ROOT))
+    assert json.loads(path.read_bytes())['bot_token'] == 'old'
+
+
+def test_legacy_config_snapshot_cannot_drop_live_vhosts(installation):
+    env = installation
+    env.active.add('ocserv.service')
+    _, archive = updater.software_backup([updater.CONFIG])
+    current = updater.CONFIG.read_bytes() + b'[vhost:new.example.test]\nmtu = 1290\n'
+    updater.CONFIG.write_bytes(current)
+    env.cli('--rollback', archive.name.removesuffix('.tar.gz').split('-')[-1])
+    assert updater.CONFIG.read_bytes() == current
+    assert not any(c[:2] == ('systemctl', 'kill') for c in env.commands)
+
+
+def test_failed_settings_write_keeps_credentials_outside_legacy_helper(installation):
+    env = installation
+    path = updater.STATUS.with_name('telegram-backup.json')
+    path.write_text(json.dumps({'token': 'preserve-me', 'chat_id': '1', 'interval_hours': '5'}))
+    replace = updater.replace_file
+
+    def disk_full(target, *args):
+        if target == path:
+            raise OSError('injected disk error')
+        return replace(target, *args)
+
+    with patch.object(updater, 'replace_file', side_effect=disk_full):
+        with pytest.raises(OSError, match='injected disk error'):
+            env.cli('--local', str(ROOT))
+    assert path.is_dir() and not list(path.iterdir())
+    assert (updater.APP / 'VERSION').read_text().strip() == '1.8.30'
+    env.cli('--local', str(ROOT))
+    assert json.loads(path.read_bytes())['bot_token'] == 'preserve-me'
