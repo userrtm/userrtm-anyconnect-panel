@@ -1,0 +1,76 @@
+name: Publish v1.8.31
+on:
+  push:
+    branches: [release-run-v1.8.31-834845a5]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'userrtm/userrtm-anyconnect-panel' && github.ref == 'refs/heads/release-run-v1.8.31-834845a5'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET: 834845a55f3c22b80dd947157467fade05311c6e
+      CHECK_RUN: '50163551468'
+    steps:
+      - name: Require successful validation and the approved main commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          for _ in {1..75}; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CHECK_RUN")
+            test "$(jq -r .head_sha <<< "$result")" = "$TARGET"
+            test "$(jq -r .name <<< "$result")" = 'Tunnel validation'
+            if [[ $(jq -r .status <<< "$result") == completed ]]; then break; fi
+            sleep 5
+          done
+          test "$(jq -r .conclusion <<< "$result")" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$TARGET"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$TARGET" --jq .tree.sha)" = "ac5090c1ee075b94ccac576298031a474a5bf262"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=$TARGET" --jq .content | base64 -d)" = 1.8.31
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v1.8.31" | jq -e 'all(.[]; .ref != "refs/tags/v1.8.31")'
+      - name: Create the stable tag and GitHub release
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create v1.8.31 --target "$TARGET" --repo "$GITHUB_REPOSITORY" --latest --title 'UserrTM AnyConnect Panel v1.8.31' --notes-file - <<'RELEASE_EOF'
+          ## UserrTM AnyConnect Panel v1.8.31
+          
+          [Kurulum, kullanım ve kurtarma kılavuzu](https://github.com/userrtm/userrtm-anyconnect-panel/blob/v1.8.31/RELEASE-1.8.31.md) · [Değişiklikler](https://github.com/userrtm/userrtm-anyconnect-panel/pull/44)
+          
+          ### İlk yükseltme
+          
+          **v1.8.30 panelindeki eski güncelleme düğmesini kullanmayın.** Önce ana sunucu, gateway ve node sistem kopyalarının geri açılabildiğini doğrulayın. Yalıtılmış bir Ubuntu test sunucusunda denedikten sonra ana paneli, ardından node ve gateway sunucularını kendi rolleriyle güncelleyin.
+          
+          Ana panel için root Bash kabuğunda çalıştırın.
+          
+          ```bash
+          ref=v1.8.31; USERRTM_INSTALL_REF="$ref" bash <(curl -fsSL "https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/$ref/install.sh") --panel
+          ```
+          
+          ### Yenilikler
+          
+          - Telegram yedekleri AES-256-GCM ile şifrelenir. **Ayarlar bölümünden en az 16 karakterli ayrı bir yedek parolası tanımlayın.** Bu işlem yapılana kadar gönderimler bekler. Önceki dosyalar için eski parolaları saklayın. Yerel emniyet ZIP’lerini özel tutun.
+          - Ana sunucu ve güncel yönetilen node’lar hesap başına 1–10 eşzamanlı oturum sınırını paylaşır. Merkezi onaya erişemeyen katılımcı node yeni girişi reddeder.
+          - Geri yüklemede JSON, ZIP, SQLite ve WAL denetlenir. Eski node sayaçları yeni hesaba aktarılmaz. Hata durumunda otomatik geri alma ve yerel HTTPS kontrolü bulunur.
+          - Gateway alan adı değişiminde açık oturumlar korunur. Eski adres bir sonraki normal servis başlangıcına kadar erişilebilir kalabilir.
+          - v1.8.30 yeniden bağlantı düzeltmeleri, cihaz geçmişi, bildirilen telefon modeli, dört dil ve iki tema birlikte sunulur.
+          
+          ### Acil yazılım geri dönüşü
+          
+          Yeni kurucuyla yükseltilen ana panelde son doğrulanmış yazılım kopyasına çevrimdışı dönülebilir. Bu işlem müşteri verilerini geçmişe döndürmez.
+          
+          ```bash
+          sudo /usr/local/sbin/userrtm-panel-recover --recover
+          ```
+          
+          ### Test kapsamı
+          
+          [Ubuntu ve üç sunuculu VPN testi](https://github.com/userrtm/userrtm-anyconnect-panel/actions/runs/50159880084) · [Tam yeniden başlatma ve geri dönüş](https://github.com/userrtm/userrtm-anyconnect-panel/actions/runs/50159880222) · [12 dakikalık kesinti ve toparlanma testi](https://github.com/userrtm/userrtm-anyconnect-panel/actions/runs/50159880235)
+          
+          Yalıtılmış Linux ortamında üç ocserv sürecine yapılan 12 girişten 10’u kabul edildi. Tam Ubuntu yeniden başlatması ve v1.8.30’a çevrimdışı dönüş doğrulandı. Fiziksel Android ve iPhone, WhatsApp araması, gerçek Telegram teslimatı ve uzun süreli ayrı VPS saha testleri bu doğrulama kapsamına dahil değildir.
+          RELEASE_EOF
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.8.31" --jq .object.sha)" = "$TARGET"
+          gh release view v1.8.31 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url
