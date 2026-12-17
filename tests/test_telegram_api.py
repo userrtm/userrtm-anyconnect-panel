@@ -28,24 +28,25 @@ def admin(tmp_path, monkeypatch):
     return panel, client
 
 
-def test_new_key_preserves_schedule_and_only_enters_helper_stdin(admin, monkeypatch):
+@pytest.mark.parametrize("phrase", [SECRET, "82740136", "ü" * 15, "z" * 256])
+def test_new_key_preserves_schedule_and_only_enters_helper_stdin(admin, monkeypatch, phrase):
     panel, client = admin
     output = {"ok": True, "data": {"configured": True, "encryption_ready": True, "interval_hours": "10",
-                                   "passphrase": SECRET, "token": TOKEN, "encryption": {"key": SECRET}}}
+                                   "passphrase": phrase, "token": TOKEN, "encryption": {"key": phrase}}}
     run = Mock(return_value=SimpleNamespace(stdout=json.dumps(output), returncode=0))
     monkeypatch.setattr(panel.subprocess, "run", run)
     response = client.post("/api/backups/configure", base_url=BASE, headers=HEADERS,
-                           json={"token": TOKEN, "passphrase": SECRET, "op": "send_panel_backup"})
+                           json={"token": TOKEN, "passphrase": phrase, "op": "send_panel_backup"})
     assert response.status_code == 200 and response.cache_control.no_store
     assert response.get_json() == {"configured": True, "encryption_ready": True, "interval_hours": "10"}
     assert json.loads(run.call_args.kwargs["input"]) == {
-        "op": "configure_telegram_backup", "token": TOKEN, "chat_id": "", "passphrase": SECRET}
-    for secret in (SECRET, TOKEN):
+        "op": "configure_telegram_backup", "token": TOKEN, "chat_id": "", "passphrase": phrase}
+    for secret in (phrase, TOKEN):
         assert secret not in str(run.call_args.args)
         assert secret not in str(panel.recent_events())
 
 
-@pytest.mark.parametrize("value", ["x" * 15, "y" * 257, None, False, " " + SECRET, SECRET + "\n", SECRET + "\x00"])
+@pytest.mark.parametrize("value", ["x" * 7, "y" * 257, None, False, " " + SECRET, SECRET + "\n", SECRET + "\x00"])
 def test_invalid_secret_rejected_without_worker(admin, monkeypatch, value):
     panel, client = admin
     worker = Mock()
@@ -57,7 +58,8 @@ def test_invalid_secret_rejected_without_worker(admin, monkeypatch, value):
 
 
 @pytest.mark.parametrize("filename,passphrase,encrypted", [
-    ("saved.ugbackup", SECRET, True), ("local.UGBACKUP", "", True), ("legacy.zip", "", False),
+    ("saved.ugbackup", SECRET, True), ("simple.ugbackup", "82740136", True),
+    ("local.UGBACKUP", "", True), ("legacy.zip", "", False),
 ])
 def test_restore_handoff(admin, monkeypatch, filename, passphrase, encrypted):
     panel, client = admin

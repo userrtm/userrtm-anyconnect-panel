@@ -13,6 +13,7 @@ failure() {
 }
 trap 'failure "$LINENO"' ERR
 boot=$(cat /proc/sys/kernel/random/boot_id)
+candidate=$(cat /lab/new/VERSION)
 echo "Ubuntu test guest boot $boot"
 check() {
     systemctl is-active ocserv ocserv-panel wg-quick@userrtm-hub
@@ -110,7 +111,7 @@ UNIT
     connect
     before=$(systemctl show -p MainPID --value ocserv)
     bash /lab/new/scripts/install-core.sh --panel
-    check 1.8.31
+    check "$candidate"
     test "$before" = "$(systemctl show -p MainPID --value ocserv)"
     test -s /var/lib/ocserv-panel/backups/userrtm-panel-pre-update-*.zip
     echo "$boot" > /lab/boot-one
@@ -118,7 +119,7 @@ UNIT
     systemctl reboot --no-block
 else
     test "$boot" != "$(cat /lab/boot-one)"
-    check 1.8.31
+    check "$candidate"
     connect
     # Deliberately break only the disposable panel to exercise offline recovery.
     systemctl stop ocserv-panel

@@ -51,7 +51,7 @@ def panel(browser, request):
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     page.add_init_script("Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.copied=text}})")
     now = int(time.time())
-    users = [{"username": f"member{i:02d}", "created_at": now - 60 - i, "status": "active",
+    users = [{"username": f"member{i:02d}", "profile_token": f"{i:043d}", "created_at": now - 60 - i, "status": "active",
               "max_same_clients": 10, "setup_url": f"{BASE}/setup/{i}"} for i in range(25)]
     users[1].update(status="disabled", password_missing=True)
     users[2].update(setup_device_model="Setup-only", setup_device_platform="Android")
@@ -220,19 +220,40 @@ def test_customer_controls(panel):
     paused = page.locator("details[data-user=member01]")
     assert paused.locator(".customer-paused").is_visible()
     paused.locator("summary").click()
-    for typed in ("wrong", "member01"):
+    profile = page.evaluate("cachedState.users.find(u => u.username === 'member01').profile_token")
+    assert page.locator("[data-action=force-delete]").count() == 0
+    for decision in ("cancel", "submit"):
         paused.locator("[data-menu-toggle]").click()
         page.evaluate("document.dispatchEvent(new Event('scroll'))")
         assert paused.locator("[role=switch]").is_disabled()
-        paused.locator("[data-action=force-delete]").click()
-        page.click("#submit-action")
-        page.fill("#action-input", typed)
-        page.click("#submit-action")
+        assert paused.locator(".customer-more-menu .danger").count() == 1
+        paused.locator("[data-action=delete]").click()
+        assert page.is_visible("#action-dialog") and not page.is_visible("#action-input")
+        assert "member01" in page.inner_text("#action-message")
+        assert page.evaluate("t('deleteConsequences')") in page.inner_text("#action-message")
+        if decision == "submit":
+            # Confirmation must still target the original account if its name was reused.
+            page.evaluate("cachedState.users.find(u => u.username === 'member01').profile_token = 'X'.repeat(43)")
+        page.click(f"#{decision}-action")
         page.wait_for_selector("#action-dialog", state="hidden")
-        if typed == "wrong":
+        if decision == "cancel":
             assert not any(method == "DELETE" for _, method, _ in calls)
     pw.expect(page.locator("#toast")).to_have_text(page.evaluate("t('customerDeleted')"))
-    assert [call for call in calls if call[1] == "DELETE"] == [("/api/users/member01", "DELETE", {"force": True})]
+    assert [call for call in calls if call[1] == "DELETE"] == [
+        ("/api/users/member01", "DELETE", {"expected_profile": profile})]
+
+
+def test_delete_without_profile_requests_refresh(panel):
+    page, calls = panel
+    dashboard(page)
+    row = page.locator("details[data-user=member00]")
+    row.locator("summary").click()
+    row.locator("[data-menu-toggle]").click()
+    page.evaluate("delete cachedState.users.find(u => u.username === 'member00').profile_token")
+    row.locator("[data-action=delete]").click()
+    pw.expect(page.locator("#toast")).to_have_text(page.evaluate("t('deleteRefresh')"))
+    assert not page.is_visible("#action-dialog")
+    assert not any(method == "DELETE" for _, method, _ in calls)
 
 
 def test_replaced_account_drops_cached_and_late_traffic(panel):
@@ -320,5 +341,46 @@ def test_encrypted_telegram_migration_and_restore(panel):
     assert not page.input_value("#restore-passphrase")
     restore, = [body for path, method, body in calls if path == "/api/backups/restore"]
     assert phrase.encode() in restore and b"old.ugbackup" in restore
+    assert phrase not in page.evaluate("JSON.stringify([localStorage,sessionStorage,cachedState,document.body.innerText])")
+    fits(page)
+
+
+def test_simple_backup_passphrase_requires_confirmation_only_when_saving(panel):
+    page, calls = panel
+    dashboard(page)
+    page.locator("#open-backup-settings").dispatch_event("click")
+    assert "8–256" in page.inner_text("#backup-key-rules")
+    assert page.evaluate("""() => [7, 8, 15, 16, 256, 257].map(n => validBackupPassphrase('😀'.repeat(n)))""") == [
+        False, True, True, True, True, False]
+    for field in ("#backup-passphrase", "#backup-confirm"):
+        page.fill(field, "1234567")
+    page.click("#save-backup-settings")
+    assert not any(path == "/api/backups/configure" for path, _, _ in calls)
+    phrase = "82740136"
+    for field in ("#backup-passphrase", "#backup-confirm"):
+        page.fill(field, phrase)
+    warnings = []
+
+    def cancel(dialog):
+        warnings.append(dialog.message)
+        dialog.dismiss()
+
+    page.once("dialog", cancel)
+    page.click("#save-backup-settings")
+    assert warnings == [page.evaluate(r"t('backupKeyShort') + '\n\n' + t('backupKeyRotate')")]
+    assert not any(path == "/api/backups/configure" for path, _, _ in calls)
+    assert page.input_value("#backup-passphrase") == phrase
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("#save-backup-settings")
+    pw.expect(page.locator("#backup-status")).to_have_text(page.evaluate("t('backupSettingsSaved')"))
+    assert [body["passphrase"] for path, _, body in calls if path == "/api/backups/configure"] == [phrase]
+    assert not page.input_value("#backup-passphrase") and not page.input_value("#backup-confirm")
+    page.locator("#restore-backup-file").set_input_files({
+        "name": "simple.ugbackup", "mimeType": "application/octet-stream", "buffer": b"UGBACKUP"})
+    page.fill("#restore-passphrase", phrase)
+    page.once("dialog", lambda dialog: dialog.accept())
+    with page.expect_request("**/api/backups/restore") as restore:
+        page.click("#restore-backup")
+    assert phrase.encode() in restore.value.post_data_buffer
     assert phrase not in page.evaluate("JSON.stringify([localStorage,sessionStorage,cachedState,document.body.innerText])")
     fits(page)

@@ -194,36 +194,33 @@ def setup_credentials(username, encrypted_password):
     }
 
 
-def remove_password(username, *, force=False):
-    if force:
-        # A broken/duplicated credential can make ocpasswd reject the whole
-        # file. Remove only exact login records and preserve every other byte.
+def remove_password(username):
+    """Remove every exact login row, including duplicate or damaged credentials."""
+    validate_username(username)
+    try:
         original = PASSWD.read_bytes()
-        kept = b''.join(line for line in original.splitlines(keepends=True)
-                        if not line.startswith(username.encode() + b':'))
-        if kept == original:
-            raise RuntimeError('No matching VPN password record.')
-        with tempfile.NamedTemporaryFile(dir=PASSWD.parent, prefix='.ocpasswd-', delete=False) as out:
-            staged = Path(out.name)
-            try:
-                out.write(kept)
-                out.flush()
-                os.fsync(out.fileno())
-                os.replace(staged, PASSWD)
-            finally:
-                staged.unlink(missing_ok=True)
-        return
-    p = run(['ocpasswd', '-c', str(PASSWD), '-d', '--', username])
-    if p.returncode:
-        raise RuntimeError((p.stderr or p.stdout or 'Could not remove VPN password.').strip())
-    os.chmod(PASSWD, 0o600)
-    if username in users_list():
-        raise RuntimeError('A duplicate VPN credential remains. Use Force Delete to remove all matching records.')
+    except FileNotFoundError:
+        return False
+    login = username.encode('ascii')
+    kept = b''.join(line for line in original.splitlines(keepends=True)
+                    if line.rstrip(b'\r\n').partition(b':')[0] != login)
+    if kept == original:
+        return False
+    with tempfile.NamedTemporaryFile(dir=PASSWD.parent, prefix='.ocpasswd-', delete=False) as out:
+        staged = Path(out.name)
+        try:
+            out.write(kept)
+            out.flush()
+            os.fsync(out.fileno())
+            os.replace(staged, PASSWD)
+        finally:
+            staged.unlink(missing_ok=True)
+    return True
 
 
 @contextmanager
 def customer_file_change(*paths):
-    """Keep local rollback copies until the final atomic users.json write succeeds.
+    """Keep rollback copies until all customer changes have succeeded.
 
     The caller holds CUSTOMER_LOCK. Stage each copy on the original filesystem
     so an out-of-space error does not require another write to undo a change.
@@ -1328,9 +1325,10 @@ def isolate_restored_nodes(staged, restored_meta):
     path.write_text(json.dumps(registry), encoding='utf-8')
 
 
-def reset_node_customer_usage(username):
+def reset_node_customer_usage(username, *, registry=None):
     """Called under CUSTOMER_LOCK. Do not retain a deleted user's counters under a reused name."""
-    registry = load_nodes()
+    if registry is None:
+        registry = load_nodes()
     if not registry['nodes']:
         return
     # A deletion must reach offline nodes too. Keep this reset until every
@@ -1344,17 +1342,17 @@ def reset_node_customer_usage(username):
         node['usage_pending'] = True
         node.get('pending_disconnects', {}).pop(username, None)
         path = node_usage_path(node_id)
-        if path.is_file():
-            report = read_node_usage(node_id)
-            if not report:
-                path.unlink()
-                continue
-            if username not in report.get('users', {}) and username not in report.get('restored_users', {}):
-                continue
-            report['users'].pop(username, None)
+        report = read_node_usage(node_id)
+        if not report:
+            path.unlink(missing_ok=True)
+        elif username in report.get('users', {}) or username in report.get('restored_users', {}):
+            report.setdefault('users', {}).pop(username, None)
             report.get('restored_users', {}).pop(username, None)
             report['live_traffic'] = live_usage_totals(report['users'])
             write_config_file(path, json.dumps(report).encode(), 0o600)
+        # Recompute the dashboard immediately, even when the node is offline.
+        if node.get('telemetry'):
+            customer_telemetry(node['telemetry'], report, int(time.time()))
     save_nodes(registry)
 
 
@@ -3070,9 +3068,9 @@ DECRYPT_FAILED = 'The backup passphrase is incorrect or the encrypted backup was
 
 
 def backup_master_key(passphrase, salt):
-    if (not isinstance(passphrase, str) or not 16 <= len(passphrase) <= 256
+    if (not isinstance(passphrase, str) or not 8 <= len(passphrase) <= 256
             or not passphrase.isprintable() or passphrase != passphrase.strip()):
-        raise ValueError('Use a backup passphrase of 16 to 256 printable characters without outer spaces.')
+        raise ValueError('Use a backup passphrase of 8 to 256 printable characters without outer spaces.')
     try:
         from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
         # A derivation uses ~128 MiB. Serialize concurrent attempts even across panel workers.
@@ -4108,24 +4106,38 @@ def action(req):
     if op == 'delete_user':
         username = req.get('username', '')
         validate_username(username)
-        force = req.get('force', False)
-        if type(force) is not bool:
-            raise ValueError('Force Delete requires an explicit boolean.')
+        if set(req) - {'op', 'username', 'expected_profile'}:
+            raise ValueError('Invalid deletion options.')
         meta = load_meta()
-        with customer_file_change(PASSWD, USER_CONFIG_DIR / username):
-            if username in users_list():
-                remove_password(username, force=force)
-            elif username not in meta['users'] and not (force and (USER_CONFIG_DIR / username).is_file()):
+        if 'expected_profile' in req:
+            expected = req['expected_profile']
+            record = meta['users'].get(username)
+            if (not isinstance(expected, str) or not PROFILE_TOKEN_RE.fullmatch(expected)
+                    or not isinstance(record, dict) or record.get('profile_token') != expected):
+                raise ValueError('Customer changed. Refresh the list before deleting.')
+        limit = USER_CONFIG_DIR / username
+        registry = load_nodes()
+        # The same lock protects node sync and account recreation. Keep all
+        # files recoverable until the final local SQLite transaction commits.
+        reports = [node_usage_path(node_id) for node_id in registry['nodes']]
+        with customer_file_change(PASSWD, limit, META, NODES, *reports):
+            removed = remove_password(username)
+            if not removed and username not in meta['users'] and not limit.is_file():
                 raise ValueError('Customer not found.')
             meta['users'].pop(username, None)
-            (USER_CONFIG_DIR / username).unlink(missing_ok=True)
+            limit.unlink(missing_ok=True)
             meta['pending_revocations'] = sorted(pending_revocations(meta) | {username})
             save_meta(meta)
+            reset_node_customer_usage(username, registry=registry)
+            reset_local_customer_usage(username)
         if username not in revoke_local_sessions({username}):
             meta['pending_revocations'] = sorted(pending_revocations(meta) - {username})
-            save_meta(meta)
-        reset_node_customer_usage(username)
-        reset_local_customer_usage(username)
+            try:
+                save_meta(meta)
+            except OSError:
+                # The deletion committed. Keep the saved revocation marker for
+                # the next expiry pass rather than reporting a failed delete.
+                print('Will retry clearing the session marker on expiry check.', file=sys.stderr)
         return {'message': 'Customer permanently removed.'}
     if op == 'disconnect_user_sessions':
         return disconnect_user_sessions(req.get('username', ''))

@@ -413,6 +413,28 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(all(row["status"] == "expired" for row in helper.load_meta()["users"].values()))
         self.assertTrue(all(line.endswith("!testhash") for line in helper.PASSWD.read_text().splitlines()))
 
+    def test_old_profile_setup_code_and_delayed_delete_cannot_affect_recreated_account(self):
+        old = helper.locked_action({"op": "add_user", "username": "same", "password": "old-password",
+                                    "max_same_clients": 9, "days": 1})
+        meta = helper.load_meta()
+        code = helper.issue_web_login_code(meta, meta["users"]["same"], helper.users_list()["same"])
+        delete = {"op": "delete_user", "username": "same", "expected_profile": old["profile_token"]}
+        helper.locked_action(delete)
+        new = helper.locked_action({"op": "add_user", "username": "same", "password": "new-password"})
+        for key, op in (("setup_token", "customer_setup"), ("profile_token", "customer_profile")):
+            self.assertNotEqual(old[key], new[key])
+            with self.assertRaisesRegex(ValueError, "Profile not found"):
+                helper.locked_action({"op": op, "token": old[key]})
+        self.assertFalse(helper.verify_web_auth("same", code.encode()))
+        with self.assertRaisesRegex(ValueError, "Customer changed"):
+            helper.locked_action(delete)
+        row = helper.load_meta()["users"]["same"]
+        self.assertIsNone(row["expires_at"])
+        self.assertEqual(row["max_same_clients"], 1)
+        self.assertEqual((helper.USER_CONFIG_DIR / "same").read_text(), "max-same-clients = 1\n")
+        details = helper.locked_action({"op": "customer_setup", "token": new["setup_token"]})
+        self.assertEqual(details["password"], "new-password")
+
     def test_deleted_account_revocation_is_retried_and_blocks_early_reuse(self):
         helper.action({"op": "add_user", "username": "old", "password": "long-password"})
         calls = []

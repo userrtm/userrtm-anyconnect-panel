@@ -97,8 +97,10 @@ def test_external_recovery_and_authenticated_backups(ready, capsys):
             assert all(value not in z.read(file) for value in (TOKEN.encode(), SECRET.encode(), master.hex().encode()))
 
 
-def test_new_host_restore_with_password_uses_encrypted_stage_and_preserves_settings(ready):
-    h = ready
+@pytest.mark.parametrize('phrase', [SECRET, '82740136'], ids=['long', 'eight-digits'])
+def test_new_host_restore_with_password_uses_encrypted_stage_and_preserves_settings(host, phrase):
+    h = host
+    h.configure_telegram_backup(TOKEN, '-77', 'off', phrase)
     h.send_panel_backup()
     _, payload = h.documents[0]
     h.TELEGRAM_BACKUP.unlink()
@@ -113,9 +115,9 @@ def test_new_host_restore_with_password_uses_encrypted_stage_and_preserves_setti
     with pytest.raises(ValueError, match='incorrect'):
         upload(h, payload, REPLACEMENT)
     assert not h.RESTORE_STATUS.exists() and not list(h.BACKUP_DIR.glob('restore-upload-*'))
-    result = upload(h, payload, SECRET)
+    result = upload(h, payload, phrase)
     h.sys.argv = h.jobs[-1][-3:]
-    assert SECRET not in repr(h.jobs) and TOKEN not in repr(h.jobs)
+    assert phrase not in repr(h.jobs) and TOKEN not in repr(h.jobs)
     stage = Path(h.sys.argv[-1])
     assert stage.suffix == '.stage' and not zipfile.is_zipfile(stage)
     assert stage.stat().st_mode & 0o777 == 0o600
@@ -191,7 +193,7 @@ def test_upgrade_pauses_insecure_schedule_until_key_is_created(host):
     assert h.send_panel_backup()['encrypted']
 
 
-@pytest.mark.parametrize('bad', ['x' * 15, 'x' * 257, ' ' + SECRET, SECRET + '\n', SECRET + '\x00', [], False, None])
+@pytest.mark.parametrize('bad', ['x' * 7, 'x' * 257, ' ' + SECRET, SECRET + '\n', SECRET + '\x00', [], False, None])
 def test_invalid_passphrase_never_changes_settings(host, bad):
     with pytest.raises(ValueError):
         host.configure_telegram_backup(TOKEN, '1', 'off', bad)
