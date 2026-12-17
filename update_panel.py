@@ -16,11 +16,13 @@ import subprocess
 import tarfile
 import tempfile
 import time
+from contextlib import ExitStack
 from pathlib import Path
 from urllib.request import Request, urlopen
 
 REPO = "userrtm/userrtm-anyconnect-panel"
 APP = Path("/opt/ocserv-panel")
+PRIVATE_RECOVERY = Path("/var/lib/userrtm-panel-recovery")
 CONFIG = Path("/etc/ocserv/ocserv.conf")
 STATUS = Path("/etc/ocserv-panel/update-status.json")
 HOOK = "/usr/local/sbin/ocserv-panel-traffic"
@@ -165,7 +167,7 @@ def read_status():
 
 
 def replace_file(destination, contents, mode, owner=(0, 0)):
-    with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as temporary:
+    with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=f'.{destination.name}-', delete=False) as temporary:
         path = Path(temporary.name)
         try:
             temporary.write(contents)
@@ -372,12 +374,28 @@ def renew_certificate(primary):
 
 def mtu_guard():
     original = CONFIG.read_bytes()
+    text = original.decode()
+    # Removing a vhost during an ocserv reload can crash the active VPN.
+    # This hook runs in ExecStartPre. Confirm the daemon has not started yet.
+    begin = '# BEGIN UserrTM retired ingress vhosts\n'
+    end = '# END UserrTM retired ingress vhosts\n'
+    if text.count(begin) == text.count(end) == 1:
+        outer = '# BEGIN UserrTM ingress vhosts\n'
+        start = text.index(begin)
+        finish = text.index(end) + len(end)
+        if (start < finish and outer in text[:start] and text.startswith('# END UserrTM ingress vhosts', finish)
+                and text[start + len(begin):finish - len(end)].lstrip().startswith('[vhost:')):
+            process = command('systemctl', 'show', '-p', 'MainPID', '--value', 'ocserv.service',
+                              check=False, timeout=5)
+            if process.returncode == 0 and process.stdout.strip() == '0':
+                text = text[:start] + text[finish:]
     # The boot hook must not undo the administrator's MTU after an update.
-    sections = re.split(r"(?m)(?=^[ \t]*\[|^# BEGIN UserrTM ingress vhosts$)", original.decode(), maxsplit=1)
-    if re.search(r"(?m)^[ \t]*mtu[ \t]*=", sections[0]):
-        return
-    sections[0] = sections[0].rstrip("\n") + "\nmtu = 1320\n"
+    sections = re.split(r"(?m)(?=^[ \t]*\[|^# BEGIN UserrTM ingress vhosts$)", text, maxsplit=1)
+    if not re.search(r"(?m)^[ \t]*mtu[ \t]*=", sections[0]):
+        sections[0] = sections[0].rstrip("\n") + "\nmtu = 1320\n"
     candidate = "".join(sections).encode()
+    if candidate == original:
+        return
     stat = CONFIG.stat()
     owner = (stat.st_uid, stat.st_gid)
     with tempfile.NamedTemporaryFile(dir=CONFIG.parent) as staged:
@@ -728,12 +746,77 @@ def recover_last_update():
             or type(saved.get('panel_active')) is not bool):
         raise ValueError('Invalid update record.')
     path = CONFIG.with_name(saved['file'])
+    if (path.is_symlink() or not path.is_file() or path.stat().st_size > 32 * 1024 * 1024
+            or hashlib.sha256(path.read_bytes()).hexdigest() != saved.get('sha256')):
+        raise ValueError('Recovery snapshot differs from the verified update record.')
     staged = read_snapshot(path)
-    if (hashlib.sha256(path.read_bytes()).hexdigest() != saved.get('sha256')
-            or not set(FILES.values()).issubset(staged)
+    if (not set(FILES.values()).issubset(staged)
             or staged[APP / 'VERSION'][0].decode('ascii').strip() != saved.get('version')):
         raise ValueError('Recovery snapshot differs from the verified update record.')
     return apply_release(staged, recovering=True, restart_panel=saved['panel_active'])
+
+
+def hold_telegram(previous, changes, locks):
+    """Quiesce both backup paths before installing a helper without encryption."""
+    target = FILES['helper/ocserv-panel-helper']
+    settings = STATUS.with_name('telegram-backup.json')
+    hold = PRIVATE_RECOVERY / 'telegram-settings.json'
+    if not settings.parent.is_dir() or (target not in changes and not hold.exists()):
+        return False
+    if encrypted_helper(previous.get(target)) and encrypted_helper(changes.get(target)) and not hold.exists():
+        return False
+    for suffix in ('.send.lock', '.lock'):
+        lock = locks.enter_context(settings.with_suffix(suffix).open('a'))
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if service_active('userrtm-panel-backup.service') or service_active('userrtm-panel-manual-backup-*.service'):
+        raise RuntimeError('A Telegram backup is running. Wait for it to finish before changing versions.')
+    if PRIVATE_RECOVERY.is_symlink() or settings.is_symlink() or hold.is_symlink():
+        raise ValueError('Unsafe Telegram settings path.')
+    PRIVATE_RECOVERY.mkdir(mode=0o700, exist_ok=True)
+    if PRIVATE_RECOVERY.stat().st_uid != os.getuid() or PRIVATE_RECOVERY.stat().st_mode & 0o077:
+        raise ValueError('Recovery directory must be private and root-owned.')
+    if settings.is_dir():
+        if not hold.is_file() or any(settings.iterdir()):
+            raise ValueError('Unexpected Telegram settings directory.')
+        return True
+    if settings.is_file():
+        raw = settings.read_bytes()
+        if hold.exists() and hold.read_bytes() != raw:
+            raise RuntimeError('Conflicting saved Telegram settings. No credentials were replaced.')
+        replace_file(hold, raw, 0o600)
+        if hold.read_bytes() != raw:
+            raise RuntimeError('Failed to verify protected Telegram settings.')
+        settings.unlink()
+    elif not hold.exists():
+        replace_file(hold, b'', 0o600)
+    # The legacy helper treats a non-file as unconfigured. An empty directory
+    # also prevents its atomic writer from enabling cleartext delivery again.
+    settings.mkdir(mode=0o700)
+    return True
+
+
+def encrypted_helper(state):
+    return state is not None and b'def encrypt_telegram_archive(' in state[0]
+
+
+def resume_telegram():
+    settings = STATUS.with_name('telegram-backup.json')
+    hold = PRIVATE_RECOVERY / 'telegram-settings.json'
+    raw = hold.read_bytes()
+    if raw:
+        try:
+            values = json.loads(raw)
+        except (ValueError, UnicodeError):
+            values = None
+        if isinstance(values, dict) and 'token' in values:
+            token = values.pop('token')
+            values.setdefault('bot_token', token)
+            raw = (json.dumps(values) + '\n').encode()
+    if settings.is_dir():
+        settings.rmdir()
+    if raw:
+        replace_file(settings, raw, 0o600)
+    hold.unlink()
 
 
 def apply_release(staged, *, report=ignore_progress, recovery_source=None, recovering=False, restart_panel=False):
@@ -757,7 +840,11 @@ def apply_release(staged, *, report=ignore_progress, recovery_source=None, recov
                                                      PANEL_SPEED_ACCESS, RECOVERY_UNIT))
     network_attempted = reload_attempted = panel_restart_attempted = False
     written = []
+    locks = ExitStack()
+    held = False
+    helper = FILES['helper/ocserv-panel-helper']
     try:
+        held = hold_telegram(previous, changes, locks)
         report("installing")
         for target, state in changes.items():
             apply_file(target, state)
@@ -779,6 +866,8 @@ def apply_release(staged, *, report=ignore_progress, recovery_source=None, recov
         report("health")
         if active['ocserv-panel.service'] or restart_panel:
             wait_for_panel(version)
+        if held and encrypted_helper(changes.get(helper, previous.get(helper))):
+            resume_telegram()
     except (Exception, KeyboardInterrupt) as failure:
         try:
             report("rollback")
@@ -810,10 +899,14 @@ def apply_release(staged, *, report=ignore_progress, recovery_source=None, recov
             recover(command, "systemctl", "restart" if active['ocserv-panel.service'] else "stop", "ocserv-panel.service")
         if active['ocserv-panel.service']:
             recover(wait_for_panel, old_version)
+        if held and encrypted_helper(previous.get(helper)) and not errors:
+            recover(resume_telegram)
         if errors:
             raise RuntimeError(f"Recovery needs VPS intervention. Snapshot {safety.name}. "
                                f"Failure: {failure}. Recovery: {errors[0]}") from failure
         raise
+    finally:
+        locks.close()
     return {'version': version, 'safety_snapshot': safety.name}
 
 

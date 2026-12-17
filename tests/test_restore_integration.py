@@ -58,6 +58,7 @@ def installed(tmp_path):
         if isinstance(value, Path):
             setattr(helper, key, rooted(value))
     helper.Path = rooted
+    helper.TRAFFIC = str(SOURCE / "helper/panel-traffic")
     helper.os = SimpleNamespace(**vars(os))
     helper.os.fchown = lambda *args: None
     helper.os.geteuid = lambda: 0
@@ -133,7 +134,8 @@ def test_restore_worker_https_health_and_rollback(installed, tmp_path, monkeypat
         db.execute("INSERT INTO usage VALUES ('previous', 40, 50)")
         db.commit()
     node = "a" * 24
-    h.NODES.write_text(json.dumps({"nodes": {node: {"name": "old"}}, "active": node, "standby": ""}))
+    h.NODES.write_text(json.dumps({"nodes": {node: {"name": "old", "host": "old.example.test",
+        "port": 443, "token_digest": "a" * 64}}, "active": node, "standby": ""}))
     usage = h.META.parent / "node-usage" / (node + ".json")
     usage.parent.mkdir()
     usage.write_text(json.dumps({"sample_time": 1, "users": {"previous": {"upload": 7}}}))
@@ -261,8 +263,9 @@ def test_telegram_worker_sends_valid_multipart_only_when_due(installed, monkeypa
     h = installed
     seed(h, "alice")
     token = "123456:" + "A" * 32
-    settings = {"token": token, "chat_id": "-123", "interval_hours": hours, "configured_at": int(time.time())}
-    h.TELEGRAM_BACKUP.write_text(json.dumps(settings))
+    settings = {"token": token, "chat_id": "-123", "interval_hours": hours, "configured_at": int(time.time()),
+                "encryption": h.new_telegram_key("correct-test-passphrase")}
+    h.save_telegram_settings(settings)
     sent = []
 
     def accept(req, timeout):
@@ -271,6 +274,8 @@ def test_telegram_worker_sends_valid_multipart_only_when_due(installed, monkeypa
         message = BytesParser(policy=policy.default).parsebytes(header.encode() + req.data)
         fields = {p.get_param("name", header="content-disposition"): p for p in message.iter_parts()}
         assert fields["chat_id"].get_content() == "-123"
+        assert fields["document"].get_filename().endswith(".ugbackup")
+        assert fields["document"].get_content_type() == "application/octet-stream"
         sent.append(fields["document"].get_payload(decode=True))
         return io.BytesIO(b'{"ok":true}')
 
@@ -282,14 +287,15 @@ def test_telegram_worker_sends_valid_multipart_only_when_due(installed, monkeypa
         h.sys.argv.append("--force")
     else:
         settings["configured_at"] -= int(hours) * 3600 + 1
-        h.TELEGRAM_BACKUP.write_text(json.dumps(settings))
+        h.save_telegram_settings(settings)
     h.main()
     h.sys.argv = ["helper", "--telegram-backup"]
     h.main()
     [content] = sent
     assert json.loads(h.BACKUP_STATUS.read_text())["phase"] == "sent"
     assert json.loads(h.TELEGRAM_BACKUP.read_text())["interval_hours"] == hours
-    bundle, manifest = h.validate_backup_archive(content)
+    assert content.startswith(h.TELEGRAM_MAGIC) and not zipfile.is_zipfile(io.BytesIO(content))
+    bundle, manifest = h.validate_backup_archive(h.open_backup_upload(content))
     with bundle:
         assert "alice" in h.validate_backup_payload(bundle, manifest)["users"]
         assert not any("telegram-backup" in name for name in bundle.namelist())

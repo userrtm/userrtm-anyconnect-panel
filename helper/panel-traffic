@@ -4,6 +4,9 @@ import fcntl
 import json
 import os
 import re
+import runpy
+import secrets
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -12,7 +15,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 CONFIG = Path("/etc/ocserv/ocserv.conf")
-DB = (Path("/etc/ocserv-node") if Path("/etc/ocserv-node/node.json").is_file()
+NODE_CONFIG = Path("/etc/ocserv-node/node.json")
+NODE_AGENT = "/usr/local/sbin/any-node"
+NODE_REGISTRY = Path("/etc/ocserv-panel/nodes.json")
+PANEL_HELPER = "/usr/local/sbin/ocserv-panel-helper"
+GRANTS = Path("/run/userrtm-ocserv-admission")
+DB = (Path("/etc/ocserv-node") if NODE_CONFIG.is_file()
       else Path("/etc/ocserv-panel")) / "traffic.db"
 MEMINFO = Path("/proc/meminfo")
 PROC_STAT = Path("/proc/stat")
@@ -259,6 +267,59 @@ def remember_device(connection, user, client, first_seen, last_seen, session_id=
         DELETE FROM device_history WHERE username=? AND rowid NOT IN
         (SELECT rowid FROM device_history WHERE username=? ORDER BY last_seen DESC,rowid DESC LIMIT 30)
     """, (user, user))
+
+
+def admit_session(env):
+    """Reserve before ocserv accepts a connection. Do not hold a telemetry DB lock while waiting."""
+    event = env.get("REASON")
+    if event not in ("connect", "disconnect"):
+        return True
+    remote = NODE_CONFIG.is_file()
+    if remote:
+        if not json.loads(NODE_CONFIG.read_bytes()).get("admission"):
+            return True
+    elif not NODE_REGISTRY.is_file() or not json.loads(NODE_REGISTRY.read_bytes()).get("nodes"):
+        return True
+    worker, user = env.get("ID", ""), env.get("USERNAME", "")
+    if not USER.fullmatch(user) or not re.fullmatch(r"[1-9][0-9]{0,9}", worker):
+        return False
+    GRANTS.mkdir(mode=0o700, exist_ok=True)
+    path = GRANTS / f"{user}.{worker}"
+    if event == "connect":
+        grant = secrets.token_hex(16)
+        path.write_text(f"{grant} {int(time.time())}", encoding="ascii")
+    else:
+        try:
+            grant, issued = path.read_text(encoding="ascii").split()
+        except FileNotFoundError:
+            return True  # A pre-upgrade session. The next complete inventory reconciles it.
+        duration = env.get("STATS_DURATION", "")
+        if re.fullmatch(r"[0-9]{1,12}", duration) and int(time.time()) - int(duration) < int(issued) - 5:
+            return True  # Do not release a newer worker on a delayed disconnect callback.
+    body = {"event": event, "username": user, "worker": worker, "grant": grant}
+    allowed = False
+    try:
+        if remote:
+            allowed = runpy.run_path(NODE_AGENT)["request_admission"](body)
+        else:
+            respond = runpy.run_path(PANEL_HELPER)["locked_action"]
+            allowed = respond({"op": "session_admission", "admission": body}).get("allowed") is True
+        return allowed
+    finally:
+        if (event == "disconnect" or not allowed) and path.is_file() and path.read_text(encoding="ascii").startswith(grant + " "):
+            path.unlink(missing_ok=True)
+
+
+def admission_timeout(signum, frame):
+    raise TimeoutError("Session admission timed out.")
+
+
+def check_admission(env):
+    try:
+        return admit_session(env)
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError):
+        # A failed release is recovered by the next complete inventory.
+        return False
 
 
 def save_session():
@@ -666,6 +727,16 @@ if __name__ == "__main__":
     elif sys.argv[1:] in (["--node-summary"], ["--node-report"]):
         print(json.dumps(node_report(include_users=sys.argv[1:] == ["--node-report"])))
     elif sys.argv[1:] == []:
+        try:
+            # Also bound DNS and slow-drip HTTP replies. ocserv treats a
+            # non-zero connect-script result as refusal before admitting traffic.
+            signal.signal(signal.SIGALRM, admission_timeout)
+            signal.alarm(6)
+            allowed = check_admission(os.environ)
+        finally:
+            signal.alarm(0)
+        if not allowed and os.environ.get("REASON") == "connect":
+            sys.exit(1)
         try:
             save_session()
         except (OSError, sqlite3.Error) as error:

@@ -26,6 +26,8 @@ FIREWALL_LOCK = Path('/run/userrtm-hub-firewall.lock')
 LE = Path('/etc/letsencrypt/live')
 BEGIN = '# BEGIN UserrTM ingress vhosts'
 END = '# END UserrTM ingress vhosts'
+RETIRED_BEGIN = '# BEGIN UserrTM retired ingress vhosts'
+RETIRED_END = '# END UserrTM retired ingress vhosts'
 LOCK = Path('/run/userrtm-hub.lock')
 RETRIES = Path('/run/userrtm-hub-acme.json')
 RECOVERY_OPTIONS = {
@@ -250,7 +252,20 @@ def legacy_vhost_udp():
     return match is None or tuple(map(int, match.groups())) < (1, 4, 1)
 
 
-def vhost_config(original, domains, *, copy_legacy_udp=False):
+def managed_names(text):
+    section = text.partition(BEGIN + '\n')[2].partition(END)[0]
+    active, _, retired = section.partition(RETIRED_BEGIN)
+    names = lambda block: set(re.findall(r'(?im)^\s*\[vhost:([^\]]+)\]', block))
+    return names(active), names(retired)
+
+
+def primary_certificate_lines(text):
+    global_config = re.split(r'(?m)^\s*\[', text, maxsplit=1)[0]
+    return [line for line in global_config.splitlines()
+            if line.partition('=')[0].strip() in ('server-cert', 'server-key')]
+
+
+def vhost_config(original, domains, *, copy_legacy_udp=False, retired=frozenset()):
     managed = re.compile(r'^' + re.escape(BEGIN) + r'\n.*?^' + re.escape(END) + r'\n?', re.M | re.S)
     stripped = managed.sub('', original).rstrip()
     if not copy_legacy_udp:
@@ -264,10 +279,10 @@ def vhost_config(original, domains, *, copy_legacy_udp=False):
                 continue
             lines.append(line)
         stripped = ''.join(lines).rstrip()
-    if not domains:
+    if not domains and not retired:
         return stripped + '\n' if stripped != original.rstrip() else original
     own = set(re.findall(r'^\s*\[vhost:([^\]]+)\]', stripped, re.M | re.I))
-    if own.intersection(domains):
+    if own.intersection(domains | retired):
         raise ValueError('An existing ocserv virtual host already uses this ingress domain.')
     global_config = re.split(r'(?m)^\s*\[', stripped, maxsplit=1)[0]
     allowed_settings = VHOST_SETTINGS | {'udp-port'} if copy_legacy_udp else VHOST_SETTINGS
@@ -284,6 +299,16 @@ def vhost_config(original, domains, *, copy_legacy_udp=False):
             f'[vhost:{domain}]', *settings,
             f'server-cert = {cert}/fullchain.pem', f'server-key = {cert}/privkey.pem',
         ]))
+    if retired:
+        # Some ocserv versions retain all live vhost names when reloading.
+        # Omitting even one block can terminate sec-mod and every active user.
+        # Retire its dedicated certificate now and discard this whole inner
+        # block only during a subsequent normal service start, before ocserv runs.
+        defaults = primary_certificate_lines(stripped)
+        if {line.partition('=')[0].strip() for line in defaults} != {'server-cert', 'server-key'}:
+            raise RuntimeError('A primary TLS certificate and key are required for safe vhost retirement.')
+        placeholders = ['\n'.join([f'[vhost:{domain}]', *settings, *defaults]) for domain in sorted(retired)]
+        sections.append(RETIRED_BEGIN + '\n' + '\n\n'.join(placeholders) + '\n' + RETIRED_END)
     return stripped + '\n\n' + BEGIN + '\n' + '\n\n'.join(sections) + '\n' + END + '\n'
 
 
@@ -300,16 +325,18 @@ def wait_for_ingress(host, port, domain, cert, *, timeout=8):
     context = ssl.create_default_context(cafile=str(cert))
     context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
     deadline = time.monotonic() + timeout
+    last_error = 'TLS probe timed out'
     while time.monotonic() < deadline:
         try:
             with socket.create_connection((host, port), timeout=1) as conn:
                 with context.wrap_socket(conn, server_hostname=domain) as tls:
                     if tls.getpeercert(binary_form=True) == expected:
                         return
-        except OSError:
-            pass
+                    last_error = 'unexpected TLS leaf'
+        except OSError as exc:
+            last_error = getattr(exc, 'verify_message', None) or getattr(exc, 'reason', None) or exc.strerror or type(exc).__name__
         time.sleep(0.25)
-    raise RuntimeError(f'ocserv did not serve the new certificate for {domain} after SIGHUP. '
+    raise RuntimeError(f'ocserv did not serve the expected certificate for {domain} after SIGHUP ({last_error}). '
                        'Check ocserv logs and virtual host reload support before retrying.')
 
 
@@ -326,14 +353,23 @@ def reconcile_vhosts(helper, domains):
         if command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode:
             raise RuntimeError('VPN service is stopped. Ingress change deferred.')
         original = config.read_text()
-        updated = helper['enforce_mtu'](vhost_config(helper['enforce_mtu'](original), domains,
-                                                    copy_legacy_udp=legacy_vhost_udp()))
+        active, retired = managed_names(original)
+        installed = active | retired
+        compatible = legacy_vhost_udp()
+        updated = vhost_config(original, domains, copy_legacy_udp=compatible, retired=installed - domains)
         if updated == original:
             return False
         with tempfile.NamedTemporaryFile(dir=config.parent, mode='w') as staged:
             staged.write(updated)
             staged.flush()
             helper['config_check'](Path(staged.name))
+        rollback_text = original
+        if domains - installed:
+            rollback_text = vhost_config(original, active, copy_legacy_udp=compatible, retired=(installed | domains) - active)
+            with tempfile.NamedTemporaryFile(dir=config.parent, mode='w') as staged:
+                staged.write(rollback_text)
+                staged.flush()
+                helper['config_check'](Path(staged.name))
         owner = config.stat()
         write_config = helper['write_config_file']
         write_config(config.with_name(config.name + '.userrtm-previous'), original.encode(), 0o600)
@@ -341,11 +377,17 @@ def reconcile_vhosts(helper, domains):
         try:
             reload_vhosts()
             if not reloadable_vhost_change(original, updated):
-                existing = set(re.findall(r'(?im)^\s*\[vhost:([^\]]+)\]', original))
-                for domain in sorted(domains - existing):
-                    wait_for_ingress(HUB, vpn_ports(helper)[0], domain, lineage(domain) / 'fullchain.pem')
+                port = vpn_ports(helper)[0]
+                for domain in sorted(domains - active):
+                    wait_for_ingress(HUB, port, domain, lineage(domain) / 'fullchain.pem')
+                # A new SNI must never replace the primary VPN listener's TLS identity.
+                primary = helper['get_settings']().get('domain')
+                certs = [line.partition('=')[2].strip().strip('"') for line in primary_certificate_lines(original)
+                         if line.partition('=')[0].strip() == 'server-cert']
+                if primary and len(certs) == 1:
+                    wait_for_ingress(HUB, port, primary, Path(certs[0]))
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as failure:
-            write_config(config, original.encode(), owner.st_mode & 0o777, (owner.st_uid, owner.st_gid))
+            write_config(config, rollback_text.encode(), owner.st_mode & 0o777, (owner.st_uid, owner.st_gid))
             try:
                 reload_vhosts()
             except (OSError, subprocess.SubprocessError) as rollback:

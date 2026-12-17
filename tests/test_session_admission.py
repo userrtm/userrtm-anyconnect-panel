@@ -1,0 +1,185 @@
+"""Race real connect hook callbacks, Flask routes, node sync and local flock on temporary files."""
+import fcntl
+import json
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+
+import pytest
+
+from test_node_isolation import fleet, installed, load_module, panel
+
+
+@pytest.fixture
+def gated(fleet, monkeypatch, tmp_path):
+    h, nodes = fleet
+    monkeypatch.setenv('PANEL_SECRET_KEY', 'fixture')
+    monkeypatch.setenv('PANEL_DB', str(tmp_path / 'panel.db'))
+    web = load_module('gate_fixture', 'app.py')
+    web.helper = h.locked_action
+    local = load_module('local_hook', 'helper/panel-traffic')
+    local.NODE_CONFIG = tmp_path / 'no-node'
+    local.NODE_REGISTRY = h.NODES
+    local.GRANTS = tmp_path / 'local-grants'
+    local.runpy = SimpleNamespace(run_path=lambda _: vars(h))
+    h.runpy = SimpleNamespace(run_path=lambda _: {'live_sessions': lambda: []})
+    meta = h.load_meta()
+    meta['users']['alice']['max_same_clients'] = 1
+    h.save_meta(meta)
+
+    def send(config, report, *, action='sync'):
+        with web.app.test_client() as client:
+            response = client.post('/api/nodes/' + action, base_url='https://panel.example.test',
+                                   headers={'Authorization': 'Bearer ' + config['key']}, json=report)
+            assert response.status_code == 200
+            return response.get_json()
+
+    for n in nodes:
+        n.agent.fetch = send
+        n.agent.has_admission_hooks = lambda: True
+        n.traffic.NODE_CONFIG = n.agent.CONFIG
+        n.traffic.GRANTS = n.agent.RUNTIME / 'grants'
+        n.traffic.runpy = SimpleNamespace(run_path=lambda _, agent=n.agent: vars(agent))
+        n.agent.synchronize()
+        assert json.loads(n.agent.CONFIG.read_bytes())['admission'] is True
+    return h, local, nodes, web
+
+
+def hook(server, worker, *, event='connect', name='alice'):
+    return server.admit_session({'USERNAME': name, 'ID': str(worker), 'REASON': event})
+
+
+@pytest.mark.parametrize('limit,attempts', [(1, 3), (10, 15)])
+def test_concurrent_main_and_two_nodes_cannot_overbook(gated, limit, attempts):
+    h, local, nodes, web = gated
+    meta = h.load_meta()
+    meta['users']['alice']['max_same_clients'] = limit
+    h.save_meta(meta)
+    servers = [local, *(n.traffic for n in nodes)]
+    barrier = threading.Barrier(attempts)
+
+    def connect(i):
+        barrier.wait(timeout=5)
+        return hook(servers[i % 3], 500 + i)
+
+    with ThreadPoolExecutor(max_workers=attempts) as pool:
+        results = list(pool.map(connect, range(attempts)))
+    assert results.count(True) == limit
+    winner = results.index(True)
+    # Identical ID on another server cannot release this reservation.
+    assert hook(servers[(winner + 1) % 3], 500 + winner, event='disconnect')
+    assert not hook(local, 1000)
+    assert hook(servers[winner % 3], 500 + winner, event='disconnect')
+    assert hook(servers[(winner + 1) % 3], 1001)
+    assert not hook(local, 1002)
+    assert hook(local, 2000, name='bob')
+
+
+def test_disconnected_worker_replay_and_account_generation(gated):
+    h, local, (first, second), web = gated
+    assert hook(first.traffic, 88)
+    grant = (first.traffic.GRANTS / 'alice.88').read_text().split()[0]
+    assert hook(first.traffic, 88, event='disconnect')
+    assert hook(first.traffic, 88)
+    old = {'username': 'alice', 'event': 'disconnect', 'worker': '88', 'grant': grant}
+    assert first.agent.request_admission(old)
+    assert not hook(second.traffic, 99)
+    h.reset_node_customer_usage('alice')
+    assert not hook(first.traffic, 100)  # Its old credential and epoch have not been synchronized.
+    assert hook(local, 101)
+    assert not hook(local, 102)
+
+
+def test_lost_release_requires_a_complete_fresh_inventory(gated):
+    h, local, (first, second), web = gated
+    assert hook(first.traffic, 55)
+    registry = h.load_nodes()
+    slot = registry['admission']['slots'][first.id]['alice']['55']
+    slot['at'] -= 120
+    h.save_nodes(registry)
+    assert not hook(local, 60)  # Never recycle a slot solely because a node is quiet.
+    first.traffic.live_sessions = lambda: None
+    first.agent.synchronize()
+    assert not hook(local, 61)
+    first.traffic.live_sessions = lambda: []
+    first.agent.synchronize()
+    assert hook(second.traffic, 62)
+
+
+def test_lock_contention_and_stale_node_lease_deny_new_sessions(gated, monkeypatch):
+    h, local, (first, second), web = gated
+    with h.CUSTOMER_LOCK.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        started = time.monotonic()
+        assert not hook(local, 71)
+        assert 1.8 < time.monotonic() - started < 4
+    first.agent.boot_seconds = lambda: 10**12
+    assert not hook(first.traffic, 72)
+    assert hook(second.traffic, 73)
+    with web.app.test_client() as client:
+        for origin, auth in [('http://panel.example.test', first.key),
+                             ('https://panel.example.test', 'invalid')]:
+            response = client.post('/api/nodes/admission', base_url=origin, json={'op': 'state'},
+                                   headers={'Authorization': 'Bearer ' + auth})
+            assert response.status_code == 401
+
+
+def test_standalone_hook_keeps_native_policy(tmp_path):
+    local = load_module('single_server_hook', 'helper/panel-traffic')
+    local.NODE_CONFIG = tmp_path / 'absent'
+    local.NODE_REGISTRY = tmp_path / 'absent-registry'
+    local.runpy = SimpleNamespace(run_path=lambda _: pytest.fail('must not need a remote authority'))
+    assert hook(local, 41)
+
+
+def test_timeout_denies_new_node_login_and_late_release_is_reconciled(gated):
+    h, local, (first, second), web = gated
+    fetch = first.agent.fetch
+
+    def timeout(*args, **kwargs):
+        raise TimeoutError('temporary panel outage')
+
+    first.agent.fetch = timeout
+    env = {'REASON': 'connect', 'ID': '61', 'USERNAME': 'alice'}
+    assert not first.traffic.check_admission(env)
+    assert not (first.traffic.GRANTS / 'alice.61').exists()
+    first.agent.fetch = fetch
+    assert first.traffic.check_admission(env)
+    assert not hook(local, 62)
+    first.agent.fetch = timeout
+    assert not first.traffic.check_admission({**env, 'REASON': 'disconnect'})
+    assert not hook(second.traffic, 63)
+
+
+def test_upgrade_seeds_existing_local_and_node_workers_without_kicking_them(gated):
+    h, local, (first, second), web = gated
+    registry = h.load_nodes()
+    registry.pop('admission')
+    h.save_nodes(registry)
+    config = first.agent.read_json(first.agent.CONFIG, {})
+    config.pop('admission')
+    first.agent.write_json(first.agent.CONFIG, config)
+    meta = h.load_meta()
+    meta['users']['alice']['max_same_clients'] = 2
+    h.save_meta(meta)
+    h.runpy = SimpleNamespace(run_path=lambda _: {'live_sessions': lambda: [
+        {'Username': 'alice', 'ID': '90', 'State': 'connected'}]})
+    first.traffic.live_sessions = lambda: [
+        {'Username': 'alice', 'ID': '91', 'State': 'connected', 'Connected at': '2025-01-01 10:11'}]
+    first.agent.synchronize()
+    slots = h.load_nodes()['admission']['slots']
+    assert '90' in slots['local']['alice'] and '91' in slots[first.id]['alice']
+    assert not hook(second.traffic, 92)
+
+
+def test_invalid_or_expired_account_is_rejected_at_admission_even_between_syncs(gated):
+    h, local, (first, second), web = gated
+    meta = h.load_meta()
+    meta['users']['alice']['expires_at'] = 1
+    h.save_meta(meta)
+    assert not hook(local, 20)
+    assert not hook(first.traffic, 20)
+    meta['users']['alice'] = {'status': 'disabled'}
+    h.save_meta(meta)
+    assert not hook(second.traffic, 21)

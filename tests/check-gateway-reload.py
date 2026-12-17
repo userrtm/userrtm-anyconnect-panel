@@ -43,6 +43,7 @@ def main():
     helper = runpy.run_path('helper/ocserv-panel-helper')['config_check'].__globals__
     helper.update(CONFIG=directory / 'session.conf', CONFIG_LOCK=directory / 'config.lock',
                   VPN_DOMAIN=directory / 'vpn-domain')
+    helper['VPN_DOMAIN'].write_text('relay.example.test')
     hub['LE'] = directory
     domain = 'changed.example.test'
     path = hub['lineage'](domain)
@@ -70,6 +71,7 @@ def main():
 
     hub['command'] = fixture_command
     for desired in ({domain}, set()):
+        print('Activating gateway SNI' if desired else 'Retiring gateway SNI', flush=True)
         assert hub['reconcile_vhosts'](helper, desired)
         if desired:
             hub['wait_for_ingress']('192.0.2.2', 443, domain, path / 'fullchain.pem')
@@ -80,7 +82,10 @@ def main():
         assert (directory / 'ocpasswd').read_bytes() == credentials
         assert (directory / 'limits/fixture').read_bytes() == limit
         os.kill(server, 0)
-    assert len(signals) == 2 and helper['CONFIG'].read_text().strip() == original.strip()
+    current = helper['CONFIG'].read_text()
+    assert len(signals) == 2 and current.partition(hub['BEGIN'])[0].strip() == original.strip()
+    assert hub['managed_names'](current) == (set(), {domain})
+    assert str(path / 'fullchain.pem') not in current
     print('Gateway SNI activation and rollback verified over WireGuard with unchanged TLS and DTLS client sockets.')
 
 

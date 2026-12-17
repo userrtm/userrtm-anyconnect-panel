@@ -414,7 +414,7 @@ def expire_admin_session():
 
 @app.before_request
 def protect_posts():
-    if request.path.startswith("/api/v1/") or request.endpoint in {"api_sync_node", "api_node_usage", "api_tunnel_sync", "report_setup_device"}:
+    if request.path.startswith("/api/v1/") or request.endpoint in {"api_sync_node", "api_node_usage", "api_node_admission", "api_tunnel_sync", "report_setup_device"}:
         return None
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         expected = session.get("csrf", "")
@@ -835,6 +835,7 @@ def logout():
 def api_state():
     try:
         result = helper({"op": "state"})
+        public_backup_status(result.get("settings", {}))
         add_customer_profile_urls(result)
         base = result.get("settings", {}).get("subscription_base_url")
         result["shared_profile_url"] = shared_profile_url(base)
@@ -855,6 +856,7 @@ def api_customers():
     """Return only customer records so the live list can sync without full state reloads."""
     try:
         result = helper({"op": "customers"})
+        public_backup_status(result.get("settings", {}))
         add_customer_profile_urls(result)
         base = result.get("settings", {}).get("subscription_base_url")
         for user in result.get("users", []):
@@ -892,10 +894,27 @@ def api_telemetry():
     return api_operation({"op": "telemetry"})
 
 
+def public_backup_status(settings):
+    # Older workers may have written verbatim errors into persisted status files.
+    for field, safe in (
+        ("telegram_backup", ("configured", "encryption_ready", "chat_id", "interval_hours")),
+        ("backup_status", ("phase", "id", "error_code", "updated_at", "name", "bytes", "encrypted")),
+        ("restore_status", ("phase", "id", "error_code", "updated_at", "panel_version", "safety_backup")),
+    ):
+        if field in settings:
+            record = settings[field] if isinstance(settings[field], dict) else {}
+            settings[field] = {key: record[key] for key in safe if key in record}
+
+
 @app.get("/api/maintenance")
 @login_required
 def api_maintenance():
-    return api_operation({"op": "maintenance_state"})
+    try:
+        result = helper({"op": "maintenance_state"})
+        public_backup_status(result)
+        return jsonify(result)
+    except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired):
+        return jsonify(error="Maintenance status unavailable."), 400
 
 
 @app.post("/api/dns/test")
@@ -919,37 +938,68 @@ def api_save_dns_routing():
         return jsonify(error=str(exc)), 400
 
 
+def backup_operation(payload, *public_fields):
+    """Only acknowledge public results. A failed worker may include sensitive input in stderr."""
+    try:
+        result = helper(payload)
+        return jsonify({key: result[key] for key in public_fields if key in result})
+    except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired):
+        return jsonify(error="Backup operation rejected. Check settings, file and passphrase."), 400
+
+
+def valid_backup_passphrase(value):
+    # An empty field selects the local key. It never requests unencrypted delivery.
+    return isinstance(value, str) and (not value or (
+        16 <= len(value) <= 256 and value == value.strip() and value.isprintable()
+    ))
+
+
 @app.post("/api/backups/configure")
 @login_required
 def api_configure_backup():
+    if not request.is_secure:
+        return jsonify(error="Telegram backup settings require HTTPS."), 403
     try:
         body = json_body()
-        return api_operation({"op": "configure_telegram_backup", "token": body.get("token", ""),
-                              "chat_id": body.get("chat_id", ""), "interval": body.get("interval", "off")})
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
+    except ValueError:
+        return jsonify(error="Invalid backup settings."), 400
+    passphrase = body.get("passphrase", "")
+    if not valid_backup_passphrase(passphrase):
+        return jsonify(error="Invalid backup passphrase."), 400
+    payload = {"op": "configure_telegram_backup", "token": body.get("token", ""),
+               "chat_id": body.get("chat_id", ""), "passphrase": passphrase}
+    if "interval" in body:
+        payload["interval"] = body["interval"]
+    return backup_operation(payload, "configured", "interval_hours", "encryption_ready")
 
 
 @app.post("/api/backups/send")
 @login_required
 def api_send_backup():
-    return api_operation({"op": "send_panel_backup"})
+    if not request.is_secure:
+        return jsonify(error="Backup delivery requires HTTPS."), 403
+    return backup_operation({"op": "send_panel_backup"}, "started", "backup_id")
 
 
 @app.post("/api/backups/restore")
 @login_required
 def api_restore_backup():
+    if not request.is_secure:
+        return jsonify(error="Backup restore requires HTTPS."), 403
     upload = request.files.get("backup")
-    if upload is None or not upload.filename or not upload.filename.lower().endswith(".zip"):
-        return jsonify(error="Choose a panel backup ZIP file."), 400
-    content = upload.stream.read(48 * 1024 * 1024 + 1)
-    if len(content) > 48 * 1024 * 1024:
-        return jsonify(error="Backup ZIP must be smaller than 48 MB."), 400
-    try:
-        encoded = base64.b64encode(content).decode("ascii")
-        return api_operation({"op": "restore_panel_backup", "archive_b64": encoded})
-    except (ValueError, OSError) as exc:
-        return jsonify(error=str(exc)), 400
+    if upload is None or not upload.filename or not upload.filename.lower().endswith((".zip", ".ugbackup")):
+        return jsonify(error="Choose an encrypted .ugbackup or legacy .zip file."), 400
+    encrypted = upload.filename.lower().endswith(".ugbackup")
+    passphrase = request.form.get("passphrase", "")
+    if not valid_backup_passphrase(passphrase) or (not encrypted and passphrase):
+        return jsonify(error="Invalid restore passphrase or format."), 400
+    # The helper authenticates the envelope and separately enforces the 48 MiB ZIP cap.
+    limit = 48 * 1024 * 1024 + (70 if encrypted else 0)  # v1 header and authentication tag
+    content = upload.stream.read(limit + 1)
+    if not content or len(content) > limit:
+        return jsonify(error="Invalid backup size."), 400
+    return backup_operation({"op": "restore_panel_backup", "archive_b64": base64.b64encode(content).decode("ascii"),
+                             "encrypted": encrypted, "passphrase": passphrase}, "started", "restore_id")
 
 
 @app.get("/api/versions/snapshots")
@@ -1484,6 +1534,11 @@ def api_node_usage():
     return node_agent_operation("node_usage", 16 * 1024 * 1024)
 
 
+@app.post("/api/nodes/admission")
+def api_node_admission():
+    return node_agent_operation("node_admission", 1024)
+
+
 def node_agent_operation(operation, max_size):
     auth = request.headers.get("Authorization", "")
     match = re.fullmatch(r"Bearer ([a-f0-9]{24}\.[A-Za-z0-9_-]{43})", auth)
@@ -1497,6 +1552,8 @@ def node_agent_operation(operation, max_size):
         fields = {name: body.get(name) for name in ("revision", "certificate_expires", "vpn_ready", "telemetry",
                                                      "checks", "version", "update_status")}
         payload = fields if operation == "sync_node" else {"usage": body}
+        if operation == "node_admission":
+            payload = {"admission": {key: body.get(key) for key in ("event", "username", "worker", "grant", "proof")}}
         result = helper({"op": operation, "key": match[1], **payload})
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired):
         return jsonify(error="Node synchronization is temporarily unavailable."), 503

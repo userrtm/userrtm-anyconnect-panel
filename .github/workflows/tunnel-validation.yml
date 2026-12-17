@@ -39,3 +39,11 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iptables nftables wireguard-tools iperf3 iputils-ping ocserv openconnect
           USERRTM_REAL_OCPASSWD=1 python3 -m pytest -q tests/test_devices_customers.py -k real_ocpasswd
           sudo bash tests/check-tunnel-linux.sh
+      - name: Compete for ten shared slots on three actual ocserv servers
+        if: always() && !cancelled()
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-flask
+          sudo ip netns add userrtm-fleet-test
+          trap 'sudo ip netns del userrtm-fleet-test' EXIT
+          sudo ip -n userrtm-fleet-test link set lo up
+          sudo ip netns exec userrtm-fleet-test /usr/bin/python3 tests/check-fleet.py

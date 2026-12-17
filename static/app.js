@@ -3510,7 +3510,27 @@ const tunnelDiagnosticWords = {
   backup24h: ['24 saatte bir', 'Every 24 hours', 'Каждые 24 часа', 'Her 24 sagatdan'],
   saveBackupSettings: ['Yedekleme ayarlarını kaydet', 'Save backup settings', 'Сохранить настройки копирования', 'Ätiýaçlyk sazlamalaryny sakla'],
   sendBackupNow: ['Şimdi yedekle ve Telegram’a gönder', 'Back up now and send to Telegram', 'Создать копию и отправить в Telegram', 'Indi ätiýaçlyk alyp Telegram-a iber'],
-  restoreBackupLabel: ['Yedek ZIP dosyasını yükle', 'Upload backup ZIP', 'Загрузить ZIP-архив', 'Ätiýaçlyk ZIP faýlyny ýükle'],
+  backupMigration: ['Otomatik Telegram yedeklerin duraklatıldı. Mevcut programı sürdürmek için bir yedek parolası kaydet.', 'Scheduled Telegram backups are paused. Save a backup passphrase to resume the existing schedule.', 'Автоматические копии в Telegram приостановлены. Задайте пароль, чтобы возобновить отправку по прежнему расписанию.', 'Telegram-a awtomatik nusga ibermek duruzyldy. Öňki tertibi dowam etdirmek üçin ätiýaçlyk parolyny ýatda saklaň.'],
+  backupOpen: ['Yedekleme ayarlarını aç', 'Open backup settings', 'Открыть настройки копий', 'Ätiýaçlyk sazlamalaryny aç'],
+  backupKeyLabel: ['Yeni yedek parolası', 'New backup passphrase', 'Новый пароль резервных копий', 'Täze ätiýaçlyk paroly'],
+  backupKeyConfirm: ['Yeni parolayı tekrarla', 'Repeat the new passphrase', 'Повторите новый пароль', 'Täze paroly gaýtalaň'],
+  backupKeyRules: ['16–256 karakter kullan. Başta ve sonda boşluk bırakma. Kayıtlı bot tokeni ve parolayı korumak için bu alanları boş bırak.', 'Use 16–256 characters with no leading or trailing spaces. Leave the token and passphrase blank to keep their saved values.', 'Используйте 16–256 символов без пробелов по краям. Чтобы сохранить прежние токен и пароль, оставьте их поля пустыми.', '16–256 nyşan ulanyň. Başynda we ahyrynda boşluk goýmaň. Öňki tokeni we paroly saklamak üçin degişli ýerleri boş goýuň.'],
+  backupKeyStorage: ['Parolayı sunucudan ayrı, güvenli bir yerde sakla. VPS’te yalnızca root erişimli bir şifreleme anahtarı tutulur. Başka sunucuda veya parola değiştikten sonra yedeği açmak için o yedeğin eski parolası gerekir.', 'Keep a secure copy of the passphrase off the server. The VPS stores a derived encryption key accessible only to root. On a new server or after a password change, enter the original passphrase for that backup.', 'Сохраните пароль в безопасном месте вне сервера. На VPS хранится производный ключ с доступом только для root. На другом сервере или после смены пароля понадобится исходный пароль этой копии.', 'Paroly serwerden aýry, ygtybarly ýerde saklaň. VPS-de paroldan alnan açara diňe root girip bilýär. Başga serwerde ýa-da parol üýtgände şol nusgany açmak üçin öňki paroly giriziň.'],
+  backupKeyNeeded: ['Yeni bir yedek parolası kaydet. O zamana kadar otomatik ve manuel Telegram gönderimleri kapalı.', 'Save a backup passphrase to enable manual and scheduled Telegram delivery.', 'Сохраните пароль резервных копий для ручной и автоматической отправки в Telegram.', 'Telegram-a el bilen we awtomatik ibermek üçin ätiýaçlyk parolyny ýatda saklaň.'],
+  backupKeyReady: ['Telegram yedekleri şifreli gönderilir. Otomatik yedekleme kapalıyken de manuel gönderebilirsin.', 'Telegram backups are encrypted. Manual sending works even when the schedule is off.', 'Копии отправляются в Telegram в зашифрованном виде. Ручная отправка доступна даже при выключенном расписании.', 'Telegram-a diňe şifrlenen nusgalar iberilýär. Awtomatik ibermek öçük bolsa-da, el bilen iberip bilersiňiz.'],
+  backupKeyMismatch: ['Yeni yedek parolaları eşleşmiyor.', 'Backup passphrases do not match.', 'Пароли резервных копий не совпадают.', 'Ätiýaçlyk parollary gabat gelmeýär.'],
+  backupKeyInvalid: ['16–256 görünür karakter kullan. Başta ve sonda boşluk bırakma.', 'Use 16–256 printable characters with no spaces at either end.', 'Используйте 16–256 печатных символов без пробелов по краям.', '16–256 nyşan ulanyň. Başynda we ahyrynda boşluk goýmaň.'],
+  backupKeyRotate: ['Yeni parola yalnızca bundan sonraki yedekler için geçerli. Önceki yedeklerin parolasını sakladın mı?', 'Only future backups will use the new passphrase. Have you kept the old passphrase for previous backups?', 'Новый пароль действует только для будущих копий. Вы сохранили прежний пароль для старых копий?', 'Täze parol diňe täze nusgalarda ulanylar. Öňki nusgalar üçin köne paroly sakladyňyzmy?'],
+  backupSaveFailed: ['Ayarlar kaydedilemedi. Bot tokenini, sohbet kimliğini ve yedek parolasını kontrol et.', 'Could not save settings. Check the bot token, chat ID and backup passphrase.', 'Не удалось сохранить настройки. Проверьте токен бота, ID чата и пароль копий.', 'Sazlamalar ýatda saklanmady. Bot tokenini, söhbet ID-sini we ätiýaçlyk parolyny barlaň.'],
+  backupSaveFirst: ['Göndermeden önce değişiklikleri kaydet.', 'Save changes before sending.', 'Перед отправкой сохраните изменения.', 'Ibermezden öň üýtgeşmeleri ýatda saklaň.'],
+  restoreBackupLabel: ['Şifreli .ugbackup veya eski .zip yedeğini seç', 'Select an encrypted .ugbackup or legacy .zip file', 'Выберите зашифрованный файл .ugbackup или старую копию .zip', 'Şifrlenen .ugbackup ýa-da öňki .zip nusgasyny saýlaň'],
+  restoreKeyLabel: ['Bu yedeğin parolası', 'Passphrase for this backup', 'Пароль этой копии', 'Şu nusganyň paroly'],
+  restoreKeyHint: ['Aynı anahtar bu sunucuda kayıtlıysa boş bırakabilirsin. Buraya girdiğin parola yalnızca bu geri yüklemede kullanılır.', 'Leave blank if this server still has the matching key. A passphrase entered here is used for this restore only.', 'Если на сервере есть подходящий ключ, оставьте поле пустым. Введённый здесь пароль используется только для этого восстановления.', 'Şu serwerde degişli açar bar bolsa, boş goýup bilersiňiz. Bu ýere girizilen parol diňe şu dikeldiş üçin ulanylar.'],
+  restoreLegacyHint: ['Eski ZIP dosyaları şifrelenmemiş olabilir. Yalnızca kaynağına güvendiğin yedekleri geri yükle.', 'Older ZIP files may be unencrypted. Restore only trusted archives.', 'Старые ZIP-файлы могут быть незашифрованными. Используйте только копии из надёжного источника.', 'Öňki ZIP nusgalary şifrlenmedik bolup biler. Diňe ygtybarly nusgalary dikeldiň.'],
+  restoreRolledBack: ['Geri yükleme başarısız oldu. Önceki dosyalar ve servis durumları geri alındı.', 'Restore failed. Previous files and service states were recovered.', 'Восстановление не удалось. Возвращены прежние файлы и состояния служб.', 'Dikeldiş başa barmady. Öňki faýllar we hyzmat ýagdaýlary dikeldildi.'],
+  restoreNeedsHelp: ['Otomatik geri alma tamamlanamadı. Yeniden denemeden önce VPS’teki emniyet yedeğini ve servisleri kontrol et.', 'Automatic rollback did not finish. Check the safety backup and services on the VPS before retrying.', 'Автоматический откат не завершён. Проверьте страховочную копию и службы на VPS перед повтором.', 'Awtomatik yzyna gaýtarmak tamamlanmady. Täzeden synanyşmazdan öň VPS-däki ätiýaçlyk nusgasyny we hyzmatlary barlaň.'],
+  restoreRejected: ['Yedek doğrulanamadı. Dosyayı ve yedek oluşturulurken kullanılan parolayı kontrol et.', 'Backup validation failed. Check the file and the original passphrase.', 'Не удалось проверить копию. Проверьте файл и исходный пароль.', 'Nusgany barlap bolmady. Faýly we öňki paroly barlaň.'],
+  backupStatusUnknown: ['Sonuç doğrulanamadı. Tekrar denemeden önce işlem durumunu kontrol et.', 'Result unconfirmed. Check the job status before retrying.', 'Результат не подтверждён. Перед повтором проверьте состояние операции.', 'Netije tassyklanmady. Täzeden synanyşmazdan öň amalyň ýagdaýyny barlaň.'],
   restoreBackupButton: ['Yedekten geri yükle', 'Restore from backup', 'Восстановить из копии', 'Ätiýaçlykdan dikelt'],
   backupConfigured: ['Telegram yedekleme ayarları kayıtlı.', 'Telegram backup is configured.', 'Резервное копирование Telegram настроено.', 'Telegram ätiýaçlyk sazlamasy düzüldi.'],
   backupNotConfigured: ['Telegram yedeklemesi henüz yapılandırılmadı.', 'Telegram backup is not configured.', 'Telegram не настроен.', 'Telegram ätiýaçlygy heniz düzülmedi.'],
@@ -3520,7 +3540,7 @@ const tunnelDiagnosticWords = {
   backupStarted: ['Yedekleme başlatıldı; Telegram’a gönderilince haber vereceğim.', 'Backup started; I’ll show when Telegram delivery completes.', 'Копирование запущено; после отправки появится статус.', 'Ätiýaçlyk başlady; Telegram-a iberilende habar bererin.'],
   backupSending: ['Yedek hazırlanıyor ve gönderiliyor…', 'Preparing and sending backup…', 'Подготовка и отправка копии…', 'Ätiýaçlyk taýýarlanylýar we iberilýär…'],
   backupFailed: ['Telegram yedeği gönderilemedi.', 'Telegram backup could not be sent.', 'Не удалось отправить копию в Telegram.', 'Telegram ätiýaçlygy iberilmedi.'],
-  chooseBackup: ['Önce ZIP yedek dosyasını seç.', 'Choose a backup ZIP file first.', 'Сначала выберите ZIP-файл.', 'Ilki ZIP ätiýaçlyk faýlyny saýlaň.'],
+  chooseBackup: ['Önce .ugbackup veya .zip dosyasını seç.', 'Select a .ugbackup or .zip file first.', 'Сначала выберите файл .ugbackup или .zip.', 'Ilki .ugbackup ýa-da .zip faýlyny saýlaň.'],
   confirmBackupRestore: ['Yedek panel ayarlarını ve kullanıcı kayıtlarını değiştirecek; VPN oturumları yeniden başlayabilir. Devam edilsin mi?', 'Restore will replace panel settings and customer records; VPN sessions may restart. Continue?', 'Восстановление заменит настройки и данные клиентов; VPN-сеансы могут перезапуститься. Продолжить?', 'Dikeltmek panel sazlamalaryny we müşderi maglumatlaryny çalşar; VPN sessiýalary täzeden başlap biler. Dowam etmelimi?'],
   backupRestoreFailed: ['Yedek geri yüklenemedi.', 'Backup restore failed.', 'Не удалось восстановить копию.', 'Ätiýaçlyk dikeldilmedi.'],
   backupRestored: ['Yedek geri yüklendi. Panel yeniden açılıyor.', 'Backup restored. The panel is restarting.', 'Копия восстановлена. Панель перезапускается.', 'Ätiýaçlyk dikeldildi. Panel täzeden açylýar.'],
@@ -4168,7 +4188,8 @@ function compactServiceLogs(logs) {
   return groups.map(({line,count}) => count > 1 ? line + ' (' + fill('repeatedLog',{count}) + ')' : line).join('\n');
 }
 function renderState(data) {
-  if (data !== cachedState) resetChangedAccounts(data.users || []);
+  const fresh = data !== cachedState;
+  if (fresh) resetChangedAccounts(data.users || []);
   cachedState = data;
   const settings = data.settings || {};
   renderUsers(data.users || []);
@@ -4185,10 +4206,7 @@ function renderState(data) {
   $('#dns-routing-defaults').value = (routing.default_upstreams || []).join('\n');
   $('#dns-routing-rules').value = JSON.stringify(routing.rules || [], null, 2);
   $('#smart-dns-status').textContent = routing.enabled ? `${t('smartDnsEnabled')} · ${routing.client_dns || ''}` : t('smartDnsDisabled');
-  const backup = settings.telegram_backup || {};
-  $('#telegram-chat-id').value = backup.chat_id || '';
-  $('#backup-interval').value = backup.interval_hours || 'off';
-  $('#backup-status').textContent = backup.configured ? t('backupConfigured') : t('backupNotConfigured');
+  renderBackupSettings(settings.telegram_backup || {}, fresh);
   $('#subscription-base').value = settings.subscription_base_url || '';
   $('#subscription-warning').classList.toggle('hidden', Boolean(settings.subscription_base_url));
   $('#shared-profile').hidden = !data.shared_setup_url;
@@ -4300,6 +4318,7 @@ themeButton.onclick = () => setTheme(document.body.dataset.theme === 'dark' ? 'l
 const viewTitles = { overview:'overview', customers:'customers', nodes:'nodesTitle', settings:'settings', logs:'activity' };
 function showView(name, updateHash = true) {
   if (!Object.hasOwn(viewTitles, name)) name = 'customers';
+  if (document.body.dataset.view === 'settings' && name !== 'settings') clearBackupSecrets();
   document.body.dataset.view = name;
   $('#view-title').textContent = t(viewTitles[name]);
   document.querySelectorAll('.nav-link').forEach((link) => link.classList.toggle('active', link.hash === `#${name}`));
@@ -5374,47 +5393,121 @@ $('#disable-smart-dns').onclick = async (event) => {
   } catch (error) { toast(error.message, true); }
   finally { setBusy(button, false); }
 };
+const backupFields = ['#telegram-token', '#backup-passphrase', '#backup-confirm'];
+const backupButtons = ['#save-backup-settings', '#send-backup-now', '#restore-backup'];
+let backupBusy = false;
+function clearBackupSecrets() {
+  for (const id of [...backupFields, '#restore-passphrase']) $(id).value = '';
+}
+window.addEventListener('pagehide', clearBackupSecrets);
+function backupReady() {
+  const settings = cachedState?.settings?.telegram_backup;
+  return Boolean(settings?.configured && settings.encryption_ready);
+}
+function setBackupBusy(button, busy) {
+  backupBusy = busy;
+  setBusy(button, busy);
+  for (const id of backupButtons) $(id).disabled = busy;
+  $('#send-backup-now').disabled = busy || !backupReady();
+}
+function renderBackupSettings(backup, refresh) {
+  if (refresh) {
+    $('#telegram-chat-id').value = backup.chat_id || '';
+    $('#backup-interval').value = backup.interval_hours || 'off';
+  }
+  $('#backup-migration').hidden = !backup.configured || backupReady() || !['5','10','24'].includes(String(backup.interval_hours));
+  $('#backup-key-status').textContent = t(backupReady() ? 'backupKeyReady' : 'backupKeyNeeded');
+  $('#backup-key-status').classList.toggle('warning', !backupReady());
+  $('#send-backup-now').disabled = backupBusy || !backupReady();
+  if (!backupBusy) $('#backup-status').textContent = backup.configured ? t('backupConfigured') : t('backupNotConfigured');
+}
+function validBackupPassphrase(value) {
+  // Match Python str.isprintable(), which permits ordinary ASCII spaces.
+  const length = Array.from(value).length;
+  return length >= 16 && length <= 256 && value.trim() === value && !/[\p{C}\p{Z}]/u.test(value.replaceAll(' ', ''));
+}
+$('#open-backup-settings').onclick = () => {
+  showView('settings');
+  $('#telegram-backups').open = true;
+  $('#backup-passphrase').focus();
+};
 $('#save-backup-settings').onclick = async (event) => {
+  if (backupBusy) return;
   const button = event.currentTarget;
-  setBusy(button, true);
+  const passphrase = $('#backup-passphrase').value;
+  const interval = $('#backup-interval').value;
+  if (passphrase !== $('#backup-confirm').value) return toast(t('backupKeyMismatch'), true);
+  if (passphrase && !validBackupPassphrase(passphrase)) return toast(t('backupKeyInvalid'), true);
+  if (!passphrase && !backupReady() && interval !== 'off') return toast(t('backupKeyNeeded'), true);
+  if (passphrase && backupReady() && !window.confirm(t('backupKeyRotate'))) return;
+  const token = $('#telegram-token').value;
+  const chat_id = $('#telegram-chat-id').value.trim() || cachedState.settings.telegram_backup?.chat_id || '';
+  clearBackupSecrets();
+  setBackupBusy(button, true);
   try {
-    await api('/api/backups/configure', 'POST', { token: $('#telegram-token').value, chat_id: $('#telegram-chat-id').value.trim(), interval: $('#backup-interval').value });
-    $('#telegram-token').value = '';
+    const saved = await api('/api/backups/configure', 'POST', { token, chat_id, interval, passphrase });
+    if (!saved.configured) throw new Error();
+    // Never cache the plaintext fields or copy arbitrary worker output into state.
+    const settings = { configured:true, chat_id, interval_hours:interval, encryption_ready:saved.encryption_ready === true };
+    cachedState.settings.telegram_backup = settings;
+    renderBackupSettings(settings, true);
+    $('#backup-status').textContent = t('backupSettingsSaved');
     toast(t('backupSettingsSaved'));
-    await load();
-  } catch (error) { toast(error.message, true); }
-  finally { setBusy(button, false); }
+  } catch { toast(t('backupSaveFailed'), true); }
+  finally { setBackupBusy(button, false); }
 };
 $('#send-backup-now').onclick = async (event) => {
+  if (backupBusy || !backupReady()) return;
+  const saved = cachedState.settings.telegram_backup;
+  if (backupFields.some(id => $(id).value) || $('#telegram-chat-id').value.trim() !== (saved.chat_id || '')
+      || $('#backup-interval').value !== String(saved.interval_hours || 'off')) return toast(t('backupSaveFirst'), true);
   const button = event.currentTarget;
-  setBusy(button, true);
+  setBackupBusy(button, true);
   try {
     const result = await api('/api/backups/send', 'POST', {});
-    if (result.started) {
-      $('#backup-status').textContent = t('backupSending');
-      toast(t('backupStarted'));
-      pollBackup();
-    }
-  } catch (error) { toast(error.message, true); }
-  finally { setBusy(button, false); }
+    if (!result.started || !result.backup_id) throw new Error();
+    $('#backup-status').textContent = t('backupSending');
+    toast(t('backupStarted'));
+    await pollBackupJob('backup', result.backup_id);
+  } catch { toast(t('backupFailed'), true); }
+  finally { setBackupBusy(button, false); }
+};
+$('#restore-backup-file').onchange = event => {
+  const name = event.target.files?.[0]?.name || '';
+  $('#restore-passphrase').value = '';
+  $('#restore-key-fields').hidden = !/\.ugbackup$/i.test(name);
+  $('#restore-legacy-hint').hidden = !/\.zip$/i.test(name);
 };
 $('#restore-backup').onclick = async (event) => {
+  if (backupBusy) return;
   const file = $('#restore-backup-file').files?.[0];
-  if (!file) return toast(t('chooseBackup'), true);
+  if (!file || !/\.(ugbackup|zip)$/i.test(file.name)) return toast(t('chooseBackup'), true);
+  const encrypted = /\.ugbackup$/i.test(file.name);
+  const passphrase = encrypted ? $('#restore-passphrase').value : '';
+  if (encrypted && (passphrase || !cachedState?.settings?.telegram_backup?.encryption_ready)
+      && !validBackupPassphrase(passphrase)) return toast(t('backupKeyInvalid'), true);
   if (!window.confirm(t('confirmBackupRestore'))) return;
   const button = event.currentTarget;
-  setBusy(button, true);
+  clearBackupSecrets();
+  setBackupBusy(button, true);
   try {
     const form = new FormData();
     form.append('backup', file, file.name);
+    if (passphrase) form.append('passphrase', passphrase);
     const response = await fetch('/api/backups/restore', { method:'POST', cache:'no-store', headers:{ 'X-CSRF-Token':csrf }, body:form });
-    const result = await response.json().catch(() => ({ error:t('backupRestoreFailed') }));
-    if (!response.ok) throw new Error(result.error || t('backupRestoreFailed'));
+    if (response.status === 401) { location.href = '/login'; return; }
+    if (!response.ok) return toast(t('restoreRejected'), true);
+    const result = await response.json();
+    if (!result.started || !result.restore_id) throw new Error();
+    $('#restore-backup-file').value = '';
+    $('#restore-key-fields').hidden = $('#restore-legacy-hint').hidden = true;
+    $('#restore-status').textContent = t('backupRestoreStarted');
     toast(t('backupRestoreStarted'));
-    pollRestore();
-  } catch (error) { toast(error.message, true); }
-  finally { setBusy(button, false); }
+    await pollBackupJob('restore', result.restore_id);
+  } catch { toast(t('backupStatusUnknown'), true); }
+  finally { setBackupBusy(button, false); }
 };
+
 let cachedSnapshots = null;
 function renderSnapshots(snapshots) {
   const box = $('#snapshot-list');
@@ -5467,39 +5560,32 @@ function pollRollback() {
   }, 2500);
 }
 $('#refresh-snapshots').onclick = loadSnapshots;
-let restorePoll = null;
-function pollRestore() {
-  clearInterval(restorePoll);
-  restorePoll = setInterval(async () => {
+async function pollBackupJob(kind, id) {
+  const restore = kind === 'restore';
+  const display = $(restore ? '#restore-status' : '#backup-status');
+  for (let attempt = 0; attempt < 120; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 2500));
     try {
       const state = await api('/api/maintenance');
-      const status = state.restore_status || {};
-      if (['restored', 'failed'].includes(status.phase)) {
-        clearInterval(restorePoll);
-        if (status.phase === 'restored') {
-          toast(t('backupRestored'));
-          setTimeout(() => location.reload(), 1500);
-        } else toast(status.error || t('backupRestoreFailed'), true);
+      const status = state[kind + '_status'];
+      if (status?.id !== id) continue;  // Ignore a different worker's result.
+      if (status.phase === 'failed') {
+        const reason = { restore_rolled_back:'restoreRolledBack', rollback_failed:'restoreNeedsHelp',
+          encryption_required:'backupKeyNeeded' }[status.error_code];
+        display.textContent = t(reason || (restore ? 'backupRestoreFailed' : 'backupFailed'));
+        toast(display.textContent, true);
+        return;
       }
-    } catch { /* The panel briefly stops while restore is applied; keep polling through restart. */ }
-  }, 2500);
-}
-let backupPoll = null;
-function pollBackup() {
-  clearInterval(backupPoll);
-  backupPoll = setInterval(async () => {
-    try {
-      const state = await api('/api/maintenance');
-      const status = state.backup_status || {};
-      if (['sent', 'failed'].includes(status.phase)) {
-        clearInterval(backupPoll);
-        if (status.phase === 'sent') {
-          $('#backup-status').textContent = fill('backupSent', { name:status.name || '' });
-          toast(t('backupSentToast'));
-        } else toast(status.error || t('backupFailed'), true);
+      if (status.phase === (restore ? 'restored' : 'sent')) {
+        display.textContent = t(restore ? 'backupRestored' : 'backupSentToast');
+        toast(display.textContent);
+        if (restore) setTimeout(() => location.reload(), 1500);
+        return;
       }
-    } catch { clearInterval(backupPoll); }
-  }, 2500);
+    } catch { /* The panel may be restarting. Wait for its own worker's result. */ }
+  }
+  display.textContent = t('backupStatusUnknown');
+  toast(display.textContent, true);
 }
 
 $('#save-profile-settings').onclick = async (event) => {

@@ -68,8 +68,8 @@ def test_legacy_wal_is_verified_and_consolidated_before_restore(installed):
         files[h.BACKUP_TRAFFIC_DB] = (db.read_bytes(), 0o600, 0, 0)
         wal = db.with_name('traffic.db-wal').read_bytes()
     with closing(sqlite3.connect(h.PANEL_DATABASE)) as con:
-        con.execute('CREATE TABLE setup_device_reports (username TEXT PRIMARY KEY, model TEXT)')
-        con.execute("INSERT INTO setup_device_reports VALUES ('removed','Old')")
+        con.execute('CREATE TABLE setup_device_reports (username TEXT PRIMARY KEY, model TEXT, platform TEXT, reported_at REAL)')
+        con.execute("INSERT INTO setup_device_reports VALUES ('removed','Old','Android',123)")
         con.commit()
     files[h.BACKUP_PANEL_DB] = (h.PANEL_DATABASE.read_bytes(), 0o600, 0, 0)
     sources = h.backup_sources
@@ -230,7 +230,7 @@ def test_scheduler_preserves_previous_configuration_after_timeout(installed):
 
     h.run = timeout
     with pytest.raises(subprocess.TimeoutExpired):
-        h.configure_telegram_backup('', '6', '10')
+        h.configure_telegram_backup('', '6', '10', 'example-telegram-passphrase')
     assert h.TELEGRAM_BACKUP.read_bytes() == original
     commands = []
     h.run = lambda args, **kw: commands.append(args) or SimpleNamespace(returncode=0)
@@ -242,7 +242,8 @@ def test_scheduler_preserves_previous_configuration_after_timeout(installed):
 def test_failed_job_is_not_left_queued_or_uploaded(installed):
     h = installed
     seed(h, 'alice')
-    h.TELEGRAM_BACKUP.write_text(json.dumps({'token': 'test', 'chat_id': '5', 'interval_hours': 'off'}))
+    h.save_telegram_settings({'token': 'test', 'chat_id': '5', 'interval_hours': 'off',
+                              'encryption': h.new_telegram_key('example-telegram-passphrase')})
     h.run = lambda args, **kw: SimpleNamespace(returncode=1, stderr='unit unavailable')
     with pytest.raises(RuntimeError, match='unit unavailable'):
         h.queue_panel_backup()

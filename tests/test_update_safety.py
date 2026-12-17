@@ -33,7 +33,7 @@ def installation(tmp_path, monkeypatch):
     base = Path(os.environ.get('USERRTM_PRIOR_RELEASE', ROOT))
     if base != ROOT:
         assert (base / 'VERSION').read_text().strip() == '1.8.30'
-    for name in ('APP', 'CONFIG', 'STATUS', 'UNIT', 'PANEL_UNIT', 'MTU_UNIT', 'RECOVERY_UNIT', 'CERT_HOOK',
+    for name in ('APP', 'CONFIG', 'STATUS', 'PRIVATE_RECOVERY', 'UNIT', 'PANEL_UNIT', 'MTU_UNIT', 'RECOVERY_UNIT', 'CERT_HOOK',
                  'DNS_ROUTER_UNIT', 'BACKUP_UNIT', 'BACKUP_TIMER', 'PANEL_SPEED_ACCESS', 'CONFIG_LOCK'):
         value = tmp_path / getattr(updater, name).relative_to('/')
         value.parent.mkdir(parents=True, exist_ok=True)
@@ -386,3 +386,17 @@ def test_recovery_rejects_modified_archive_even_if_tar_members_are_intact(instal
         env.cli('--recover')
     assert not env.commands
     assert (updater.APP / 'VERSION').read_text().strip() == CANDIDATE
+
+
+@pytest.mark.parametrize('pid', ['0', '417', ''])
+def test_retired_vhosts_removed_only_on_cold_start(installation, pid):
+    prefix = updater.CONFIG.read_text() + '# BEGIN UserrTM ingress vhosts\n[vhost:active.example.test]\nmtu = 1280\n'
+    retired = ('# BEGIN UserrTM retired ingress vhosts\n[vhost:old.example.test]\nauth = "pam"\n\n'
+               '[vhost:older.example.test]\nmtu = 1280\n# END UserrTM retired ingress vhosts\n')
+    suffix = '# END UserrTM ingress vhosts\n[vhost:custom.example.test]\nmtu = 1350\n'
+    updater.CONFIG.write_text(prefix + retired + suffix)
+    with patch.object(updater, 'command', return_value=CompletedProcess([], 0, stdout=pid)) as command:
+        installation.cli('--mtu-guard')
+    assert updater.CONFIG.read_text() == prefix + ('' if pid == '0' else retired) + suffix
+    assert not any(c.args[1] in ('kill', 'reload', 'restart') for c in command.call_args_list)
+    assert sum(c.args[0] == 'ocserv' for c in command.call_args_list) == (2 if pid == '0' else 0)

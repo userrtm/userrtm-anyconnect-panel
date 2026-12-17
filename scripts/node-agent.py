@@ -94,11 +94,36 @@ def fetch(config, report, *, action='sync'):
     request = Request(url, json.dumps(report, ensure_ascii=False, separators=(',', ':')).encode(), {
         'Authorization': f"Bearer {config['key']}", 'Content-Type': 'application/json',
     })
-    with build_opener(ProxyHandler({}), NoRedirects()).open(request, timeout=6) as response:
+    with build_opener(ProxyHandler({}), NoRedirects()).open(request, timeout=3 if action == 'admission' else 6) as response:
         data = response.read(MAX_REPLY + 1)
     if len(data) > MAX_REPLY:
         raise ValueError('Node sync response is too large.')
     return json.loads(data)
+
+
+def request_admission(event):
+    """Only negotiated nodes use the online gate, legacy panels retain their local policy."""
+    config = read_json(CONFIG, {})
+    if not config.get('admission'):
+        return True
+    if event['event'] == 'connect':
+        snapshot = read_json(SNAPSHOT, {})
+        account = snapshot.get('accounts', {}).get(event['username'])
+        if not account or snapshot.get('deadline', 0) <= boot_seconds():
+            return False
+        generation = snapshot.get('usage_resets', {}).get(event['username'], '')
+        material = f"{snapshot.get('usage_epoch', '')}\0{generation}\0{account[0]}"
+        event = {**event, 'proof': hashlib.sha256(material.encode()).hexdigest()}
+    response = fetch(config, event, action='admission')
+    return isinstance(response, dict) and response.get('allowed') is True
+
+
+def has_admission_hooks():
+    if not OCSERV.is_file():
+        return False
+    header = re.split(r'(?m)^[ \t]*\[', OCSERV.read_text(), maxsplit=1)[0]
+    return all(re.findall(rf'(?m)^[ \t]*{key}[ \t]*=[ \t]*([^#\s]+)', header) == [TRAFFIC]
+               for key in ('connect-script', 'disconnect-script'))
 
 
 def enrollment(preflight=False):
@@ -420,7 +445,24 @@ def synchronize():
         sample = collect_node_report()
         update = report_update()
         report = {'revision': snapshot.get('revision', ''), **health, **update, 'telemetry': sample.get('summary'),
-                  'checks': {**health.get('checks', {}), **collect_connectivity()}}
+                  'checks': {**health.get('checks', {}), **collect_connectivity(),
+                             'admission': has_admission_hooks()}}
+        if report['checks']['admission'] and not config.get('admission'):
+            # Seed sessions already active when upgrading before enabling new
+            # admission checks. A partial inventory is retried on the next sync.
+            inventory = sample.get('usage', {})
+            workers = {}
+            for name, row in inventory.get('users', {}).items():
+                ids = {key.partition(':')[0] for key in row.get('session_keys', [])}
+                if len(ids) != row.get('sessions', 0):
+                    report['checks']['admission'] = False
+                    break
+                if ids:
+                    workers[name] = sorted(ids)
+            if not inventory.get('available'):
+                report['checks']['admission'] = False
+            elif report['checks']['admission']:
+                report['checks']['initial_workers'] = workers
         started = boot_seconds()
         try:
             reply = fetch(config, report)
@@ -442,7 +484,16 @@ def synchronize():
             validate_accounts(accounts, revision)
         if reconcile_usage(reply, accounts, started + LEASE_SECONDS):
             sample = {}  # Collected before this reset. Wait for the next clean sample.
-        write_json(SNAPSHOT, {'revision': revision, 'accounts': accounts, 'deadline': started + LEASE_SECONDS})
+        if reply.get('admission') is True and not config.get('admission'):
+            config['admission'] = True
+            write_json(CONFIG, config)
+        elif 'admission' not in reply and config.get('admission'):
+            # A successfully authenticated rollback to a legacy panel. A
+            # transport failure never reaches this point or disables the gate.
+            config.pop('admission')
+            write_json(CONFIG, config)
+        write_json(SNAPSHOT, {'revision': revision, 'accounts': accounts, 'deadline': started + LEASE_SECONDS,
+                              'usage_epoch': reply.get('usage_epoch', ''), 'usage_resets': reply.get('usage_resets', {})})
         apply_accounts(accounts)
         requested = reply.get('disconnect_sessions')
         if isinstance(requested, dict) and requested and all(isinstance(keys, list) for keys in requested.values()):

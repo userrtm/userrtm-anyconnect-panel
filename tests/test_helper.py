@@ -27,6 +27,8 @@ class HelperTests(unittest.TestCase):
         helper.NETWORK = root / "panel" / "network.json"
         helper.PANEL_CERTIFICATE = root / "panel-certificate.pem"
         helper.META = root / "panel" / "users.json"
+        helper.NODES = root / "panel" / "nodes.json"
+        helper.TRAFFIC = str(HELPER_PATH.with_name("panel-traffic"))
         helper.SECRET_KEY = root / "secret_key"
         helper.SECRET_KEY.write_text("test-panel-secret")
         helper.CUSTOMER_LOCK = root / "customers.lock"
@@ -730,7 +732,8 @@ class HelperTests(unittest.TestCase):
         root = Path(self.temp.name)
         node_id = "a" * 24
         old = self.complete_backup_files(("alice",))
-        old[helper.BACKUP_NODES] = json.dumps({"nodes": {node_id: {"name": "Old node", "last_seen": 1}},
+        old[helper.BACKUP_NODES] = json.dumps({"nodes": {node_id: {"name": "Old node", "last_seen": 1,
+            "host": "old.example.test", "port": 443, "token_digest": "a" * 64}},
             "active": node_id, "standby": ""}).encode()
         usage_path = helper.BACKUP_NODE_USAGE_PREFIX + node_id + ".json"
         old[usage_path] = json.dumps({"available": True, "sample_time": 1, "users": {

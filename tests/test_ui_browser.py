@@ -59,7 +59,7 @@ def panel(browser, request):
     state = {
         "service": {"active": "active"}, "shared_setup_url": BASE + "/shared", "users": users,
         "settings": {"domain": "vpn.example.test", "auth_file_exists": True,
-                     "subscription_base_url": BASE, "telegram_backup": {"configured": True}},
+                     "subscription_base_url": BASE, "telegram_backup": {"configured": True, "encryption_ready": True, "chat_id": "1234"}},
     }
     telemetry = {"server_time": now, "available": True, "recording": True, "users": {
         "member00": {"sessions": 10, "dtls": 10, "devices": [model] * 10,
@@ -93,7 +93,17 @@ def panel(browser, request):
         if path in ("/static/app.js", "/static/style.css"):
             return route.fulfill(path=ROOT / path[1:])
         if path.startswith("/api/"):
+            if path == "/api/backups/restore":
+                calls.append((path, req.method, req.post_data_buffer))
+                return route.fulfill(json={"started": True, "restore_id": "restore-job"})
             calls.append((path, req.method, req.post_data_json))
+            if path == "/api/backups/configure":
+                return route.fulfill(json={"configured": True, "encryption_ready": True})
+            if path == "/api/backups/send":
+                return route.fulfill(json={"started": True, "backup_id": "send-job"})
+            if path == "/api/maintenance":
+                return route.fulfill(json={"backup_status": {"id": "send-job", "phase": "sent"},
+                    "restore_status": {"id": "restore-job", "phase": "failed", "error_code": "restore_rolled_back"}})
             if path == "/api/tunnel/domain":
                 domain = req.post_data_json["domain"]
                 if domain == gateway:
@@ -154,6 +164,7 @@ def test_languages_themes_and_layout(panel):
                 page.wait_for_selector(".node-card")
                 assert page.locator(".node-card").count() == 2
                 assert page.locator(".node-usage-pending").count() == 1
+                assert page.is_visible(".node-usage-pending")
             if view == "settings":
                 if not page.is_visible("#backup-interval"):
                     page.click('[data-i18n="telegramBackupTitle"]')
@@ -266,3 +277,48 @@ def test_gateway_domain_request_and_cancel(panel):
         {"gateway": "old.example.test", "domain": "new.example.test", "expected": "live"},
         {"gateway": "old.example.test", "domain": "old.example.test", "expected": "pending"},
     ]
+
+
+def test_encrypted_telegram_migration_and_restore(panel):
+    page, calls = panel
+    dashboard(page)
+    page.evaluate("""() => {
+        const settings = { ...cachedState.settings, telegram_backup: {
+            configured: true, chat_id: '1234', encryption_ready: false, interval_hours: '5'
+        }};
+        renderState({ ...cachedState, settings });
+    }""")
+    page.click("#open-backup-settings")
+    assert page.is_visible("#backup-key-status")
+    assert page.input_value("#backup-interval") == "5"
+    page.select_option("#backup-interval", "off")
+    assert page.is_disabled("#send-backup-now")
+    assert page.inner_text("#backup-key-status") == page.evaluate("t('backupKeyNeeded')")
+    phrase = "test-only old host recovery password"
+    page.fill("#backup-passphrase", phrase)
+    page.fill("#backup-confirm", "mismatch")
+    page.click("#save-backup-settings")
+    assert not any(path == "/api/backups/configure" for path, _, _ in calls)
+    page.fill("#backup-confirm", phrase)
+    page.click("#save-backup-settings")
+    page.wait_for_selector("#send-backup-now:enabled")
+    assert ("/api/backups/configure", "POST", {"passphrase": phrase, "token": "", "chat_id": "1234", "interval": "off"}) in calls
+    assert not page.input_value("#backup-passphrase") and not page.input_value("#backup-confirm")
+    page.click("#send-backup-now")
+    assert page.is_disabled("#send-backup-now")
+    pw.expect(page.locator("#backup-status")).to_have_text(page.evaluate("t('backupSentToast')"), timeout=8000)
+    assert ("/api/backups/send", "POST", {}) in calls
+    upload = page.locator("#restore-backup-file")
+    upload.set_input_files({"name": "legacy.zip", "mimeType": "application/zip", "buffer": b"ZIP"})
+    assert page.is_visible("#restore-legacy-hint") and not page.is_visible("#restore-passphrase")
+    upload.set_input_files({"name": "old.ugbackup", "mimeType": "application/octet-stream", "buffer": b"UGBACKUP"})
+    assert page.is_visible("#restore-passphrase") and not page.is_visible("#restore-legacy-hint")
+    page.fill("#restore-passphrase", phrase)
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("#restore-backup")
+    pw.expect(page.locator("#restore-status")).to_have_text(page.evaluate("t('restoreRolledBack')"), timeout=8000)
+    assert not page.input_value("#restore-passphrase")
+    restore, = [body for path, method, body in calls if path == "/api/backups/restore"]
+    assert phrase.encode() in restore and b"old.ugbackup" in restore
+    assert phrase not in page.evaluate("JSON.stringify([localStorage,sessionStorage,cachedState,document.body.innerText])")
+    fits(page)
