@@ -3514,12 +3514,13 @@ const tunnelDiagnosticWords = {
   backupOpen: ['Yedekleme ayarlarını aç', 'Open backup settings', 'Открыть настройки копий', 'Ätiýaçlyk sazlamalaryny aç'],
   backupKeyLabel: ['Yeni yedek parolası', 'New backup passphrase', 'Новый пароль резервных копий', 'Täze ätiýaçlyk paroly'],
   backupKeyConfirm: ['Yeni parolayı tekrarla', 'Repeat the new passphrase', 'Повторите новый пароль', 'Täze paroly gaýtalaň'],
-  backupKeyRules: ['16–256 karakter kullan. Başta ve sonda boşluk bırakma. Kayıtlı bot tokeni ve parolayı korumak için bu alanları boş bırak.', 'Use 16–256 characters with no leading or trailing spaces. Leave the token and passphrase blank to keep their saved values.', 'Используйте 16–256 символов без пробелов по краям. Чтобы сохранить прежние токен и пароль, оставьте их поля пустыми.', '16–256 nyşan ulanyň. Başynda we ahyrynda boşluk goýmaň. Öňki tokeni we paroly saklamak üçin degişli ýerleri boş goýuň.'],
+  backupKeyRules: ['8–256 karakter kullan. Özel karakter gerekmez. Başta ve sonda boşluk bırakma. Kayıtlı tokeni veya parolayı korumak için ilgili alanı boş bırak.', 'Use 8–256 characters with no spaces at either end. Special characters are optional. Leave the token or passphrase blank to keep its saved value.', 'Используйте 8–256 символов без пробелов по краям. Спецсимволы необязательны. Чтобы сохранить текущий токен или пароль, оставьте соответствующее поле пустым.', '8–256 nyşan ulanyň. Ýörite nyşan gerek däl. Başynda we ahyrynda boşluk goýmaň. Öňki tokeni ýa-da paroly saklamak üçin degişli ýeri boş goýuň.'],
+  backupKeyShort: ['Kısa parolaları tahmin etmek daha kolaydır. En az 16 karakter önerilir. Bu parolayla devam edilsin mi?', 'Shorter passphrases are easier to guess. We recommend at least 16 characters. Continue with this passphrase?', 'Короткий пароль легче подобрать. Рекомендуем не менее 16 символов. Продолжить с этим паролем?', 'Gysga paroly çaklamak has aňsat. Azyndan 16 nyşan ulanmak maslahat berilýär. Şu parol bilen dowam etmelimi?'],
   backupKeyStorage: ['Parolayı sunucudan ayrı, güvenli bir yerde sakla. VPS’te yalnızca root erişimli bir şifreleme anahtarı tutulur. Başka sunucuda veya parola değiştikten sonra yedeği açmak için o yedeğin eski parolası gerekir.', 'Keep a secure copy of the passphrase off the server. The VPS stores a derived encryption key accessible only to root. On a new server or after a password change, enter the original passphrase for that backup.', 'Сохраните пароль в безопасном месте вне сервера. На VPS хранится производный ключ с доступом только для root. На другом сервере или после смены пароля понадобится исходный пароль этой копии.', 'Paroly serwerden aýry, ygtybarly ýerde saklaň. VPS-de paroldan alnan açara diňe root girip bilýär. Başga serwerde ýa-da parol üýtgände şol nusgany açmak üçin öňki paroly giriziň.'],
   backupKeyNeeded: ['Yeni bir yedek parolası kaydet. O zamana kadar otomatik ve manuel Telegram gönderimleri kapalı.', 'Save a backup passphrase to enable manual and scheduled Telegram delivery.', 'Сохраните пароль резервных копий для ручной и автоматической отправки в Telegram.', 'Telegram-a el bilen we awtomatik ibermek üçin ätiýaçlyk parolyny ýatda saklaň.'],
   backupKeyReady: ['Telegram yedekleri şifreli gönderilir. Otomatik yedekleme kapalıyken de manuel gönderebilirsin.', 'Telegram backups are encrypted. Manual sending works even when the schedule is off.', 'Копии отправляются в Telegram в зашифрованном виде. Ручная отправка доступна даже при выключенном расписании.', 'Telegram-a diňe şifrlenen nusgalar iberilýär. Awtomatik ibermek öçük bolsa-da, el bilen iberip bilersiňiz.'],
   backupKeyMismatch: ['Yeni yedek parolaları eşleşmiyor.', 'Backup passphrases do not match.', 'Пароли резервных копий не совпадают.', 'Ätiýaçlyk parollary gabat gelmeýär.'],
-  backupKeyInvalid: ['16–256 görünür karakter kullan. Başta ve sonda boşluk bırakma.', 'Use 16–256 printable characters with no spaces at either end.', 'Используйте 16–256 печатных символов без пробелов по краям.', '16–256 nyşan ulanyň. Başynda we ahyrynda boşluk goýmaň.'],
+  backupKeyInvalid: ['8–256 görünür karakter kullan. Başta ve sonda boşluk bırakma.', 'Use 8–256 printable characters with no spaces at either end.', 'Используйте 8–256 печатных символов без пробелов по краям.', '8–256 nyşan ulanyň. Başynda we ahyrynda boşluk goýmaň.'],
   backupKeyRotate: ['Yeni parola yalnızca bundan sonraki yedekler için geçerli. Önceki yedeklerin parolasını sakladın mı?', 'Only future backups will use the new passphrase. Have you kept the old passphrase for previous backups?', 'Новый пароль действует только для будущих копий. Вы сохранили прежний пароль для старых копий?', 'Täze parol diňe täze nusgalarda ulanylar. Öňki nusgalar üçin köne paroly sakladyňyzmy?'],
   backupSaveFailed: ['Ayarlar kaydedilemedi. Bot tokenini, sohbet kimliğini ve yedek parolasını kontrol et.', 'Could not save settings. Check the bot token, chat ID and backup passphrase.', 'Не удалось сохранить настройки. Проверьте токен бота, ID чата и пароль копий.', 'Sazlamalar ýatda saklanmady. Bot tokenini, söhbet ID-sini we ätiýaçlyk parolyny barlaň.'],
   backupSaveFirst: ['Göndermeden önce değişiklikleri kaydet.', 'Save changes before sending.', 'Перед отправкой сохраните изменения.', 'Ibermezden öň üýtgeşmeleri ýatda saklaň.'],
@@ -5424,7 +5425,7 @@ function renderBackupSettings(backup, refresh) {
 function validBackupPassphrase(value) {
   // Match Python str.isprintable(), which permits ordinary ASCII spaces.
   const length = Array.from(value).length;
-  return length >= 16 && length <= 256 && value.trim() === value && !/[\p{C}\p{Z}]/u.test(value.replaceAll(' ', ''));
+  return length >= 8 && length <= 256 && value.trim() === value && !/[\p{C}\p{Z}]/u.test(value.replaceAll(' ', ''));
 }
 $('#open-backup-settings').onclick = () => {
   showView('settings');
@@ -5439,7 +5440,12 @@ $('#save-backup-settings').onclick = async (event) => {
   if (passphrase !== $('#backup-confirm').value) return toast(t('backupKeyMismatch'), true);
   if (passphrase && !validBackupPassphrase(passphrase)) return toast(t('backupKeyInvalid'), true);
   if (!passphrase && !backupReady() && interval !== 'off') return toast(t('backupKeyNeeded'), true);
-  if (passphrase && backupReady() && !window.confirm(t('backupKeyRotate'))) return;
+  if (passphrase) {
+    const warnings = [];
+    if (Array.from(passphrase).length < 16) warnings.push(t('backupKeyShort'));
+    if (backupReady()) warnings.push(t('backupKeyRotate'));
+    if (warnings.length && !window.confirm(warnings.join('\n\n'))) return;
+  }
   const token = $('#telegram-token').value;
   const chat_id = $('#telegram-chat-id').value.trim() || cachedState.settings.telegram_backup?.chat_id || '';
   clearBackupSecrets();

@@ -4,6 +4,12 @@
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
+## Sürüm 1.8.32 için hazırlanan değişiklikler
+
+Telegram yedek parolası 8–256 karakter olabilir. Özel karakter zorunlu değildir. Başta ve sonda boşluk bırakmayın. 8–15 karakterlik bir parola kaydederken panel onay ister. Yedeği ele geçiren biri kısa parolaları daha kolay tahmin edebilir. En az 16 karakterli, benzersiz bir parola önerilir.
+
+Parolayı değiştirdiğinizde eski yedekler kendi parolalarıyla açılır. Kısa parolalı bir yedeği başka bir sunucuda parolayla açmak için v1.8.32 veya üstünü kullanın. v1.8.31 elle girilen parolalarda en az 16 karakter ister.
+
 ## Sürüm 1.8.31
 
 Bu sürüm v1.8.30 tabanında #42 ve #38 değişikliklerini bir araya getirir. [İlk yükseltme, geri dönüş ve saha testleri](RELEASE-1.8.31.md) için sürüm notlarına bakın. Mevcut v1.8.30 panelindeki güncelleme düğmesi eski güncelleyiciyi çalıştırır. İlk yükseltmeyi yeni kurucu ile yapın.

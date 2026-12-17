@@ -3070,9 +3070,9 @@ DECRYPT_FAILED = 'The backup passphrase is incorrect or the encrypted backup was
 
 
 def backup_master_key(passphrase, salt):
-    if (not isinstance(passphrase, str) or not 16 <= len(passphrase) <= 256
+    if (not isinstance(passphrase, str) or not 8 <= len(passphrase) <= 256
             or not passphrase.isprintable() or passphrase != passphrase.strip()):
-        raise ValueError('Use a backup passphrase of 16 to 256 printable characters without outer spaces.')
+        raise ValueError('Use a backup passphrase of 8 to 256 printable characters without outer spaces.')
     try:
         from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
         # A derivation uses ~128 MiB. Serialize concurrent attempts even across panel workers.

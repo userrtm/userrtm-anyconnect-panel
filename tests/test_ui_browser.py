@@ -322,3 +322,44 @@ def test_encrypted_telegram_migration_and_restore(panel):
     assert phrase.encode() in restore and b"old.ugbackup" in restore
     assert phrase not in page.evaluate("JSON.stringify([localStorage,sessionStorage,cachedState,document.body.innerText])")
     fits(page)
+
+
+def test_simple_backup_passphrase_requires_confirmation_only_when_saving(panel):
+    page, calls = panel
+    dashboard(page)
+    page.locator("#open-backup-settings").dispatch_event("click")
+    assert "8–256" in page.inner_text("#backup-key-rules")
+    assert page.evaluate("""() => [7, 8, 15, 16, 256, 257].map(n => validBackupPassphrase('😀'.repeat(n)))""") == [
+        False, True, True, True, True, False]
+    for field in ("#backup-passphrase", "#backup-confirm"):
+        page.fill(field, "1234567")
+    page.click("#save-backup-settings")
+    assert not any(path == "/api/backups/configure" for path, _, _ in calls)
+    phrase = "82740136"
+    for field in ("#backup-passphrase", "#backup-confirm"):
+        page.fill(field, phrase)
+    warnings = []
+
+    def cancel(dialog):
+        warnings.append(dialog.message)
+        dialog.dismiss()
+
+    page.once("dialog", cancel)
+    page.click("#save-backup-settings")
+    assert warnings == [page.evaluate(r"t('backupKeyShort') + '\n\n' + t('backupKeyRotate')")]
+    assert not any(path == "/api/backups/configure" for path, _, _ in calls)
+    assert page.input_value("#backup-passphrase") == phrase
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("#save-backup-settings")
+    pw.expect(page.locator("#backup-status")).to_have_text(page.evaluate("t('backupSettingsSaved')"))
+    assert [body["passphrase"] for path, _, body in calls if path == "/api/backups/configure"] == [phrase]
+    assert not page.input_value("#backup-passphrase") and not page.input_value("#backup-confirm")
+    page.locator("#restore-backup-file").set_input_files({
+        "name": "simple.ugbackup", "mimeType": "application/octet-stream", "buffer": b"UGBACKUP"})
+    page.fill("#restore-passphrase", phrase)
+    page.once("dialog", lambda dialog: dialog.accept())
+    with page.expect_request("**/api/backups/restore") as restore:
+        page.click("#restore-backup")
+    assert phrase.encode() in restore.value.post_data_buffer
+    assert phrase not in page.evaluate("JSON.stringify([localStorage,sessionStorage,cachedState,document.body.innerText])")
+    fits(page)

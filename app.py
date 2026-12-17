@@ -964,7 +964,7 @@ def backup_operation(payload, *public_fields):
 def valid_backup_passphrase(value):
     # An empty field selects the local key. It never requests unencrypted delivery.
     return isinstance(value, str) and (not value or (
-        16 <= len(value) <= 256 and value == value.strip() and value.isprintable()
+        8 <= len(value) <= 256 and value == value.strip() and value.isprintable()
     ))
 
 
