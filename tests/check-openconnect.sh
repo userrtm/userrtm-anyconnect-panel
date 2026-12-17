@@ -82,7 +82,7 @@ wait_for_dtls() {
 for attempt in 1 2; do
     start_vpn_client fixturetun "$tmp_dir/client.log"
     wait_for_dtls fixturetun "$tmp_dir/client.log"
-    if (( attempt == 1 )); then python3 tests/check-gateway-reload.py "$tmp_dir" "$server" "$client"; fi
+    if (( attempt == 1 )); then python3 tests/check-gateway-reload.py "$tmp_dir" "$server" "$client" <<< "$password"; fi
     kill -TERM "$client"
     wait "$client" || true
     client=

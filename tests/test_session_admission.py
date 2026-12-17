@@ -173,6 +173,62 @@ def test_upgrade_seeds_existing_local_and_node_workers_without_kicking_them(gate
     assert not hook(second.traffic, 92)
 
 
+def test_restored_panel_can_admit_on_two_nodes_while_its_vpn_stays_off(gated, tmp_path):
+    h, local, (first, second), web = gated
+    (h.USER_CONFIG_DIR / 'alice').write_text('max-same-clients = 1\n')
+    _, archive = h.create_backup(tmp_path / 'restore.zip')
+
+    def command(args, **kw):
+        if args[:2] == ['systemctl', 'is-active']:
+            return SimpleNamespace(returncode=3, stdout='inactive\n')
+        assert args[0] == 'ocserv'  # Configuration check only. No service starts.
+        return SimpleNamespace(returncode=0)
+
+    h.run = command
+    h.runpy = SimpleNamespace(run_path=lambda _: {'live_sessions': lambda: None})
+    assert h.apply_backup_archive(archive)['restored']
+    first.agent.synchronize()
+    second.agent.synchronize()
+    assert hook(first.traffic, 101)
+    assert not hook(second.traffic, 102)
+    assert hook(first.traffic, 101, event='disconnect')
+    assert hook(second.traffic, 103)
+    # Bringing the local service back online must honor remote reservations.
+    h.runpy = SimpleNamespace(run_path=lambda _: {'live_sessions': lambda: []})
+    assert not hook(local, 104)
+
+
+def test_reenrollment_counts_sessions_established_in_standalone_mode(gated):
+    h, local, (first, second), web = gated
+    for node in (first, second):
+        assert panel(h, 'remove_node', id=node.id)['removed']
+    assert hook(local, 301)
+    h.runpy = SimpleNamespace(run_path=lambda _: {'live_sessions': lambda: [
+        {'Username': 'alice', 'ID': '301', 'State': 'connected'}]})
+    reg = panel(h, 'add_node', name='new', host='new.example.test', port=443)
+    first.agent.write_json(first.agent.CONFIG, {'key': reg['key'], 'host': 'new.example.test', 'port': 443})
+    first.agent.synchronize()
+    assert not hook(first.traffic, 302)
+    assert hook(first.traffic, 303, name='bob')
+
+
+@pytest.mark.parametrize('status,code', [('active', 0), ('activating', 3), ('deactivating', 3),
+                                         ('failed', 3), ('unknown', 4), ('', 3)])
+def test_unavailable_local_inventory_keeps_slots_until_confirmed_stopped(gated, status, code):
+    h, local, (first, second), web = gated
+    assert hook(local, 201)
+    registry = h.load_nodes()
+    registry['admission']['slots']['local']['alice']['201']['at'] -= 120
+    h.save_nodes(registry)
+    h.runpy = SimpleNamespace(run_path=lambda _: {'live_sessions': lambda: None})
+    h.run = lambda args, **kw: SimpleNamespace(returncode=code, stdout=status)
+    h.enforce_shared_limits()
+    assert not hook(first.traffic, 202)
+    h.run = lambda args, **kw: SimpleNamespace(returncode=3, stdout='inactive')
+    h.enforce_shared_limits()
+    assert hook(second.traffic, 203)
+
+
 def test_invalid_or_expired_account_is_rejected_at_admission_even_between_syncs(gated):
     h, local, (first, second), web = gated
     meta = h.load_meta()

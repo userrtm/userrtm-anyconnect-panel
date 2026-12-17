@@ -1,10 +1,13 @@
 """Exercise the actual production reload path inside check-openconnect.sh's test namespace."""
+import base64
+import hashlib
 import os
 import runpy
 import signal
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -27,6 +30,39 @@ def transport_sockets(pid):
             if f'socket:[{fields[9]}]' in descriptors and fields[2].endswith(':01BB'):
                 sockets[family[:3]] = fields[9]
     return sockets
+
+
+@contextmanager
+def gateway_client(directory, domain, cert):
+    """Log in through the new SNI with the existing account and its actual device limit."""
+    pub = subprocess.check_output(['openssl', 'x509', '-in', str(cert), '-pubkey', '-noout'])
+    der = subprocess.check_output(['openssl', 'pkey', '-pubin', '-outform', 'DER'], input=pub)
+    pin = base64.b64encode(hashlib.sha256(der).digest()).decode()
+    log = directory / 'client-changed.log'
+    args = ['openconnect', '--protocol=anyconnect', '--user=fixture', '--non-inter', '--passwd-on-stdin',
+            f'--servercert=pin-sha256:{pin}', '--script=/bin/true', '--interface=changedtun',
+            f'--resolve={domain}:192.0.2.2', f'https://{domain}']
+    with log.open('wb') as stdout:
+        client = subprocess.Popen(args, stdin=sys.stdin.buffer, stdout=stdout, stderr=subprocess.STDOUT)
+        try:
+            for _ in range(100):
+                assert client.poll() is None, 'Could not log in through the new gateway name.'
+                if b'Established DTLS connection' in log.read_bytes():
+                    break
+                time.sleep(0.2)
+            else:
+                raise RuntimeError('No DTLS connection through the new gateway name.')
+            sockets = transport_sockets(client.pid)
+            assert set(sockets) == {'tcp', 'udp'}
+            yield
+            assert transport_sockets(client.pid) == sockets, 'The changed SNI client lost its original sockets.'
+        finally:
+            client.terminate()
+            try:
+                client.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                client.kill()
+                client.wait()
 
 
 def main():
@@ -70,11 +106,7 @@ def main():
         return subprocess.CompletedProcess(args, 0)
 
     hub['command'] = fixture_command
-    for desired in ({domain}, set()):
-        print('Activating gateway SNI' if desired else 'Retiring gateway SNI', flush=True)
-        assert hub['reconcile_vhosts'](helper, desired)
-        if desired:
-            hub['wait_for_ingress']('192.0.2.2', 443, domain, path / 'fullchain.pem')
+    def check_primary():
         # The old name must continue serving the original leaf, even during activation.
         hub['wait_for_ingress']('192.0.2.2', 443, 'relay.example.test', directory / 'fullchain.pem')
         time.sleep(0.5)
@@ -82,11 +114,20 @@ def main():
         assert (directory / 'ocpasswd').read_bytes() == credentials
         assert (directory / 'limits/fixture').read_bytes() == limit
         os.kill(server, 0)
+
+    print('Activating gateway SNI', flush=True)
+    assert hub['reconcile_vhosts'](helper, {domain})
+    hub['wait_for_ingress']('192.0.2.2', 443, domain, path / 'fullchain.pem')
+    check_primary()
+    with gateway_client(directory, domain, path / 'fullchain.pem'):
+        print('Retiring gateway SNI with DTLS clients on both names', flush=True)
+        assert hub['reconcile_vhosts'](helper, set())
+        check_primary()
     current = helper['CONFIG'].read_text()
     assert len(signals) == 1 and current.partition(hub['BEGIN'])[0].strip() == original.strip()
     assert hub['managed_names'](current) == (set(), {domain})
     assert str(path / 'fullchain.pem') in current and str(path / 'privkey.pem') in current
-    print('Gateway SNI activation and rollback verified over WireGuard with unchanged TLS and DTLS client sockets.')
+    print('Gateway SNI activation and retirement verified over WireGuard. Both clients kept their TLS and DTLS sockets.')
 
 
 if __name__ == '__main__':

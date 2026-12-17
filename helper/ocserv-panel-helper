@@ -1485,12 +1485,27 @@ def reconcile_admissions(state, source, workers, now):
             del slots[name]
 
 
+def local_admission_inventory(traffic):
+    try:
+        rows = traffic['live_sessions']()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        rows = None
+    if rows is not None:
+        return rows
+    # A panel can intentionally keep its own VPN stopped and serve only nodes.
+    # A failed occtl query alone never proves that local slots are free.
+    status = run(['systemctl', 'is-active', 'ocserv.service'], timeout=2)
+    if status.returncode == 3 and status.stdout.strip() == 'inactive':
+        return []
+    return None
+
+
 def reconcile_local_admissions(registry, *, bootstrap=False):
     state = admission_state(registry)
     if state is None and not bootstrap:
         return
     traffic = runpy.run_path(TRAFFIC)
-    rows = traffic['live_sessions']()
+    rows = local_admission_inventory(traffic)
     if rows is None:
         return
     workers = {}
@@ -1615,7 +1630,7 @@ def enforce_shared_limits():
     if not sessions:
         return
     traffic = runpy.run_path(TRAFFIC)
-    rows = traffic['live_sessions']()
+    rows = local_admission_inventory(traffic)
     if rows is None:
         return
     for row in rows:
@@ -1750,6 +1765,9 @@ def node_action(req):
             raise ValueError('Port 80 is reserved for certificate validation.')
         if len(nodes) >= 32 or any(node['host'] == host for node in nodes.values()):
             raise ValueError('This node domain is already registered or the node limit was reached.')
+        if not nodes:
+            # Standalone sessions bypass this registry. Seed them on the first new agent sync.
+            registry.pop('admission', None)
         node_id, token = secrets.token_hex(12), secrets.token_urlsafe(32)
         nodes[node_id] = {'name': name.strip(), 'host': host, 'port': port}
         save_node_token(nodes[node_id], token)

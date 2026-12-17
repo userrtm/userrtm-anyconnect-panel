@@ -11,10 +11,12 @@ Bu aday v1.8.30 tabanında #42 ve #38 değişikliklerini bir araya getirir. [İl
 - OpenConnect yedek adresleri, DNS teşhisi ve yeniden bağlanma ayarları korunur. XML profilinde ilk giriş **UserrTM Servers**, ek girişler alan adı ile gösterilir. Cisco bağlantı kısayolu çakışmayı önlemek için kısa sunucu kodunu korur.
 - Oturum bilgisi, kurulum tarayıcısı ve geçmiş kayıtlar ayrı gösterilir. Aynı modelde eşzamanlı oturumlar ayrı sayılır. Telefonun paylaşmadığı model tahmin edilmez.
 - Müşteri silinince ve aynı ad yeniden kullanıldığında eski trafik ile cihaz kayıtları yeni hesaba aktarılmaz. **Zorla sil** için iki onay ve kullanıcı adı gerekir.
-- Telegram’da otomatik gönderim kapalıyken elle yedek gönderilebilir. Zamanlayıcı 5, 10 veya 24 saatte bir gönderim sunar. ZIP içeriği, JSON, SQLite ve eski WAL kayıtları yükleme öncesi doğrulanır.
+- Telegram’a yalnızca şifreli `.ugbackup` dosyası gönderilir. Önce ayrı bir yedek parolası kaydedin. Otomatik gönderim kapalıyken elle yedek gönderilebilir. Zamanlayıcı 5, 10 veya 24 saatte bir gönderim sunar. ZIP içeriği, JSON, SQLite ve eski WAL kayıtları yükleme öncesi doğrulanır.
 - Geri yüklemede paneldeki son doğrulanmış node toplamları başlangıç değeri olur. Güncel node yazılımı eski oturumları kapatır ve yeni sayaçları ayrı tutar. Eski node’lar güncellenene kadar ilgili trafik raporları sınırlanır.
 - Otomatik WireGuard girişinde alan adı değiştirilebilir. Yeni adres aynı gateway IP’sine yönelmeli ve TLS kontrolünü geçmelidir. Bekleyen değişiklik iptal edilebilir.
 - Türkçe, Türkmençe, Rusça ve İngilizce menüler, aydınlık ve koyu görünüm, sabit müşteri araması, yenileme, QR ve paylaşım kontrolleri güncellendi.
+
+- [Şifreli yedek, ortak oturum sınırı, yükseltme ve çevrimdışı geri dönüş kılavuzu](RELEASE-1.8.31.md)
 
 ## Sürüm 1.8.30
 
@@ -43,7 +45,7 @@ Bu aday v1.8.30 tabanında #42 ve #38 değişikliklerini bir araya getirir. [İl
 - Otomatik Telegram yedeklemesi kapalıyken manuel gönderim çalışır; zaman aralığı yalnızca otomatik gönderimde değerlendirilir.
 - Yedek arşivinde bulunan `/etc/sysctl.d/90-userrtm-speed.conf` dosyası geri yükleme doğrulamasında kabul edilir; diğer sistem dosyalarına izin verilmez.
 - Süresi dolan, durdurulan ve silinen hesapların ana sunucudaki açık oturumları kullanıcı bazında kapatılır. Süre kontrolü, durdurulmuş/süresi dolmuş hesaplar için başarısız kapatma işlemlerini yeniden dener. Node tarafındaki mevcut iptal mekanizması korunur.
-- Canlı cihaz telemetrisi ana sunucu ve node birleşiminde 10 cihaza kadar raporlanır. Node'ları da güncelleyin. Fiziksel cihaz kimliği doğrulaması ve tüm sunucularda ortak cihaz sınırı bu sürümün kapsamı dışındadır.
+- Canlı cihaz telemetrisi ana sunucu ve node birleşiminde 10 cihaza kadar raporlanır. Node'ları da güncelleyin. v1.8.31 ile yönetilen ana sunucu ve güncel node’lar yeni girişlerde ortak oturum sınırını uygular. Bir oturumun hangi fiziksel telefona ait olduğu her zaman doğrulanamaz.
 - Müşteri listesi eşitlemesi hesap işlemleriyle aynı dosya kilidini kullanır.
 
 ## Sürüm 1.8.28
@@ -184,7 +186,7 @@ Telegram yedekleme zamanlayıcısı ve DNS yönlendirici servis birimleri panel 
 - Hız ayarı tek işlemde UDP/DTLS 443, MTU 1320, TCP MSS clamping, BBR/FQ ve modern GnuTLS şifre önceliğini uygular; `ocserv -t` doğrulaması başarısız olursa VPN yapılandırması geri alınır.
 - Alan adı kuralları IP DNS veya HTTPS DoH upstream kullanabilir. VPN DNS sorguları yalnızca VPN arayüzünden iç DNS yönlendiricisine aktarılır; genel sorgular varsayılan upstream’lere gider.
   Örnek: `[{"domains":["youtube.com","googlevideo.com","ytimg.com","youtu.be"],"upstream":"https://dns.google/dns-query"}]`. Ayarlar bölümündeki JSON alanına alan adı/IP veya HTTPS DoH URL’si girilir.
-- Telegram’a periyodik (5/10/24 saat) veya elle ZIP yedek gönderme, panelden ZIP yükleyerek geri yükleme eklendi. Arşiv müşteri parolaları ve özel anahtarlar içerir; Telegram botunun hedef sohbetini özel ve güvenli tut. Bot tokenı yedek ZIP’e yazılmaz; yeni sunucuya taşırken tokenı yeniden ayarla.
+- Önceki sürümlerin ZIP yedekleri geri yüklenebilir. v1.8.31, Telegram’a yalnız şifreli arşiv gönderir. Arşiv müşteri parolaları ve özel anahtarlar içerir; Telegram botunun hedef sohbetini özel ve güvenli tut. Bot tokenı yedek ZIP’e yazılmaz; yeni sunucuya taşırken tokenı yeniden ayarla.
 - Güncelleme öncesi otomatik kod/yapılandırma anlık görüntüleri panelde listelenir ve geri alınabilir. Sürüm geri alma müşteri veritabanına dokunmaz; ayrı ZIP geri yükleme işlemi müşteri verilerini geri yükler.
 
 ## Sürüm 1.7.29
