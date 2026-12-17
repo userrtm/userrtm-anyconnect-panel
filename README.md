@@ -1,10 +1,14 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.31](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.31)**
+**[Kararlı sürüm v1.8.32](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.32)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
-## Sürüm 1.8.32 için hazırlanan değişiklikler
+## Sürüm 1.8.32
+
+**Yükseltme öncesinde** sunucu yedeğinizin geri yüklenebilir olduğunu doğrulayın. v1.8.31’de **Ayarlar → Panel güncellemesi → Sürümü kontrol et → Güncellemeyi yükle** yolunu izleyin. Güncellemeden sonra açık panel sekmelerini yenileyin ve kurulu sürümün v1.8.32 olduğunu kontrol edin.
+
+v1.8.30 kullanıyorsanız ilk yükseltmeyi [sürüme sabitlenmiş kurulum komutuyla](#tek-komutla-kurulum) ana panel sunucusunda yapın. Bu sürümde node ve gateway yazılımı v1.8.31 ile aynıdır.
 
 Müşteri menüsündeki **Sil** seçeneği tek onayla yalnızca seçilen hesabı kaldırır. Aynı kullanıcı adına ait yinelenen parola satırları, kişisel bağlantılar, cihaz sınırı, cihaz geçmişi ve trafik kayıtları temizlenir. Yönetici işlem geçmişi ve daha önce alınmış yedekler korunur. Hesabı geçici olarak kapatmak için **Hesap durumu** anahtarını kullanın.
 
@@ -227,10 +231,10 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 
 ## Tek komutla kurulum
 
-Ubuntu VPS'e root olarak SSH ile bağlan:
+Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te şu komutu çalıştırın.
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/main/install.sh)
+USERRTM_INSTALL_REF=v1.8.32 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.32/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.
