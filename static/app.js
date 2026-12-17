@@ -3563,6 +3563,8 @@ const tunnelDiagnosticWords = {
   lastSeen: ["Son görülme","Last seen","Последнее появление","Soňky görülen wagty"],
   noClientHistory: ["Henüz cihaz geçmişi yok.","No device history yet.","Истории устройств пока нет.","Enjam taryhy entek ýok."],
   accountSwitch: ['Hesap durumu', 'Account status', 'Статус аккаунта', 'Hasabyň ýagdaýy'],
+  setupModelLabel: ['Kurulum · {model}', 'Setup · {model}', 'Настройка · {model}', 'Gurnama · {model}'],
+  openConnectModelHint: ['Telefon modelini görmek için o telefonda müşterinin kişisel kurulum bağlantısını Chrome ile açıp OpenConnect seç. Tarayıcı model bildirirse kurulum bilgisi olarak görünür.', 'Open the customer’s personal setup link in Chrome on that phone and choose OpenConnect. If the browser shares a model, it appears with a setup label.', 'Откройте личную ссылку клиента в Chrome на этом телефоне и выберите OpenConnect. Если браузер сообщит модель, она появится с пометкой «Настройка».', 'Şol telefonda müşderiniň şahsy gurnama baglanyşygyny Chrome arkaly açyň we OpenConnect saýlaň. Brauzer modeli habar berse, ol «Gurnama» belligi bilen görkeziler.'],
   currentDevices: ['Bildirilen cihazlar', 'Reported devices', 'Устройства клиента', 'Habar berlen enjamlar'],
   historyDevices: ['Cihaz geçmişi', 'Device history', 'История устройств', 'Enjamlaryň taryhy'],
   repeatedLog: ['{count} kez tekrarlandı', 'Repeated {count} times', 'Повторено {count} раз', '{count} gezek gaýtalandy'],
@@ -3985,13 +3987,16 @@ function reportedDevices(data, user) {
   const first = devices.find(device => device.model) || devices[0];
   const lastModel = online && !first?.model ? data?.last_device?.model : '';
   const remembered = lastModel ? fill('lastReportedModel', { model:lastModel }) : '';
-  // A browser and a VPN app can belong to different devices on the same account.
+  // The personal setup link describes the browser, never a particular VPN session.
   const needsSetup = devices.some(device => !device.model && /OpenConnect/i.test(device.agent || '')
-    && /^Android\b/i.test(device.platform || ''));
+    && (/^Android\b/i.test(device.platform || '') ||
+        (!device.platform && /OpenConnect VPN Agent \(Java\)/i.test(device.agent))));
   const setupModel = needsSetup && user.setup_device_platform === 'Android' ? user.setup_device_model : '';
   const fallback = device => /android|ios|iphone|ipad/i.test([device.platform,device.agent].join(' '))
     ? t('modelNotReported') : device.platform || t('modelNotReported');
-  const summary = first?.model || (first && fallback(first)) || (online ? t('modelNotReported') : '');
+  const showSetup = Boolean(setupModel && !first?.model && devices.length === 1 && !(data.sessions > 1));
+  const summary = showSetup ? fill('setupModelLabel', { model:setupModel })
+    : first?.model || (first && fallback(first)) || (online ? t('modelNotReported') : '');
   const details = devices.map((device, index) => {
     const title = device.model || fallback(device);
     const rest = [
@@ -4002,12 +4007,14 @@ function reportedDevices(data, user) {
   });
   if (setupModel) details.push({title:setupModel,rest:t('deviceModelFromSetup')});
   if (remembered) details.push({title:remembered,rest:''});
-  return { summary, details };
+  return { summary, details, showSetup, suggestSetup:needsSetup && !setupModel && Boolean(user.setup_url) };
 }
 function paintDevices(row, data, user) {
   const summary = row.querySelector('.customer-device');
-  summary.textContent = reportedDevices(data,user).summary;
-  summary.title = summary.textContent;
+  const report = reportedDevices(data,user);
+  summary.classList.toggle('from-setup', report.showSetup);
+  summary.textContent = report.summary;
+  summary.title = report.summary;
 }
 
 function paintDashboard(users, speedFormat) {
@@ -4520,7 +4527,8 @@ function renderClientHistory(user) {
     if (stamp >= created && stamp) records = [{...data.last_device, first_seen:0, last_seen:stamp}];
   }
   const stamp = value => value ? dateText(value,{dateStyle:'medium',timeStyle:'short'}) : t('unknown');
-  const reported = reportedDevices(data,user).details;
+  const { details:reported, suggestSetup } = reportedDevices(data,user);
+  const hint = suggestSetup ? `<p class="muted">${escapeHtml(t('openConnectModelHint'))}</p>` : '';
   const current = `<strong class="client-section-title">${escapeHtml(t('currentDevices'))}</strong>` + (reported.length ? reported.map(device => `<article class="client-history-row"><strong>${escapeHtml(device.title)}</strong><small>${escapeHtml(device.rest)}</small></article>`).join('') : `<p class="muted">${escapeHtml(t('modelNotReported'))}</p>`);
   const history = records.length ? records.map(device => {
     const model = device.model || t('modelNotReported');
@@ -4528,7 +4536,7 @@ function renderClientHistory(user) {
     const first = Number(device.first_seen) >= created ? device.first_seen : 0;
     return `<article class="client-history-row"><strong>${escapeHtml(model)}</strong><small>${escapeHtml(client)}</small><span>${escapeHtml(t('firstSeen'))}: ${escapeHtml(stamp(first))}</span><span>${escapeHtml(t('lastSeen'))}: ${escapeHtml(stamp(device.last_seen))}</span></article>`;
   }).join('') : `<p class="muted">${escapeHtml(t('noClientHistory'))}</p>`;
-  box.innerHTML = current + `<strong class="client-section-title">${escapeHtml(t('historyDevices'))}</strong>` + history;
+  box.innerHTML = current + hint + `<strong class="client-section-title">${escapeHtml(t('historyDevices'))}</strong>` + history;
 }
 let clientHistoryRequest = 0;
 async function openClientHistory(username) {

@@ -9,6 +9,7 @@ import json
 import os
 import runpy
 import secrets
+import sqlite3
 import subprocess as sp
 import sys
 import tempfile
@@ -125,10 +126,10 @@ dns = 10.77.{i}.1
 def exercise(directory):
     gate, password = install(directory)
 
-    def launch(index, site):
+    def launch(index, site, *options):
         return child(['openconnect', '--protocol=anyconnect', '--user=fixture', '--non-inter',
                       '--passwd-on-stdin', '--cafile', directory/'cert.pem', '--script=/bin/true',
-                      f'--interface=lab{index}', f'https://127.0.0.1:{4443+site}'],
+                      f'--interface=lab{index}', *options, f'https://127.0.0.1:{4443+site}'],
                      directory/f'{index}.log', password)
 
     def active(i):
@@ -151,9 +152,16 @@ def exercise(directory):
     attempts[victim].terminate()
     attempts[victim].wait(timeout=8)
     until(lambda: sum(counts().values()) == 9, 'missing release from node 1')
-    retry = launch(12, 2)
+    # A Linux client with an explicit test UA exercises ocserv's real hook.
+    # This is not a physical Android device.
+    retry = launch(12, 2, '--useragent=OpenConnect (Linux; Android 15; Lab Phone Build/TEST)')
     until(lambda: active(12), 'node 2 could not claim a released slot')
     assert retry.poll() is None and sum(counts().values()) == 10
+    with sqlite3.connect(directory/'2'/'traffic.db') as db:
+        models = [row[0] for row in db.execute(
+            "SELECT model FROM active_devices WHERE username='fixture'")]
+    assert models.count('Lab Phone') == 1 and all(not model or model == 'Lab Phone' for model in models)
+    print('OpenConnect test UA model recorded for one session only.', flush=True)
     print('Both excess logins refused. Released node 1 slot reused on node 2.', flush=True)
     gate.shutdown()
     gate.server_close()

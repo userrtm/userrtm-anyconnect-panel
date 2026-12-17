@@ -54,7 +54,7 @@ def panel(browser, request):
     users = [{"username": f"member{i:02d}", "profile_token": f"{i:043d}", "created_at": now - 60 - i, "status": "active",
               "max_same_clients": 10, "setup_url": f"{BASE}/setup/{i}"} for i in range(25)]
     users[1].update(status="disabled", password_missing=True)
-    users[2].update(setup_device_model="Setup-only", setup_device_platform="Android")
+    users[2].update(setup_device_model="SM-S948B", setup_device_platform="Android")
     model = {"model": "SM-S948B", "agent": "AnyConnect", "platform": "Android"}
     state = {
         "service": {"active": "active"}, "shared_setup_url": BASE + "/shared", "users": users,
@@ -210,10 +210,11 @@ def test_customer_controls(panel):
     page.click("#client-history-dialog button[type=submit]")
     row.locator("summary").click()
     unknown = page.locator("details[data-user=member02]")
-    assert unknown.locator(".customer-device").inner_text() == page.evaluate("t('modelNotReported')")
+    pw.expect(unknown.locator(".customer-device")).to_have_text(
+        page.evaluate("fill('setupModelLabel', {model:'SM-S948B'})"))
     unknown.locator("summary").click()
     unknown.locator("[data-action=clients]").click()
-    assert "Setup-only" in page.inner_text("#client-history-list")
+    assert "SM-S948B" in page.inner_text("#client-history-list")
     assert page.evaluate("t('deviceModelFromSetup')") in page.inner_text("#client-history-list")
     page.click("#client-history-dialog button[type=submit]")
     unknown.locator("summary").click()
@@ -241,6 +242,44 @@ def test_customer_controls(panel):
     pw.expect(page.locator("#toast")).to_have_text(page.evaluate("t('customerDeleted')"))
     assert [call for call in calls if call[1] == "DELETE"] == [
         ("/api/users/member01", "DELETE", {"expected_profile": profile})]
+
+
+def test_openconnect_summary_keeps_browser_and_vpn_models_separate(panel):
+    page, _ = panel
+    dashboard(page)
+    label = page.locator("details[data-user=member02] .customer-device")
+    for lang in LABELS:
+        page.evaluate("lang => { language=lang; applyLanguage(); }", lang)
+        expected = page.evaluate("fill('setupModelLabel', {model:'SM-S948B'})")
+        pw.expect(label).to_have_text(expected)
+        assert label.evaluate("e => e.scrollWidth <= e.clientWidth")
+        fits(page)
+    sample = page.evaluate("""() => {
+        const account = cachedState.users.find(u => u.username === 'member02');
+        const mobile = {agent:'OpenConnect VPN Agent (Java)', platform:'Android 15'};
+        const report = (devices, user=account, sessions=devices.length) =>
+            reportedDevices({sessions, devices, last_device:mobile}, user);
+        return {
+            offline: report([]), direct: report([{...mobile,model:'Pixel 9'}]),
+            mixed: report([mobile,{agent:'AnyConnect',platform:'iOS',model:'iPhone 15'}]),
+            multiple: report([mobile, mobile]), partial: report([mobile],account,2),
+            otherOS: report([{agent:'OpenConnect',platform:'iOS'}]),
+            otherApp: report([{agent:'AnyConnect',platform:'Android'}]),
+            noModel: report([mobile],{setup_url:'/setup/example'})
+        };
+    }""")
+    missing = page.evaluate("t('modelNotReported')")
+    assert sample['offline']['summary'] == expected
+    assert sample['direct']['summary'] == 'Pixel 9'
+    assert sample['mixed']['summary'] == 'iPhone 15'
+    for key in ('multiple', 'partial', 'otherOS', 'otherApp', 'noModel'):
+        assert sample[key]['summary'] == missing
+    assert sample['noModel']['suggestSetup']
+    # Browser evidence belongs to the account, not to either of its VPN sessions.
+    assert [row['title'] for row in sample['multiple']['details']] == [missing, missing, 'SM-S948B']
+    assert sample['multiple']['details'][-1]['rest'] == page.evaluate("t('deviceModelFromSetup')")
+    for key in ('direct', 'otherOS', 'otherApp', 'noModel'):
+        assert 'SM-S948B' not in str(sample[key])
 
 
 def test_delete_without_profile_requests_refresh(panel):

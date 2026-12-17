@@ -4,6 +4,12 @@
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
+## v1.8.33 için OpenConnect model gösterimi
+
+Öncelik VPN oturumunun bildirdiği modeldedir. Android OpenConnect model göndermiyorsa müşterinin kendi telefonunda **kişisel kurulum bağlantısını** Chrome ile açıp **OpenConnect** seçin. Tarayıcı model paylaşırsa müşteri listesini yenileyin. Tek oturumda model, örneğin **Kurulum · SM-S948B** şeklinde görünür. Bu etiket kurulum sayfasını açan telefonu belirtir. Kurulum bağlantısını yönetici telefonunda açmayın.
+
+Ortak kurulum bağlantısı hiçbir müşteri adına model kaydetmez. Birden fazla oturumda tarayıcı bilgisi cihaz ayrıntılarında ayrı gösterilir. İstemci ve tarayıcı model paylaşmazsa panel model tahmin etmez. Güncellemeden sonra açık panel sekmelerini yenileyin. VPN oturumunun bildirdiği yeni model alanlarını okuyabilmek için ilgili VPN node’larını da güncelleyin.
+
 ## Sürüm 1.8.32
 
 **Yükseltme öncesinde** sunucu yedeğinizin geri yüklenebilir olduğunu doğrulayın. v1.8.31’de **Ayarlar → Panel güncellemesi → Sürümü kontrol et → Güncellemeyi yükle** yolunu izleyin. Güncellemeden sonra açık panel sekmelerini yenileyin ve kurulu sürümün v1.8.32 olduğunu kontrol edin.
