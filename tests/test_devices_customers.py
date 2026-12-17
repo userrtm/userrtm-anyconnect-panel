@@ -171,21 +171,34 @@ class CustomerTests(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT up,down FROM usage WHERE username='client'").fetchone(), (10, 20))
                 self.assertEqual(db.execute('SELECT model FROM device_history').fetchall(), [('Pixel 9',)])
 
-    def test_force_delete_is_exact_and_preserves_every_other_record(self):
+    def test_delete_is_exact_and_preserves_every_other_record(self):
         retained = b'client2:*:safe\r\n# comment\nClient:*:also-safe\n'
-        panel.PASSWD.write_bytes(b'client:*:old\n' + retained + b'client:*:duplicate\n')
+        panel.PASSWD.write_bytes(b'client:*:old\n' + retained + b'client:*:duplicate\nclient:broken\nclient')
         panel.save_meta({'users': {'client': {'status': 'disabled'}, 'client2': {'status': 'active'}}})
         panel.set_connection_limit('client', 10)
         with patch.object(panel, 'run', side_effect=self.fake_run):
             with self.assertRaises(ValueError):
                 self.action('delete_user', force='true')
             self.assertFalse(self.commands)
-            self.action('delete_user', force=True)
+            self.action('delete_user')
         self.assertEqual(panel.PASSWD.read_bytes(), retained)
         self.assertEqual(panel.PASSWD.stat().st_mode & 0o777, 0o600)
         self.assertEqual(set(panel.load_meta()['users']), {'client2'})
         self.assertFalse((panel.USER_CONFIG_DIR / 'client').exists())
         self.assertEqual(self.commands, [['occtl', '--json', 'show', 'users']])
+
+    def test_delete_legacy_limit_only_or_missing_credential(self):
+        panel.PASSWD.write_bytes(b'client2:*:safe\n')
+        with patch.object(panel, 'run', side_effect=self.fake_run):
+            for users in ({}, {'client': {'status': 'expired'}}):
+                panel.save_meta({'users': users})
+                panel.set_connection_limit('client', 10)
+                self.action('delete_user')
+                self.assertFalse((panel.USER_CONFIG_DIR / 'client').exists())
+                self.assertNotIn('client', panel.load_meta()['users'])
+                self.assertEqual(panel.PASSWD.read_bytes(), b'client2:*:safe\n')
+            with self.assertRaisesRegex(ValueError, 'Customer not found'):
+                self.action('delete_user')
 
     def test_missing_password_requires_explicit_enable_and_restores_limit(self):
         panel.PASSWD.write_text('other:*:safe\n')
@@ -255,8 +268,15 @@ class CustomerTests(unittest.TestCase):
             self.assertTrue(panel.users_list()['client'].rsplit(':', 1)[-1].startswith('!'))
             self.action('enable_user')
             self.assertTrue(panel.verify_vpn_password(b'test-fresh-credential', panel.users_list()['client'].rsplit(':', 1)[-1]))
+            # Simulate a duplicate credential left by an old installation.
+            panel.PASSWD.write_bytes(panel.PASSWD.read_bytes() * 2)
             self.action('delete_user')
             self.assertEqual(panel.users_list(), {})
+            self.action('add_user', password='test-recreated-credential')
+            digest = panel.users_list()['client'].rsplit(':', 1)[-1]
+            self.assertFalse(panel.verify_vpn_password(b'test-fresh-credential', digest))
+            self.assertTrue(panel.verify_vpn_password(b'test-recreated-credential', digest))
+            self.assertEqual(len(panel.PASSWD.read_bytes().splitlines()), 1)
 
 
 class SharedDeviceLimitTests(unittest.TestCase):

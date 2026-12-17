@@ -338,8 +338,6 @@ def record_event(payload):
         return
     username = payload.get("username", "")
     detail = f"Kullanıcı: {username}" if username else ""
-    if op == "delete_user" and payload.get("force") is True:
-        detail += " · Force Delete"
     if op == "queue_node_update":
         detail = f"VPN sunucusu {payload['id']} · v{payload['version']}"
     if op == "set_expiry" and "renew_from" in payload:
@@ -1309,10 +1307,16 @@ def api_delete_user(username):
     payload = {"op": "delete_user", "username": username}
     if request.get_data():
         body = request.get_json(silent=True)
-        if not isinstance(body, dict) or set(body) - {"force"} or type(body.get("force", False)) is not bool:
+        # Previously loaded v1.8.31 pages may still send a boolean force flag.
+        # Both values now use the same exact-account cleanup.
+        if (not isinstance(body, dict) or set(body) - {"expected_profile", "force"}
+                or type(body.get("force", False)) is not bool):
             return jsonify(error="Invalid deletion options."), 400
-        if body.get("force"):
-            payload["force"] = True
+        if "expected_profile" in body:
+            token = body["expected_profile"]
+            if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{40,}", token):
+                return jsonify(error="Invalid customer reference."), 400
+            payload["expected_profile"] = token
     return api_operation(payload)
 
 

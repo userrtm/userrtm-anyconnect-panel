@@ -3423,10 +3423,8 @@ const tunnelDiagnosticWords = {
   missingPasswordHint: ['Bu hesabı açmadan önce Şifre menüsünden yeni bir VPN şifresi belirle.', 'Set a VPN password from the Password menu before enabling this account.', 'Задайте пароль VPN в меню «Пароль» перед включением аккаунта.', 'Hasaby işe girizmezden öň Parol bölüminde täze VPN parolyny belläň.'],
   customerPages: ['Müşteri sayfaları', 'Customer pages', 'Страницы клиентов', 'Müşderi sahypalary'],
   updateProgress: ['Güncelleme ilerlemesi', 'Update progress', 'Ход обновления', 'Täzelenmäniň gidişi'],
-  forceDelete: ['Zorla sil', 'Force Delete', 'Удалить принудительно', 'Mejbury poz'],
-  confirmForce: ['Normal silme başarısız olduysa “{user}” hesabını zorla silebilirsin. Devam edilsin mi?', 'If normal deletion failed, you can force removal of “{user}”. Continue?', 'Если обычное удаление не удалось, можно принудительно удалить «{user}». Продолжить?', 'Adaty pozmak başa barmadyk bolsa, «{user}» hasabyny mejbury pozup bilersiňiz. Dowam etmelimi?'],
-  verifyForce: ['Bu işlem geri alınamaz. Onaylamak için “{user}” yaz.', 'This cannot be undone. Type “{user}” to confirm.', 'Отменить действие нельзя. Для подтверждения введите «{user}».', 'Bu amaly yzyna gaýtaryp bolmaýar. Tassyklamak üçin «{user}» ýazyň.'],
-  mismatchForce: ['Kullanıcı adı eşleşmedi. Hesap silinmedi.', 'Username did not match. Account retained.', 'Имя не совпадает. Аккаунт сохранён.', 'Ulanyjy ady gabat gelmedi. Hasap pozulmady.'],
+  deleteConsequences: ['Profil bağlantısı geçersiz olacak. Cihaz ve trafik kayıtları silinecek.', 'The profile link will stop working. Device and traffic records will be erased.', 'Ссылка на профиль перестанет действовать. История устройств и трафика будет удалена.', 'Profil baglanyşygy güýjüni ýitirer. Enjam we trafik ýazgylary pozular.'],
+  deleteRefresh: ['Hesap doğrulanamadı. Müşteri listesini yenileyip tekrar dene.', 'Could not verify the account. Refresh the customer list and try again.', 'Не удалось проверить аккаунт. Обновите список клиентов и повторите попытку.', 'Hasaby barlap bolmady. Müşderileriň sanawyny täzeläp, gaýtadan synanyşyň.'],
   sessionIndex: ['Oturum {n}', 'Session {n}', 'Сеанс {n}', '{n}-nji sessiýa'],
   customerFilter: ['Müşterileri filtrele','Filter customers','Фильтр клиентов','Müşderileri süz'],
   expiryToday: ['Bugün bitecekler','Expiring today','Истекают сегодня','Şu gün möhleti dolýanlar'],
@@ -3690,7 +3688,7 @@ const customerActionIcons = {
 };
 
 function customerActionIcon(action) {
-  return `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${customerActionIcons[action === 'force-delete' ? 'delete' : action] || ''}</svg>`;
+  return `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${customerActionIcons[action] || ''}</svg>`;
 }
 
 function dateText(value, options = { dateStyle: 'medium' }) {
@@ -3924,7 +3922,7 @@ function renderUsers(users = []) {
       const expiry = Number(user.expires_at) || '';
       const actionButton = (action, key, attrs = '', menu = false) => {
         const kind = menu ? 'menu-item' : 'icon';
-        return `<button class="button ghost customer-action-${kind} ${['delete', 'force-delete'].includes(action) ? 'danger' : ''}" type="button" data-action="${action}" data-user="${name}" title="${label(key)}" aria-label="${label(key)}" ${attrs}>${customerActionIcon(action)}${menu ? `<span>${label(key)}</span>` : `<span class="sr-only">${label(key)}</span>`}</button>`;
+        return `<button class="button ghost customer-action-${kind} ${action === 'delete' ? 'danger' : ''}" type="button" data-action="${action}" data-user="${name}" title="${label(key)}" aria-label="${label(key)}" ${attrs}>${customerActionIcon(action)}${menu ? `<span>${label(key)}</span>` : `<span class="sr-only">${label(key)}</span>`}</button>`;
       };
       return `<details class="customer-detail" data-user="${name}" data-account-status="${escapeHtml(status)}" ${expanded.has(user.username) ? 'open' : ''}>
           <summary class="customer-summary">
@@ -3957,7 +3955,6 @@ function renderUsers(users = []) {
                   ${actionButton('password', 'password', '', true)}
                   <button type="button" class="button ghost customer-account-switch" role="switch" ${user.password_missing && status === 'disabled' ? 'disabled' : ''} aria-checked="${status === 'active'}" aria-label="${label('accountSwitch')}" data-action="account-switch" data-user="${name}" data-status="${escapeHtml(status)}" data-expires="${expiry}"><span class="account-switch-copy"><strong>${label('accountSwitch')}</strong><small>${label(status === 'disabled' ? 'accountPaused' : status)}</small></span><i class="account-switch-track" aria-hidden="true"></i></button>
                   ${actionButton('delete', 'delete', '', true)}
-                  ${actionButton('force-delete', 'forceDelete', '', true)}
                 </div>
               </div>
             </div>
@@ -5286,16 +5283,13 @@ $('#users-body').onclick = async (event) => {
       if (!Number.isInteger(limit) || limit < 1 || limit > 10) throw new Error(t('limitInvalid'));
       await api(`${path}/limit`, 'POST', { max_same_clients:limit });
       toast(t('limitUpdated'));
-    } else if (action === 'force-delete') {
-      if (!await askAction({ title:'forceDelete', message:fill('confirmForce', { user }), confirmLabel:'forceDelete', danger:true })) return;
-      const typed = await askAction({ title:'forceDelete', message:fill('verifyForce', { user }), field:{ type:'text' }, confirmLabel:'forceDelete', danger:true });
-      if (typed === null) return;
-      if (typed !== user) throw new Error(t('mismatchForce'));
-      await api(path, 'DELETE', { force:true });
-      toast(t('customerDeleted'));
     } else if (action === 'delete') {
-      if (!await askAction({ title:'deleteAccount', message:fill('confirmDelete', { user }), confirmLabel:'delete', danger:true })) return;
-      await api(path, 'DELETE');
+      // A replacement account can have the same username while the dialog is open.
+      const expectedProfile = cachedState?.users?.find(item => item.username === user)?.profile_token;
+      if (typeof expectedProfile !== 'string' || !expectedProfile) return toast(t('deleteRefresh'), true);
+      const message = `${fill('confirmDelete', { user })} ${t('deleteConsequences')}`;
+      if (!await askAction({ title:'deleteAccount', message, confirmLabel:'delete', danger:true })) return;
+      await api(path, 'DELETE', { expected_profile:expectedProfile });
       toast(t('customerDeleted'));
     } else if (action === 'password') {
       const password = await askAction({ title:'editVpnPassword', message:fill('passwordPrompt', { user }), field:{ type:'password' } });

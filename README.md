@@ -6,6 +6,10 @@ Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesapların�
 
 ## Sürüm 1.8.32 için hazırlanan değişiklikler
 
+Müşteri menüsündeki **Sil** seçeneği tek onayla yalnızca seçilen hesabı kaldırır. Aynı kullanıcı adına ait yinelenen parola satırları, kişisel bağlantılar, cihaz sınırı, cihaz geçmişi ve trafik kayıtları temizlenir. Yönetici işlem geçmişi ve daha önce alınmış yedekler korunur. Hesabı geçici olarak kapatmak için **Hesap durumu** anahtarını kullanın.
+
+Eski VPN oturumları kapanınca aynı kullanıcı adıyla yeni bir hesap oluşturabilirsiniz. Yeni kişisel bağlantıyı müşteriye iletin. Çevrimdışı node’lar güncel kayıtları ilk eşitlemede alır. Eski bir silme onayı aynı adla yeniden oluşturulmuş hesaba uygulanmaz.
+
 Telegram yedek parolası 8–256 karakter olabilir. Özel karakter zorunlu değildir. Başta ve sonda boşluk bırakmayın. 8–15 karakterlik bir parola kaydederken panel onay ister. Yedeği ele geçiren biri kısa parolaları daha kolay tahmin edebilir. En az 16 karakterli, benzersiz bir parola önerilir.
 
 Parolayı değiştirdiğinizde eski yedekler kendi parolalarıyla açılır. Kısa parolalı bir yedeği başka bir sunucuda parolayla açmak için v1.8.32 veya üstünü kullanın. v1.8.31 elle girilen parolalarda en az 16 karakter ister.
@@ -16,7 +20,7 @@ Bu sürüm v1.8.30 tabanında #42 ve #38 değişikliklerini bir araya getirir. [
 
 - OpenConnect yedek adresleri, DNS teşhisi ve yeniden bağlanma ayarları korunur. XML profilinde ilk giriş **UserrTM Servers**, ek girişler alan adı ile gösterilir. Cisco bağlantı kısayolu çakışmayı önlemek için kısa sunucu kodunu korur.
 - Oturum bilgisi, kurulum tarayıcısı ve geçmiş kayıtlar ayrı gösterilir. Aynı modelde eşzamanlı oturumlar ayrı sayılır. Telefonun paylaşmadığı model tahmin edilmez.
-- Müşteri silinince ve aynı ad yeniden kullanıldığında eski trafik ile cihaz kayıtları yeni hesaba aktarılmaz. **Zorla sil** için iki onay ve kullanıcı adı gerekir.
+- Müşteri silinince ve aynı ad yeniden kullanıldığında eski trafik ile cihaz kayıtları yeni hesaba aktarılmaz.
 - Telegram’a yalnızca şifreli `.ugbackup` dosyası gönderilir. Önce ayrı bir yedek parolası kaydedin. Otomatik gönderim kapalıyken elle yedek gönderilebilir. Zamanlayıcı 5, 10 veya 24 saatte bir gönderim sunar. ZIP içeriği, JSON, SQLite ve eski WAL kayıtları yükleme öncesi doğrulanır.
 - Geri yüklemede paneldeki son doğrulanmış node toplamları başlangıç değeri olur. Güncel node yazılımı eski oturumları kapatır ve yeni sayaçları ayrı tutar. Eski node’lar güncellenene kadar ilgili trafik raporları sınırlanır.
 - Otomatik WireGuard girişinde alan adı değiştirilebilir. Yeni adres aynı gateway IP’sine yönelmeli ve TLS kontrolünü geçmelidir. Bekleyen değişiklik iptal edilebilir.

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from test_node_isolation import fleet, installed, load_module, panel
+from test_node_isolation import fleet, installed, load_module, panel, record, submit
 
 
 @pytest.fixture
@@ -89,6 +89,55 @@ def test_disconnected_worker_replay_and_account_generation(gated):
     assert not hook(first.traffic, 100)  # Its old credential and epoch have not been synchronized.
     assert hook(local, 101)
     assert not hook(local, 102)
+
+
+@pytest.mark.parametrize('digest', ['replacement', 'accountOne'], ids=['new-credential', 'identical-credential'])
+def test_delete_and_recreate_while_node_offline_isolates_credentials_usage_and_slots(gated, digest):
+    h, local, (east, west), _ = gated
+    local.live_sessions = lambda: []
+    h.runpy = SimpleNamespace(run_path=lambda _: vars(local))
+    h.run = lambda *a, **kw: SimpleNamespace(stdout='[]', returncode=0)
+
+    def set_password(username, password):
+        assert (username, password) == ('alice', 'new password')
+        assert 'alice' not in h.users_list()
+        with h.PASSWD.open('a') as f:
+            f.write(f'alice:*:$6$example${digest}\n')
+
+    h.set_password = set_password
+    for node in (east, west):
+        record(node, 'alice', 600, 'Old phone')
+        record(node, 'bob', 13, 'Other phone')
+        node.agent.synchronize()
+    assert hook(west.traffic, 10)
+    assert not hook(local, 11)
+    ticket = panel(h, 'sync_node', key=west.key)['usage_ticket']
+    panel(h, 'delete_user', username='alice')
+    east.agent.synchronize()
+    assert 'alice' not in east.agent.PASSWD.read_text()
+    assert not hook(west.traffic, 12)
+    panel(h, 'add_user', username='alice', password='new password', max_same_clients=1)
+    assert 'accountOne' in west.agent.PASSWD.read_text()  # West missed both changes.
+    assert not hook(west.traffic, 13)  # Even an identical hash must require a new generation.
+    assert not submit(h, west, ticket)
+    assert hook(local, 14)  # The old reservation must no longer consume a slot.
+    assert hook(west.traffic, 10, event='disconnect')
+    for node in (east, west):
+        node.agent.synchronize()
+        node.agent.synchronize()
+        assert node.agent.PASSWD.read_text().splitlines() == [
+            f'alice:*:$6$example${digest}', 'bob:*:$6$example$accountTwo']
+        users = h.read_node_usage(node.id)['users']
+        assert set(users) == {'bob'} and users['bob']['upload'] == 13
+        assert not hook(node.traffic, 15)  # The late release did not free the new slot.
+    assert hook(local, 14, event='disconnect')
+    assert hook(west.traffic, 16)
+    assert not hook(east.traffic, 17)
+    record(west, 'alice', 7, 'New phone')
+    west.agent.synchronize()
+    row = h.read_node_usage(west.id)['users']['alice']
+    assert (row['upload'], row['download']) == (7, 14)
+    assert [entry['model'] for entry in row['device_history']] == ['New phone']
 
 
 def test_lost_release_requires_a_complete_fresh_inventory(gated):

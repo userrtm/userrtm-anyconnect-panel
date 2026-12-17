@@ -1,4 +1,5 @@
 """Cross-check customer mutations against actual restore and node consumers."""
+import io
 import json
 import os
 import sqlite3
@@ -27,7 +28,7 @@ def customer(installed):
     ('disable_user', {}),
     ('set_expiry', {'days': 30}),
     ('reset_password', {'password': 'replacement'}),
-    ('delete_user', {'force': True}),
+    ('delete_user', {}),
     ('add_user', {'username': 'additional', 'password': 'temporary'}),
 ])
 def test_failed_metadata_write_preserves_credentials_and_settings(customer, operation, extra):
@@ -51,12 +52,32 @@ def test_failed_metadata_write_preserves_credentials_and_settings(customer, oper
     h.create_backup()
 
 
+def test_committed_delete_survives_failure_clearing_session_marker(customer):
+    h = customer
+    h.sys.stderr = io.StringIO()
+    write = h.save_meta
+
+    def fail_cleanup(meta):
+        if not meta.get('pending_revocations'):
+            raise OSError('disk full on final revocation check')
+        write(meta)
+
+    with patch.object(h, 'save_meta', side_effect=fail_cleanup):
+        h.locked_action({'op': 'delete_user', 'username': 'alice'})
+    assert 'retry clearing' in h.sys.stderr.getvalue()
+    assert h.load_meta()['pending_revocations'] == ['alice']
+    assert 'alice' not in h.users_list() and 'alice' not in h.load_meta()['users']
+    h.locked_action({'op': 'add_user', 'username': 'alice', 'password': 'replacement'})
+    assert not h.load_meta()['pending_revocations']
+    assert h.load_meta()['users']['alice']['status'] == 'active'
+
+
 def test_reused_customer_rejects_late_disconnect_when_ledger_was_missing(customer):
     h = customer
     traffic = load_module('customer_traffic', 'helper/panel-traffic')
     traffic.DB = h.META.with_name('traffic.db')
     assert not traffic.DB.exists()
-    h.locked_action({'op': 'delete_user', 'username': 'alice', 'force': True})
+    h.locked_action({'op': 'delete_user', 'username': 'alice'})
     h.locked_action({'op': 'add_user', 'username': 'alice', 'password': 'new'})
     with patch.dict(os.environ, clear=True, USERNAME='alice', REASON='disconnect', ID='88',
                     DEVICE_TYPE='Prior device', STATS_BYTES_IN='100', STATS_BYTES_OUT='200',

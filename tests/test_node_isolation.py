@@ -269,14 +269,17 @@ def test_gateway_recovers_a_missing_peer_without_replacing_working_rules(tmp_pat
     assert agent.read_json(agent.STATE / 'status.json') == {'applied': route['id']}
 
 
-def test_force_delete_purges_remote_history_and_totals_on_each_nodes_return(fleet):
+def test_delete_purges_remote_history_and_totals_on_each_nodes_return(fleet):
     h, nodes = fleet
     h.run = lambda *a, **kw: SimpleNamespace(stdout='[]', returncode=0)
     for node in nodes:
         record(node, 'alice', 555, 'Old')
         record(node, 'bob', 13, 'Current')
         node.agent.synchronize()
-    panel(h, 'delete_user', username='alice', force=True)
+    assert [n['telemetry']['traffic'] for n in panel(h, 'nodes')['nodes']] == [1704, 1704]
+    panel(h, 'delete_user', username='alice')
+    # The dashboard must no longer count Alice even while neither node can sync.
+    assert [n['telemetry']['traffic'] for n in panel(h, 'nodes')['nodes']] == [39, 39]
     for node in nodes:
         assert 'alice' in h.load_nodes()['usage_resets']
         node.agent.synchronize()
@@ -287,6 +290,26 @@ def test_force_delete_purges_remote_history_and_totals_on_each_nodes_return(flee
             assert db.execute('SELECT username FROM device_history').fetchall() == [('bob',)]
     assert not h.load_nodes()['usage_resets']
     assert [n['telemetry']['traffic'] for n in panel(h, 'nodes')['nodes']] == [39, 39]
+
+
+def test_delete_rolls_back_both_node_reports_if_local_ledger_reset_fails(fleet, monkeypatch):
+    h, nodes = fleet
+    for node in nodes:
+        record(node, 'alice', 555, 'Old')
+        node.agent.synchronize()
+    files = [h.META, h.PASSWD, h.USER_CONFIG_DIR / 'alice', h.NODES,
+             *(h.node_usage_path(node.id) for node in nodes)]
+    before = {path: path.read_bytes() for path in files}
+
+    def fail(username):
+        assert username == 'alice'
+        assert all('alice' not in h.read_node_usage(node.id)['users'] for node in nodes)
+        raise sqlite3.OperationalError('database is locked')
+
+    monkeypatch.setattr(h, 'reset_local_customer_usage', fail)
+    with pytest.raises(sqlite3.OperationalError, match='locked'):
+        panel(h, 'delete_user', username='alice')
+    assert {path: path.read_bytes() for path in files} == before
 
 
 def test_remote_safety_copy_includes_wal_and_fails_closed_before_cleanup(fleet, monkeypatch):

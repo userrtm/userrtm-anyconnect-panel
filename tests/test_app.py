@@ -457,27 +457,30 @@ class PanelRouteTests(unittest.TestCase):
         panel.add_customer_profile_urls({"users": [new_user]})
         self.assertNotIn("setup_device_model", new_user)
         with panel.app.test_request_context():
-            panel.record_event({"op": "delete_user", "username": "repeat", "force": True})
+            panel.record_event({"op": "delete_user", "username": "repeat", "expected_profile": "A"*43})
         con = panel.db()
         try:
             self.assertIsNone(con.execute("SELECT 1 FROM setup_device_reports WHERE username='repeat'").fetchone())
         finally:
             con.close()
 
-    def test_force_delete_requires_explicit_boolean_and_csrf(self):
+    def test_single_delete_checks_csrf_and_passes_the_selected_profile(self):
         path = "/api/users/alice"
         headers = {"X-CSRF-Token": self.sign_in()}
+        reference = {"expected_profile": "A" * 43}
         with patch.object(panel, "helper", return_value={"message": "ok"}) as helper:
-            self.assertEqual(self.client.delete(path, base_url=self.base, json={"force": True}).status_code, 400)
-            for value in ("true", 1, None):
+            self.assertEqual(self.client.delete(path, base_url=self.base, json=reference).status_code, 400)
+            for body in ({"force": "true"}, {"force": 1}, {"force": None}, {"all": True},
+                         {"expected_profile": ""}, {"expected_profile": None}, {"expected_profile": ["A"*43]}):
                 self.assertEqual(self.client.delete(path, base_url=self.base, headers=headers,
-                                                    json={"force": value}).status_code, 400)
+                                                    json=body).status_code, 400)
             helper.assert_not_called()
-            self.assertEqual(self.client.delete(path, base_url=self.base, headers=headers).status_code, 200)
-            helper.assert_called_with({"op": "delete_user", "username": "alice"})
-            self.assertEqual(self.client.delete(path, base_url=self.base, headers=headers,
-                                                json={"force": True}).status_code, 200)
-            helper.assert_called_with({"op": "delete_user", "username": "alice", "force": True})
+            self.assertEqual(self.client.delete(path, base_url=self.base, headers=headers, json=reference).status_code, 200)
+            helper.assert_called_once_with({"op": "delete_user", "username": "alice", **reference})
+            # Already-open old pages still resolve to the one deletion operation.
+            for body in (None, {"force": True}, {"force": False}):
+                self.assertEqual(self.client.delete(path, base_url=self.base, headers=headers, json=body).status_code, 200)
+                helper.assert_called_with({"op": "delete_user", "username": "alice"})
 
     def test_profile_names_and_alternate_addresses(self):
         profile = panel.ET.fromstring(panel.build_profile([
