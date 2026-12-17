@@ -48,6 +48,7 @@ def install(directory):
     sp.run(['openssl', 'req', '-x509', '-nodes', '-newkey', 'rsa:2048', '-days', '1',
             '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1,DNS:localhost',
             '-keyout', directory/'key.pem', '-out', directory/'cert.pem'], capture_output=True, check=True)
+    (directory/"cert.pem").chmod(0o644)
     keys = [secrets.token_hex(12) + '.' + secrets.token_urlsafe(32) for _ in range(2)]
     nodes = {key[:24]: {'admission': True, 'token_digest': hashlib.sha256(key[25:].encode()).hexdigest()}
              for key in keys}
@@ -69,7 +70,9 @@ PASSWD = Path('{directory}/ocpasswd')
     threading.Thread(target=gate.serve_forever, daemon=True).start()
     for i in range(3):
         site = directory/str(i)
-        site.mkdir(mode=0o711)
+        site.mkdir(mode=0o700)
+        # Allow the unprivileged worker to reach the protected sec-mod socket.
+        site.chmod(0o711)
         if i:
             (site/'node.json').write_text(json.dumps({'panel': 'https://127.0.0.1:8443',
                                                      'admission': True, 'key': keys[i-1]}))
