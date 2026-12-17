@@ -10,11 +10,13 @@ import os
 import re
 import runpy
 import socket
+import sqlite3
 import ssl
 import subprocess
 import sys
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -89,14 +91,39 @@ def panel_origin(value):
 
 def fetch(config, report, *, action='sync'):
     url = config['panel'] + '/api/nodes/' + action
-    request = Request(url, json.dumps(report, separators=(',', ':')).encode(), {
+    request = Request(url, json.dumps(report, ensure_ascii=False, separators=(',', ':')).encode(), {
         'Authorization': f"Bearer {config['key']}", 'Content-Type': 'application/json',
     })
-    with build_opener(ProxyHandler({}), NoRedirects()).open(request, timeout=6) as response:
+    with build_opener(ProxyHandler({}), NoRedirects()).open(request, timeout=3 if action == 'admission' else 6) as response:
         data = response.read(MAX_REPLY + 1)
     if len(data) > MAX_REPLY:
         raise ValueError('Node sync response is too large.')
     return json.loads(data)
+
+
+def request_admission(event):
+    """Only negotiated nodes use the online gate, legacy panels retain their local policy."""
+    config = read_json(CONFIG, {})
+    if not config.get('admission'):
+        return True
+    if event['event'] == 'connect':
+        snapshot = read_json(SNAPSHOT, {})
+        account = snapshot.get('accounts', {}).get(event['username'])
+        if not account or snapshot.get('deadline', 0) <= boot_seconds():
+            return False
+        generation = snapshot.get('usage_resets', {}).get(event['username'], '')
+        material = f"{snapshot.get('usage_epoch', '')}\0{generation}\0{account[0]}"
+        event = {**event, 'proof': hashlib.sha256(material.encode()).hexdigest()}
+    response = fetch(config, event, action='admission')
+    return isinstance(response, dict) and response.get('allowed') is True
+
+
+def has_admission_hooks():
+    if not OCSERV.is_file():
+        return False
+    header = re.split(r'(?m)^[ \t]*\[', OCSERV.read_text(), maxsplit=1)[0]
+    return all(re.findall(rf'(?m)^[ \t]*{key}[ \t]*=[ \t]*([^#\s]+)', header) == [TRAFFIC]
+               for key in ('connect-script', 'disconnect-script'))
 
 
 def enrollment(preflight=False):
@@ -170,12 +197,25 @@ def enforce_mtu(text):
     return "".join(parts)
 
 
+def telemetry_config(text):
+    """Add missing global hooks only for managed nodes. Preserve custom hooks and virtual hosts."""
+    header = re.search(r'(?m)^[ \t]*\[', text)
+    boundary = header.start() if header else len(text)
+    global_config = text[:boundary]
+    if f'auth = "plain[passwd={PASSWD}]"' not in global_config:
+        return text
+    for hook in ('connect-script', 'disconnect-script'):
+        if not re.search(rf'(?m)^[ \t]*{hook}[ \t]*=', global_config):
+            global_config = global_config.rstrip('\n') + f'\n{hook} = {TRAFFIC}\n'
+    return global_config + text[boundary:]
+
+
 def repair_transport(*, if_needed=False):
     with CONFIG.with_suffix('.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         original = OCSERV.read_bytes()
         transport = runpy.run_path(TRAFFIC)['recovery_config']
-        candidate = transport(original.decode()).encode()
+        candidate = telemetry_config(transport(original.decode(), preserve_mtu=True)).encode()
         changed = candidate != original
         if if_needed and not changed:
             return
@@ -227,13 +267,9 @@ def enable_telemetry():
     with CONFIG.with_suffix('.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         original = OCSERV.read_bytes()
-        config = original.decode()
-        if f'auth = "plain[passwd={PASSWD}]"' not in config:
+        config = telemetry_config(original.decode())
+        if config.encode() == original:
             return
-        pattern = r'(?m)^\s*disconnect-script\s*='
-        if re.search(pattern, config):
-            return
-        config = enforce_mtu(config.rstrip() + f'\ndisconnect-script = {TRAFFIC}\n')
         with tempfile.NamedTemporaryFile(dir=OCSERV.parent) as staged:
             staged.write(config.encode())
             staged.flush()
@@ -264,11 +300,11 @@ def validate_accounts(accounts, revision):
         raise ValueError('VPN account snapshot revision does not match its contents.')
 
 
-def apply_accounts(accounts):
+def apply_accounts(accounts, *, reset_users=()):
     now = int(time.time())
     current = {name: line for name, (line, expires, limit) in accounts.items() if not expires or expires > now}
     previous = {line.split(':', 1)[0]: line for line in PASSWD.read_text().splitlines()}
-    revoked = set(read_json(REVOCATIONS, []))
+    revoked = set(read_json(REVOCATIONS, [])) | set(reset_users)
     revoked.update(name for name, line in previous.items() if current.get(name) != line)
     if revoked:
         write_json(REVOCATIONS, sorted(revoked))
@@ -287,7 +323,70 @@ def apply_accounts(accounts):
         online = {item['Username'] for item in sessions}
         for name in sorted(online & revoked):
             command('occtl', '--', 'disconnect', 'user', name, timeout=5)
+        if online.intersection(reset_users):
+            remaining = json.loads(command('occtl', '--json', 'show', 'users', timeout=5).stdout)
+            if any(row['Username'] in reset_users for row in remaining):
+                raise RuntimeError('Waiting for revoked node sessions to close before resetting traffic.')
     REVOCATIONS.unlink(missing_ok=True)
+
+
+def backup_before_traffic_restore(database):
+    """Keep the last pre-restore node ledger separate from the reporting database."""
+    # The caller holds BEGIN IMMEDIATE. Use a separate reader so SQLite can
+    # include committed WAL pages without backing up its own write transaction.
+    with tempfile.TemporaryDirectory(dir=database.parent, prefix='.usage-') as folder:
+        copy = Path(folder) / 'traffic.db'
+        with closing(sqlite3.connect(database, timeout=5)) as source, closing(sqlite3.connect(copy)) as target:
+            source.backup(target)
+            target.execute('PRAGMA journal_mode=DELETE')
+            if target.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+                raise RuntimeError('Node traffic safety copy failed integrity verification.')
+        os.chmod(copy, 0o600)
+        os.replace(copy, database.with_name('traffic-before-restore.db'))
+
+
+def reconcile_usage(reply, accounts, deadline):
+    """Fence old sessions before new credentials, committing the generation with the counters."""
+    epoch, resets = reply.get('usage_epoch', ''), reply.get('usage_resets', {})
+    if not epoch and not resets:
+        return False
+    valid = lambda key: isinstance(key, str) and re.fullmatch(r'[0-9a-f]{32}', key)
+    if ((epoch != '' and not valid(epoch)) or not isinstance(resets, dict)
+            or not all(USER.fullmatch(name) and valid(key) for name, key in resets.items())):
+        raise ValueError('Invalid node traffic generation.')
+    traffic = runpy.run_path(TRAFFIC)
+    # Keep these markers with the node SQLite file, not in /run. A reboot or
+    # failed usage upload must not reset traffic a second time.
+    database = CONFIG.parent / 'traffic.db'
+    tables = ('usage', 'client_history', 'device_history', 'parallel_history', 'active_devices')
+    with closing(sqlite3.connect(database, timeout=5)) as db, db:
+        db.execute('CREATE TABLE IF NOT EXISTS node_usage_scope (id INTEGER PRIMARY KEY, epoch TEXT, resets TEXT)')
+        saved = db.execute('SELECT epoch, resets FROM node_usage_scope WHERE id=1').fetchone()
+        old_epoch, previous = (saved[0], json.loads(saved[1])) if saved else ('', {})
+        affected = {name for name, key in resets.items() if key != previous.get(name)}
+        if epoch != old_epoch:
+            affected.update(accounts)
+            affected.update(line.split(':', 1)[0] for line in PASSWD.read_text().splitlines())
+            traffic['ensure_tables'](db)
+            for table in tables:
+                affected.update(name for name, in db.execute(f'SELECT DISTINCT username FROM {table}'))
+        elif not affected and resets == previous:
+            return False
+    if affected:
+        # Keep unaffected accounts usable if disconnection or SQLite fails and
+        # retry next sync. Never hold a SQLite write lock across occtl calls.
+        safe = {name: record for name, record in accounts.items() if name not in affected}
+        write_json(SNAPSHOT, {'revision': '', 'accounts': safe, 'deadline': deadline})
+        apply_accounts(safe, reset_users=affected)
+    with closing(sqlite3.connect(database, timeout=5)) as db, db:
+        db.execute('BEGIN IMMEDIATE')
+        if epoch != old_epoch and any(db.execute(f'SELECT 1 FROM {table} LIMIT 1').fetchone() for table in tables):
+            backup_before_traffic_restore(database)
+        traffic['ensure_tables'](db)
+        for name in affected:
+            traffic['reset_customer_usage'](db, name)
+        db.execute('INSERT OR REPLACE INTO node_usage_scope VALUES (1, ?, ?)', (epoch, json.dumps(resets)))
+    return bool(affected)
 
 
 def boot_seconds():
@@ -345,7 +444,24 @@ def synchronize():
         sample = collect_node_report()
         update = report_update()
         report = {'revision': snapshot.get('revision', ''), **health, **update, 'telemetry': sample.get('summary'),
-                  'checks': {**health.get('checks', {}), **collect_connectivity()}}
+                  'checks': {**health.get('checks', {}), **collect_connectivity(),
+                             'admission': has_admission_hooks()}}
+        if report['checks']['admission'] and not config.get('admission'):
+            # Seed sessions already active when upgrading before enabling new
+            # admission checks. A partial inventory is retried on the next sync.
+            inventory = sample.get('usage', {})
+            workers = {}
+            for name, row in inventory.get('users', {}).items():
+                ids = {key.partition(':')[0] for key in row.get('session_keys', [])}
+                if len(ids) != row.get('sessions', 0):
+                    report['checks']['admission'] = False
+                    break
+                if ids:
+                    workers[name] = sorted(ids)
+            if not inventory.get('available'):
+                report['checks']['admission'] = False
+            elif report['checks']['admission']:
+                report['checks']['initial_workers'] = workers
         started = boot_seconds()
         try:
             reply = fetch(config, report)
@@ -365,7 +481,18 @@ def synchronize():
             accounts = snapshot['accounts']
         else:
             validate_accounts(accounts, revision)
-        write_json(SNAPSHOT, {'revision': revision, 'accounts': accounts, 'deadline': started + LEASE_SECONDS})
+        if reconcile_usage(reply, accounts, started + LEASE_SECONDS):
+            sample = {}  # Collected before this reset. Wait for the next clean sample.
+        if reply.get('admission') is True and not config.get('admission'):
+            config['admission'] = True
+            write_json(CONFIG, config)
+        elif 'admission' not in reply and config.get('admission'):
+            # A successfully authenticated rollback to a legacy panel. A
+            # transport failure never reaches this point or disables the gate.
+            config.pop('admission')
+            write_json(CONFIG, config)
+        write_json(SNAPSHOT, {'revision': revision, 'accounts': accounts, 'deadline': started + LEASE_SECONDS,
+                              'usage_epoch': reply.get('usage_epoch', ''), 'usage_resets': reply.get('usage_resets', {})})
         apply_accounts(accounts)
         requested = reply.get('disconnect_sessions')
         if isinstance(requested, dict) and requested and all(isinstance(keys, list) for keys in requested.values()):
@@ -376,7 +503,10 @@ def synchronize():
                 print(f'Session reset could not be completed: {error}', file=sys.stderr)
         if reply.get('customer_usage') and sample.get('usage'):
             try:
-                fetch(config, sample['usage'], action='usage')
+                usage = dict(sample['usage'])
+                if reply.get('usage_ticket'):
+                    usage['usage_ticket'] = reply['usage_ticket']
+                fetch(config, usage, action='usage')
             except (OSError, ValueError) as error:
                 print(f'Customer usage report failed: {error}', file=sys.stderr)
         try:
@@ -420,6 +550,7 @@ dns = 8.8.8.8
 route = default
 tunnel-all-dns = true
 use-occtl = true
+connect-script = {TRAFFIC}
 disconnect-script = {TRAFFIC}
 """
     text = runpy.run_path(TRAFFIC)['recovery_config'](text)
@@ -482,6 +613,6 @@ if __name__ == '__main__':
     except subprocess.CalledProcessError as error:
         print(error.stderr.strip() or f'{error.cmd[0]} failed.', file=sys.stderr)
         sys.exit(1)
-    except (HTTPError, OSError, RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+    except (HTTPError, OSError, RuntimeError, ValueError, KeyError, sqlite3.Error, subprocess.TimeoutExpired) as error:
         print(f'Node operation failed: {error}', file=sys.stderr)
         sys.exit(1)

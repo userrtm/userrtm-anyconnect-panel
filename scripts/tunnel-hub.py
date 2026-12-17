@@ -8,6 +8,7 @@ import json
 import re
 import runpy
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,8 @@ FIREWALL_LOCK = Path('/run/userrtm-hub-firewall.lock')
 LE = Path('/etc/letsencrypt/live')
 BEGIN = '# BEGIN UserrTM ingress vhosts'
 END = '# END UserrTM ingress vhosts'
+RETIRED_BEGIN = '# BEGIN UserrTM retired ingress vhosts'
+RETIRED_END = '# END UserrTM retired ingress vhosts'
 LOCK = Path('/run/userrtm-hub.lock')
 RETRIES = Path('/run/userrtm-hub-acme.json')
 RECOVERY_OPTIONS = {
@@ -249,7 +252,20 @@ def legacy_vhost_udp():
     return match is None or tuple(map(int, match.groups())) < (1, 4, 1)
 
 
-def vhost_config(original, domains, *, copy_legacy_udp=False):
+def managed_names(text):
+    section = text.partition(BEGIN + '\n')[2].partition(END)[0]
+    active, _, retired = section.partition(RETIRED_BEGIN)
+    names = lambda block: set(re.findall(r'(?im)^\s*\[vhost:([^\]]+)\]', block))
+    return names(active), names(retired)
+
+
+def primary_certificate_lines(text):
+    global_config = re.split(r'(?m)^\s*\[', text, maxsplit=1)[0]
+    return [line for line in global_config.splitlines()
+            if line.partition('=')[0].strip() in ('server-cert', 'server-key')]
+
+
+def vhost_config(original, domains, *, copy_legacy_udp=False, retired=frozenset()):
     managed = re.compile(r'^' + re.escape(BEGIN) + r'\n.*?^' + re.escape(END) + r'\n?', re.M | re.S)
     stripped = managed.sub('', original).rstrip()
     if not copy_legacy_udp:
@@ -263,10 +279,10 @@ def vhost_config(original, domains, *, copy_legacy_udp=False):
                 continue
             lines.append(line)
         stripped = ''.join(lines).rstrip()
-    if not domains:
+    if not domains and not retired:
         return stripped + '\n' if stripped != original.rstrip() else original
     own = set(re.findall(r'^\s*\[vhost:([^\]]+)\]', stripped, re.M | re.I))
-    if own.intersection(domains):
+    if own.intersection(domains | retired):
         raise ValueError('An existing ocserv virtual host already uses this ingress domain.')
     global_config = re.split(r'(?m)^\s*\[', stripped, maxsplit=1)[0]
     allowed_settings = VHOST_SETTINGS | {'udp-port'} if copy_legacy_udp else VHOST_SETTINGS
@@ -276,13 +292,21 @@ def vhost_config(original, domains, *, copy_legacy_udp=False):
     defined = {line.partition('=')[0].strip() for line in settings}
     settings.extend(f'{name} = {value}' for name, value in recovery_defaults.items() if name not in defined)
     settings.sort(key=lambda line: line.partition('=')[0].strip() in RECOVERY_OPTIONS)
-    sections = []
-    for domain in sorted(domains):
+    def section(domain):
         cert = lineage(domain)
-        sections.append('\n'.join([
+        return '\n'.join([
             f'[vhost:{domain}]', *settings,
             f'server-cert = {cert}/fullchain.pem', f'server-key = {cert}/privkey.pem',
-        ]))
+        ])
+
+    sections = [section(domain) for domain in sorted(domains)]
+    if retired:
+        # Legacy ocserv retains the vhost name and private key across HUP.
+        # Removing the block can terminate sec-mod. Switching its key path can
+        # break TLS on every listener. Unpublish it from profiles now, retain
+        # the matching pair for live clients, and prune only at normal startup.
+        placeholders = [section(domain) for domain in sorted(retired)]
+        sections.append(RETIRED_BEGIN + '\n' + '\n\n'.join(placeholders) + '\n' + RETIRED_END)
     return stripped + '\n\n' + BEGIN + '\n' + '\n\n'.join(sections) + '\n' + END + '\n'
 
 
@@ -292,32 +316,89 @@ def reloadable_vhost_change(original, updated):
     return re.sub(pattern, '', original) == re.sub(pattern, '', updated)
 
 
+def wait_for_ingress(host, port, domain, cert, *, timeout=8):
+    """Pin the served SNI leaf to the staged certificate, including during local HUP checks."""
+    leaf = cert.read_text().partition('-----END CERTIFICATE-----')
+    expected = ssl.PEM_cert_to_DER_cert(leaf[0] + leaf[1])
+    context = ssl.create_default_context(cafile=str(cert))
+    context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    deadline = time.monotonic() + timeout
+    last_error = 'TLS probe timed out'
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection((host, port), timeout=1) as conn:
+                with context.wrap_socket(conn, server_hostname=domain) as tls:
+                    if tls.getpeercert(binary_form=True) == expected:
+                        return
+                    last_error = 'unexpected TLS leaf'
+        except OSError as exc:
+            last_error = getattr(exc, 'verify_message', None) or getattr(exc, 'reason', None) or exc.strerror or type(exc).__name__
+        time.sleep(0.25)
+    raise RuntimeError(f'ocserv did not serve the expected certificate for {domain} after SIGHUP ({last_error}). '
+                       'Check ocserv logs and virtual host reload support before retrying.')
+
+
+def reload_vhosts():
+    # Sending HUP to a process group also signals active workers. Target the main PID only.
+    command('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service', timeout=10)
+    command('systemctl', 'is-active', '--quiet', 'ocserv.service')
+
+
 def reconcile_vhosts(helper, domains):
     config = helper['CONFIG']
-    with Path('/run/ocserv-panel-update.lock').open('a') as lock:
+    with helper['CONFIG_LOCK'].open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode:
+            raise RuntimeError('VPN service is stopped. Ingress change deferred.')
         original = config.read_text()
-        updated = helper['enforce_mtu'](vhost_config(helper['enforce_mtu'](original), domains,
-                                                    copy_legacy_udp=legacy_vhost_udp()))
+        active, retired = managed_names(original)
+        installed = active | retired
+        compatible = legacy_vhost_udp()
+        updated = vhost_config(original, domains, copy_legacy_udp=compatible, retired=installed - domains)
         if updated == original:
-            return
+            return False
         with tempfile.NamedTemporaryFile(dir=config.parent, mode='w') as staged:
             staged.write(updated)
             staged.flush()
             helper['config_check'](Path(staged.name))
+        rollback_text = original
+        if domains - installed:
+            rollback_text = vhost_config(original, active, copy_legacy_udp=compatible, retired=(installed | domains) - active)
+            with tempfile.NamedTemporaryFile(dir=config.parent, mode='w') as staged:
+                staged.write(rollback_text)
+                staged.flush()
+                helper['config_check'](Path(staged.name))
+        # Reclassifying already-loaded names changes comments and ordering
+        # only. There is no runtime configuration change to signal in this case.
+        signal_required = bool(domains - installed) or original != vhost_config(
+            original, active, copy_legacy_udp=compatible, retired=retired)
         owner = config.stat()
         write_config = helper['write_config_file']
         write_config(config.with_name(config.name + '.userrtm-previous'), original.encode(), 0o600)
         write_config(config, updated.encode(), owner.st_mode & 0o777, (owner.st_uid, owner.st_gid))
-        reload_only = reloadable_vhost_change(original, updated)
-        apply = ('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service') if reload_only else ('systemctl', 'restart', 'ocserv.service')
         try:
-            command(*apply, timeout=35)
-            command('systemctl', 'is-active', '--quiet', 'ocserv.service')
-        except (OSError, subprocess.SubprocessError):
-            write_config(config, original.encode(), owner.st_mode & 0o777, (owner.st_uid, owner.st_gid))
-            command(*apply, check=False, timeout=35)
-            raise
+            if signal_required:
+                reload_vhosts()
+            if not reloadable_vhost_change(original, updated):
+                port = vpn_ports(helper)[0]
+                for domain in sorted(domains - active):
+                    wait_for_ingress(HUB, port, domain, lineage(domain) / 'fullchain.pem')
+                # A new SNI must never replace the primary VPN listener's TLS identity.
+                primary = helper['get_settings']().get('domain')
+                certs = [line.partition('=')[2].strip().strip('"') for line in primary_certificate_lines(original)
+                         if line.partition('=')[0].strip() == 'server-cert']
+                if primary and len(certs) == 1:
+                    wait_for_ingress(HUB, port, primary, Path(certs[0]))
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as failure:
+            write_config(config, rollback_text.encode(), owner.st_mode & 0o777, (owner.st_uid, owner.st_gid))
+            try:
+                if signal_required:
+                    reload_vhosts()
+            except (OSError, subprocess.SubprocessError) as rollback:
+                raise RuntimeError('Prior VPN configuration restored on disk. Check ocserv service and '
+                                   'SIGHUP support before applying another domain change.') from rollback
+            raise RuntimeError(f'Prior VPN configuration restored. {failure}') from failure
+        return True
 
 
 def update_results(helper, results):
@@ -360,45 +441,73 @@ def synchronize_hub(helper):
                  if state['progress'].get('gateway_applied_at') and time.time() - state['last_seen'] < 65}
         retries = json.loads(RETRIES.read_text()) if RETRIES.is_file() else {}
         errors = {}
-        for domain, state in ready.items():
+        attempted = False
+        for registration, state in ready.items():
+            domain = state['desired']['domain']
             if not dns_matches(domain, state['public_ip']):
-                errors[domain] = 'dns'
+                errors[registration] = 'dns'
                 continue
             if valid_cert(domain):
                 continue
-            errors[domain] = 'hub_cert'
-            if time.time() < retries.get(domain, 0):
+            errors[registration] = 'hub_cert'
+            if attempted or time.time() < retries.get(domain, 0):
                 continue
+            attempted = True
             try:
                 email = helper['acme_email']()
                 cert_request(domain, email)
-                errors.pop(domain)
+                errors.pop(registration)
             except (OSError, ValueError, EOFError, subprocess.SubprocessError):
                 print(f'ACME issuance failed for {domain}. Check public TCP port 80 and the Certbot log.', file=sys.stderr)
             retries[domain] = int(time.time()) + 900
             helper['write_config_file'](RETRIES, json.dumps(retries).encode(), 0o600)
-            break
 
         current = helper['load_tunnels']()['gateways']
-        valid = {domain for domain, state in gateways.items()
-                 if domain in current and not current[domain].get('removing')
-                 and current[domain].get('desired') == state['desired'] and valid_cert(domain)
-                 and (domain in ready or state.get('applied'))}
+        # An error, stale result or offline gateway must not drop a working TLS vhost.
+        # Keep the verified name while installing and probing a replacement.
+        valid = set()
+        for registration, state in current.items():
+            if not state.get('hub_key') or state.get('removing'):
+                continue
+            live = (state.get('applied') or {}).get('domain')
+            # A transient validation failure must not retire an already
+            # published domain. Staging validates the complete configuration.
+            if live:
+                valid.add(live)
+            expected = (ready.get(registration) or {}).get('desired')
+            if (expected and state.get('desired') == expected and registration not in errors
+                    and valid_cert(expected['domain'])):
+                valid.add(expected['domain'])
+        changed = False
         try:
-            reconcile_vhosts(helper, valid)
+            changed = reconcile_vhosts(helper, valid)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             print(f'Could not apply the ingress certificates to ocserv: {error}', file=sys.stderr)
-            for domain in valid:
-                errors.setdefault(domain, 'hub_install')
+            for registration in ready:
+                errors.setdefault(registration, 'hub_install')
         results = {}
-        for domain, state in ready.items():
-            error = errors.get(domain)
+        for registration, state in ready.items():
+            domain = state['desired']['domain']
+            error = errors.get(registration)
             if domain in valid and not error:
                 checks = helper['public_endpoint_checks'](domain, 443, ipv4_only=True)
                 error = None if checks['endpoint_tls'] else 'public_tls'
             elif not error:
                 continue
-            results[domain] = state['desired'], error
+            results[registration] = state['desired'], error
+        if changed is True:
+            # A failed public probe must not leave an unverified extra hostname
+            # installed. Keep all previously published names and successful peers.
+            published = {(state.get('applied') or {}).get('domain') for state in current.values()}
+            failed = {expected['domain'] for expected, error in results.values() if error} - published
+            if failed.intersection(valid):
+                try:
+                    reconcile_vhosts(helper, valid - failed)
+                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                    print(f'Could not remove the unverified ingress: {error}', file=sys.stderr)
+                    for name, (expected, _) in list(results.items()):
+                        if expected['domain'] in failed:
+                            results[name] = expected, 'hub_install'
         update_results(helper, results)
 
 

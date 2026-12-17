@@ -47,12 +47,23 @@ if [[ -f /etc/ocserv-node/node.json ]]; then
   exit 1
 fi
 if [[ -f /opt/ocserv-panel/VERSION && -f /etc/systemd/system/ocserv-panel.service ]]; then
-  /usr/bin/python3 -I "$APP_SRC/update_panel.py" --local "$APP_SRC"
-  if ! /usr/bin/python3 -I "$APP_SRC/update_panel.py" --speed-sysctl auto; then
-    echo "Optional FQ/BBR tuning was unavailable; the existing panel update remains installed."
+  # The privileged helper runs under the system interpreter, outside the panel venv.
+  if ! /usr/bin/python3 -I "$APP_SRC/update_panel.py" --check-crypto 2>/dev/null; then
+    echo "Checking the Ubuntu encryption package before updating the panel..."
+    export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
+    apt-get -o Acquire::Retries=3 update
+    apt-get install -y --no-install-recommends --no-remove python3-cryptography
+    /usr/bin/python3 -I "$APP_SRC/update_panel.py" --check-crypto
   fi
+  /usr/bin/python3 -I "$APP_SRC/update_panel.py" --local "$APP_SRC"
   echo "Existing panel updated."
   exit 0
+fi
+# Never bootstrap over an incomplete installation or replace its TLS/admin state.
+if [[ -e /opt/ocserv-panel/VERSION || -e /etc/systemd/system/ocserv-panel.service ||
+      -e /var/lib/ocserv-panel/panel.db || -e /etc/ocserv-panel/users.json ]]; then
+  echo "Incomplete panel installation detected. Restore the missing panel files before updating." >&2
+  exit 1
 fi
 VPN_PORT=443
 PANEL_PORT=8443
@@ -75,6 +86,7 @@ echo "Installing packages..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::Retries=3 -o Acquire::ForceIPv4=true update
 apt-get install -y ocserv certbot iptables python3 python3-venv python3-pip python3-cryptography sudo curl
+/usr/bin/python3 -I "$APP_SRC/update_panel.py" --check-crypto
 
 systemctl stop ocserv-panel.service 2>/dev/null || true
 if ss -H -lntup "sport = :${VPN_PORT}" 2>/dev/null | grep -q .; then
@@ -129,7 +141,13 @@ import sys
 path = Path(sys.argv[1])
 domain = sys.argv[2]
 lines = path.read_text(encoding='utf-8').splitlines()
+# Keep all per-domain TLS and routing directives out of the global migration.
+end = next((i for i, line in enumerate(lines) if line.lstrip().startswith('[')
+            or line.startswith('# BEGIN UserrTM ingress vhosts')), len(lines))
+lines, vhosts = lines[:end], lines[end:]
 settings = {
+    'tcp-port': 'tcp-port = 443',
+    'udp-port': 'udp-port = 443',
     'auth': 'auth = "plain[passwd=/etc/ocserv/ocpasswd]"',
     'server-cert': f'server-cert = /etc/letsencrypt/live/{domain}/fullchain.pem',
     'server-key': f'server-key = /etc/letsencrypt/live/{domain}/privkey.pem',
@@ -138,7 +156,7 @@ settings = {
 }
 found = set()
 for index, line in enumerate(lines):
-    match = re.match(r'^\s*(auth|server-cert|server-key|config-per-user|max-same-clients|route)\s*=', line)
+    match = re.match(r'^\s*(auth|tcp-port|udp-port|server-cert|server-key|config-per-user|max-same-clients|route)\s*=', line)
     if match:
         key = match.group(1)
         if key == 'route':
@@ -159,13 +177,13 @@ for key, value in settings.items():
         lines.append(value)
 lines = [line for line in lines if line]
 lines.append('route = default')
+if not any(re.match(r'^\s*device\s*=', line) for line in lines):
+    lines.append('device = vpns')
+lines.extend(vhosts)
 configure = runpy.run_path(sys.argv[3])['ocserv_configuration']
 recover = runpy.run_path(sys.argv[4])['recovery_config']
 path.write_text(recover(configure('\n'.join(lines) + '\n')), encoding='utf-8')
 PY
-  if ! grep -Eq '^\s*device\s*=' /etc/ocserv/ocserv.conf; then
-    printf '\ndevice = vpns\n' >> /etc/ocserv/ocserv.conf
-  fi
 else
 cat > /etc/ocserv/ocserv.conf <<CONF
 auth = "plain[passwd=/etc/ocserv/ocpasswd]"
@@ -372,6 +390,7 @@ systemctl enable --now ocserv.service
 systemctl restart ocserv.service
 systemctl enable --now ocserv-panel.service
 systemctl enable --now ocserv-panel-expire.timer
+systemctl enable userrtm-dns-router.service
 
 echo
 echo "Installation complete."

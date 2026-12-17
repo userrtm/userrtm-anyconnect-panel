@@ -29,7 +29,7 @@
               <a class="nav-link" href="#logs" data-i18n="activity">Hareketler</a>
             </nav>
             <div class="menu-preferences">
-              <label class="language-picker"><span data-i18n="language">Dil</span><select id="language-select"><option value="tr">Türkçe</option><option value="ru">Русский</option><option value="en">English</option></select></label>
+              <label class="language-picker"><span data-i18n="language">Dil</span><select id="language-select"><option value="tr">Türkçe</option><option value="tk">Türkmençe</option><option value="ru">Русский</option><option value="en">English</option></select></label>
               <button id="theme-toggle" class="button ghost" type="button">☼ <span>Açık tema</span></button>
             </div>
             <form class="menu-logout" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button danger" type="submit" data-i18n="logout">Çıkış yap</button></form>
@@ -37,6 +37,10 @@
         </details>
       </div>
     </header>
+    <aside id="backup-migration" class="notice warning" role="status" hidden>
+      <span data-i18n="backupMigration"></span>
+      <button id="open-backup-settings" class="button ghost" type="button" aria-controls="telegram-backups" data-i18n="backupOpen"></button>
+    </aside>
     <section class="dashboard-metrics" aria-label="VPN">
       <article class="dashboard-metric dashboard-metric-primary">
         <span data-i18n="activeUsers">Aktif kullanıcılar</span>
@@ -200,17 +204,28 @@
           <div class="button-row"><button id="save-smart-dns" class="button primary" type="button" data-i18n="saveSmartDns">Akıllı DNS’i etkinleştir ve kaydet</button><button id="disable-smart-dns" class="button ghost" type="button" data-i18n="disableSmartDns">Akıllı DNS’i kapat</button></div>
           </div>
         </details>
-        <details class="setting-block maintenance-block compact-setting">
+        <details id="telegram-backups" class="setting-block maintenance-block compact-setting">
           <summary><span data-i18n="telegramBackupTitle">Telegram yedekleme ve geri yükleme</span><i class="history-chevron" aria-hidden="true"></i></summary>
           <div class="compact-setting-body">
-          <p class="muted" data-i18n="telegramBackupHint">Yedek, müşteri parolaları ve VPN yapılandırması gibi hassas veriler içerir. Telegram’a yalnızca güvendiğin özel sohbet veya gruba gönder.</p>
-          <label><span data-i18n="telegramTokenLabel">Telegram Bot Token</span><input id="telegram-token" type="password" autocomplete="new-password" placeholder="123456:bot-token"></label>
+          <p id="backup-key-status" class="notice warning" role="status"></p>
+          <p class="muted" data-i18n="telegramBackupHint">Telegram yedeğini yalnızca güvendiğin özel bir sohbete veya gruba gönder.</p>
+          <label><span data-i18n="telegramTokenLabel">Telegram Bot Token</span><input id="telegram-token" type="password" autocomplete="off" spellcheck="false" aria-describedby="backup-key-rules"></label>
           <label><span data-i18n="telegramChatLabel">Telegram Chat ID</span><input id="telegram-chat-id" inputmode="numeric" autocomplete="off"></label>
+          <label><span data-i18n="backupKeyLabel">Yeni yedek parolası</span><input id="backup-passphrase" type="password" autocomplete="off" spellcheck="false" aria-describedby="backup-key-rules backup-key-storage"></label>
+          <label><span data-i18n="backupKeyConfirm">Yeni parolayı tekrarla</span><input id="backup-confirm" type="password" autocomplete="off" spellcheck="false"></label>
+          <p id="backup-key-rules" class="muted" data-i18n="backupKeyRules"></p>
+          <p id="backup-key-storage" class="muted" data-i18n="backupKeyStorage"></p>
           <label><span data-i18n="backupIntervalLabel">Otomatik yedekleme aralığı</span><select id="backup-interval"><option value="off" data-i18n="backupOff">Kapalı</option><option value="5" data-i18n="backup5h">5 saat</option><option value="10" data-i18n="backup10h">10 saat</option><option value="24" data-i18n="backup24h">24 saat</option></select></label>
-          <div class="button-row"><button id="save-backup-settings" class="button primary" type="button" data-i18n="saveBackupSettings">Yedekleme ayarlarını kaydet</button><button id="send-backup-now" class="button ghost" type="button" data-i18n="sendBackupNow">Şimdi yedekle ve Telegram’a gönder</button></div>
-          <label><span data-i18n="restoreBackupLabel">Yedek ZIP dosyasını yükle</span><input id="restore-backup-file" type="file" accept=".zip,application/zip"></label>
-          <button id="restore-backup" class="button danger" type="button" data-i18n="restoreBackupButton">Yedekten geri yükle</button>
+          <div class="button-row"><button id="save-backup-settings" class="button primary" type="button" data-i18n="saveBackupSettings">Yedekleme ayarlarını kaydet</button><button id="send-backup-now" disabled class="button ghost" type="button" data-i18n="sendBackupNow">Şimdi yedekle ve Telegram’a gönder</button></div>
           <p id="backup-status" class="muted" role="status"></p>
+          <label><span data-i18n="restoreBackupLabel">Şifreli .ugbackup veya eski .zip yedeğini seç</span><input id="restore-backup-file" type="file" accept=".ugbackup,.zip,application/zip"></label>
+          <p id="restore-legacy-hint" class="notice warning" data-i18n="restoreLegacyHint" hidden></p>
+          <div id="restore-key-fields" hidden>
+            <label><span data-i18n="restoreKeyLabel">Bu yedeğin parolası</span><input id="restore-passphrase" type="password" autocomplete="off" spellcheck="false" aria-describedby="restore-key-hint"></label>
+            <p id="restore-key-hint" class="muted" data-i18n="restoreKeyHint"></p>
+          </div>
+          <button id="restore-backup" class="button danger" type="button" data-i18n="restoreBackupButton">Yedekten geri yükle</button>
+          <p id="restore-status" class="muted" role="status"></p>
           </div>
         </details>
         <div class="setting-block maintenance-block">
@@ -305,6 +320,7 @@
               <button id="tunnel-refresh" type="button" class="button ghost" data-i18n="refresh">Yenile</button>
               <button id="tunnel-key-button" type="button" class="button ghost" data-i18n="nodeReveal">Kayıt anahtarı</button>
               <button id="tunnel-copy-gateway" type="button" class="button ghost" data-i18n="tunnelGatewayCopy">Giriş kurulum komutunu kopyala</button>
+              <button id="tunnel-change-domain" type="button" class="button ghost" hidden></button>
               <button id="tunnel-remove" type="button" class="button danger" data-i18n="delete">Sil</button>
               <button id="tunnel-force-remove" type="button" class="button danger" data-i18n="tunnelForceRemove" hidden>Panel kaydını kaldır</button>
             </div>

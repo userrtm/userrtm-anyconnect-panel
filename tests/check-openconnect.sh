@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Called inside the disposable hub namespace, after relay TCP/UDP 443 validation.
+set -Eeuo pipefail
+tmp_dir="${1:?test directory required}"
+test -d "$tmp_dir"
+[[ "$(ip netns identify)" == userrtm-test-hub ]] || { echo "Disposable namespace required" >&2; exit 1; }
+server=
+client=
+active=()
+cleanup_vpn() {
+    local rc=$?
+    if [[ -n "$client" ]]; then kill "$client" 2>/dev/null || true; fi
+    for pid in "${active[@]}"; do kill "$pid" 2>/dev/null || true; done
+    if [[ -n "$server" ]]; then kill "$server" 2>/dev/null || true; wait "$server" || true; fi
+    if (( rc )); then
+        # Do not log full connection credentials or cookies.
+        grep -Eiv 'cookie|passwd|password|token|secret|session[- ]?id|authorization|set-cookie|key material|session:|app-id|X-DTLS' "$tmp_dir"/server.log "$tmp_dir"/client*.log 2>/dev/null | tail -55 || true
+    fi
+}
+trap cleanup_vpn EXIT
+password="$(openssl rand -hex 18)"
+printf '%s\n%s\n' "$password" "$password" | ocpasswd -c "$tmp_dir/ocpasswd" -- fixture
+cat >> "$tmp_dir/session.conf" <<CONF
+auth = "plain[passwd=$tmp_dir/ocpasswd]"
+listen-host = 10.78.0.1
+tcp-port = 443
+udp-port = 443
+run-as-user = nobody
+run-as-group = nogroup
+socket-file = $tmp_dir/ocserv-socket
+server-cert = $tmp_dir/fullchain.pem
+server-key = $tmp_dir/privkey.pem
+device = vpns
+max-clients = 100
+max-same-clients = 1
+config-per-user = $tmp_dir/limits/
+ipv4-network = 10.20.30.0/24
+mtu = 1320
+route = default
+dns = 10.20.30.1
+CONF
+python3 - "$tmp_dir/session.conf" <<'PY'
+from pathlib import Path
+import runpy, sys
+config = Path(sys.argv[1])
+set_limit = runpy.run_path('helper/ocserv-panel-helper')['set_connection_limit']
+set_limit.__globals__['USER_CONFIG_DIR'] = config.parent / 'limits'
+set_limit('fixture', 10)
+config.write_text(runpy.run_path('helper/panel-traffic')['recovery_config'](config.read_text()))
+PY
+# The unprivileged worker has to reach sec-mod's Unix socket through mktemp's 0700 directory.
+chmod 600 "$tmp_dir"/{ocpasswd,privkey.pem}
+chmod 711 "$tmp_dir"
+ocserv -t -c "$tmp_dir/session.conf"
+ocserv -f -d 2 -c "$tmp_dir/session.conf" -p "$tmp_dir/session.pid" > "$tmp_dir/server.log" 2>&1 &
+server=$!
+for _ in {1..50}; do ss -H -ltn 'sport = :443' | grep -q . && break; sleep .1; done
+kill -0 "$server"
+for _ in {1..50}; do compgen -G "$tmp_dir/ocserv-socket*" >/dev/null && break; sleep .1; done
+ss -H -ltn 'sport = :443' | grep -q '10.78.0.1:443'
+pin="$(openssl x509 -in "$tmp_dir/fullchain.pem" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)"
+start_vpn_client() {
+    local interface="$1" log="$2"
+    openconnect --protocol=anyconnect --user=fixture --non-inter --passwd-on-stdin \
+        --servercert="pin-sha256:$pin" --script=/bin/true --interface="$interface" \
+        --resolve=relay.example.test:192.0.2.2 https://relay.example.test \
+        <<< "$password" > "$log" 2>&1 &
+    client=$!
+}
+wait_for_dtls() {
+    local interface="$1" log="$2"
+    for _ in {1..100}; do
+        kill -0 "$client"
+        if grep -qi 'Established DTLS connection' "$log"; then break; fi
+        sleep .2
+    done
+    grep -qi 'Established DTLS connection' "$log"
+    ip link show "$interface" >/dev/null
+}
+
+# The test doesn't install client routes or change the runner's DNS.
+for attempt in 1 2; do
+    start_vpn_client fixturetun "$tmp_dir/client.log"
+    wait_for_dtls fixturetun "$tmp_dir/client.log"
+    if (( attempt == 1 )); then python3 tests/check-gateway-reload.py "$tmp_dir" "$server" "$client" <<< "$password"; fi
+    kill -TERM "$client"
+    wait "$client" || true
+    client=
+    echo "OpenConnect via gateway, DTLS connection $attempt verified."
+done
+
+if [[ -n "${USERRTM_SOAK_SECONDS:-}" ]]; then source tests/check-soak.sh; fi
+
+# One account, ten active sessions through the same gateway and one excess login.
+for index in {1..10}; do
+    start_vpn_client "sim$index" "$tmp_dir/client-$index.log"
+    wait_for_dtls "sim$index" "$tmp_dir/client-$index.log"
+    active+=("$client")
+    client=
+done
+start_vpn_client sim11 "$tmp_dir/client-11.log"
+for _ in {1..50}; do
+    if ! kill -0 "$client" 2>/dev/null; then break; fi
+    sleep .2
+done
+if kill -0 "$client" 2>/dev/null || wait "$client"; then
+    echo "Excess session was not rejected by ocserv." >&2
+    exit 1
+fi
+client=
+if grep -qi 'Established DTLS connection' "$tmp_dir/client-11.log"; then exit 1; fi
+for index in {1..10}; do
+    kill -0 "${active[index-1]}"
+    ip link show "sim$index" >/dev/null
+done
+echo "10 concurrent OpenConnect DTLS sessions stayed connected, 11th refused."
+# The same login must work again when the last account slot becomes free.
+kill -TERM "${active[9]}"
+wait "${active[9]}" || true
+unset 'active[9]'
+sleep .5
+start_vpn_client sim11 "$tmp_dir/client-retry.log"
+wait_for_dtls sim11 "$tmp_dir/client-retry.log"
+echo "The refused client successfully connected after releasing a slot."

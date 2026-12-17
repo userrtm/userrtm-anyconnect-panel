@@ -57,6 +57,20 @@ class TrafficTests(unittest.TestCase):
             self.assertEqual(offline_source["users"]["alice"]["download"], 200)
             self.assertNotIn("live_counters", offline_source["users"]["alice"])
 
+    def test_live_telemetry_reports_ten_devices(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "ocserv.conf"
+            config.write_text(f"disconnect-script = {traffic.HOOK}\n")
+            rows = [{"ID": i + 1, "Username": "alice", "State": "connected",
+                     "RX": "1", "TX": "2", "Device Type": f"Phone {i}"}
+                    for i in range(10)]
+            with patch.multiple(traffic, DB=root / "traffic.db", CONFIG=config), \
+                    patch.object(traffic, "live_sessions", return_value=rows):
+                report = traffic.usage_report()
+            self.assertEqual(report["users"]["alice"]["sessions"], 10)
+            self.assertEqual(len(report["users"]["alice"]["devices"]), 10)
+
     def test_missing_counter_is_not_a_zero_speed_sample(self):
         with tempfile.TemporaryDirectory() as directory:
             config = Path(directory) / "ocserv.conf"

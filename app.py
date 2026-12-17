@@ -291,6 +291,12 @@ def db():
     con.execute("CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT PRIMARY KEY, failures INTEGER NOT NULL, locked_until REAL NOT NULL, updated_at REAL NOT NULL)")
     con.execute("CREATE TABLE IF NOT EXISTS admin_events (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL, created_at REAL NOT NULL)")
     con.execute("CREATE TABLE IF NOT EXISTS setup_device_reports (username TEXT PRIMARY KEY, model TEXT NOT NULL, platform TEXT NOT NULL, reported_at REAL NOT NULL)")
+    # Old reports only identify a username. A username may now belong to
+    # someone else, so require a fresh, token-bound report after migration.
+    if "setup_hash" not in {row[1] for row in con.execute("PRAGMA table_info(setup_device_reports)")}:
+        con.execute("BEGIN IMMEDIATE")
+        if "setup_hash" not in {row[1] for row in con.execute("PRAGMA table_info(setup_device_reports)")}:
+            con.execute("ALTER TABLE setup_device_reports ADD COLUMN setup_hash TEXT")
     con.commit()
     return con
 
@@ -311,13 +317,14 @@ EVENT_LABELS = {
     "default_dns": "Varsayılan VPN DNS adresleri uygulandı",
     "save_dns_routing": "Platform bazlı DNS yönlendirmesi güncellendi",
     "configure_telegram_backup": "Telegram yedekleme ayarları güncellendi",
-    "send_panel_backup": "Panel yedeği Telegram’a gönderildi",
-    "restore_panel_backup": "Panel yedeği geri yüklendi",
+    "send_panel_backup": "Telegram yedeği gönderim sırasına alındı",
+    "restore_panel_backup": "Panel yedeği geri yükleme sırasına alındı",
     "restart": "VPN servisi yeniden başlatıldı",
     "save_network": "Abonelik ve VPN uçları güncellendi",
     "add_node": "VPN sunucusu kaydedildi",
     "remove_node": "VPN sunucusu kaldırıldı",
     "queue_node_update": "VPN sunucusu güncellemesi istendi",
+    "tunnel_domain": "Gateway adresi değişikliği istendi",
     "tunnel_enroll": "VPN tünel girişi kaydedildi",
     "tunnel_route": "VPN tünel çıkışı değiştirildi",
     "route_nodes": "Aktif ve yedek VPN sunucuları güncellendi",
@@ -331,15 +338,21 @@ def record_event(payload):
         return
     username = payload.get("username", "")
     detail = f"Kullanıcı: {username}" if username else ""
+    if op == "delete_user" and payload.get("force") is True:
+        detail += " · Force Delete"
     if op == "queue_node_update":
         detail = f"VPN sunucusu {payload['id']} · v{payload['version']}"
     if op == "set_expiry" and "renew_from" in payload:
         detail += " · +30 gün"
+    elif op == "set_expiry" and payload.get("expires_at"):
+        detail += f" · Bitiş (UTC): {time.strftime('%Y-%m-%d %H:%M', time.gmtime(payload['expires_at']))}"
     elif op == "set_expiry":
         days = payload.get("days")
         detail += f" · Süre: {'sınırsız' if days in (None, '') else str(days) + ' gün'}"
     con = db()
     try:
+        if op == "delete_user":
+            con.execute("DELETE FROM setup_device_reports WHERE username=?", (username,))
         con.execute("INSERT INTO admin_events(actor,action,detail,created_at) VALUES(?,?,?,?)", (session.get("admin", "admin"), label, detail, time.time()))
         con.commit()
     finally:
@@ -357,7 +370,7 @@ def recent_events(limit=50):
 
 def helper(payload):
     p = subprocess.run(
-        ["sudo", "-n", HELPER], input=json.dumps(payload), text=True,
+        ["sudo", "-n", HELPER], input=json.dumps(payload, ensure_ascii=False), text=True, encoding="utf-8",
         capture_output=True, timeout=240 if payload.get("op") == "restore_panel_backup" else 45,
     )
     try:
@@ -401,7 +414,7 @@ def expire_admin_session():
 
 @app.before_request
 def protect_posts():
-    if request.path.startswith("/api/v1/") or request.endpoint in {"api_sync_node", "api_node_usage", "api_tunnel_sync", "report_setup_device"}:
+    if request.path.startswith("/api/v1/") or request.endpoint in {"api_sync_node", "api_node_usage", "api_node_admission", "api_tunnel_sync", "report_setup_device"}:
         return None
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         expected = session.get("csrf", "")
@@ -491,7 +504,7 @@ def add_customer_profile_urls(state):
         try:
             placeholders = ",".join("?" for _ in usernames)
             rows = con.execute(
-                f"SELECT username,model,platform,reported_at FROM setup_device_reports WHERE username IN ({placeholders}) AND reported_at>=?",
+                f"SELECT username,model,platform,reported_at,setup_hash FROM setup_device_reports WHERE username IN ({placeholders}) AND reported_at>=?",
                 (*usernames, time.time() - 30 * 86400),
             ).fetchall()
             reports = {row["username"]: row for row in rows}
@@ -502,7 +515,9 @@ def add_customer_profile_urls(state):
         if base and token:
             user["profile_url"] = customer_profile_url(token, base)
         report = reports.get(user.get("username"))
-        if report and report["reported_at"] >= (user.get("created_at") or 0) and valid_setup_model(report["model"]):
+        setup_token = user.get("setup_token")
+        if (report and setup_token and report["setup_hash"] == sha256(setup_token.encode()).hexdigest()
+                and report["reported_at"] >= (user.get("created_at") or 0) and valid_setup_model(report["model"])):
             user["setup_device_model"] = report["model"]
             user["setup_device_platform"] = report["platform"]
 
@@ -511,6 +526,20 @@ def json_body():
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
         raise ValueError("Request body must be a JSON object.")
+    return body
+
+
+def agent_json(limit):
+    """Bound the read as well as the declared length, including on Ubuntu Flask 3.0."""
+    length = request.content_length
+    if not request.is_json or not length or length > limit:
+        raise ValueError("Invalid agent payload.")
+    payload = request.stream.read(length + 1)
+    if len(payload) != length:
+        raise ValueError("Inconsistent agent payload length.")
+    body = json.loads(payload)
+    if not isinstance(body, dict):
+        raise ValueError("Invalid agent payload.")
     return body
 
 
@@ -549,7 +578,16 @@ def login():
     if session.get("admin"):
         return redirect(url_for("index"))
     error = "Giriş sayfası yenilendi. Lütfen tekrar giriş yapın." if request.args.get("retry") == "1" else None
-    return render_template("login.html", csrf=csrf_token(), panel_version=PANEL_VERSION, error=error)
+    return login_form(error)
+
+
+def login_form(error, status=200):
+    nonce = secrets.token_urlsafe(24)
+    response = Response(render_template("login.html", csrf=csrf_token(), panel_version=PANEL_VERSION,
+                                        login_nonce=nonce, error=error), status=status, mimetype="text/html")
+    response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY.replace(
+        "script-src 'self';", f"script-src 'self' 'nonce-{nonce}';")
+    return response
 
 
 @app.get("/profile.xml")
@@ -588,9 +626,10 @@ def build_profile(endpoints):
     ET.SubElement(reconnect, f"{{{namespace}}}AutoReconnectBehavior",
                   UserControllable="false").text = "ReconnectAfterResume"
     servers = ET.SubElement(root, f"{{{namespace}}}ServerList")
-    for endpoint in endpoints:
+    for index, endpoint in enumerate(endpoints):
         entry = ET.SubElement(servers, f"{{{namespace}}}HostEntry")
-        ET.SubElement(entry, f"{{{namespace}}}HostName").text = endpoint.get("name") or endpoint["host"]
+        label = SETUP_CONNECTION_NAME if index == 0 else f"{SETUP_CONNECTION_NAME} · {vpn_server_address(endpoint)}"
+        ET.SubElement(entry, f"{{{namespace}}}HostName").text = label
         ET.SubElement(entry, f"{{{namespace}}}HostAddress").text = vpn_server_address(endpoint)
     return b'<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="utf-8")
 
@@ -643,16 +682,20 @@ def valid_setup_model(value):
     model = unicodedata.normalize("NFKC", value).strip().strip('"').strip()
     if not 1 < len(model) <= 80 or not model.isprintable():
         return ""
-    return "" if model.casefold() in {"android", "ios", "iphone", "ipad", "mobile", "generic", "unknown", "none"} else model
+    if model.casefold() in {"iphone", "ipad", "mobile", "phone", "tablet", "generic", "unknown", "none", "(none)", "null", "n/a"}:
+        return ""
+    if re.fullmatch(r"(?:android|(?:apple[- ]?)?ios|iphone os|ipados)(?:[ /_-][\d._]+)?", model, re.I):
+        return ""
+    return model
 
 
-def save_setup_model(username, model, platform):
+def save_setup_model(username, model, platform, token):
     con = db()
     try:
         con.execute(
-            "INSERT INTO setup_device_reports(username,model,platform,reported_at) VALUES(?,?,?,?) "
-            "ON CONFLICT(username) DO UPDATE SET model=excluded.model,platform=excluded.platform,reported_at=excluded.reported_at",
-            (username, model, platform, time.time()),
+            "INSERT INTO setup_device_reports(username,model,platform,reported_at,setup_hash) VALUES(?,?,?,?,?) "
+            "ON CONFLICT(username) DO UPDATE SET model=excluded.model,platform=excluded.platform,reported_at=excluded.reported_at,setup_hash=excluded.setup_hash",
+            (username, model, platform, time.time(), sha256(token.encode()).hexdigest()),
         )
         con.commit()
     finally:
@@ -690,7 +733,7 @@ def setup_page(token):
         model_saved = False
         if username and selected_client == "openconnect" and header_model and header_platform == "Android":
             try:
-                save_setup_model(username, header_model, header_platform)
+                save_setup_model(username, header_model, header_platform, token)
                 model_saved = True
             except sqlite3.Error:
                 app.logger.warning("Unable to save the setup device model")
@@ -758,7 +801,7 @@ def report_setup_device(token):
         username = details.get("username")
         if not isinstance(username, str) or not USERNAME_RE.fullmatch(username):
             return "", 404
-        save_setup_model(username, model, platform)
+        save_setup_model(username, model, platform, token)
     except (CustomerProfileNotFound, RuntimeError, OSError, subprocess.TimeoutExpired, sqlite3.Error):
         return "", 404
     return "", 204
@@ -773,8 +816,7 @@ def login_post():
     state = con.execute("SELECT failures,locked_until FROM login_attempts WHERE ip=?", (ip,)).fetchone()
     if state and state["locked_until"] > now:
         con.close()
-        return render_template("login.html", csrf=csrf_token(), panel_version=PANEL_VERSION,
-                               error="Çok fazla deneme. 15 dakika sonra tekrar deneyin."), 429
+        return login_form("Çok fazla deneme. 15 dakika sonra tekrar deneyin.", 429)
     username = request.form.get("username", "")[:32]
     password = request.form.get("password", "")[:256]
     row = con.execute("SELECT username,password_hash FROM admins WHERE username=?", (username,)).fetchone()
@@ -793,8 +835,7 @@ def login_post():
     con.execute("INSERT INTO login_attempts(ip,failures,locked_until,updated_at) VALUES(?,?,?,?) ON CONFLICT(ip) DO UPDATE SET failures=excluded.failures,locked_until=excluded.locked_until,updated_at=excluded.updated_at", (ip, 0 if locked_until else failures, locked_until, now))
     con.commit()
     con.close()
-    return render_template("login.html", csrf=csrf_token(), panel_version=PANEL_VERSION,
-                           error="Kullanıcı adı veya şifre yanlış."), 401
+    return login_form("Kullanıcı adı veya şifre yanlış.", 401)
 
 
 @app.post("/logout")
@@ -808,6 +849,7 @@ def logout():
 def api_state():
     try:
         result = helper({"op": "state"})
+        public_backup_status(result.get("settings", {}))
         add_customer_profile_urls(result)
         base = result.get("settings", {}).get("subscription_base_url")
         result["shared_profile_url"] = shared_profile_url(base)
@@ -828,6 +870,7 @@ def api_customers():
     """Return only customer records so the live list can sync without full state reloads."""
     try:
         result = helper({"op": "customers"})
+        public_backup_status(result.get("settings", {}))
         add_customer_profile_urls(result)
         base = result.get("settings", {}).get("subscription_base_url")
         for user in result.get("users", []):
@@ -845,6 +888,17 @@ def api_customers():
 def local_health():
     if request.remote_addr not in ("127.0.0.1", "::1"):
         return "", 404
+    try:
+        # Use the running panel's own permissions and do not create or migrate a broken database.
+        con = sqlite3.connect(DB_PATH.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+        try:
+            admin = con.execute("SELECT username, password_hash FROM admins LIMIT 1").fetchone()
+            if not admin or not all(isinstance(value, str) and value for value in admin):
+                return jsonify(error="Panel administrator data is unavailable."), 503
+        finally:
+            con.close()
+    except (OSError, sqlite3.Error):
+        return jsonify(error="Panel database is unavailable."), 503
     return jsonify(version=PANEL_VERSION)
 
 
@@ -854,10 +908,27 @@ def api_telemetry():
     return api_operation({"op": "telemetry"})
 
 
+def public_backup_status(settings):
+    # Older workers may have written verbatim errors into persisted status files.
+    for field, safe in (
+        ("telegram_backup", ("configured", "encryption_ready", "chat_id", "interval_hours")),
+        ("backup_status", ("phase", "id", "error_code", "updated_at", "name", "bytes", "encrypted")),
+        ("restore_status", ("phase", "id", "error_code", "updated_at", "panel_version", "safety_backup")),
+    ):
+        if field in settings:
+            record = settings[field] if isinstance(settings[field], dict) else {}
+            settings[field] = {key: record[key] for key in safe if key in record}
+
+
 @app.get("/api/maintenance")
 @login_required
 def api_maintenance():
-    return api_operation({"op": "maintenance_state"})
+    try:
+        result = helper({"op": "maintenance_state"})
+        public_backup_status(result)
+        return jsonify(result)
+    except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired):
+        return jsonify(error="Maintenance status unavailable."), 400
 
 
 @app.post("/api/dns/test")
@@ -881,37 +952,68 @@ def api_save_dns_routing():
         return jsonify(error=str(exc)), 400
 
 
+def backup_operation(payload, *public_fields):
+    """Only acknowledge public results. A failed worker may include sensitive input in stderr."""
+    try:
+        result = helper(payload)
+        return jsonify({key: result[key] for key in public_fields if key in result})
+    except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired):
+        return jsonify(error="Backup operation rejected. Check settings, file and passphrase."), 400
+
+
+def valid_backup_passphrase(value):
+    # An empty field selects the local key. It never requests unencrypted delivery.
+    return isinstance(value, str) and (not value or (
+        16 <= len(value) <= 256 and value == value.strip() and value.isprintable()
+    ))
+
+
 @app.post("/api/backups/configure")
 @login_required
 def api_configure_backup():
+    if not request.is_secure:
+        return jsonify(error="Telegram backup settings require HTTPS."), 403
     try:
         body = json_body()
-        return api_operation({"op": "configure_telegram_backup", "token": body.get("token", ""),
-                              "chat_id": body.get("chat_id", ""), "interval": body.get("interval", "off")})
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
+    except ValueError:
+        return jsonify(error="Invalid backup settings."), 400
+    passphrase = body.get("passphrase", "")
+    if not valid_backup_passphrase(passphrase):
+        return jsonify(error="Invalid backup passphrase."), 400
+    payload = {"op": "configure_telegram_backup", "token": body.get("token", ""),
+               "chat_id": body.get("chat_id", ""), "passphrase": passphrase}
+    if "interval" in body:
+        payload["interval"] = body["interval"]
+    return backup_operation(payload, "configured", "interval_hours", "encryption_ready")
 
 
 @app.post("/api/backups/send")
 @login_required
 def api_send_backup():
-    return api_operation({"op": "send_panel_backup"})
+    if not request.is_secure:
+        return jsonify(error="Backup delivery requires HTTPS."), 403
+    return backup_operation({"op": "send_panel_backup"}, "started", "backup_id")
 
 
 @app.post("/api/backups/restore")
 @login_required
 def api_restore_backup():
+    if not request.is_secure:
+        return jsonify(error="Backup restore requires HTTPS."), 403
     upload = request.files.get("backup")
-    if upload is None or not upload.filename or not upload.filename.lower().endswith(".zip"):
-        return jsonify(error="Choose a panel backup ZIP file."), 400
-    content = upload.stream.read(48 * 1024 * 1024 + 1)
-    if len(content) > 48 * 1024 * 1024:
-        return jsonify(error="Backup ZIP must be smaller than 48 MB."), 400
-    try:
-        encoded = base64.b64encode(content).decode("ascii")
-        return api_operation({"op": "restore_panel_backup", "archive_b64": encoded})
-    except (ValueError, OSError) as exc:
-        return jsonify(error=str(exc)), 400
+    if upload is None or not upload.filename or not upload.filename.lower().endswith((".zip", ".ugbackup")):
+        return jsonify(error="Choose an encrypted .ugbackup or legacy .zip file."), 400
+    encrypted = upload.filename.lower().endswith(".ugbackup")
+    passphrase = request.form.get("passphrase", "")
+    if not valid_backup_passphrase(passphrase) or (not encrypted and passphrase):
+        return jsonify(error="Invalid restore passphrase or format."), 400
+    # The helper authenticates the envelope and separately enforces the 48 MiB ZIP cap.
+    limit = 48 * 1024 * 1024 + (70 if encrypted else 0)  # v1 header and authentication tag
+    content = upload.stream.read(limit + 1)
+    if not content or len(content) > limit:
+        return jsonify(error="Invalid backup size."), 400
+    return backup_operation({"op": "restore_panel_backup", "archive_b64": base64.b64encode(content).decode("ascii"),
+                             "encrypted": encrypted, "passphrase": passphrase}, "started", "restore_id")
 
 
 @app.get("/api/versions/snapshots")
@@ -1204,7 +1306,14 @@ def api_add_user():
 @app.delete("/api/users/<username>")
 @login_required
 def api_delete_user(username):
-    return api_operation({"op": "delete_user", "username": username})
+    payload = {"op": "delete_user", "username": username}
+    if request.get_data():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) - {"force"} or type(body.get("force", False)) is not bool:
+            return jsonify(error="Invalid deletion options."), 400
+        if body.get("force"):
+            payload["force"] = True
+    return api_operation(payload)
 
 
 @app.post("/api/users/<username>/status")
@@ -1330,7 +1439,7 @@ def api_tunnel():
 def api_tunnel_admin(operation):
     if not request.is_secure:
         return jsonify(error="Tunnel administration requires HTTPS."), 403
-    operations = {"enroll": ("domain", "automatic", "public_ip"), "key": ("gateway",),
+    operations = {"domain": ("gateway", "domain", "expected"), "enroll": ("domain", "automatic", "public_ip"), "key": ("gateway",),
                   "route": ("gateway", "target", "address", "public_key"), "remove": ("gateway", "force")}
     if operation not in operations:
         return "", 404
@@ -1348,9 +1457,8 @@ def api_tunnel_sync():
         return jsonify(error="Invalid gateway credentials."), 401
     if not request.content_length or request.content_length > 4096:
         return jsonify(error="Invalid gateway report."), 400
-    request.max_content_length = 4096
     try:
-        body = json_body()
+        body = agent_json(4096)
         report = {key: body.get(key) for key in ("applied", "attempt", "error", "peer_config", "wireguard_key", "forwarding_ready")}
         if "checks" in body:
             report["checks"] = body["checks"]
@@ -1431,12 +1539,17 @@ def api_route_nodes():
 
 @app.post("/api/nodes/sync")
 def api_sync_node():
-    return node_agent_operation("sync_node", 1024)
+    return node_agent_operation("sync_node", 64 * 1024)  # includes per-session MTUs
 
 
 @app.post("/api/nodes/usage")
 def api_node_usage():
-    return node_agent_operation("node_usage", 1024 * 1024)
+    return node_agent_operation("node_usage", 16 * 1024 * 1024)
+
+
+@app.post("/api/nodes/admission")
+def api_node_admission():
+    return node_agent_operation("node_admission", 1024)
 
 
 def node_agent_operation(operation, max_size):
@@ -1446,12 +1559,13 @@ def node_agent_operation(operation, max_size):
         return jsonify(error="Invalid node credentials."), 401
     if not request.content_length or request.content_length > max_size:
         return jsonify(error="Invalid node report."), 400
-    request.max_content_length = max_size
     try:
-        body = json_body()
+        body = agent_json(max_size)
         fields = {name: body.get(name) for name in ("revision", "certificate_expires", "vpn_ready", "telemetry",
                                                      "checks", "version", "update_status")}
         payload = fields if operation == "sync_node" else {"usage": body}
+        if operation == "node_admission":
+            payload = {"admission": {key: body.get(key) for key in ("event", "username", "worker", "grant", "proof")}}
         result = helper({"op": operation, "key": match[1], **payload})
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired):
         return jsonify(error="Node synchronization is temporarily unavailable."), 503

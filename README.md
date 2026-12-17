@@ -1,14 +1,52 @@
 # UserrTM AnyConnect Panel
 
-**Sürüm: 1.8.30**
+**Sürüm 1.8.31 · Yayın adayı**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.31
+
+Bu aday v1.8.30 tabanında #42 ve #38 değişikliklerini bir araya getirir. [İlk yükseltme, geri dönüş ve saha testleri](RELEASE-1.8.31.md) için sürüm notlarına bakın. Mevcut v1.8.30 panelindeki güncelleme düğmesi eski güncelleyiciyi çalıştırır. İlk yükseltmeyi yeni kurucu ile yapın.
+
+- OpenConnect yedek adresleri, DNS teşhisi ve yeniden bağlanma ayarları korunur. XML profilinde ilk giriş **UserrTM Servers**, ek girişler alan adı ile gösterilir. Cisco bağlantı kısayolu çakışmayı önlemek için kısa sunucu kodunu korur.
+- Oturum bilgisi, kurulum tarayıcısı ve geçmiş kayıtlar ayrı gösterilir. Aynı modelde eşzamanlı oturumlar ayrı sayılır. Telefonun paylaşmadığı model tahmin edilmez.
+- Müşteri silinince ve aynı ad yeniden kullanıldığında eski trafik ile cihaz kayıtları yeni hesaba aktarılmaz. **Zorla sil** için iki onay ve kullanıcı adı gerekir.
+- Telegram’a yalnızca şifreli `.ugbackup` dosyası gönderilir. Önce ayrı bir yedek parolası kaydedin. Otomatik gönderim kapalıyken elle yedek gönderilebilir. Zamanlayıcı 5, 10 veya 24 saatte bir gönderim sunar. ZIP içeriği, JSON, SQLite ve eski WAL kayıtları yükleme öncesi doğrulanır.
+- Geri yüklemede paneldeki son doğrulanmış node toplamları başlangıç değeri olur. Güncel node yazılımı eski oturumları kapatır ve yeni sayaçları ayrı tutar. Eski node’lar güncellenene kadar ilgili trafik raporları sınırlanır.
+- Otomatik WireGuard girişinde alan adı değiştirilebilir. Yeni adres aynı gateway IP’sine yönelmeli ve TLS kontrolünü geçmelidir. Bekleyen değişiklik iptal edilebilir.
+- Türkçe, Türkmençe, Rusça ve İngilizce menüler, aydınlık ve koyu görünüm, sabit müşteri araması, yenileme, QR ve paylaşım kontrolleri güncellendi.
+
+- [Şifreli yedek, ortak oturum sınırı, yükseltme ve çevrimdışı geri dönüş kılavuzu](RELEASE-1.8.31.md)
 
 ## Sürüm 1.8.30
 
 - OpenConnect telefonda yeniden bağlanırken günlükte `127.0.0.1:443` görünüyorsa, aynı kişisel kurulum linkini açıp **OpenConnect** seç. Panelde yayımlanan yedek adreslerden birine dokun ve uygulamada o sunucuyu seç. Mevcut hesabını kullanabilirsin.
 - Yedek adres eklemek için **Ayarlar → Sabit abonelik ve VPN sunucuları → Yedek VPN domain/IP** alanına, müşteri hesabını kabul eden ve geçerli TLS sertifikası bulunan diğer VPN girişini kaydet. Çalıştığını VPN kapalıyken müşterinin ağından doğrula.
 - **VPN bağlantı teşhisi**, panelin sorguladığı alan adı yalnızca geri döngü veya özel ağ adresleri döndürdüğünde DNS kontrolünü başarısız gösterir. Telefon farklı bir DNS yanıtı alabilir.
+
+## 1.8.29 dalındaki değişiklikler (1.8.31’e dahil edildi)
+
+- Dördüncü bağımsız inceleme sonrası: node kayıtları ve node kullanım dosyaları geri yüklenen arşive göre değiştirilir; arşivde bulunmayan eski node kayıtları ve kullanım dosyaları temizlenir. Kayıtlı olmayan node kullanım verileri geri yüklenmez; geri alma eski dosyaları korur.
+- Parolası bulunmayan süresi dolmuş/durdurulmuş müşterilerin etkisiz cihaz ayarları yedeklemeyi engellemez. Parola kaydı bulunan müşterilerin mevcut cihaz ayar dosyalarında tek ve doğru max-same-clients değeri zorunludur; boş, yorumdan ibaret veya yinelenen limit dosyaları reddedilir.
+- 1.8.29 dalında uzak node’ların eski sayaçları tekrar gönderebildiği doğrulandı. 1.8.31’de geri yükleme sonrası eski raporlar reddedilir.
+
+- Üçüncü bağımsız inceleme sonrası: yedek oluşturma, yükleme ve geri yükleme aşamalarında zorunlu müşteri verileri, JSON kayıtları, parola/cihaz limiti tutarlılığı ve SQLite bütünlüğü doğrulanır. Bozuk veya eksik müşteri verisi olan arşivler reddedilir.
+- Müşterisiz eski yedeklerde eksik metadata boş liste olarak uygulanır; eski müşteri limitleri ve arşivde bulunmayan trafik veritabanı geri yükleme işleminde temizlenir. Başarısız geri yüklemede bu dosyalar da emniyet yedeğinden geri alınır.
+- Otomatik geri alma sonrasında panelin HTTPS sağlık kontrolü tekrar yapılır. Emniyet yedeği oluşturulamayan bozuk sistemlerde otomatik geri yükleme güvenlik nedeniyle durdurulur.
+
+- İkinci bağımsız inceleme sonrası: emniyet yedeği panel ve VPN durdurulduktan ve müşteri işlem kilidi alındıktan sonra oluşturulur. Eşzamanlı geri yükleme engellenir; önceki servis durumları korunur ve açık panel için yerel HTTPS sağlık kontrolü yapılır.
+- Okunamayan yedek dosyaları artık sessizce atlanmaz. Zorunlu yapılandırma, parola, gizli anahtar ve panel veritabanı dosyaları doğrulanır; müşteri varsa metadata zorunludur. SQLite panel ve trafik veritabanları tutarlı kopyalanır.
+- Oturum iptal sırası periyodik kontroller arasında saklanır; sürekli zaman aşımına uğrayan hesaplar diğer hesapları aç bırakmaz.
+
+- Bağımsız inceleme sonrası: geri yükleme servis başlangıcını doğrular, başarısızlıkta önceki dosyaları ve servis durumunu geri almayı dener; yedek oluşturma aynı boyut ve bütünlük sınırlarını uygular. Büyük yedekler sessizce gönderilmez.
+- Eksik parola kaydı bulunan süresi dolmuş hesaplar diğer hesapları engellemez; silinen hesapların oturum iptali doğrulanana kadar bekleme kaydı tutulur.
+- Telegram gönderimi sırasında yapılan ayar değişiklikleri korunur. Aynı modeldeki canlı oturumlar ayrı raporlanır; bu fiziksel cihaz kimliği doğrulaması değildir.
+
+- Otomatik Telegram yedeklemesi kapalıyken manuel gönderim çalışır; zaman aralığı yalnızca otomatik gönderimde değerlendirilir.
+- Yedek arşivinde bulunan `/etc/sysctl.d/90-userrtm-speed.conf` dosyası geri yükleme doğrulamasında kabul edilir; diğer sistem dosyalarına izin verilmez.
+- Süresi dolan, durdurulan ve silinen hesapların ana sunucudaki açık oturumları kullanıcı bazında kapatılır. Süre kontrolü, durdurulmuş/süresi dolmuş hesaplar için başarısız kapatma işlemlerini yeniden dener. Node tarafındaki mevcut iptal mekanizması korunur.
+- Canlı cihaz telemetrisi ana sunucu ve node birleşiminde 10 cihaza kadar raporlanır. Node'ları da güncelleyin. v1.8.31 ile yönetilen ana sunucu ve güncel node’lar yeni girişlerde ortak oturum sınırını uygular. Bir oturumun hangi fiziksel telefona ait olduğu her zaman doğrulanamaz.
+- Müşteri listesi eşitlemesi hesap işlemleriyle aynı dosya kilidini kullanır.
 
 ## Sürüm 1.8.28
 
@@ -148,7 +186,7 @@ Telegram yedekleme zamanlayıcısı ve DNS yönlendirici servis birimleri panel 
 - Hız ayarı tek işlemde UDP/DTLS 443, MTU 1320, TCP MSS clamping, BBR/FQ ve modern GnuTLS şifre önceliğini uygular; `ocserv -t` doğrulaması başarısız olursa VPN yapılandırması geri alınır.
 - Alan adı kuralları IP DNS veya HTTPS DoH upstream kullanabilir. VPN DNS sorguları yalnızca VPN arayüzünden iç DNS yönlendiricisine aktarılır; genel sorgular varsayılan upstream’lere gider.
   Örnek: `[{"domains":["youtube.com","googlevideo.com","ytimg.com","youtu.be"],"upstream":"https://dns.google/dns-query"}]`. Ayarlar bölümündeki JSON alanına alan adı/IP veya HTTPS DoH URL’si girilir.
-- Telegram’a periyodik (5/10/24 saat) veya elle ZIP yedek gönderme, panelden ZIP yükleyerek geri yükleme eklendi. Arşiv müşteri parolaları ve özel anahtarlar içerir; Telegram botunun hedef sohbetini özel ve güvenli tut. Bot tokenı yedek ZIP’e yazılmaz; yeni sunucuya taşırken tokenı yeniden ayarla.
+- Önceki sürümlerin ZIP yedekleri geri yüklenebilir. v1.8.31, Telegram’a yalnız şifreli arşiv gönderir. Arşiv müşteri parolaları ve özel anahtarlar içerir; Telegram botunun hedef sohbetini özel ve güvenli tut. Bot tokenı yedek ZIP’e yazılmaz; yeni sunucuya taşırken tokenı yeniden ayarla.
 - Güncelleme öncesi otomatik kod/yapılandırma anlık görüntüleri panelde listelenir ve geri alınabilir. Sürüm geri alma müşteri veritabanına dokunmaz; ayrı ZIP geri yükleme işlemi müşteri verilerini geri yükler.
 
 ## Sürüm 1.7.29
@@ -503,7 +541,7 @@ Müşteri ekleme veya süre güncelleme isteğinde gün yerine `expires_at` alan
 
 Kurulum sayfasındaki düğmelerle Cisco Secure Client’ı aç. Uygulama izin isterse içe aktarmayı onayla. Düğmeler çalışmazsa uygulamadaki **Dış Denetim → Sor** ayarını kullan veya sayfanın altında görünen XML linkini **Profile Management → Import Profile → Network Location (URI)** yoluyla ekle. XML, VPN sunucularını listeler. Kullanıcı adı ve VPN şifresi bağlantı sırasında girilir.
 
-1–10 eşzamanlı oturum sınırı müşteri başına uygulanır. Hesabın sona ermesi, durdurulması veya silinmesi ilgili kullanıcının VPN erişimini iptal eder. Bayi API’sinde kullanılan veya önceden paylaşılmış kişisel profil linkleri de hesap etkin olduğu sürece çalışır.
+1–10 eşzamanlı oturum sınırı müşteri başına her sunucuda anlık uygulanır. Sunucular arası denetim güncel ve ayırt edilebilir oturumlarla periyodik çalışır. Hesabın sona ermesi, durdurulması veya silinmesi ilgili kullanıcının VPN erişimini iptal eder. Bayi API’sinde kullanılan veya önceden paylaşılmış kişisel profil linkleri de hesap etkin olduğu sürece çalışır.
 
 ## Güvenlik
 
@@ -512,9 +550,11 @@ Web servisi ayrı, yetkileri sınırlı kullanıcıyla çalışır; root işleml
 ## Geliştirme
 
 ```bash
-python3 -m unittest discover -s tests -v
+python3 -m pip install Flask==3.1.3 cryptography pytest playwright
+python3 -m playwright install chromium
+python3 -m pytest -q -rs
 python3 -m py_compile app.py helper/ocserv-panel-helper
-bash -n install.sh scripts/install-core.sh scripts/any-menu.sh
+for script in install.sh scripts/*.sh scripts/ocserv-nat tests/check-*.sh; do bash -n "$script" || exit; done
 node --check static/app.js
 ```
 

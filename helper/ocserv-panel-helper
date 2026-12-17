@@ -32,6 +32,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, closing, contextmanager
 from urllib.parse import urlsplit
 from pathlib import Path
 
@@ -63,7 +64,7 @@ HUB_NET = ipaddress.IPv4Network('10.78.0.0/24')
 TUNNEL_NET = ipaddress.IPv4Network('10.77.0.0/24')
 TUNNEL_TIMEOUT = 60
 TUNNEL_GATEWAY_ERRORS = ('peer', 'peer_config', 'wireguard', 'route', 'tls', 'firewall')
-TUNNEL_OPERATIONS = ('tunnel_status', 'tunnel_enroll', 'tunnel_key', 'tunnel_route', 'tunnel_remove',
+TUNNEL_OPERATIONS = ('tunnel_domain', 'tunnel_status', 'tunnel_enroll', 'tunnel_key', 'tunnel_route', 'tunnel_remove',
                      'tunnel_sync', 'tunnel_speed_start', 'tunnel_speed_status', 'tunnel_traffic_sample')
 TUNNEL_SPEED_FIELDS = {
     'tcp_up': ('mbps', 'retransmits'), 'tcp_down': ('mbps', 'retransmits'),
@@ -95,7 +96,7 @@ WEB_CODE_TTL = 120
 USERNAME_RE = re.compile(r'^[A-Za-z0-9_-]{1,32}$')
 PROFILE_TOKEN_RE = re.compile(r'[A-Za-z0-9_-]{40,}')
 CUSTOMER_OPERATIONS = {
-    'state', 'add_user', 'delete_user', 'disable_user', 'enable_user', 'set_expiry',
+    'session_admission', 'node_admission', 'state', 'customers', 'add_user', 'delete_user', 'disable_user', 'enable_user', 'set_expiry',
     'reset_password', 'disconnect_user_sessions', 'set_limit', 'expire', 'customer_profile', 'customer_setup',
     'nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key',
 }
@@ -155,11 +156,12 @@ def save_meta(data):
             pass
 
 
-def set_password(username, password):
-    p = run(['ocpasswd', '-c', str(PASSWD), username], password + '\n' + password + '\n')
+def set_password(username, password, path=None):
+    path = path or PASSWD
+    p = run(['ocpasswd', '-c', str(path), '--', username], password + '\n' + password + '\n')
     if p.returncode:
         raise RuntimeError((p.stderr or p.stdout or 'Could not set VPN password.').strip())
-    os.chmod(PASSWD, 0o600)
+    os.chmod(path, 0o600)
 
 
 def setup_cipher(purpose=b'customer-setup'):
@@ -192,11 +194,76 @@ def setup_credentials(username, encrypted_password):
     }
 
 
-def remove_password(username):
-    p = run(['ocpasswd', '-c', str(PASSWD), '-d', username])
+def remove_password(username, *, force=False):
+    if force:
+        # A broken/duplicated credential can make ocpasswd reject the whole
+        # file. Remove only exact login records and preserve every other byte.
+        original = PASSWD.read_bytes()
+        kept = b''.join(line for line in original.splitlines(keepends=True)
+                        if not line.startswith(username.encode() + b':'))
+        if kept == original:
+            raise RuntimeError('No matching VPN password record.')
+        with tempfile.NamedTemporaryFile(dir=PASSWD.parent, prefix='.ocpasswd-', delete=False) as out:
+            staged = Path(out.name)
+            try:
+                out.write(kept)
+                out.flush()
+                os.fsync(out.fileno())
+                os.replace(staged, PASSWD)
+            finally:
+                staged.unlink(missing_ok=True)
+        return
+    p = run(['ocpasswd', '-c', str(PASSWD), '-d', '--', username])
     if p.returncode:
         raise RuntimeError((p.stderr or p.stdout or 'Could not remove VPN password.').strip())
     os.chmod(PASSWD, 0o600)
+    if username in users_list():
+        raise RuntimeError('A duplicate VPN credential remains. Use Force Delete to remove all matching records.')
+
+
+@contextmanager
+def customer_file_change(*paths):
+    """Keep local rollback copies until the final atomic users.json write succeeds.
+
+    The caller holds CUSTOMER_LOCK. Stage each copy on the original filesystem
+    so an out-of-space error does not require another write to undo a change.
+    """
+    with ExitStack() as cleanup:
+        previous = {}
+        for path in paths:
+            if not path.exists() and not path.is_symlink():
+                previous[path] = None
+                continue
+            folder = cleanup.enter_context(tempfile.TemporaryDirectory(dir=path.parent, prefix='.customer-change-'))
+            saved = Path(folder) / path.name
+            if path.is_symlink():
+                saved.symlink_to(os.readlink(path))
+            else:
+                owner = path.stat()
+                shutil.copy2(path, saved)
+                os.chown(saved, owner.st_uid, owner.st_gid)
+            previous[path] = saved
+        try:
+            yield
+        except Exception:
+            for path, saved in previous.items():
+                if saved is not None:
+                    os.replace(saved, path)
+                else:
+                    path.unlink(missing_ok=True)
+            raise
+
+
+def reset_local_customer_usage(username):
+    # Even an installation without a prior ledger may receive a late
+    # disconnect from a client authenticated before this name was reused.
+    path = META.with_name('traffic.db')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    traffic = runpy.run_path(TRAFFIC)
+    with closing(sqlite3.connect(path, timeout=5)) as connection, connection:
+        connection.execute('BEGIN IMMEDIATE')
+        traffic['ensure_tables'](connection)
+        traffic['reset_customer_usage'](connection, username)
 
 
 def validate_connection_limit(value):
@@ -205,18 +272,33 @@ def validate_connection_limit(value):
     return value
 
 
-def set_connection_limit(username, value):
+def set_connection_limit(username, value, *, preserve_settings=False):
     validate_username(username)
     value = validate_connection_limit(value)
     USER_CONFIG_DIR.mkdir(mode=0o750, parents=True, exist_ok=True)
-    fd, temp_name = tempfile.mkstemp(prefix='.client-limit.', dir=str(USER_CONFIG_DIR), text=True)
+    target = USER_CONFIG_DIR / username
+    contents = b''
+    if preserve_settings and target.is_file() and not target.is_symlink():
+        # A limit edit on an existing account must not drop custom routes,
+        # DNS settings or comments. A new customer never inherits an old file.
+        contents = re.sub(rb'(?m)^[ \t]*max-same-clients\b[^\n]*(?:\n|$)', b'', target.read_bytes())
+        if contents and not contents.endswith(b'\n'):
+            contents += b'\n'
+    contents += f'max-same-clients = {value}\n'.encode()
+    if not target.is_symlink() and target.is_file() and target.read_bytes() == contents:
+        return
+    write_customer_limit(target, contents)
+
+
+def write_customer_limit(target, contents):
+    fd, temp_name = tempfile.mkstemp(prefix='.client-limit.', dir=str(USER_CONFIG_DIR))
     try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            f.write(f'max-same-clients = {value}\n')
+        with os.fdopen(fd, 'wb') as f:
+            f.write(contents)
             f.flush()
             os.fsync(f.fileno())
         os.chmod(temp_name, 0o640)
-        os.replace(temp_name, USER_CONFIG_DIR / username)
+        os.replace(temp_name, target)
     finally:
         try:
             os.unlink(temp_name)
@@ -224,12 +306,32 @@ def set_connection_limit(username, value):
             pass
 
 
-def lock_password(username, locked):
+def lock_password(username, locked, path=None):
+    path = path or PASSWD
     flag = '-l' if locked else '-u'
-    p = run(['ocpasswd', '-c', str(PASSWD), flag, username])
+    p = run(['ocpasswd', '-c', str(path), flag, '--', username])
     if p.returncode:
         raise RuntimeError((p.stderr or p.stdout or 'Could not update the customer lock.').strip())
-    os.chmod(PASSWD, 0o600)
+    os.chmod(path, 0o600)
+
+
+def replace_locked_password(username, password):
+    # Never temporarily enable an expired/disabled customer, even if re-lock
+    # fails. Keep the new credential private until the lock has been verified.
+    with tempfile.TemporaryDirectory(dir=PASSWD.parent, prefix='.ocpasswd-reset-') as directory:
+        path = Path(directory) / 'ocpasswd'
+        if PASSWD.is_file():
+            shutil.copyfile(PASSWD, path)
+        else:
+            path.touch(mode=0o600)
+        if username in users_list():
+            lock_password(username, False, path)
+        set_password(username, password, path)
+        lock_password(username, True, path)
+        records = [line for line in path.read_text().splitlines() if line.startswith(username + ':')]
+        if len(records) != 1 or not records[0].rsplit(':', 1)[-1].startswith('!'):
+            raise RuntimeError('Could not verify the customer password lock.')
+        os.replace(path, PASSWD)
 
 
 def disable_entry(username, meta, status):
@@ -249,24 +351,101 @@ def enable_entry(username, meta):
         raise ValueError('This account has expired. Extend its expiry before enabling it.')
     if username not in users_list():
         raise RuntimeError('Customer password entry is missing; set a new password before enabling this account.')
+    if 'max_same_clients' in record:
+        set_connection_limit(username, record['max_same_clients'], preserve_settings=True)
     lock_password(username, False)
     record['status'] = 'active'
     record['updated_at'] = int(time.time())
 
 
-def expire_users(meta=None):
+def pending_revocations(meta):
+    return {name for name in meta.get('pending_revocations', [])
+            if isinstance(name, str) and USERNAME_RE.fullmatch(name)}
+
+
+def revoke_local_sessions(usernames, *, cursor=None):
+    """Disconnect only revoked local accounts; periodic expiry retries failures."""
+    usernames = set(usernames)
+    if not usernames:
+        return set()
+    try:
+        result = run(['occtl', '--json', 'show', 'users'], timeout=5)
+        if result.returncode:
+            raise RuntimeError('Could not read the local VPN session list.')
+        rows = json.loads(result.stdout)
+        if not isinstance(rows, list):
+            raise ValueError('Invalid local VPN session list.')
+        online = {row.get('Username') for row in rows
+                  if isinstance(row, dict) and isinstance(row.get('Username'), str)}
+        remaining_users = online & usernames
+        deadline = time.monotonic() + 8
+        ordered = sorted(remaining_users)
+        if cursor is not None:
+            last = cursor.get('revocation_cursor', '')
+            if not isinstance(last, str):
+                last = ''
+            ordered = [name for name in ordered if name > last] + [name for name in ordered if name <= last]
+        for username in ordered:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            if cursor is not None:
+                cursor['revocation_cursor'] = username
+            try:
+                disconnected = run(['occtl', '--', 'disconnect', 'user', username], timeout=min(remaining, 3))
+                if disconnected.returncode:
+                    print('Could not disconnect a revoked VPN account; will retry on expiry check.', file=sys.stderr)
+            except (OSError, subprocess.SubprocessError):
+                print('Could not disconnect a revoked VPN account; will retry on expiry check.', file=sys.stderr)
+        # Retain deleted accounts until a later session list confirms absence.
+        return remaining_users
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        print('Local VPN session revocation could not be checked; will retry on expiry check.', file=sys.stderr)
+        return usernames
+
+
+def expire_users(meta=None, *, retry_inactive=False):
     meta = meta or load_meta()
     now = int(time.time())
     changed = []
+    revoked = set()
     for username, record in list(meta['users'].items()):
-        expires = record.get('expires_at')
-        if record.get('status', 'active') == 'active' and expires and int(expires) <= now:
-            disable_entry(username, meta, 'expired')
+        if not USERNAME_RE.fullmatch(username) or not isinstance(record, dict):
+            continue
+        try:
+            expires = record.get('expires_at')
+            if record.get('status', 'active') != 'active' or not expires or int(expires) > now:
+                continue
+            revoked.add(username)
+            if username not in users_list():
+                # No credential exists to lock, but the expired profile and any old sessions must still be revoked.
+                record['status'] = 'expired'
+                record.pop('web_login_codes', None)
+                record['updated_at'] = now
+            else:
+                disable_entry(username, meta, 'expired')
             changed.append(username)
+        except (OSError, RuntimeError, ValueError, TypeError, subprocess.SubprocessError):
+            print(f'Could not expire VPN account {username}; will retry.', file=sys.stderr)
     if changed:
         save_meta(meta)
+    pending = pending_revocations(meta)
+    if retry_inactive:
+        revoked.update(name for name, record in meta['users'].items()
+                       if USERNAME_RE.fullmatch(name) and isinstance(record, dict)
+                       and record.get('status') in ('disabled', 'expired'))
+        # Never disconnect a newly created account from a stale deletion marker.
+        pending.difference_update(users_list())
+        pending.difference_update(meta['users'])
+        revoked.update(pending)
+    previous_cursor = meta.get('revocation_cursor')
+    unresolved = revoke_local_sessions(revoked, cursor=meta if retry_inactive else None)
+    if retry_inactive:
+        remaining = pending & unresolved
+        if remaining != pending_revocations(meta) or meta.get('revocation_cursor') != previous_cursor:
+            meta['pending_revocations'] = sorted(remaining)
+            save_meta(meta)
     return changed
-
 
 def get_settings():
     content = CONFIG.read_text(encoding='utf-8')
@@ -545,7 +724,10 @@ def published_tunnels(registry):
     for domain, state in registry['gateways'].items():
         relay = state.get('applied') or {}
         if relay.get('target') and not state.get('removing'):
-            endpoints[tunnel_choice(domain)] = {'name': f'UserrTM Servers · {domain}', 'host': domain, 'port': 443}
+            # Routing and the gateway credential use the original registration ID.
+            # Only publish the last externally verified domain, never a pending one.
+            host = relay.get('domain') or domain
+            endpoints[tunnel_choice(domain)] = {'name': f'UserrTM Servers · {host}', 'host': host, 'port': 443}
     return endpoints
 
 
@@ -734,17 +916,27 @@ def authenticate_gateway(gateways, key):
                  if secrets.compare_digest(state.get('key_hash', ''), digest)), None)
 
 
+def check_gateway_domain(value, gateways, owner=None):
+    domain = validate_endpoint_host(value)
+    if '.' not in domain or ':' in domain or re.fullmatch(r'[0-9.]+', domain):
+        raise ValueError('Enter the public VPN gateway DNS name.')
+    current = (gateways.get(owner, {}).get('applied') or {}).get('domain')
+    if domain != current and any(domain == node.get('host') for node in load_nodes()['nodes'].values()):
+        raise ValueError('This VPN domain is already registered to a managed node.')
+    for key, gateway in gateways.items():
+        if key != owner and domain in (key, (gateway.get('desired') or {}).get('domain'),
+                                      (gateway.get('applied') or {}).get('domain')):
+            raise ValueError('This VPN gateway domain is already registered.')
+    return domain
+
+
 def tunnel_action(req):
     registry = load_tunnels()
     gateways = registry['gateways']
     op = req['op']
     now = int(time.time())
     if op == 'tunnel_enroll':
-        domain = validate_endpoint_host(req.get('domain'))
-        if '.' not in domain or ':' in domain or re.fullmatch(r'[0-9.]+', domain):
-            raise ValueError('Enter the public VPN gateway DNS name.')
-        if domain in gateways:
-            raise ValueError('This VPN gateway domain is already registered.')
+        domain = check_gateway_domain(req.get('domain'), gateways)
         if len(gateways) >= 16:
             raise ValueError('The VPN gateway limit was reached.')
         key = secrets.token_urlsafe(32)
@@ -830,7 +1022,9 @@ def tunnel_action(req):
     state = gateways.get(domain, {})
     if op == 'tunnel_status':
         return {**tunnel_status(state, now), 'hub_ready': bool(read_tunnel_hub()), 'gateways': [
-            {'domain': name, 'removing': bool(item.get('removing'))} for name, item in gateways.items()]}
+            {'domain': name, 'removing': bool(item.get('removing')),
+             **({'published': item['applied']['domain']} if (item.get('applied') or {}).get('domain') not in (None, name) else {})}
+            for name, item in gateways.items()]}
     if op == 'tunnel_traffic_sample':
         if not state.get('hub_address') or state.get('removing'):
             raise ValueError('Choose an enrolled automatic WireGuard gateway.')
@@ -867,6 +1061,25 @@ def tunnel_action(req):
         return {'key': setup_cipher(b'tunnel-key').decrypt(state['key'].encode()).decode()}
     if state.get('removing'):
         raise ValueError('Wait for the VPN gateway to confirm removal.')
+    if op == 'tunnel_domain':
+        applied = state.get('applied') or {}
+        if not state.get('hub_address') or not applied.get('target'):
+            raise ValueError('Choose an active automatic WireGuard gateway.')
+        if not req.get('expected') or req['expected'] != (state.get('desired') or {}).get('id'):
+            raise ValueError('Gateway changed. Refresh and retry.')
+        host = check_gateway_domain(req.get('domain'), gateways, owner=domain)
+        if VPN_DOMAIN.is_file() and host == VPN_DOMAIN.read_text().strip().lower():
+            raise ValueError('Use a different domain from the main VPN server for the ingress.')
+        if host == applied['domain']:
+            # Invalidate any result still in flight, without changing credentials or the peer.
+            state.update(desired=applied, error=None)
+        else:
+            ready = (state.get('progress') or {}).get('gateway_applied_at')
+            set_tunnel_request(state, {'domain': host, 'target': 'local'}, now)
+            if ready:
+                state['progress']['gateway_applied_at'] = ready
+        save_tunnels(registry)
+        return {'status': tunnel_status(state, now)}
     if state.get('hub_address'):
         raise ValueError('This gateway is automatically connected to the main VPN server.')
     if now - state.get('last_seen', 0) > NODE_HEARTBEAT_MAX_AGE:
@@ -911,14 +1124,25 @@ def node_accounts():
     records = load_meta()['users']
     accounts = {}
     for username, line in sorted(users_list().items()):
-        name, _, password = line.partition(':')
-        digest = password.rsplit(':', 1)[-1]
-        if not USERNAME_RE.fullmatch(name) or digest.startswith(('!', '*')) or not digest:
+        # Mirror node-agent.validate_accounts before hashing the whole snapshot.
+        # An unsupported or locked row must not revoke every other account when
+        # the previous snapshot's lease expires.
+        fields = line.split(':')
+        if (len(fields) != 3 or not USERNAME_RE.fullmatch(username)
+                or not re.fullmatch(r'[A-Za-z0-9_.,* @/-]{0,256}', fields[1])
+                or not re.fullmatch(r'[A-Za-z0-9./$+_=,-]{13,512}', fields[2])):
             continue
         record = records.get(username, {})
-        if record.get('status', 'active') == 'active':
-            accounts[username] = [line, int(record.get('expires_at') or 0),
-                                  validate_connection_limit(record.get('max_same_clients', 1))]
+        if not isinstance(record, dict) or record.get('status', 'active') != 'active':
+            continue
+        expiry = record.get('expires_at')
+        if expiry is not None and (type(expiry) is not int or expiry < 0):
+            continue
+        try:
+            limit = validate_connection_limit(record.get('max_same_clients', 1))
+        except ValueError:
+            continue
+        accounts[username] = [line, expiry or 0, limit]
     revision = hashlib.sha256(json.dumps(accounts, sort_keys=True).encode()).hexdigest()
     return accounts, revision
 
@@ -1030,17 +1254,9 @@ def normalize_device_history(value, now):
 
 
 def combine_device_history(existing, incoming):
-    entries = {}
-    for item in existing + incoming:
-        signature = tuple(item.get(key, '') for key in ('model','platform','agent'))
-        if signature not in entries:
-            entries[signature] = dict(item)
-            continue
-        old = entries[signature]
-        firsts = [stamp for stamp in (old.get('first_seen'), item.get('first_seen')) if stamp]
-        old['first_seen'] = min(firsts) if firsts else 0
-        old['last_seen'] = max(old.get('last_seen',0), item.get('last_seen',0))
-    return sorted(entries.values(), key=lambda item: item['last_seen'], reverse=True)[:30]
+    # Each source already groups successive observations. Equal phone model,
+    # OS and agent do not establish device identity across nodes or sessions.
+    return sorted(existing + incoming, key=lambda item: item['last_seen'], reverse=True)[:30]
 
 
 def normalize_usage(report, now):
@@ -1071,7 +1287,7 @@ def normalize_usage(report, now):
             entry['session_keys'] = [key for key in row['session_keys'][:sessions]
                                      if isinstance(key, str) and SESSION_KEY.fullmatch(key)]
         if isinstance(row.get('devices'), list):
-            entry['devices'] = list(filter(None, (usage_device(device) for device in row['devices'][:4])))
+            entry['devices'] = list(filter(None, (usage_device(device) for device in row['devices'][:10])))
         if isinstance(row.get('device_history'), list):
             entry['device_history'] = normalize_device_history(row['device_history'], now)
         users[name] = entry
@@ -1080,9 +1296,155 @@ def normalize_usage(report, now):
         live = {}
     return {'available': report.get('available') is True, 'recording': report.get('recording') is True,
             'sample_time': sample_time, 'received_at': now, 'users': users,
+            'sampled_at': usage_integer(report.get('sampled_at'), now + 5),
             'session_control': report.get('session_control') is True,
             'live_traffic': {'upload': usage_integer(live.get('upload')), 'download': usage_integer(live.get('download')),
                              'partial': live.get('partial') is True}}
+
+
+def isolate_restored_nodes(staged, restored_meta):
+    """Freeze trusted archived totals. Remote counters belong to a different dataset."""
+    path = staged / BACKUP_NODES
+    if not path.is_file():
+        return
+    registry = json.loads(path.read_bytes())
+    registry['usage_epoch'] = secrets.token_hex(16)
+    registry['usage_resets'] = {}
+    for node_id, node in registry['nodes'].items():
+        node['usage_pending'] = True
+        # A restore never resumes a queued operation or a pre-restore heartbeat.
+        for key in ('usage_ticket', 'pending_disconnects', 'last_seen', 'revision', 'update_job',
+                    'telemetry', 'checks', 'vpn_ready', 'certificate_expires'):
+            node.pop(key, None)
+        target = staged / (BACKUP_NODE_USAGE_PREFIX + node_id + '.json')
+        if not target.is_file():
+            continue
+        usage = normalize_usage(json.loads(target.read_bytes()), int(time.time()))
+        frozen = {name: {key: row[key] for key in ('upload', 'download', 'connected_at', 'disconnected_at',
+                                                   'last_device', 'device_history') if key in row}
+                  for name, row in usage['users'].items() if name in restored_meta['users']}
+        target.write_text(json.dumps({'sample_time': 0, 'received_at': 0, 'available': False,
+                                      'users': frozen, 'restored_users': frozen}), encoding='utf-8')
+    path.write_text(json.dumps(registry), encoding='utf-8')
+
+
+def reset_node_customer_usage(username):
+    """Called under CUSTOMER_LOCK. Do not retain a deleted user's counters under a reused name."""
+    registry = load_nodes()
+    if not registry['nodes']:
+        return
+    # A deletion must reach offline nodes too. Keep this reset until every
+    # enrolled agent has confirmed a clean sample or the name is reused.
+    if admission_state(registry) is not None:
+        for entries in registry['admission']['slots'].values():
+            entries.pop(username, None)
+    registry.setdefault('usage_resets', {})[username] = secrets.token_hex(16)
+    for node_id, node in registry['nodes'].items():
+        node.pop('usage_ticket', None)
+        node['usage_pending'] = True
+        node.get('pending_disconnects', {}).pop(username, None)
+        path = node_usage_path(node_id)
+        if path.is_file():
+            report = read_node_usage(node_id)
+            if not report:
+                path.unlink()
+                continue
+            if username not in report.get('users', {}) and username not in report.get('restored_users', {}):
+                continue
+            report['users'].pop(username, None)
+            report.get('restored_users', {}).pop(username, None)
+            report['live_traffic'] = live_usage_totals(report['users'])
+            write_config_file(path, json.dumps(report).encode(), 0o600)
+    save_nodes(registry)
+
+
+def live_usage_totals(users):
+    up = down = 0
+    partial = False
+    for row in users.values():
+        counters = row.get('live_counters') or {}
+        partial |= bool(row.get('partial') or len(counters) < row.get('sessions', 0))
+        for rx, tx in counters.values():
+            up += rx
+            down += tx
+    return {'upload': up, 'download': down, 'partial': partial}
+
+
+def include_restored_totals(usage, previous, known):
+    # Rebuild from the immutable base each time. Node counters are cumulative, never deltas.
+    base = {name: row for name, row in previous.get('restored_users', {}).items() if name in known}
+    if not base:
+        return
+    usage['restored_users'] = base
+    for name, saved in base.items():
+        row = usage['users'].setdefault(name, {})
+        for key in ('upload', 'download'):
+            row[key] = row.get(key, 0) + saved.get(key, 0)
+        for key in ('connected_at', 'disconnected_at'):
+            row[key] = max(row.get(key, 0), saved.get(key, 0))
+        if not any(row.get('last_device', {}).values()):
+            row['last_device'] = saved.get('last_device', {})
+        row['device_history'] = combine_device_history(saved.get('device_history', []), row.get('device_history', []))
+
+
+def customer_telemetry(telemetry, usage, now):
+    rows = usage.get('users', {}).values()
+    fresh = 0 <= now - usage.get('received_at', 0) <= NODE_HEARTBEAT_MAX_AGE
+    telemetry['traffic'] = (sum(row.get('upload', 0) + row.get('download', 0) for row in rows)
+                            if usage.get('recording') or usage.get('restored_users') else None)
+    telemetry['sessions'] = (sum(row.get('sessions', 0) for row in rows)
+                             if fresh and usage.get('available') else None)
+
+
+def receive_node_usage(registry, node_id, report, now):
+    node = registry['nodes'][node_id]
+    usage = normalize_usage(report, now)
+    previous = read_node_usage(node_id)
+    ticket = report.get('usage_ticket')
+    known = set(users_list()) | set(load_meta()['users'])
+    if ticket is not None:
+        # One-use, bound to this node and the latest sync. Unlike CLOCK_MONOTONIC
+        # on the node it remains unambiguous across reboot and snapshot restore.
+        if (not isinstance(ticket, str) or not re.fullmatch(r'[a-f0-9]{32}', ticket)
+                or ticket != node.get('usage_ticket')
+                or not 0 <= now - node.get('last_seen', 0) <= NODE_HEARTBEAT_MAX_AGE):
+            return {'received': False}
+        node.pop('usage_ticket')
+        node['usage_scoped'] = True
+        node.pop('usage_pending', None)
+        if registry.get('usage_resets') and not any(n.get('usage_pending') for n in registry['nodes'].values()):
+            registry['usage_resets'] = {name: key for name, key in registry['usage_resets'].items() if name in known}
+    else:
+        # Legacy agents can keep syncing credentials. Never accept their old
+        # account data after restore or for a reused name while awaiting upgrade.
+        if node.get('usage_scoped') or registry.get('usage_epoch'):
+            return {'received': False}
+        if usage['sample_time'] <= previous.get('sample_time', -1):
+            # Monotonic time may restart at boot. Permit a lower stamp only
+            # after an outage and a new authenticated heartbeat.
+            if (usage['sample_time'] == previous['sample_time']
+                    or now - previous.get('received_at', 0) <= NODE_HEARTBEAT_MAX_AGE
+                    or not 0 <= now - node.get('last_seen', 0) <= NODE_HEARTBEAT_MAX_AGE):
+                return {'received': False}
+        known.difference_update(registry.get('usage_resets', {}))
+    if usage['users'].keys() - known:
+        usage['users'] = {name: row for name, row in usage['users'].items() if name in known}
+        usage['live_traffic'] = live_usage_totals(usage['users'])
+        usage['live_traffic']['partial'] = True
+    if ticket is not None:
+        reconcile_node_admissions(registry, node_id, usage, now)
+    if registry.get('usage_epoch'):
+        include_restored_totals(usage, previous, known)
+    if node.get('pending_disconnects'):
+        node['pending_disconnects'] = pending_disconnects(node, now, usage)
+    if node.get('telemetry') and (registry.get('usage_epoch') or registry.get('usage_resets') or ticket):
+        customer_telemetry(node['telemetry'], usage, now)
+    if ticket is not None or 'pending_disconnects' in node:
+        save_nodes(registry)
+    path = node_usage_path(node_id)
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    write_config_file(path, json.dumps(usage, ensure_ascii=False, separators=(',', ':')).encode(), 0o600)
+    return {'received': True}
 
 
 def pending_disconnects(node, now, usage=None):
@@ -1094,6 +1456,230 @@ def pending_disconnects(node, now, usage=None):
             if usage['sample_time'] > job['sample_time'] and not set(job['keys']).intersection(current):
                 del pending[name]
     return pending
+
+
+def admission_state(registry):
+    state = registry.get('admission')
+    if not isinstance(state, dict) or state.get('epoch') != registry.get('usage_epoch', ''):
+        return None
+    return state
+
+
+def reconcile_admissions(state, source, workers, now):
+    """Use only a complete live inventory. Silence is never proof a session ended."""
+    slots = state['slots'].setdefault(source, {})
+    for name in set(slots) | set(workers):
+        current = slots.setdefault(name, {})
+        observed = workers.get(name, set())
+        if observed is None:
+            continue
+        for worker, entry in list(current.items()):
+            # A report can have been sampled just before an admission or release.
+            # Keep recent reservations and release markers across this race.
+            if now - entry['at'] > NODE_HEARTBEAT_MAX_AGE:
+                if worker not in observed or entry.get('released'):
+                    del current[worker]
+        for worker in observed:
+            current.setdefault(worker, {'at': now, 'grant': ''})  # A pre-upgrade session.
+        if not current:
+            del slots[name]
+
+
+def local_admission_inventory(traffic):
+    try:
+        rows = traffic['live_sessions']()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        rows = None
+    if rows is not None:
+        return rows
+    # A panel can intentionally keep its own VPN stopped and serve only nodes.
+    # A failed occtl query alone never proves that local slots are free.
+    status = run(['systemctl', 'is-active', 'ocserv.service'], timeout=2)
+    if status.returncode == 3 and status.stdout.strip() == 'inactive':
+        return []
+    return None
+
+
+def reconcile_local_admissions(registry, *, bootstrap=False):
+    state = admission_state(registry)
+    if state is None and not bootstrap:
+        return
+    traffic = runpy.run_path(TRAFFIC)
+    rows = local_admission_inventory(traffic)
+    if rows is None:
+        return
+    workers = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            return
+        if row.get('State') != 'connected':
+            continue
+        name, worker = row.get('Username'), str(row.get('ID'))
+        if not isinstance(name, str) or not USERNAME_RE.fullmatch(name) or not re.fullmatch(r'[1-9][0-9]{0,9}', worker):
+            return
+        workers.setdefault(name, set()).add(worker)
+    if state is None:
+        state = registry['admission'] = {'epoch': registry.get('usage_epoch', ''), 'slots': {}}
+    reconcile_admissions(state, 'local', workers, int(time.time()))
+
+
+def reconcile_node_admissions(registry, source, usage, now):
+    state = admission_state(registry)
+    if (state is None or not usage['available'] or not usage['session_control']
+            or not -5 <= now - usage['sampled_at'] <= SESSION_RESET_WINDOW):
+        return
+    workers = {}
+    for name, row in usage['users'].items():
+        ids = {key.partition(':')[0] for key in row.get('session_keys', [])}
+        if len(ids) != row.get('sessions', 0):
+            return  # Do not free slots or finish migration on partial data.
+        if ids:
+            workers[name] = ids
+    reconcile_admissions(state, source, workers, now)
+
+
+def session_admission(registry, source, request):
+    """Serialized by CUSTOMER_LOCK, including competing local and remote connects."""
+    state = admission_state(registry)
+    if source == 'local' and (not registry['nodes'] or state is None):
+        return {'allowed': True}  # Single-server installs continue to use ocserv.
+    if state is None or not isinstance(request, dict):
+        return {'allowed': False}
+    name = request.get('username')
+    worker, grant, event = request.get('worker'), request.get('grant'), request.get('event')
+    if (not isinstance(name, str) or not USERNAME_RE.fullmatch(name)
+            or not isinstance(worker, str) or not re.fullmatch(r'[1-9][0-9]{0,9}', worker)
+            or not isinstance(grant, str) or not re.fullmatch(r'[0-9a-f]{32}', grant)
+            or event not in ('connect', 'disconnect')):
+        return {'allowed': False}
+    now = int(time.time())
+    slots = state['slots']
+    current = slots.setdefault(source, {}).setdefault(name, {})
+    existing = current.get(worker)
+    if event == 'disconnect':
+        if existing and secrets.compare_digest(existing['grant'], grant) and not existing.get('released'):
+            current[worker] = {'at': now, 'grant': grant, 'released': True}
+            save_nodes(registry)
+        return {'allowed': True}
+    record = load_meta()['users'].get(name, {})
+    credential = users_list().get(name, '')
+    digest = credential.rsplit(':', 1)[-1]
+    expiry = record.get('expires_at')
+    if (not digest or digest.startswith(('!', '*')) or record.get('status', 'active') != 'active'
+            or (expiry and int(expiry) <= now)):
+        return {'allowed': False}
+    if source != 'local':
+        node = registry['nodes'][source]
+        generation = registry.get('usage_resets', {}).get(name, '')
+        proof = hashlib.sha256(f"{state['epoch']}\0{generation}\0{credential}".encode()).hexdigest()
+        supplied = request.get('proof')
+        if (not node.get('admission') or not isinstance(supplied, str)
+                or not re.fullmatch(r'[0-9a-f]{64}', supplied) or not secrets.compare_digest(proof, supplied)):
+            return {'allowed': False}
+    if existing and existing['grant'] == grant:
+        return {'allowed': not existing.get('released')}  # Idempotent retry.
+    if existing and not existing.get('released'):
+        return {'allowed': False}
+    count = sum(not entry.get('released') for sid, users in slots.items()
+                if sid == 'local' or sid in registry['nodes']
+                for entry in users.get(name, {}).values())
+    if count >= validate_connection_limit(record.get('max_same_clients', 1)):
+        return {'allowed': False}
+    current[worker] = {'at': now, 'grant': grant}
+    save_nodes(registry)  # Durable reservation before acknowledging the hook.
+    return {'allowed': True}
+
+
+def enforce_shared_limits():
+    """Best effort, under CUSTOMER_LOCK. The per-server ocserv cap remains authoritative."""
+    registry = load_nodes()
+    nodes = registry['nodes']
+    now = int(time.time())
+    if nodes and admission_state(registry) is not None:
+        reconcile_local_admissions(registry)
+        save_nodes(registry)
+    if not nodes or registry.get('limit_check_until', 0) > now:
+        return
+    accounts, revision = node_accounts()
+    pending = set()
+    sessions = {}
+    samples = {}
+    oldest = now
+    for source, node in nodes.items():
+        if not node.get('last_seen'):  # No enrolled agent has successfully synced yet.
+            continue
+        usage = read_node_usage(source)
+        sampled, received = usage.get('sampled_at', 0), usage.get('received_at', 0)
+        if (not node.get('usage_scoped') or node.get('usage_pending') or node.get('usage_ticket')
+                or node.get('revision') != revision or not usage.get('session_control') or not usage.get('available')
+                or not 0 <= now - node['last_seen'] <= SESSION_RESET_WINDOW
+                or not 0 <= now - received <= SESSION_RESET_WINDOW
+                or not -5 <= received - sampled <= 15 or not -5 <= now - sampled <= SESSION_RESET_WINDOW):
+            return  # Do not infer the oldest session from an incomplete fleet.
+        samples[source] = usage['sample_time']
+        oldest = min(oldest, sampled)
+        pending.update(pending_disconnects(node, now))
+        for name, row in usage['users'].items():
+            if name not in accounts:
+                continue
+            keys = row.get('session_keys', [])
+            if len(keys) != row.get('sessions', 0):
+                pending.add(name)
+            elif keys:
+                sessions.setdefault(name, {})[source] = keys
+    if not sessions:
+        return
+    traffic = runpy.run_path(TRAFFIC)
+    rows = local_admission_inventory(traffic)
+    if rows is None:
+        return
+    for row in rows:
+        if not isinstance(row, dict) or row.get('State') != 'connected':
+            continue
+        name = row.get('Username')
+        if name in sessions:
+            sessions[name].setdefault('local', []).append(traffic['session_key'](row))
+    requested = {}
+    for name, sources in sessions.items():
+        _, expiry, limit = accounts[name]
+        if name in pending or len(sources) < 2 or (expiry and expiry <= now):
+            continue
+        candidates = []
+        for source, keys in sources.items():
+            seen = set()
+            for key in keys:
+                if not isinstance(key, str) or not SESSION_KEY.fullmatch(key):
+                    pending.add(name)
+                    break
+                worker, started = map(int, key.split(':'))
+                # occtl timestamps only have minute precision. Never act on a
+                # just-roamed session, a reused/duplicate worker or a clock tie.
+                if worker > 2**31 - 1 or worker in seen or started > oldest - 60:
+                    pending.add(name)
+                    break
+                seen.add(worker)
+                candidates.append((started, source, key))
+        if name in pending or len(candidates) <= limit:
+            continue
+        candidates.sort()
+        if candidates[limit - 1][0] == candidates[limit][0]:
+            continue
+        for _, source, key in candidates[limit:]:
+            requested.setdefault(source, {}).setdefault(name, []).append(key)
+    if not requested or int(time.time()) >= oldest + SESSION_RESET_WINDOW:
+        return
+    local = requested.pop('local', {})
+    for source, jobs in requested.items():
+        queue = pending_disconnects(nodes[source], now)
+        for name, keys in jobs.items():
+            queue[name] = {'keys': keys, 'expires': oldest + SESSION_RESET_WINDOW,
+                           'sample_time': samples[source], 'limit_revision': revision}
+        nodes[source]['pending_disconnects'] = queue
+    # Do not reuse the same snapshots if the timer is manually retriggered.
+    registry['limit_check_until'] = now + SESSION_RESET_WINDOW
+    save_nodes(registry)
+    if local:
+        traffic['disconnect_sessions'](local)  # Reads occtl again and matches user + worker + start.
 
 
 def disconnect_user_sessions(username):
@@ -1179,6 +1765,9 @@ def node_action(req):
             raise ValueError('Port 80 is reserved for certificate validation.')
         if len(nodes) >= 32 or any(node['host'] == host for node in nodes.values()):
             raise ValueError('This node domain is already registered or the node limit was reached.')
+        if not nodes:
+            # Standalone sessions bypass this registry. Seed them on the first new agent sync.
+            registry.pop('admission', None)
         node_id, token = secrets.token_hex(12), secrets.token_urlsafe(32)
         nodes[node_id] = {'name': name.strip(), 'host': host, 'port': port}
         save_node_token(nodes[node_id], token)
@@ -1203,38 +1792,64 @@ def node_action(req):
                               'deadline': now + NODE_UPDATE_TIMEOUT}
         save_nodes(registry)
         return {'phase': 'queued', 'version': version}
-    if op in ('sync_node', 'node_usage'):
+    if op in ('sync_node', 'node_usage', 'node_admission'):
         identity = authenticated_node(nodes, req.get('key', ''))
         if identity is None:
             return None
         node_id, token = identity
         node = nodes[node_id]
+        if op == 'node_admission':
+            return session_admission(registry, node_id, req.get('admission'))
         if op == 'node_usage':
-            usage = normalize_usage(req.get('usage'), now)
-            path = node_usage_path(node_id)
-            path.parent.mkdir(mode=0o700, exist_ok=True)
-            write_config_file(path, json.dumps(usage, separators=(',', ':')).encode(), 0o600)
-            if node.get('pending_disconnects'):
-                pending = pending_disconnects(node, now, usage)
-                if pending != node['pending_disconnects']:
-                    node['pending_disconnects'] = pending
-                    save_nodes(registry)
-            return {'received': True}
+            return receive_node_usage(registry, node_id, req.get('usage'), now)
         if not node.get('encrypted_token'):
             save_node_token(node, token)
         accounts, revision = node_accounts()
         reported = req.get('revision', '')
         cert = req.get('certificate_expires')
         telemetry, checks = node_report(req)
+        epoch, resets = registry.get('usage_epoch', ''), registry.get('usage_resets', {})
+        if isinstance(req.get('checks'), dict) and req['checks'].get('admission') is True:
+            if admission_state(registry) is None:
+                try:
+                    reconcile_local_admissions(registry, bootstrap=True)
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    pass  # Existing agents keep syncing while local occtl recovers.
+            if admission_state(registry) is not None:
+                initial = req['checks'].get('initial_workers')
+                if (isinstance(initial, dict) and all(isinstance(name, str) and USERNAME_RE.fullmatch(name)
+                        and isinstance(ids, list) and all(isinstance(worker, str) and re.fullmatch(r'[1-9][0-9]{0,9}', worker)
+                        for worker in ids) for name, ids in initial.items())):
+                    reconcile_admissions(registry['admission'], node_id, initial, now)
+                node['admission'] = True
+        node['usage_ticket'] = secrets.token_hex(16)
+        if (epoch or resets) and not node.get('usage_scoped'):
+            node['usage_pending'] = True
+        if telemetry and (epoch or resets or node.get('usage_scoped')):
+            # The sync heartbeat is sampled before the node learns of a reset.
+            # Only display totals from already accepted per-customer reports.
+            customer_telemetry(telemetry, read_node_usage(node_id), now)
         node.update(last_seen=now, revision=reported if reported == revision else '',
                     certificate_expires=cert if type(cert) is int and now < cert < now + 10 * 365 * 86400 else 0,
                     vpn_ready=req.get('vpn_ready') is True, telemetry=telemetry, checks=checks)
         pending = node['pending_disconnects'] = pending_disconnects(node, now)
+        commands = {}
+        for name, job in list(pending.items()):
+            if 'limit_revision' in job:
+                if job['limit_revision'] != revision or reported != revision or node.get('usage_pending'):
+                    del pending[name]
+                    continue
+                if job.get('sent'):
+                    continue
+                job['sent'] = True
+            commands[name] = job['keys']
         update = report_node_update(node, req, now)
         save_nodes(registry)
         return {'host': node['host'], 'port': node['port'], 'revision': revision, 'customer_usage': True,
                 'accounts': None if reported == revision else accounts,
-                'disconnect_sessions': {name: job['keys'] for name, job in pending.items()}, 'node_update': update}
+                'usage_ticket': node['usage_ticket'], 'usage_epoch': epoch, 'usage_resets': resets,
+                'admission': bool(node.get('admission') and admission_state(registry) is not None),
+                'disconnect_sessions': commands, 'node_update': update}
     if op in ('reveal_node_key', 'recover_node_key'):
         node_id = req.get('id')
         node = nodes.get(node_id) if isinstance(node_id, str) else None
@@ -1262,6 +1877,8 @@ def node_action(req):
         if node_id == registry['standby']:
             registry['standby'] = ''
         del nodes[node_id]
+        if admission_state(registry) is not None:
+            registry['admission']['slots'].pop(node_id, None)
         save_nodes(registry)
         node_usage_path(node_id).unlink(missing_ok=True)
         affected = [state['addresses'] for state in gateways if node_id in state.get('addresses', {})]
@@ -1298,6 +1915,7 @@ def node_action(req):
          'update': {'phase': node_update_phase(node.get('update_job', {}), now),
                     'version': node.get('update_job', {}).get('version')},
          'has_key': bool(node.get('encrypted_token')),
+         'usage_pending': bool(node.get('usage_pending')),
          'can_recover_key': not node.get('encrypted_token') and not node.get('last_seen'),
          'telemetry': node.get('telemetry') if now - node.get('last_seen', 0) <= NODE_HEARTBEAT_MAX_AGE else None}
         for node_id, node in nodes.items()
@@ -1343,10 +1961,9 @@ def validate_password(password):
 def expiry_from_days(days):
     if days is None or days == '':
         return None
-    try:
-        days = int(days)
-    except (TypeError, ValueError):
+    if type(days) is not int and not (isinstance(days, str) and re.fullmatch(r'[0-9]{1,4}', days)):
         raise ValueError('Expiry must be a number of days or unlimited.')
+    days = int(days)
     if not 1 <= days <= 3650:
         raise ValueError('Expiry must be between 1 and 3650 days.')
     return int(time.time()) + days * 86400
@@ -1390,7 +2007,8 @@ def snapshot(meta):
             changed = True
         users.append({
             'username': username,
-            'status': status,
+            'status': 'disabled' if status == 'active' and username not in active_entries else status,
+            'password_missing': username not in active_entries,
             'expires_at': record.get('expires_at'),
             'created_at': record.get('created_at'),
             'profile_token': record['profile_token'],
@@ -1418,7 +2036,8 @@ def active_customer(token, field, meta=None):
     username, record = matches[0]
     expires = record.get('expires_at')
     entry = users_list().get(username)
-    if (record.get('status', 'active') != 'active' or not entry
+    if (record.get('status', 'active') != 'active' or not entry or not entry.rsplit(':', 1)[-1]
+            or entry.rsplit(':', 1)[-1].startswith(('!', '*'))
             or (expires and int(expires) <= int(time.time()))):
         raise ValueError('Profile is inactive or expired.')
     return username, record, entry
@@ -1832,11 +2451,14 @@ def ufw_udp_status(port=443, *, apply=False):
 def maintenance_state():
     routing = dns_routing_config()
     try:
-        backup = json.loads(TELEGRAM_BACKUP.read_text(encoding='utf-8'))
-        backup_state = {'configured': True, 'chat_id': backup.get('chat_id', ''),
+        backup = telegram_settings()
+        if not backup:
+            raise ValueError('Telegram settings unavailable.')
+        backup_state = {'configured': True, 'encryption_ready': telegram_key(backup) is not None,
+                        'chat_id': backup.get('chat_id', ''),
                         'interval_hours': backup.get('interval_hours', 'off')}
     except (OSError, ValueError, TypeError):
-        backup_state = {'configured': False, 'chat_id': '', 'interval_hours': 'off'}
+        backup_state = {'configured': False, 'encryption_ready': False, 'chat_id': '', 'interval_hours': 'off'}
     controls = Path('/proc/sys/net/ipv4/tcp_available_congestion_control')
     try:
         congestion = Path('/proc/sys/net/ipv4/tcp_congestion_control').read_text().strip()
@@ -1983,51 +2605,428 @@ def save_dns_routing(payload):
             'client_dns': vpn_dns if enabled else restore_dns, 'changed': changed}
 
 
+def runtime_backup_path(name):
+    # Runtime coordination files and prior update archives are not customer data.
+    return (name in ('etc/ocserv-panel/users.lock', 'etc/ocserv-panel/telegram-backup.lock',
+                     'etc/ocserv-panel/backup-status.json', 'etc/ocserv-panel/restore-status.json',
+                     'etc/ocserv-panel/update-status.json',
+                     'etc/ocserv-panel/users.restore.lock', 'etc/ocserv-panel/telegram-backup.json',
+                     'etc/ocserv-panel/telegram-backup.send.lock', 'etc/ocserv-panel/telegram-backup.kdf.lock')
+            or name.startswith('etc/ocserv-panel/.telegram-backup.json-')
+            or name.startswith('var/lib/ocserv-panel/backups/')
+            or name.startswith('etc/ocserv/userrtm-panel-update-backup-'))
+
+
+def backup_database_bytes(path):
+    # SQLite's backup API includes committed frames even if the source is still in WAL mode.
+    # Explicitly close the two handles before reading the destination or replacing live files.
+    deadline = time.monotonic() + 30
+
+    def progress(status, remaining, total):
+        if time.monotonic() > deadline:
+            raise RuntimeError(f'Could not finish SQLite backup in time: {path.name}')
+
+    with tempfile.TemporaryDirectory(prefix='userrtm-db-backup-') as directory:
+        target = Path(directory) / path.name
+        with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=15)) as source_db, \
+                closing(sqlite3.connect(target)) as target_db:
+            source_db.backup(target_db, pages=512, progress=progress)
+        return target.read_bytes()
+
+
 def backup_sources():
     roots = (CONFIG, PASSWD, USER_CONFIG_DIR, META, SECRET_KEY, NETWORK, VPN_DOMAIN, NODES,
-             TUNNEL, HUB_CONFIG, Path('/etc/ocserv-panel'), Path('/var/lib/ocserv-panel'),
+             TUNNEL, HUB_CONFIG, PANEL_DATABASE, Path('/etc/ocserv-panel'), Path('/var/lib/ocserv-panel'),
              Path('/etc/ocserv'), Path('/etc/letsencrypt'), Path('/etc/sysctl.d/90-userrtm-speed.conf'))
-    files, links = {}, {}
+    required = {CONFIG, PASSWD, SECRET_KEY, PANEL_DATABASE}
+    # A fresh installation with no customers may not yet have metadata.
+    if users_list() or META.exists():
+        required.add(META)
+    databases = {PANEL_DATABASE, META.with_name('traffic.db')}
+    sidecars = {db.with_name(db.name + suffix) for db in databases for suffix in DATABASE_SIDECARS}
+    files, links, visited = {}, {}, set()
+
+    def walk_error(exc):
+        raise RuntimeError(f'Cannot enumerate backup directory: {exc.filename or "unknown"}') from exc
+
+    def candidates(root):
+        if root.is_symlink() or root.is_file():
+            yield root
+        else:
+            for directory, subdirs, names in os.walk(root, onerror=walk_error, followlinks=False):
+                base = Path(directory)
+                for name in list(subdirs):
+                    child = base / name
+                    if child == BACKUP_DIR:
+                        subdirs.remove(name)
+                    elif child.is_symlink():
+                        yield child
+                yield from (base / name for name in names)
+
     for root in roots:
         if not root.exists() and not root.is_symlink():
+            if root in required:
+                raise RuntimeError(f'Required backup file missing: {root}')
             continue
-        candidates = [root] if root.is_file() or root.is_symlink() else root.rglob('*')
-        for path in candidates:
-            if (path == BACKUP_DIR or BACKUP_DIR in path.parents or path == TELEGRAM_BACKUP
-                    or path in (PANEL_DATABASE.with_name(PANEL_DATABASE.name + '-wal'),
-                                PANEL_DATABASE.with_name(PANEL_DATABASE.name + '-shm'))):
+        for path in candidates(root):
+            if path in visited or path == BACKUP_DIR or BACKUP_DIR in path.parents or path == TELEGRAM_BACKUP or path in sidecars:
                 continue
+            visited.add(path)
             try:
                 rel = path.relative_to('/').as_posix()
+                if runtime_backup_path(rel):
+                    continue
                 if path.is_symlink():
                     target = os.readlink(path)
                     resolved = path.resolve(strict=True)
-                    if not str(resolved).startswith(('/etc/letsencrypt/', '/etc/ocserv-panel/')):
+                    if not rel.startswith('etc/letsencrypt/') or not str(resolved).startswith('/etc/letsencrypt/'):
+                        if path in required:
+                            raise RuntimeError(f'Unsupported required backup link: {path}')
                         continue
-                    links[rel] = target
+                    if not resolved.is_file():
+                        continue
                     stat = resolved.stat()
                     files[resolved.relative_to('/').as_posix()] = (resolved.read_bytes(), stat.st_mode & 0o777, stat.st_uid, stat.st_gid)
+                    links[rel] = target
                 elif path.is_file():
                     stat = path.stat()
-                    if path == PANEL_DATABASE:
-                        with tempfile.NamedTemporaryFile(prefix='userrtm-db-backup-') as staged_db:
-                            with sqlite3.connect(str(path), timeout=15) as source_db, sqlite3.connect(staged_db.name) as target_db:
-                                source_db.backup(target_db)
-                            content = Path(staged_db.name).read_bytes()
+                    if path in databases:
+                        content = backup_database_bytes(path)
                     else:
                         content = path.read_bytes()
                     files[rel] = (content, stat.st_mode & 0o777, stat.st_uid, stat.st_gid)
-            except (OSError, ValueError):
-                continue
+                elif path in required:
+                    raise RuntimeError(f'Required backup file is not a regular file: {path}')
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                raise RuntimeError(f'Cannot read backup file: {path}') from exc
+    missing = {str(path) for path in required if path.relative_to('/').as_posix() not in files}
+    if missing:
+        raise RuntimeError('Required backup files missing: ' + ', '.join(sorted(missing)))
     return files, links
 
 
-def create_backup(destination=None):
+BACKUP_CONFIG = 'etc/ocserv/ocserv.conf'
+BACKUP_PASSWORDS = 'etc/ocserv/ocpasswd'
+BACKUP_META = 'etc/ocserv-panel/users.json'
+BACKUP_SECRET = 'etc/ocserv-panel/secret_key'
+BACKUP_PANEL_DB = 'var/lib/ocserv-panel/panel.db'
+BACKUP_TRAFFIC_DB = 'etc/ocserv-panel/traffic.db'
+BACKUP_LIMIT_PREFIX = 'etc/ocserv/config-per-user/'
+BACKUP_NODES = 'etc/ocserv-panel/nodes.json'
+BACKUP_NODE_USAGE_PREFIX = 'etc/ocserv-panel/node-usage/'
+DATABASE_SIDECARS = ('-wal', '-shm', '-journal')
+BACKUP_DATABASES = (BACKUP_PANEL_DB, BACKUP_TRAFFIC_DB)
+BACKUP_SIDECARS = {db + suffix for db in BACKUP_DATABASES for suffix in DATABASE_SIDECARS}
+BACKUP_NETWORK = 'var/lib/ocserv-panel/network.json'
+BACKUP_TUNNELS = 'etc/ocserv-panel/tunnel.json'
+BACKUP_HUB = 'etc/ocserv-panel/tunnel-hub.json'
+BACKUP_SETTINGS = (BACKUP_NETWORK, BACKUP_TUNNELS, BACKUP_HUB, 'etc/ocserv-panel/dns-routing.json')
+
+
+def backup_json(raw):
+    def unique_keys(items):
+        result = dict(items)
+        if len(result) != len(items):
+            raise ValueError('Duplicate JSON key in backup.')
+        return result
+
+    def invalid_number(value):
+        raise ValueError('Non-finite JSON number in backup.')
+
+    try:
+        return json.loads(raw, object_pairs_hook=unique_keys, parse_constant=invalid_number)
+    except RecursionError as exc:
+        raise ValueError('Backup JSON is nested too deeply.') from exc
+
+
+def backup_node_ids(names, read):
+    if BACKUP_NODES not in names:
+        return set()
+    try:
+        registry = backup_json(read(BACKUP_NODES))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError('Invalid node registry in backup.') from exc
+    if not isinstance(registry, dict) or not isinstance(registry.get('nodes'), dict):
+        raise ValueError('Invalid node registry in backup.')
+    nodes = registry['nodes']
+    for node_id, node in nodes.items():
+        if (not NODE_ID.fullmatch(node_id) or not isinstance(node, dict)
+                or not isinstance(node.get('name'), str) or not node['name'].strip()
+                or not isinstance(node.get('token_digest'), str)
+                or not re.fullmatch(r'[0-9a-f]{64}', node['token_digest'])
+                or type(node.get('port')) is not int):
+            raise ValueError('Invalid node record in backup.')
+        try:
+            validate_endpoint_host(node.get('host'))
+            validate_endpoint_port(node['port'])
+        except ValueError as exc:
+            raise ValueError('Invalid node address in backup.') from exc
+    for field in ('active', 'standby'):
+        value = registry.get(field)
+        if not isinstance(value, str) or (NODE_ID.fullmatch(value) and value not in nodes):
+            raise ValueError('Invalid node selection in backup.')
+    return set(nodes)
+
+
+def backup_node_usage_id(path):
+    if not path.startswith(BACKUP_NODE_USAGE_PREFIX):
+        return None
+    filename = path[len(BACKUP_NODE_USAGE_PREFIX):]
+    return filename[:-5] if filename.endswith('.json') and NODE_ID.fullmatch(filename[:-5]) else None
+
+
+def validate_backup_database(path, *, panel):
+    if path.stat().st_size == 0:
+        raise ValueError(f'Empty SQLite database: {path.name}')
+    # Older installs may not have optional tables until their first use. If a
+    # table is present, CREATE TABLE IF NOT EXISTS will not repair missing columns.
+    required = {
+        'admins': 'username password_hash',
+        'login_attempts': 'ip failures locked_until updated_at',
+        'admin_events': 'id actor action detail created_at',
+        'setup_device_reports': 'username model platform reported_at',  # setup_hash is migrated by app.py
+    } if panel else {
+        'usage': 'username up down',
+        'usage_resets': 'username reset_at',
+        'client_history': 'username session_id connected_at disconnected_at model platform agent',
+        'active_devices': 'session_id username connected_at model platform agent',
+        'device_history': 'username model platform agent first_seen last_seen',
+        'parallel_history': 'username session_id model platform agent first_seen last_seen',
+    }
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=5)) as con:
+            con.execute('PRAGMA trusted_schema = OFF')
+            if con.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+                raise ValueError(f'SQLite integrity check failed: {path.name}')
+            if con.execute('PRAGMA foreign_key_check').fetchone():
+                raise ValueError(f'SQLite foreign key check failed: {path.name}')
+            tables = dict(con.execute("SELECT lower(name), type FROM sqlite_master WHERE type IN ('table','view')"))
+            for table, columns in required.items():
+                if table not in tables and table not in ('admins', 'usage'):
+                    continue
+                info = con.execute(f'PRAGMA table_info({table})').fetchall()
+                actual = [row[1].lower() for row in info]
+                if tables.get(table) != 'table' or not set(columns.split()).issubset(actual):
+                    raise ValueError(f'Invalid SQLite table or columns: {table}')
+                if not panel and table != 'client_history' and actual != columns.split():
+                    # Traffic hooks use positional INSERT statements in these tables.
+                    raise ValueError(f'Incompatible SQLite column order: {table}')
+                if table == 'usage' and [r[1].lower() for r in info if r[5]] != ['username']:
+                    raise ValueError('Invalid SQLite usage primary key.')
+            if panel:
+                rows = con.execute('SELECT username, password_hash FROM admins').fetchall()
+                if not rows or any(not isinstance(name, str) or not name or not isinstance(digest, str) or not digest
+                                   for name, digest in rows):
+                    raise ValueError('Panel database has no valid administrator records.')
+            else:
+                for username, up, down in con.execute('SELECT username, up, down FROM usage'):
+                    if (not isinstance(username, str) or not USERNAME_RE.fullmatch(username)
+                            or type(up) is not int or type(down) is not int or min(up, down) < 0):
+                        raise ValueError('Invalid SQLite traffic counter or username.')
+    except sqlite3.Error as exc:
+        raise ValueError(f'Invalid SQLite database or schema: {path.name}') from exc
+
+
+def checked_backup_database(name, names, read):
+    """Consolidate old traffic archives that included a raw DB with a separate WAL."""
+    data = read(name)
+    if name + '-journal' in names and read(name + '-journal'):
+        raise ValueError('A backup contains an unfinished SQLite rollback journal.')
+    with tempfile.TemporaryDirectory(prefix='userrtm-db-check-') as directory:
+        db = Path(directory) / Path(name).name
+        db.write_bytes(data)
+        wal = read(name + '-wal') if name + '-wal' in names else b''
+        if wal:
+            page_size = int.from_bytes(wal[8:12], 'big')
+            frames, remainder = divmod(len(wal) - 32, page_size + 24)
+            if len(wal) < 32 or remainder or not 512 <= page_size <= 65536 or page_size & (page_size - 1):
+                raise ValueError('Invalid SQLite WAL structure.')
+            # Never trust a copied shared memory index. SQLite verifies checksums while rebuilding it.
+            db.with_name(db.name + '-wal').write_bytes(wal)
+            try:
+                with closing(sqlite3.connect(db, timeout=5)) as connection:
+                    connection.execute('SELECT count(*) FROM sqlite_master').fetchone()
+                    result = connection.execute('PRAGMA wal_checkpoint(PASSIVE)').fetchone()
+                    if result != (0, frames, frames):
+                        raise ValueError('SQLite WAL could not be verified and checkpointed.')
+            except sqlite3.Error as exc:
+                raise ValueError('Unreadable SQLite WAL in backup.') from exc
+            data = db.read_bytes()
+        validate_backup_database(db, panel=name == BACKUP_PANEL_DB)
+        return data
+
+
+def validate_backup_settings(names, read):
+    settings = {name: backup_json(read(name)) for name in BACKUP_SETTINGS if name in names}
+    for name, value in settings.items():
+        if not isinstance(value, dict):
+            raise ValueError(f'Invalid panel settings in backup: {name}')
+    network = settings.get(BACKUP_NETWORK, {})
+    for prefix in ('primary', 'backup'):
+        validate_endpoint_host(network.get(prefix + '_host', ''), optional=True)
+        validate_endpoint_port(network.get(prefix + '_port', 443))
+    validate_subscription_url(network.get('subscription_base_url', ''))
+    tunnels = settings.get(BACKUP_TUNNELS, {})
+    gateways = tunnels.get('gateways', {'legacy': tunnels})
+    if (not isinstance(gateways, dict) or not isinstance(tunnels.get('legacy', ''), str)
+            or any(not isinstance(state, dict) for state in gateways.values())):
+        raise ValueError('Invalid gateway registry in backup.')
+    for state in gateways.values():
+        for field in ('desired', 'applied', 'progress'):
+            if state.get(field) is not None and not isinstance(state[field], dict):
+                raise ValueError('Invalid gateway state in backup.')
+        if state.get('hub_address') and BACKUP_HUB not in settings:
+            raise ValueError('Automatic gateway is missing its WireGuard hub settings.')
+    if BACKUP_HUB in settings:
+        key = settings[BACKUP_HUB].get('public_key')
+        if not isinstance(key, str) or not WIREGUARD_PUBLIC_KEY.fullmatch(key):
+            raise ValueError('Invalid WireGuard hub key in backup.')
+
+
+def validate_backup_data(names, read, *, missing_passwords=()):
+    """Validate a complete customer dataset without changing live files."""
+    names = set(names)
+    missing = {BACKUP_CONFIG, BACKUP_PASSWORDS, BACKUP_SECRET, BACKUP_PANEL_DB} - names
+    if missing:
+        raise ValueError('Required backup files missing: ' + ', '.join(sorted(missing)))
+    if not read(BACKUP_CONFIG).strip() or not read(BACKUP_SECRET).strip():
+        raise ValueError('Backup VPN configuration or encryption key is empty.')
+    accounts = {}
+    try:
+        for line in read(BACKUP_PASSWORDS).decode('utf-8').splitlines():
+            if not line.strip():
+                continue
+            username, separator, password = line.partition(':')
+            if not separator or not USERNAME_RE.fullmatch(username) or username in accounts or not password.rsplit(':', 1)[-1]:
+                raise ValueError('Invalid or duplicate VPN password record in backup.')
+            accounts[username] = password.rsplit(':', 1)[-1]
+        if BACKUP_META in names:
+            meta = backup_json(read(BACKUP_META))
+        elif accounts:
+            raise ValueError('Customer metadata is missing from a backup containing VPN accounts.')
+        else:
+            meta = {'users': {}}
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError('Invalid customer data in backup: users.json or ocpasswd.') from exc
+    if not isinstance(meta, dict) or not isinstance(meta.get('users'), dict):
+        raise ValueError('Invalid customer metadata structure in users.json.')
+    records = meta['users']
+    if (not isinstance(missing_passwords, (list, tuple))
+            or any(not isinstance(name, str) or name not in records or name in accounts for name in missing_passwords)):
+        raise ValueError('Invalid missing password list in backup.')
+    missing_passwords = set(missing_passwords)
+    for name, record in records.items():
+        if not USERNAME_RE.fullmatch(name) or not isinstance(record, dict):
+            raise ValueError('Invalid customer record in users.json.')
+        status = record.get('status', 'active')
+        expires = record.get('expires_at')
+        if status not in ('active', 'disabled', 'expired') or (expires is not None and (type(expires) is not int or expires < 0)):
+            raise ValueError(f'Invalid customer status or expiry: {name}')
+        validate_connection_limit(record.get('max_same_clients', 1))
+        if status == 'active' and name not in accounts and name not in missing_passwords:
+            raise ValueError(f'Active customer has no VPN password record: {name}')
+        if status != 'active' and name in accounts and not accounts[name].startswith(('!', '*')):
+            raise ValueError(f'Inactive customer has an unlocked VPN password: {name}')
+        for field in ('profile_token', 'setup_token', 'setup_password', 'setup_password_revision'):
+            if field in record and not isinstance(record[field], str):
+                raise ValueError(f'Invalid customer credential metadata: {name}')
+        codes = record.get('web_login_codes', [])
+        if not isinstance(codes, list) or any(not isinstance(code, dict) or
+                type(code.get('expires_at')) is not int or not isinstance(code.get('revision'), str) or
+                not isinstance(code.get('digest'), str) for code in codes):
+            raise ValueError(f'Invalid customer web login metadata: {name}')
+    if set(accounts) - set(records):
+        raise ValueError('VPN password records are missing customer metadata.')
+    pending = meta.get('pending_revocations', [])
+    if not isinstance(pending, list) or any(not isinstance(name, str) or not USERNAME_RE.fullmatch(name) for name in pending):
+        raise ValueError('Invalid pending customer revocations.')
+    for path in names:
+        if not path.startswith(BACKUP_LIMIT_PREFIX):
+            continue
+        name = path[len(BACKUP_LIMIT_PREFIX):]
+        if not USERNAME_RE.fullmatch(name):
+            continue
+        if name not in accounts:
+            # Keep inert legacy files in the safety archive for exact rollback only.
+            continue
+        contents = read(path).decode('utf-8')
+        directives = re.findall(r'(?m)^[ \t]*max-same-clients\b[^\r\n]*', contents)
+        if len(directives) != 1:
+            raise ValueError(f'Customer device limit is missing or duplicated: {name}')
+        limit = re.fullmatch(r'[ \t]*max-same-clients[ \t]*=[ \t]*(\d+)[ \t]*(?:#.*)?', directives[0])
+        if not limit or int(limit[1]) != records[name].get('max_same_clients', 1):
+            raise ValueError(f'Customer device limit does not match metadata: {name}')
+    for name in accounts:
+        if records[name].get('max_same_clients', 1) != 1 and BACKUP_LIMIT_PREFIX + name not in names:
+            raise ValueError(f'Customer device settings are missing: {name}')
+    validate_backup_settings(names, read)
+    node_ids = backup_node_ids(names, read)
+    for name in names:
+        if backup_node_usage_id(name) in node_ids:
+            try:
+                usage = backup_json(read(name))
+                if not isinstance(usage, dict) or not isinstance(usage.get('users'), dict):
+                    raise ValueError('Invalid node usage structure.')
+                # Network normalization is intentionally lenient. On disk, a
+                # malformed counter must not silently replace a saved total with zero.
+                for username, row in usage['users'].items():
+                    if not USERNAME_RE.fullmatch(username) or not isinstance(row, dict):
+                        raise ValueError('Invalid node customer in backup.')
+                    for field in ('upload', 'download'):
+                        value = row.get(field, 0)
+                        if type(value) is not int or not 0 <= value <= 2**53 - 1:
+                            raise ValueError('Invalid node traffic counter in backup.')
+                normalize_usage(usage, int(time.time()))
+            except (UnicodeError, ValueError, TypeError) as exc:
+                raise ValueError(f'Invalid node usage in backup: {name}') from exc
+    for name in BACKUP_DATABASES:
+        if name in names:
+            checked_backup_database(name, names, read)
+        elif any(name + suffix in names for suffix in DATABASE_SIDECARS):
+            raise ValueError('Detached SQLite sidecar in backup.')
+    return meta
+
+
+def validate_backup_payload(bundle, manifest):
+    return validate_backup_data(manifest['files'], lambda name: bundle.read('root/' + name),
+                                missing_passwords=manifest.get('missing_passwords', []))
+
+
+def validate_live_backup_data(root):
+    paths = {BACKUP_CONFIG, BACKUP_PASSWORDS, BACKUP_META, BACKUP_SECRET, *BACKUP_DATABASES, BACKUP_NODES, *BACKUP_SETTINGS}
+    directory = root / BACKUP_LIMIT_PREFIX
+    if directory.is_dir():
+        paths.update(BACKUP_LIMIT_PREFIX + path.name for path in directory.iterdir() if path.is_file())
+    usage_dir = root / BACKUP_NODE_USAGE_PREFIX
+    if usage_dir.is_dir():
+        paths.update(BACKUP_NODE_USAGE_PREFIX + path.name for path in usage_dir.iterdir()
+                     if path.is_file() and backup_node_usage_id(BACKUP_NODE_USAGE_PREFIX + path.name))
+    names = {name for name in paths if (root / name).is_file()}
+    return validate_backup_data(names, lambda name: (root / name).read_bytes())
+
+
+def create_backup(destination=None, *, telegram_encryption=None):
     files, links = backup_sources()
+    if len(files) + 1 > 5000 or len(links) > 5000:
+        raise ValueError('Backup contains too many files or certificate links.')
+    if any(len(entry[0]) > 64 * 1024 * 1024 for entry in files.values()):
+        raise ValueError('A backup file exceeds the 64 MiB per-file restore limit.')
+    if sum(len(entry[0]) for entry in files.values()) > 160 * 1024 * 1024:
+        raise ValueError('Backup exceeds the 160 MiB expanded restore limit.')
     version_path = Path('/opt/ocserv-panel/VERSION')
     manifest = {'schema': 1, 'created_at': int(time.time()),
                 'panel_version': version_path.read_text(encoding='ascii').strip() if version_path.is_file() else 'unknown',
                 'files': {}, 'symlinks': links}
+    if BACKUP_META in files and BACKUP_PASSWORDS in files:
+        # Preserve raw metadata for rollback. Explicitly record missing credentials so a
+        # partial password file in an unmarked archive still fails validation.
+        try:
+            meta = backup_json(files[BACKUP_META][0])
+            accounts = {line.partition(':')[0] for line in files[BACKUP_PASSWORDS][0].decode('utf-8').splitlines()}
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError('Invalid customer data in backup: users.json or ocpasswd.') from exc
+        if isinstance(meta, dict) and isinstance(meta.get('users'), dict):
+            manifest['missing_passwords'] = sorted(set(meta['users']) - accounts)
     archive = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)
     with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as bundle:
         for name, (contents, mode, uid, gid) in sorted(files.items()):
@@ -2038,25 +3037,129 @@ def create_backup(destination=None):
     archive.seek(0)
     content = archive.read()
     archive.close()
+    checked, checked_manifest = validate_backup_archive(content)
+    with checked:
+        validate_backup_payload(checked, checked_manifest)
+    extension = '.zip'
+    if telegram_encryption is not None:
+        # Telegram jobs only persist encrypted output. Local update/rollback snapshots remain ZIPs.
+        extension = '.ugbackup'
+        content = encrypt_telegram_archive(content, telegram_encryption)
     BACKUP_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(BACKUP_DIR, 0o700)
-    backup_path = destination or BACKUP_DIR / f'userrtm-panel-{time.strftime("%Y%m%d-%H%M%S", time.gmtime())}.zip'
+    backup_path = destination or BACKUP_DIR / f'userrtm-panel-{time.strftime("%Y%m%d-%H%M%S", time.gmtime())}-{secrets.token_hex(4)}{extension}'
     write_config_file(backup_path, content, 0o600)
+    if backup_path.read_bytes() != content:
+        raise RuntimeError('Backup file failed read-back verification.')
     # Keep a bounded local history; a failed/old Telegram delivery does not erase the file.
-    retained = sorted(BACKUP_DIR.glob('userrtm-panel-*.zip'), key=lambda item: item.stat().st_mtime, reverse=True)
-    for stale in retained[30:]:
+    retained = sorted((item for item in BACKUP_DIR.glob('userrtm-panel-*')
+                       if item != backup_path and item.suffix in ('.zip', '.ugbackup') and item.is_file()),
+                      key=lambda item: item.stat().st_mtime_ns, reverse=True)
+    for stale in retained[29:]:
         stale.unlink(missing_ok=True)
     return backup_path, content
 
 
+# Format v1, suite 1: the KDF parameters are fixed here, never supplied by an uploaded file.
+# The 54-byte header is authenticated as AAD. AES-GCM appends a 16-byte tag.
+TELEGRAM_MAGIC = b'UGBACKUP\x01\x01'
+TELEGRAM_HEADER = len(TELEGRAM_MAGIC) + 16 + 16 + 12
+MAX_TELEGRAM_BYTES = 48 * 1024 * 1024 + TELEGRAM_HEADER + 16
+ENCRYPTION_REQUIRED = 'Set the Telegram backup passphrase before sending any backups.'
+DECRYPT_FAILED = 'The backup passphrase is incorrect or the encrypted backup was damaged.'
+
+
+def backup_master_key(passphrase, salt):
+    if (not isinstance(passphrase, str) or not 16 <= len(passphrase) <= 256
+            or not passphrase.isprintable() or passphrase != passphrase.strip()):
+        raise ValueError('Use a backup passphrase of 16 to 256 printable characters without outer spaces.')
+    try:
+        from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+        # A derivation uses ~128 MiB. Serialize concurrent attempts even across panel workers.
+        with TELEGRAM_BACKUP.with_suffix('.kdf.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return Scrypt(salt=salt, length=32, n=2**17, r=8, p=1).derive(passphrase.encode('utf-8'))
+    except Exception:
+        raise RuntimeError('Backup key derivation failed. Check python3-cryptography and available memory.') from None
+
+
+def new_telegram_key(passphrase):
+    salt = secrets.token_bytes(16)
+    key = backup_master_key(passphrase, salt)
+    return {'version': 1, 'salt': salt.hex(), 'key': key.hex(),
+            'check': hmac.digest(key, TELEGRAM_MAGIC + salt, 'sha256').hex()}
+
+
+def telegram_key(settings):
+    """Return a checked, locally stored derived key. Never expose this in the API or archive."""
+    data = settings.get('encryption')
+    if not isinstance(data, dict) or type(data.get('version')) is not int or data['version'] != 1:
+        return None
+    try:
+        salt, key, check = (bytes.fromhex(data[field]) for field in ('salt', 'key', 'check'))
+    except (KeyError, ValueError, TypeError):
+        return None
+    if len(salt) != 16 or len(key) != 32 or not hmac.compare_digest(check, hmac.digest(key, TELEGRAM_MAGIC + salt, 'sha256')):
+        return None
+    return salt, key
+
+
+def backup_cipher(key, file_salt):
+    try:
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+        per_file = HKDF(algorithm=hashes.SHA256(), length=32, salt=file_salt,
+                        info=b'UserrTM AnyConnect Telegram backup v1').derive(key)
+        return AESGCM(per_file)
+    except Exception:
+        raise RuntimeError('Backup encryption is unavailable. Check python3-cryptography.') from None
+
+
+def encrypt_telegram_archive(archive, encryption):
+    salt, key = encryption
+    file_salt, nonce = secrets.token_bytes(16), secrets.token_bytes(12)
+    header = TELEGRAM_MAGIC + salt + file_salt + nonce
+    cipher = backup_cipher(key, file_salt)
+    encrypted = cipher.encrypt(nonce, archive, header)
+    if cipher.decrypt(nonce, encrypted, header) != archive:
+        raise RuntimeError('Backup encryption verification failed.')
+    return header + encrypted
+
+
+def open_backup_upload(content, passphrase='', *, encrypted=False):
+    if type(encrypted) is not bool or not isinstance(passphrase, str) or len(content) > MAX_TELEGRAM_BYTES:
+        raise ValueError('Invalid backup upload.')
+    if content.startswith(b'PK\x03\x04') and not encrypted and not passphrase:
+        return content  # Compatibility with locally created ZIPs and earlier versions.
+    if not content.startswith(TELEGRAM_MAGIC) or len(content) <= TELEGRAM_HEADER + 16:
+        raise ValueError('Unsupported or invalid encrypted backup format.')
+    header = content[:TELEGRAM_HEADER]
+    salt, file_salt, nonce = header[-44:-28], header[-28:-12], header[-12:]
+    if passphrase:
+        key = backup_master_key(passphrase, salt)
+    else:
+        current = telegram_key(telegram_settings())
+        if not current or current[0] != salt:
+            raise ValueError('Enter the original passphrase for this encrypted backup.')
+        key = current[1]
+    cipher = backup_cipher(key, file_salt)
+    try:
+        return cipher.decrypt(nonce, content[TELEGRAM_HEADER:], header)
+    except Exception:
+        raise ValueError(DECRYPT_FAILED) from None
+
+
 def telegram_send_document(token, chat_id, path, content):
+    if path.suffix != '.ugbackup' or not content.startswith(TELEGRAM_MAGIC):
+        raise RuntimeError('Telegram only accepts encrypted panel backups.')
     boundary = '----UserrTMBackup' + secrets.token_hex(16)
     filename = path.name
-    fields = [('chat_id', chat_id), ('caption', f'UserrTM AnyConnect backup · {time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())}')]
+    fields = [('chat_id', chat_id), ('caption', f'UserrTM AnyConnect encrypted backup · {time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())}')]
     body = bytearray()
     for name, value in fields:
         body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
-    body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="{filename}"\r\nContent-Type: application/zip\r\n\r\n'.encode())
+    body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="{filename}"\r\nContent-Type: application/octet-stream\r\n\r\n'.encode())
     body.extend(content)
     body.extend(f'\r\n--{boundary}--\r\n'.encode())
     request = urllib.request.Request(f'https://api.telegram.org/bot{token}/sendDocument', data=bytes(body),
@@ -2064,27 +3167,69 @@ def telegram_send_document(token, chat_id, path, content):
     try:
         with urllib.request.urlopen(request, timeout=45) as response:
             result = json.loads(response.read(65536))
-    except (OSError, ValueError, urllib.error.URLError) as exc:
-        raise RuntimeError('Telegram did not accept the backup file.') from exc
-    if not result.get('ok'):
+    except (OSError, ValueError, urllib.error.URLError):
+        raise RuntimeError('Telegram did not accept the backup file.') from None
+    if not isinstance(result, dict) or result.get('ok') is not True:
         raise RuntimeError('Telegram rejected the backup file. Check the bot token and chat ID.')
     return True
 
 
-def configure_telegram_backup(token, chat_id, interval):
+def telegram_settings():
+    try:
+        if TELEGRAM_BACKUP.is_symlink():
+            return {}
+        with TELEGRAM_BACKUP.open('rb') as source:
+            metadata = os.fstat(source.fileno())
+            settings = backup_json(source.read())
+    except (OSError, ValueError):
+        return {}
+    if isinstance(settings, dict) and 'encryption' in settings:
+        if metadata.st_uid != os.getuid() or metadata.st_mode & 0o077:
+            return {}  # Do not silently use a key that is readable by other users.
+    if isinstance(settings, dict) and 'bot_token' in settings:
+        settings['token'] = settings.pop('bot_token')
+    if not isinstance(settings, dict) or not all(isinstance(settings.get(field), str)
+                                                 and settings[field] for field in ('token', 'chat_id')):
+        return {}
+    return settings
+
+
+def save_telegram_settings(settings):
+    # Older helpers expect "token" and would otherwise transmit plaintext after a downgrade.
+    # Only root reads this settings file, excluded along with its atomic staging files.
+    data = dict(settings)
+    data['bot_token'] = data.pop('token')
+    write_config_file(TELEGRAM_BACKUP, (json.dumps(data) + '\n').encode(), 0o600)
+
+
+def configure_telegram_backup(token, chat_id, interval, passphrase=''):
+    with TELEGRAM_BACKUP.with_suffix('.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _configure_telegram_backup(token, chat_id, interval, passphrase)
+
+
+def _configure_telegram_backup(token, chat_id, interval, passphrase):
+    previous = telegram_settings()
     if not isinstance(token, str):
         raise ValueError('Enter a valid Telegram bot token.')
     if not token.strip():
-        try:
-            token = json.loads(TELEGRAM_BACKUP.read_text(encoding='utf-8')).get('token', '')
-        except (OSError, ValueError, TypeError):
-            token = ''
+        token = previous.get('token', '')
+    if chat_id == '':
+        chat_id = previous.get('chat_id', '')
+    if interval is None:
+        interval = previous.get('interval_hours', 'off')
     if not re.fullmatch(r'\d{6,12}:[A-Za-z0-9_-]{30,}', token.strip()):
         raise ValueError('Enter a valid Telegram bot token.')
     if not isinstance(chat_id, str) or not re.fullmatch(r'-?\d{1,20}', chat_id.strip()):
         raise ValueError('Enter a numeric Telegram Chat ID.')
     if interval not in ('off', '5', '10', '24'):
         raise ValueError('Choose a 5, 10, or 24 hour backup interval, or turn the schedule off.')
+    if not isinstance(passphrase, str):
+        raise ValueError('Enter a valid backup passphrase.')
+    encryption = new_telegram_key(passphrase) if passphrase else previous.get('encryption')
+    ready = telegram_key({'encryption': encryption}) is not None
+    if not ready and interval != 'off':
+        raise ValueError(ENCRYPTION_REQUIRED)
     if not TELEGRAM_BACKUP_UNIT.is_file() or not TELEGRAM_BACKUP_TIMER.is_file():
         # The panel service has a read-only systemd mount namespace. Run the updater's
         # narrowly scoped unit installer as a transient system service to repair it.
@@ -2094,100 +3239,141 @@ def configure_telegram_backup(token, chat_id, interval):
         if result.returncode or not TELEGRAM_BACKUP_UNIT.is_file() or not TELEGRAM_BACKUP_TIMER.is_file():
             detail = (result.stderr or result.stdout or '').strip()
             raise RuntimeError(('Could not install the Telegram backup timer. ' + detail)[:300])
-    try:
-        previous = json.loads(TELEGRAM_BACKUP.read_text(encoding='utf-8'))
-    except (OSError, ValueError, TypeError):
-        previous = {}
     data = {'token': token.strip(), 'chat_id': chat_id.strip(), 'interval_hours': interval,
             'configured_at': int(time.time())}
-    if previous.get('last_sent_at'):
+    if ready:
+        data['encryption'] = encryption
+    if previous.get('last_sent_at') and all(data[key] == previous.get(key) for key in ('token', 'chat_id')):
         data['last_sent_at'] = previous['last_sent_at']
     previous_bytes = TELEGRAM_BACKUP.read_bytes() if TELEGRAM_BACKUP.is_file() else None
-    write_config_file(TELEGRAM_BACKUP, (json.dumps(data) + '\n').encode(), 0o600)
+    save_telegram_settings(data)
     timer_action = ['enable', '--now'] if interval != 'off' else ['disable', '--now']
     timer_job = f'userrtm-panel-timer-config-{secrets.token_hex(6)}'
-    timer_result = run(['systemd-run', '--wait', '--collect', '--pipe', '--unit', timer_job,
-                        '/usr/bin/systemctl', *timer_action, 'userrtm-panel-backup.timer'], timeout=30)
-    if timer_result.returncode:
+    try:
+        timer_result = run(['systemd-run', '--wait', '--collect', '--pipe', '--unit', timer_job,
+                            '/usr/bin/systemctl', *timer_action, 'userrtm-panel-backup.timer'], timeout=30)
+        if timer_result.returncode:
+            detail = (timer_result.stderr or timer_result.stdout or 'Could not activate backup schedule.').strip()
+            raise RuntimeError(detail[:300])
+    except (OSError, RuntimeError, subprocess.SubprocessError):
         if previous_bytes is None:
             TELEGRAM_BACKUP.unlink(missing_ok=True)
         else:
             write_config_file(TELEGRAM_BACKUP, previous_bytes, 0o600)
-        detail = (timer_result.stderr or timer_result.stdout or 'Could not activate backup schedule.').strip()
-        raise RuntimeError(detail[:300])
-    return {'configured': True, 'interval_hours': interval}
+        raise
+    return {'configured': True, 'interval_hours': interval, 'encryption_ready': ready}
 
 
 def send_panel_backup():
+    settings = telegram_settings()
+    if not settings:
+        raise RuntimeError('Set the Telegram bot token and Chat ID in Settings first.')
+    encryption = telegram_key(settings)
+    if encryption is None:
+        raise RuntimeError(ENCRYPTION_REQUIRED)
+    with CUSTOMER_LOCK.open('a', encoding='utf-8') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        path, content = create_backup(telegram_encryption=encryption)
+    if telegram_settings() != settings:
+        raise RuntimeError('Telegram settings changed while the backup was being created. Retry the delivery.')
+    telegram_send_document(settings['token'], settings['chat_id'], path, content)
+    return {'sent': True, 'encrypted': True, 'name': path.name, 'bytes': len(content)}
+
+
+def start_backup_worker(status, job_id, command):
+    write_config_file(status, json.dumps({'phase': 'queued', 'id': job_id,
+                                          'updated_at': int(time.time())}).encode(), 0o600)
     try:
-        settings = json.loads(TELEGRAM_BACKUP.read_text(encoding='utf-8'))
-        token, chat_id = settings['token'], settings['chat_id']
-    except (OSError, ValueError, KeyError, TypeError):
-        raise RuntimeError('Set the Telegram bot token and Chat ID in Settings first.') from None
-    path, content = create_backup()
-    telegram_send_document(token, chat_id, path, content)
-    return {'sent': True, 'name': path.name, 'bytes': len(content)}
+        result = run(command, timeout=10)
+        if result.returncode:
+            raise RuntimeError((result.stderr or 'Could not start the backup or restore worker.').strip()[:300])
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        write_config_file(status, json.dumps({'phase': 'failed', 'id': job_id, 'error_code': 'worker_start_failed',
+                                               'error': 'Could not start the backup or restore worker.',
+                                               'updated_at': int(time.time())}).encode(), 0o600)
+        raise
 
 
 def queue_panel_backup():
-    settings = json.loads(TELEGRAM_BACKUP.read_text(encoding='utf-8')) if TELEGRAM_BACKUP.is_file() else {}
-    if not settings.get('token') or not settings.get('chat_id'):
+    settings = telegram_settings()
+    if not settings:
         raise RuntimeError('Set the Telegram bot token and Chat ID in Settings first.')
+    if not telegram_key(settings):
+        raise RuntimeError(ENCRYPTION_REQUIRED)
     backup_id = secrets.token_hex(8)
-    write_config_file(BACKUP_STATUS, json.dumps({'phase': 'queued', 'id': backup_id,
-                                                 'updated_at': int(time.time())}).encode(), 0o600)
-    result = run(['systemd-run', '--unit', f'userrtm-panel-manual-backup-{backup_id}',
-                  '/usr/local/sbin/ocserv-panel-helper', '--telegram-backup', '--force'], timeout=10)
-    if result.returncode:
-        raise RuntimeError((result.stderr or 'Could not start the Telegram backup.').strip()[:300])
+    start_backup_worker(BACKUP_STATUS, backup_id, ['systemd-run', '--unit', f'userrtm-panel-manual-backup-{backup_id}',
+                                                  '/usr/local/sbin/ocserv-panel-helper', '--telegram-backup', '--force', backup_id])
     return {'started': True, 'backup_id': backup_id}
 
 
 def validate_backup_archive(content):
     if not isinstance(content, bytes) or len(content) > 48 * 1024 * 1024:
         raise ValueError('Backup upload must be a ZIP file smaller than 48 MB.')
+    bundle = None
     try:
         bundle = zipfile.ZipFile(io.BytesIO(content))
         names = bundle.namelist()
         if len(names) > 5000 or len(set(names)) != len(names):
             raise ValueError('Backup contains too many or duplicate files.')
-        manifest = json.loads(bundle.read('manifest.json'))
-        if manifest.get('schema') != 1 or not isinstance(manifest.get('files'), dict):
+        if bundle.getinfo('manifest.json').file_size > 8 * 1024 * 1024:
+            raise ValueError('Backup manifest is too large.')
+        manifest = backup_json(bundle.read('manifest.json'))
+        if (not isinstance(manifest, dict) or type(manifest.get('schema')) is not int
+                or manifest.get('schema') != 1 or not isinstance(manifest.get('files'), dict)):
             raise ValueError('Unsupported or invalid backup format.')
+        if set(names) != {'manifest.json', *('root/' + name for name in manifest['files'])}:
+            raise ValueError('ZIP contents do not match the backup manifest.')
         total = 0
         allowed_roots = ('etc/ocserv/', 'etc/ocserv-panel/', 'etc/letsencrypt/', 'var/lib/ocserv-panel/')
         for name, metadata in manifest['files'].items():
-            if name.startswith('/') or '..' in Path(name).parts or not name.startswith(allowed_roots):
+            if ('\x00' in name or name.startswith('/') or '..' in Path(name).parts or posixpath.normpath(name) != name
+                    or not (name.startswith(allowed_roots) or name == 'etc/sysctl.d/90-userrtm-speed.conf')):
                 raise ValueError('Backup contains a path outside the allowed panel data directories.')
+            if (not isinstance(metadata, dict) or type(metadata.get('mode', 0o600)) is not int
+                    or not 0 <= metadata.get('mode', 0o600) <= 0o777
+                    or not isinstance(metadata.get('sha256'), str)
+                    or not re.fullmatch(r'[0-9a-f]{64}', metadata['sha256'])):
+                raise ValueError('Invalid file metadata in backup.')
             entry = 'root/' + name
             info = bundle.getinfo(entry)
             total += info.file_size
-            if total > 160 * 1024 * 1024 or info.file_size > 64 * 1024 * 1024:
-                raise ValueError('Backup expands beyond the 160 MB restore limit.')
+            if info.file_size > 64 * 1024 * 1024:
+                raise ValueError('A backup file exceeds the 64 MiB per-file restore limit.')
+            if total > 160 * 1024 * 1024:
+                raise ValueError('Backup expands beyond the 160 MiB restore limit.')
             raw = bundle.read(entry)
             if not secrets.compare_digest(hashlib.sha256(raw).hexdigest(), str(metadata.get('sha256', ''))):
                 raise ValueError('Backup integrity check failed.')
-        for name, target in manifest.get('symlinks', {}).items():
-            if name.startswith('/') or '..' in Path(name).parts or not name.startswith('etc/letsencrypt/'):
+        links = manifest.get('symlinks', {})
+        if not isinstance(links, dict) or len(links) > 5000 or set(links) & set(manifest['files']):
+            raise ValueError('Backup contains invalid or conflicting certificate links.')
+        for name, target in links.items():
+            if name.startswith('/') or '..' in Path(name).parts or posixpath.normpath(name) != name or not name.startswith('etc/letsencrypt/'):
                 raise ValueError('Backup contains an invalid certificate link.')
             resolved_target = posixpath.normpath(posixpath.join(posixpath.dirname(name), target)) if isinstance(target, str) else ''
-            if not isinstance(target, str) or target.startswith('/') or not resolved_target.startswith('etc/letsencrypt/'):
+            if (not isinstance(target, str) or target.startswith('/') or not resolved_target.startswith('etc/letsencrypt/')
+                    or resolved_target not in manifest['files'] or '\x00' in name):
                 raise ValueError('Backup contains an invalid certificate link target.')
+        paths = set(links) | set(manifest['files'])
+        if any(parent.as_posix() in paths for name in paths for parent in Path(name).parents):
+            raise ValueError('Backup file conflicts with a parent directory.')
         return bundle, manifest
-    except (zipfile.BadZipFile, KeyError, json.JSONDecodeError, OSError, TypeError) as exc:
+    except (zipfile.BadZipFile, KeyError, ValueError, OSError, TypeError, RuntimeError, EOFError) as exc:
+        if bundle:
+            bundle.close()
         if isinstance(exc, ValueError):
             raise
         raise ValueError('Could not read the backup ZIP file.') from None
 
 
 def backup_owner(name, metadata):
-    if name.startswith('var/lib/ocserv-panel/'):
+    if name.startswith('var/lib/ocserv-panel/') and name != BACKUP_NETWORK:
         try:
             user = pwd.getpwnam('ocserv-panel')
             return user.pw_uid, user.pw_gid
         except KeyError:
             return 0, 0
-    if name.startswith('etc/ocserv-panel/'):
+    if name.startswith('etc/ocserv-panel/') or name == BACKUP_NETWORK:
         try:
             group = grp.getgrnam('ocserv-panel')
             return 0, group.gr_gid
@@ -2196,23 +3382,123 @@ def backup_owner(name, metadata):
     return 0, 0
 
 
-def apply_backup_archive(content):
+def restore_service_active(service, *, quiescing=False):
+    status = run(['systemctl', 'is-active', service], timeout=5)
+    if status.returncode not in (0, 3):
+        raise RuntimeError(f'Could not confirm the state of {service}.')
+    if getattr(status, 'stdout', '').strip() in ('activating', 'deactivating'):
+        # A failed startup can be waiting on systemd's automatic restart. Stop
+        # that pending restart before rollback, never write through a live service.
+        if quiescing:
+            return True
+        raise RuntimeError(f'Could not confirm the state of {service}.')
+    return status.returncode == 0
+
+
+def restore_service(service, operation):
+    result = run(['systemctl', operation, service], timeout=25)
+    if result.returncode:
+        raise RuntimeError(f'{service} could not {operation}.')
+    active = restore_service_active(service)
+    if active != (operation == 'start'):
+        raise RuntimeError(f'{service} did not reach the expected state after {operation}.')
+
+
+def verify_restored_panel():
+    updater = runpy.run_path('/opt/ocserv-panel/update_panel.py')
+    version = Path('/opt/ocserv-panel/VERSION').read_text(encoding='ascii').strip()
+    updater['wait_for_panel'](version)
+
+
+def isolate_staged_history(staged, users):
+    # Older releases retained device reports after deletion. A restored session is never live.
+    tables = {BACKUP_PANEL_DB: ('setup_device_reports',),
+              BACKUP_TRAFFIC_DB: ('usage', 'usage_resets', 'client_history', 'device_history', 'parallel_history')}
+    for name, candidates in tables.items():
+        path = staged / name
+        if not path.is_file():
+            continue
+        with closing(sqlite3.connect(path)) as con, con:
+            con.execute('PRAGMA trusted_schema = OFF')
+            existing = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            con.execute('CREATE TEMP TABLE restored_users (username TEXT PRIMARY KEY)')
+            con.executemany('INSERT INTO temp.restored_users VALUES (?)', ((name,) for name in users))
+            for table in candidates:
+                if table in existing:
+                    con.execute(f'DELETE FROM main.{table} WHERE username NOT IN (SELECT username FROM temp.restored_users)')
+            if name == BACKUP_TRAFFIC_DB and 'active_devices' in existing:
+                con.execute('DELETE FROM main.active_devices')
+
+
+def clear_database_sidecars(root, databases):
+    for db in databases:
+        for suffix in DATABASE_SIDECARS:
+            (root / (db + suffix)).unlink(missing_ok=True)
+
+
+def apply_backup_archive(content, *, root=Path('/')):
     bundle, manifest = validate_backup_archive(content)
     staged = Path(tempfile.mkdtemp(prefix='userrtm-restore-'))
-    previous_path = None
+    services = ('ocserv.service', 'ocserv-panel.service')
     service_states = {}
+    touched = set()
+    old_bundle = None
+    old_path = None
+    locks = ExitStack()
     try:
-        for name, metadata in manifest['files'].items():
+        restore_lock = locks.enter_context(CUSTOMER_LOCK.with_suffix('.restore.lock').open('a'))
+        fcntl.flock(restore_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        restored_meta = validate_backup_payload(bundle, manifest)
+        config_lock = locks.enter_context(CONFIG_LOCK.open('a'))
+        fcntl.flock(config_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # Legacy backups may contain runtime coordination files. Never restore those.
+        def read(name):
+            return bundle.read('root/' + name)
+
+        restored_nodes = backup_node_ids(manifest['files'], read)
+        # The host WireGuard private key is deliberately outside this archive. Never
+        # advertise another server's public key or inherit its registered gateways.
+        if BACKUP_HUB in manifest['files']:
+            local_hub = root / BACKUP_HUB
+            local = backup_json(local_hub.read_bytes()) if local_hub.is_file() else {}
+            if not isinstance(local, dict) or local.get('public_key') != backup_json(read(BACKUP_HUB))['public_key']:
+                raise ValueError('Restore the original WireGuard hub identity before restoring this backup.')
+        accounts = ({line.partition(':')[0] for line in read(BACKUP_PASSWORDS).decode().splitlines()}
+                    if BACKUP_PASSWORDS in manifest['files'] else set())
+        for username, record in restored_meta['users'].items():
+            if username not in accounts:
+                if record.get('status', 'active') == 'active':
+                    record['status'] = 'disabled'
+                for field in ('web_login_codes', 'setup_password', 'setup_password_revision'):
+                    record.pop(field, None)
+        incoming_files = {name: metadata for name, metadata in manifest['files'].items()
+                          if not runtime_backup_path(name) and name not in BACKUP_SIDECARS
+                          and (not name.startswith(BACKUP_LIMIT_PREFIX) or name[len(BACKUP_LIMIT_PREFIX):] in accounts)
+                          and (backup_node_usage_id(name) is None or backup_node_usage_id(name) in restored_nodes)}
+        incoming_links = {name: target for name, target in manifest.get('symlinks', {}).items()
+                          if not runtime_backup_path(name)}
+        for name, metadata in incoming_files.items():
             destination = staged / name
             destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_bytes(bundle.read('root/' + name))
-            os.chmod(destination, int(metadata.get('mode', 0o600)) & 0o777)
-        for name, target in manifest.get('symlinks', {}).items():
+            if name in BACKUP_DATABASES and name + '-wal' in manifest['files']:
+                destination.write_bytes(checked_backup_database(name, manifest['files'], read))
+            else:
+                destination.write_bytes(read(name))
+        if BACKUP_META not in incoming_files or set(restored_meta['users']) - accounts:
+            # Empty legacy backups must not inherit the previous customer's metadata.
+            destination = staged / BACKUP_META
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(json.dumps(restored_meta) + '\n', encoding='utf-8')
+            incoming_files[BACKUP_META] = {'mode': 0o600}
+        isolate_restored_nodes(staged, restored_meta)
+        isolate_staged_history(staged, restored_meta['users'])
+        for name, target in incoming_links.items():
             link = staged / name
             link.parent.mkdir(parents=True, exist_ok=True)
             link.symlink_to(target)
         staged_config = staged / 'etc/ocserv/ocserv.conf'
         if staged_config.exists():
+            (staged / BACKUP_LIMIT_PREFIX).mkdir(parents=True, exist_ok=True)
             config_text = staged_config.read_text(encoding='utf-8')
             for prefix in ('/etc/ocserv/', '/etc/ocserv-panel/', '/etc/letsencrypt/'):
                 config_text = config_text.replace(prefix, str(staged / prefix.lstrip('/')) + '/')
@@ -2221,53 +3507,99 @@ def apply_backup_archive(content):
             check = run(['ocserv', '-t', '-c', str(candidate)], timeout=15)
             if check.returncode:
                 raise ValueError('The backup ocserv configuration is invalid; live files were left unchanged.')
-        old_path, old_content = create_backup()
-        previous_path = old_path
-        for service in ('ocserv.service', 'ocserv-panel.service'):
-            active = run(['systemctl', 'is-active', service], timeout=5)
-            service_states[service] = active.returncode == 0
-            if service_states[service]:
-                run(['systemctl', 'stop', service], timeout=20)
+        for service in services:
+            service_states[service] = restore_service_active(service)
         try:
-            for name, metadata in manifest['files'].items():
-                source = staged / name
-                target = Path('/') / name
+            # Quiesce all web requests and VPN disconnect hooks before taking the safety snapshot.
+            for service in reversed(services):
+                if service_states[service]:
+                    restore_service(service, 'stop')
+            customer_lock = locks.enter_context(CUSTOMER_LOCK.open('a', encoding='utf-8'))
+            fcntl.flock(customer_lock, fcntl.LOCK_EX)
+            old_path, old_content = create_backup()
+            old_bundle, old_manifest = validate_backup_archive(old_content)
+            validate_backup_payload(old_bundle, old_manifest)
+            old_names = set(old_manifest['files']) | set(old_manifest.get('symlinks', {}))
+            # Customer-specific configuration and traffic must represent the restored dataset.
+            stale = {name for name in old_names if (name in (BACKUP_TRAFFIC_DB, BACKUP_NODES, BACKUP_TUNNELS, BACKUP_NETWORK) or
+                     backup_node_usage_id(name) is not None or
+                     (name.startswith(BACKUP_LIMIT_PREFIX) and USERNAME_RE.fullmatch(name[len(BACKUP_LIMIT_PREFIX):])))
+                     and name not in incoming_files and name not in incoming_links}
+            for name in set(incoming_files) | set(incoming_links) | set(BACKUP_DATABASES) | stale:
+                target = root / name
+                if any((root / directory).is_symlink() for directory in Path(name).parents):
+                    raise RuntimeError('Restore cannot follow an existing directory link.')
+                if (target.exists() or target.is_symlink()) and name not in old_names:
+                    raise RuntimeError('Safety backup is incomplete; live files were left unchanged.')
+            # A failed startup can create a previously absent traffic.db and new sidecars.
+            touched.update(BACKUP_DATABASES)
+            clear_database_sidecars(root, BACKUP_DATABASES)
+            for name, metadata in incoming_files.items():
+                target = root / name
                 target.parent.mkdir(parents=True, exist_ok=True)
-                write_config_file(target, source.read_bytes(), int(metadata.get('mode', 0o600)) & 0o777,
+                touched.add(name)
+                write_config_file(target, (staged / name).read_bytes(), int(metadata.get('mode', 0o600)) & 0o777,
                                   backup_owner(name, metadata))
-            for suffix in ('-wal', '-shm'):
-                PANEL_DATABASE.with_name(PANEL_DATABASE.name + suffix).unlink(missing_ok=True)
-            for name, target in manifest.get('symlinks', {}).items():
-                link = Path('/') / name
+            for name in sorted(stale):
+                touched.add(name)
+                (root / name).unlink(missing_ok=True)
+            for name, target in incoming_links.items():
+                link = root / name
                 link.parent.mkdir(parents=True, exist_ok=True)
+                touched.add(name)
                 link.unlink(missing_ok=True)
                 link.symlink_to(target)
+            validate_live_backup_data(root)
             check = run(['ocserv', '-t', '-c', str(CONFIG)], timeout=15)
             if check.returncode:
                 raise RuntimeError('Restored configuration failed validation.')
-        except Exception:
-            # Recover the pre-restore files if applying the incoming package fails.
-            old_bundle, old_manifest = validate_backup_archive(old_content)
-            for name, metadata in old_manifest['files'].items():
-                target = Path('/') / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                write_config_file(target, old_bundle.read('root/' + name), int(metadata.get('mode', 0o600)) & 0o777,
-                                  backup_owner(name, metadata))
-            for name, target in old_manifest.get('symlinks', {}).items():
-                link = Path('/') / name
-                link.parent.mkdir(parents=True, exist_ok=True)
-                link.unlink(missing_ok=True)
-                link.symlink_to(target)
-            for service, active in service_states.items():
-                if active:
-                    run(['systemctl', 'start', service], timeout=25)
-            raise
-        for service, active in service_states.items():
-            if active:
-                run(['systemctl', 'start', service], timeout=25)
+            if service_states['ocserv-panel.service']:
+                restore_service('ocserv-panel.service', 'start')
+                verify_restored_panel()
+            if service_states['ocserv.service']:
+                restore_service('ocserv.service', 'start')
+            for service in services:
+                active = restore_service_active(service)
+                if active != service_states[service]:
+                    raise RuntimeError(f'{service} has an unexpected state after restore.')
+        except Exception as failure:
+            try:
+                if touched:
+                    for service in reversed(services):
+                        if restore_service_active(service, quiescing=True):
+                            restore_service(service, 'stop')
+                    clear_database_sidecars(root, BACKUP_DATABASES)
+                    for name in sorted(touched):
+                        target = root / name
+                        if name in old_manifest['files']:
+                            metadata = old_manifest['files'][name]
+                            owner = ((metadata['uid'], metadata['gid']) if 'uid' in metadata and 'gid' in metadata
+                                     else backup_owner(name, metadata))
+                            write_config_file(target, old_bundle.read('root/' + name),
+                                              int(metadata.get('mode', 0o600)) & 0o777, owner)
+                        elif name in old_manifest.get('symlinks', {}):
+                            target.unlink(missing_ok=True)
+                            target.symlink_to(old_manifest['symlinks'][name])
+                        else:
+                            target.unlink(missing_ok=True)
+                for service in services:
+                    active = restore_service_active(service)
+                    if service_states[service] and not active:
+                        restore_service(service, 'start')
+                    elif active and not service_states[service]:
+                        restore_service(service, 'stop')
+                if service_states.get('ocserv-panel.service'):
+                    verify_restored_panel()
+            except Exception as rollback:
+                raise RuntimeError(f'Restore failed and automatic rollback needs VPS intervention; safety backup: {old_path.name if old_path else "not created"}.') from rollback
+            raise RuntimeError(f'Restore failed; previous files and service states restored. {failure}') from failure
         return {'restored': True, 'panel_version': manifest.get('panel_version', 'unknown'),
-                'safety_backup': previous_path.name if previous_path else ''}
+                'safety_backup': old_path.name}
     finally:
+        locks.close()
+        bundle.close()
+        if old_bundle is not None:
+            old_bundle.close()
         shutil.rmtree(staged, ignore_errors=True)
 
 
@@ -2535,10 +3867,10 @@ def diagnose_target(identifier):
             internal.update(mtu_diagnostics())
             internal.update(vpn_service_checks())
             content = CONFIG.read_text(encoding='utf-8')
-            internal.update(check_whatsapp_media(content, identifier.split(':', 1)[1]))
+            internal.update(check_whatsapp_media(content, target['host']))
             if gateway.get('hub_address'):
                 recovery = runpy.run_path(TRAFFIC)['recovery_checks']
-                section = re.search(r'(?m)^\[vhost:' + re.escape(identifier.split(':', 1)[1]) + r'\]\s*$', content)
+                section = re.search(r'(?m)^\[vhost:' + re.escape(target['host']) + r'\]\s*$', content)
                 if section:
                     following = re.split(r'(?m)^\s*\[', content[section.end():], maxsplit=1)[0]
                     internal.update(recovery(following))
@@ -2547,7 +3879,7 @@ def diagnose_target(identifier):
                 active = traffic['live_sessions']()
                 if active is not None:
                     sessions = [session for session in active
-                                if session.get('vhost') == identifier.split(':', 1)[1]
+                                if session.get('vhost') == target['host']
                                 and session.get('State') == 'connected']
                     internal['sessions_dtls'] = sum(traffic['dtls_session'](session) for session in sessions)
                     internal['sessions_tls'] = len(sessions) - internal['sessions_dtls']
@@ -2595,13 +3927,8 @@ def merge_usage(local, nodes, now):
                 row['sessions'] += item['sessions']
                 row['dtls'] += item.get('dtls', 0)
                 row['counter_count'] += len(counters)
-                known = {(device.get('model', ''), device.get('platform', ''), device.get('agent', ''))
-                         for device in row['devices']}
-                for device in item.get('devices', []):
-                    signature = (device.get('model', ''), device.get('platform', ''), device.get('agent', ''))
-                    if signature not in known and len(row['devices']) < 4:
-                        row['devices'].append(device)
-                        known.add(signature)
+                # Live entries represent sessions, not unique physical device identities.
+                row['devices'].extend(item.get('devices', [])[:max(0, 10 - len(row['devices']))])
         if available:
             sample = report.get('sample_time', report.get('server_time', now))
             sources[source] = {'available': True, 'server_time': sample, 'users': active}
@@ -2622,7 +3949,7 @@ def fleet_usage():
     except (OSError, ValueError, subprocess.SubprocessError):
         local = None
     nodes = {node_id: read_node_usage(node_id) for node_id, node in load_nodes()['nodes'].items()
-             if node.get('last_seen')}
+             if node.get('last_seen') or node_usage_path(node_id).is_file()}
     now = time.time()
     return merge_usage(local or {'server_time': now, 'available': False}, nodes, now)
 
@@ -2631,7 +3958,9 @@ def action(req):
     op = req.get('op')
     if op in TUNNEL_OPERATIONS:
         return tunnel_action(req)
-    if op in ('nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key'):
+    if op == 'session_admission':
+        return session_admission(load_nodes(), 'local', req.get('admission'))
+    if op in ('node_admission', 'nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key'):
         return node_action(req)
     if op == 'telemetry':
         return fleet_usage()
@@ -2661,7 +3990,8 @@ def action(req):
     if op == 'save_dns_routing':
         return save_dns_routing(req)
     if op == 'configure_telegram_backup':
-        return configure_telegram_backup(req.get('token', ''), req.get('chat_id', ''), str(req.get('interval', 'off')))
+        return configure_telegram_backup(req.get('token', ''), req.get('chat_id', ''),
+                                         str(req['interval']) if 'interval' in req else None, req.get('passphrase', ''))
     if op == 'send_panel_backup':
         return queue_panel_backup()
     if op == 'restore_panel_backup':
@@ -2669,17 +3999,27 @@ def action(req):
             content = base64.b64decode(req.get('archive_b64', ''), validate=True)
         except (ValueError, TypeError):
             raise ValueError('Backup upload is not valid base64.') from None
-        validate_backup_archive(content)
+        encrypted = content.startswith(TELEGRAM_MAGIC)
+        content = open_backup_upload(content, req.get('passphrase', ''), encrypted=req.get('encrypted', False))
+        checked, checked_manifest = validate_backup_archive(content)
+        with checked:
+            validate_backup_payload(checked, checked_manifest)
         BACKUP_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
         restore_id = secrets.token_hex(8)
-        upload = BACKUP_DIR / f'restore-upload-{restore_id}.zip'
+        extension = 'zip'
+        if encrypted:
+            # The worker may start after this request returns. Keep the temporary
+            # upload sealed with the current installation's key, never a CLI password.
+            content = setup_cipher(b'backup-restore-stage').encrypt(content)
+            extension = 'stage'
+        upload = BACKUP_DIR / f'restore-upload-{restore_id}.{extension}'
         write_config_file(upload, content, 0o600)
-        write_config_file(RESTORE_STATUS, json.dumps({'phase': 'queued', 'id': restore_id, 'updated_at': int(time.time())}).encode(), 0o600)
-        result = run(['systemd-run', '--unit', f'userrtm-panel-restore-{restore_id}',
-                      '/usr/local/sbin/ocserv-panel-helper', '--restore-file', str(upload)], timeout=10)
-        if result.returncode:
+        try:
+            start_backup_worker(RESTORE_STATUS, restore_id, ['systemd-run', '--unit', f'userrtm-panel-restore-{restore_id}',
+                                                           '/usr/local/sbin/ocserv-panel-helper', '--restore-file', str(upload)])
+        except Exception:
             upload.unlink(missing_ok=True)
-            raise RuntimeError((result.stderr or 'Could not start the restore service.').strip()[:300])
+            raise
         return {'started': True, 'restore_id': restore_id}
     if op == 'version_snapshots':
         result = run(['/usr/bin/python3', '-I', '/opt/ocserv-panel/update_panel.py', '--list-snapshots'], timeout=20)
@@ -2741,11 +4081,18 @@ def action(req):
         meta = load_meta()
         if username in users_list() or username in meta['users']:
             raise ValueError('Customer already exists. Use password reset or re-enable instead.')
+        if username in pending_revocations(meta):
+            if username in revoke_local_sessions({username}):
+                raise ValueError('Previous VPN sessions are still being revoked. Try again after the expiry check.')
+            meta['pending_revocations'] = sorted(pending_revocations(meta) - {username})
+            save_meta(meta)
         expires_at = expiry_from_request(req)
         encrypted_password = setup_cipher().encrypt(password.encode()).decode()
-        set_password(username, password)
+        reset_local_customer_usage(username)
+        reset_node_customer_usage(username)
         profile_token = secrets.token_urlsafe(32)
-        try:
+        with customer_file_change(PASSWD, USER_CONFIG_DIR / username):
+            set_password(username, password)
             set_connection_limit(username, max_same_clients)
             meta['users'][username] = {
                 'status': 'active',
@@ -2756,23 +4103,29 @@ def action(req):
                 **setup_credentials(username, encrypted_password),
             }
             save_meta(meta)
-        except Exception:
-            remove_password(username)
-            (USER_CONFIG_DIR / username).unlink(missing_ok=True)
-            raise
         return {'message': 'Customer added.', 'profile_token': profile_token,
                 'setup_token': meta['users'][username]['setup_token']}
     if op == 'delete_user':
         username = req.get('username', '')
         validate_username(username)
+        force = req.get('force', False)
+        if type(force) is not bool:
+            raise ValueError('Force Delete requires an explicit boolean.')
         meta = load_meta()
-        if username in users_list():
-            remove_password(username)
-        elif username not in meta['users']:
-            raise ValueError('Customer not found.')
-        meta['users'].pop(username, None)
-        (USER_CONFIG_DIR / username).unlink(missing_ok=True)
-        save_meta(meta)
+        with customer_file_change(PASSWD, USER_CONFIG_DIR / username):
+            if username in users_list():
+                remove_password(username, force=force)
+            elif username not in meta['users'] and not (force and (USER_CONFIG_DIR / username).is_file()):
+                raise ValueError('Customer not found.')
+            meta['users'].pop(username, None)
+            (USER_CONFIG_DIR / username).unlink(missing_ok=True)
+            meta['pending_revocations'] = sorted(pending_revocations(meta) | {username})
+            save_meta(meta)
+        if username not in revoke_local_sessions({username}):
+            meta['pending_revocations'] = sorted(pending_revocations(meta) - {username})
+            save_meta(meta)
+        reset_node_customer_usage(username)
+        reset_local_customer_usage(username)
         return {'message': 'Customer permanently removed.'}
     if op == 'disconnect_user_sessions':
         return disconnect_user_sessions(req.get('username', ''))
@@ -2784,56 +4137,66 @@ def action(req):
         value = validate_connection_limit(req.get('max_same_clients'))
         meta = load_meta()
         record = meta['users'].setdefault(username, {'status': 'active', 'created_at': int(time.time())})
-        set_connection_limit(username, value)
-        record['max_same_clients'] = value
-        record['updated_at'] = int(time.time())
-        save_meta(meta)
+        with customer_file_change(USER_CONFIG_DIR / username):
+            set_connection_limit(username, value, preserve_settings=True)
+            record['max_same_clients'] = value
+            record['updated_at'] = int(time.time())
+            save_meta(meta)
         return {'message': 'Simultaneous device limit updated.', 'max_same_clients': value}
     if op in ('disable_user', 'enable_user', 'set_expiry', 'reset_password'):
         username = req.get('username', '')
         validate_username(username)
         meta = load_meta()
-        record = meta['users'].setdefault(username, {'status': 'active', 'created_at': int(time.time())})
         exists = username in users_list()
-        if not exists:
+        if not exists and (op != 'reset_password' or username not in meta['users']):
             raise ValueError('Customer not found.')
-        if op == 'disable_user':
-            if record.get('status', 'active') != 'active':
-                raise ValueError('Customer is already disabled.')
-            disable_entry(username, meta, 'disabled')
-        elif op == 'enable_user':
-            if record.get('status', 'active') == 'active':
-                raise ValueError('Customer is already active.')
-            enable_entry(username, meta)
-        elif op == 'set_expiry':
-            previous = record.get('status', 'active')
-            if 'renew_from' in req:
-                expiry = record.get('expires_at')
-                if type(req['renew_from']) is not int or expiry != req['renew_from'] or not expiry:
-                    raise ValueError('Subscription changed. Refresh the customer list.')
-                record['expires_at'] = expiry_from_request({'expires_at': max(expiry, int(time.time())) + 30 * 86400})
-            else:
-                record['expires_at'] = expiry_from_request(req)
-            if previous == 'expired' and (record['expires_at'] is None or record['expires_at'] > int(time.time())):
+        record = meta['users'].setdefault(username, {'status': 'active', 'created_at': int(time.time())})
+        with customer_file_change(PASSWD, USER_CONFIG_DIR / username):
+            if op == 'disable_user':
+                if record.get('status', 'active') != 'active':
+                    raise ValueError('Customer is already disabled.')
+                disable_entry(username, meta, 'disabled')
+            elif op == 'enable_user':
+                if record.get('status', 'active') == 'active':
+                    raise ValueError('Customer is already active.')
                 enable_entry(username, meta)
-        else:
-            password = req.get('password', '')
-            validate_password(password)
-            encrypted_password = setup_cipher().encrypt(password.encode()).decode()
-            was_disabled = record.get('status', 'active') != 'active'
-            if was_disabled:
-                lock_password(username, False)
-            try:
-                set_password(username, password)
-            finally:
-                if was_disabled:
-                    lock_password(username, True)
-            record.update(setup_credentials(username, encrypted_password))
-        record['updated_at'] = int(time.time())
-        save_meta(meta)
+            elif op == 'set_expiry':
+                previous = record.get('status', 'active')
+                if 'renew_from' in req:
+                    expiry = record.get('expires_at')
+                    if type(req['renew_from']) is not int or expiry != req['renew_from'] or not expiry:
+                        raise ValueError('Subscription changed. Refresh the customer list.')
+                    record['expires_at'] = expiry_from_request({'expires_at': max(expiry, int(time.time())) + 30 * 86400})
+                else:
+                    record['expires_at'] = expiry_from_request(req)
+                if previous == 'expired' and (record['expires_at'] is None or record['expires_at'] > int(time.time())):
+                    enable_entry(username, meta)
+            else:
+                password = req.get('password', '')
+                validate_password(password)
+                encrypted_password = setup_cipher().encrypt(password.encode()).decode()
+                if not exists:
+                    set_connection_limit(username, record.get('max_same_clients', 1))
+                    if record.get('status', 'active') == 'active':
+                        record['status'] = 'disabled'
+                if record.get('status', 'active') != 'active':
+                    replace_locked_password(username, password)
+                else:
+                    set_password(username, password)
+                record.update(setup_credentials(username, encrypted_password))
+            record['updated_at'] = int(time.time())
+            save_meta(meta)
+        if op == 'disable_user':
+            revoke_local_sessions({username})
         return {'message': 'Customer updated.'}
     if op == 'expire':
-        return {'expired': expire_users()}
+        expired = expire_users(retry_inactive=True)
+        try:
+            enforce_shared_limits()
+        except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+            # A node or occtl outage must never interrupt the local expiry timer.
+            print('Shared device limits could not be checked. Retrying next expiry cycle.', file=sys.stderr)
+        return {'expired': expired}
     if op == 'save_dns':
         return save_dns(req.get('dns', []))
     if op == 'restart':
@@ -2878,7 +4241,20 @@ def locked_action(req):
     if req.get('op') not in CUSTOMER_OPERATIONS:
         return action(req)
     with CUSTOMER_LOCK.open('a', encoding='utf-8') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        if req.get('op') in ('session_admission', 'node_admission'):
+            # A disconnect hook can run while an operator holds this same lock
+            # waiting for occtl. Never wait indefinitely for that operation.
+            deadline = time.monotonic() + 2
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        return {'allowed': False}
+                    time.sleep(0.02)
+        else:
+            fcntl.flock(lock, fcntl.LOCK_EX)
         result = action(req)
     if req.get('op') == 'tunnel_sync' and result:
         probe = result.pop('probe', None)
@@ -2904,6 +4280,43 @@ def acme_email(value=None):
     return value
 
 
+def run_telegram_backup(*, force, job_id=None):
+    status = {'id': job_id or secrets.token_hex(8)}
+    try:
+        settings = telegram_settings()
+        interval = settings.get('interval_hours', 'off')
+        if not force:
+            if interval in ('off', None):
+                print(json.dumps({'ok': True, 'data': {'skipped': True}}))
+                return
+            if interval not in ('5', '10', '24'):
+                raise RuntimeError('Telegram backup interval is invalid.')
+            last_sent = settings.get('last_sent_at') or settings.get('configured_at') or TELEGRAM_BACKUP.stat().st_mtime
+            if time.time() - float(last_sent) < int(interval) * 3600:
+                print(json.dumps({'ok': True, 'data': {'skipped': True}}))
+                return
+        write_config_file(BACKUP_STATUS, json.dumps({**status, 'phase': 'running', 'updated_at': int(time.time())}).encode(), 0o600)
+        result = send_panel_backup()
+        with TELEGRAM_BACKUP.with_suffix('.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            current = telegram_settings()
+            # Preserve edits made during the send; don't mark a different destination as sent.
+            if current and all(current.get(key) == settings.get(key) for key in ('token', 'chat_id', 'encryption')):
+                current['last_sent_at'] = int(time.time())
+                save_telegram_settings(current)
+        write_config_file(BACKUP_STATUS, json.dumps({**status, 'phase': 'sent', **result,
+                                                    'updated_at': int(time.time())}).encode(), 0o600)
+        print(json.dumps({'ok': True, 'data': result}))
+    except Exception as exc:
+        missing_key = str(exc) == ENCRYPTION_REQUIRED
+        message = ENCRYPTION_REQUIRED if missing_key else 'Could not create or deliver the encrypted Telegram backup.'
+        code = 'encryption_required' if missing_key else 'delivery_failed'
+        write_config_file(BACKUP_STATUS, json.dumps({**status, 'phase': 'failed', 'error': message, 'error_code': code,
+                                                     'updated_at': int(time.time())}).encode(), 0o600)
+        print(json.dumps({'ok': False, 'error': message}))
+        sys.exit(1)
+
+
 def main():
     if os.geteuid() != 0:
         raise RuntimeError('Helper must run as root.')
@@ -2916,52 +4329,37 @@ def main():
     if sys.argv[1:] == ['--expire']:
         print(json.dumps({'ok': True, 'data': locked_action({'op': 'expire'})}))
         return
-    if sys.argv[1:2] == ['--telegram-backup'] and sys.argv[2:] in ([], ['--force']):
-        try:
-            try:
-                settings = json.loads(TELEGRAM_BACKUP.read_text(encoding='utf-8'))
-            except (OSError, ValueError, TypeError):
-                settings = {}
-            force = sys.argv[1:] == ['--telegram-backup', '--force']
-            interval = settings.get('interval_hours', 'off')
-            if not force and interval in ('off', None):
-                print(json.dumps({'ok': True, 'data': {'skipped': True}}))
-                return
-            last_sent = settings.get('last_sent_at') or settings.get('configured_at') or TELEGRAM_BACKUP.stat().st_mtime
-            try:
-                due = int(interval) * 3600
-            except (TypeError, ValueError):
-                raise RuntimeError('Telegram backup interval is invalid.')
-            if not force and time.time() - float(last_sent or 0) < due:
-                print(json.dumps({'ok': True, 'data': {'skipped': True}}))
-                return
-            write_config_file(BACKUP_STATUS, json.dumps({'phase': 'running', 'updated_at': int(time.time())}).encode(), 0o600)
-            result = send_panel_backup()
-            settings['last_sent_at'] = int(time.time())
-            write_config_file(TELEGRAM_BACKUP, (json.dumps(settings) + '\n').encode(), 0o600)
-            write_config_file(BACKUP_STATUS, json.dumps({'phase': 'sent', **result, 'updated_at': int(time.time())}).encode(), 0o600)
-            print(json.dumps({'ok': True, 'data': result}))
-        except Exception as exc:
-            write_config_file(BACKUP_STATUS, json.dumps({'phase': 'failed', 'error': str(exc)[:300],
-                                                         'updated_at': int(time.time())}).encode(), 0o600)
-            print(json.dumps({'ok': False, 'error': str(exc)[:300]}))
-            sys.exit(1)
+    if sys.argv[1:2] == ['--telegram-backup'] and (sys.argv[2:] in ([], ['--force'])
+            or (len(sys.argv) == 4 and sys.argv[2] == '--force' and re.fullmatch(r'[a-f0-9]{16}', sys.argv[3]))):
+        with TELEGRAM_BACKUP.with_suffix('.send.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            run_telegram_backup(force=sys.argv[2:3] == ['--force'], job_id=sys.argv[3] if len(sys.argv) == 4 else None)
         return
     if len(sys.argv) == 3 and sys.argv[1] == '--restore-file':
         upload = Path(sys.argv[2])
-        if upload.parent != BACKUP_DIR or not re.fullmatch(r'restore-upload-[a-f0-9]{16}\.zip', upload.name):
+        if upload.parent != BACKUP_DIR or not re.fullmatch(r'restore-upload-[a-f0-9]{16}\.(?:zip|stage)', upload.name):
             raise ValueError('Invalid restore upload path.')
+        restore_id = upload.stem.removeprefix('restore-upload-')
         try:
-            write_config_file(RESTORE_STATUS, json.dumps({'phase': 'running', 'id': upload.stem.removeprefix('restore-upload-'),
+            write_config_file(RESTORE_STATUS, json.dumps({'phase': 'running', 'id': restore_id,
                                                           'updated_at': int(time.time())}).encode(), 0o600)
-            result = apply_backup_archive(upload.read_bytes())
-            write_config_file(RESTORE_STATUS, json.dumps({'phase': 'restored', 'id': upload.stem.removeprefix('restore-upload-'),
+            content = upload.read_bytes()
+            if upload.suffix == '.stage':
+                content = setup_cipher(b'backup-restore-stage').decrypt(content)
+            result = apply_backup_archive(content)
+            write_config_file(RESTORE_STATUS, json.dumps({'phase': 'restored', 'id': restore_id,
                                                           **result, 'updated_at': int(time.time())}).encode(), 0o600)
             print(json.dumps({'ok': True, 'data': result}))
         except Exception as exc:
-            write_config_file(RESTORE_STATUS, json.dumps({'phase': 'failed', 'error': str(exc)[:300],
+            code, message = 'restore_failed', 'Backup restoration failed before installation.'
+            if str(exc).startswith('Restore failed; previous files and service states restored.'):
+                code, message = 'restore_rolled_back', 'Restore failed; previous files and service states restored.'
+            elif str(exc).startswith('Restore failed and automatic rollback needs VPS intervention'):
+                code, message = 'rollback_failed', str(exc)[:300]
+            write_config_file(RESTORE_STATUS, json.dumps({'phase': 'failed', 'id': restore_id, 'error_code': code,
+                                                          'error': message,
                                                           'updated_at': int(time.time())}).encode(), 0o600)
-            raise
+            raise RuntimeError(message) from None
         finally:
             upload.unlink(missing_ok=True)
         return

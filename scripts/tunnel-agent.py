@@ -482,7 +482,7 @@ def has_recent_handshake(peer):
     for line in command('wg', 'show', WG, 'latest-handshakes').stdout.splitlines():
         key, timestamp = line.split()
         if key == peer:
-            return 0 < time.time() - int(timestamp) < 180
+            return int(timestamp) > 0 and 0 <= time.time() - int(timestamp) < 180
     return False
 
 
@@ -667,6 +667,18 @@ def sync_hub_gateway(config):
     except GatewayKeyRejected:
         clear_route()
         return
+    except OSError as error:
+        # After reboot nftables may be empty while the panel is temporarily
+        # offline. Only reuse the last verified hub over its established peer.
+        if (isinstance(error, HTTPError) and error.code < 500
+                or isinstance(getattr(error, 'reason', error), ssl.SSLError)
+                or not current.get('hub') or exists()):
+            raise
+        cached = hub_parameters(current['hub'])
+        if wireguard_peer(HUB) != cached['public_key'] or not has_recent_handshake(cached['public_key']):
+            raise
+        print('Panel unavailable. Recovering forwarding for the known WireGuard hub.', file=sys.stderr)
+        response = {'hub': cached}
     if not response.get('hub'):
         clear_route()
         desired = response.get('desired')
@@ -728,6 +740,9 @@ def synchronize():
             if route['target']:
                 try:
                     error = verify_route(route)
+                    if error == 'peer' and route.get('public_key'):
+                        add_peer(route['address'], route['public_key'])
+                        error = verify_route(route)
                 except (OSError, ValueError, subprocess.SubprocessError):
                     error = 'route'
                 if error:
@@ -784,13 +799,51 @@ def certbot_installation(domain, credentials=None):
     print(f'VPN sertifikası uygulandı: {", ".join(domains)}')
 
 
+def reload_vpn():
+    command('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service')
+    command('systemctl', 'is-active', '--quiet', 'ocserv.service')
+
+
+def verify_loaded_certificate(text, domain, cert):
+    config = re.split(r'(?m)^\s*\[', text, maxsplit=1)[0]
+    port = re.search(r'(?m)^\s*tcp-port\s*=\s*(\d+)', config)
+    host = re.search(r'(?m)^\s*listen-host\s*=\s*([^#\s]+)', config)
+    address = host[1].strip('"') if host else '127.0.0.1'
+    if address in ('0.0.0.0', '::', '*'):
+        address = '::1' if address == '::' else '127.0.0.1'
+    leaf = Path(cert).read_text().partition('-----END CERTIFICATE-----')
+    expected = ssl.PEM_cert_to_DER_cert(leaf[0] + leaf[1])
+    context = ssl.create_default_context(cafile=str(cert))
+    context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection((address, int(port[1]) if port else 443), timeout=1) as conn:
+                with context.wrap_socket(conn, server_hostname=domain) as tls:
+                    if tls.getpeercert(binary_form=True) == expected:
+                        return
+        except OSError:
+            pass
+        time.sleep(0.25)
+    raise RuntimeError(f'Certificate reload did not take effect for {domain}. Check the active ocserv configuration.')
+
+
 def reload_renewed_certificate():
     lineage = os.environ.get('RENEWED_LINEAGE', '')
     if lineage != '/etc/letsencrypt/live/userrtm-tunnel-cloudflare':
         return
-    setting = f'server-cert = {lineage}/fullchain.pem'
-    if setting in OCSERV.read_text().splitlines():
-        command('systemctl', 'try-restart', 'ocserv.service', timeout=35)
+    lock_path = NODE_CONFIG.with_suffix('.lock') if NODE_CONFIG.is_file() else PANEL_LOCK
+    with lock_path.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        config = OCSERV.read_text()
+        cert = f'{lineage}/fullchain.pem'
+        if f'server-cert = {cert}' not in config.splitlines():
+            return
+        if command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode:
+            return
+        command('ocserv', '-t', '-c', str(OCSERV))
+        reload_vpn()
+        verify_loaded_certificate(config, exit_hostname(), cert)
 
 
 def enforce_mtu(text):
@@ -832,20 +885,38 @@ def attach_certificate(domain, fullchain, private_key, *, restart=False):
             config, count = re.subn(rf'(?m)^[ \t]*{name}[ \t]*=[^\n]*', f'{name} = {path}', config)
             if count != 1:
                 raise ValueError('This VPN configuration needs a single global certificate and key.')
-        updated = enforce_mtu(config + original[end:])
+        updated = config + original[end:]
         if updated == original and not restart:
             return
         with tempfile.NamedTemporaryFile(dir=OCSERV.parent, mode='w') as staged:
             staged.write(updated)
             staged.flush()
             command('ocserv', '-t', '-c', staged.name)
+        # The historical 'restart' argument requests a refresh even when the
+        # certificate path has not changed. Never terminate active VPN sessions.
+        active = command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode == 0
+        if active:
+            # Older sec-mod processes retain the key when its path changes on
+            # HUP. A successful ocserv -t alone cannot detect this mismatch.
+            previous = re.search(r'(?m)^[ \t]*server-key[ \t]*=[ \t]*"?([^"#;\s]+)', original[:end])
+            if not previous or previous[1] != key:
+                try:
+                    if not previous:
+                        raise ValueError('Missing active key path.')
+                    context.load_cert_chain(cert, previous[1], password=lambda: '')
+                except (OSError, ValueError) as error:
+                    raise RuntimeError('Cannot safely switch the active ocserv private key using SIGHUP. '
+                                       'Use a certificate for the existing key or stop ocserv during maintenance, '
+                                       'repeat the certificate command and start ocserv. Configuration unchanged.') from error
         write(OCSERV, updated, original_mode)
+        if not active:
+            return
         try:
-            command('systemctl', 'restart', 'ocserv.service', timeout=35)
-            command('systemctl', 'is-active', '--quiet', 'ocserv.service')
-        except (OSError, subprocess.SubprocessError):
+            reload_vpn()
+            verify_loaded_certificate(updated, domain, cert)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
             write(OCSERV, original, original_mode)
-            command('systemctl', 'restart', 'ocserv.service', check=False, timeout=35)
+            reload_vpn()
             raise
 
 
@@ -897,5 +968,5 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (OSError, ValueError, KeyError, EOFError, http.client.HTTPException, subprocess.SubprocessError) as error:
+    except (OSError, RuntimeError, ValueError, KeyError, EOFError, http.client.HTTPException, subprocess.SubprocessError) as error:
         raise SystemExit(f'VPN tunnel: {error}') from None

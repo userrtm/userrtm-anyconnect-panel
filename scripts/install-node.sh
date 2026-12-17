@@ -40,6 +40,24 @@ fi
 for program in any-node ocserv-nat ocserv-panel-traffic ocserv-node-connectivity; do
   ln -sfnT "/usr/local/lib/userrtm-node/current/$program" "/usr/local/sbin/$program"
 done
+# Reload only the node's active direct certificate, leaving unrelated lineages
+# (including the separate tunnel hook) and stopped services alone.
+install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy
+node_hook=/etc/letsencrypt/renewal-hooks/deploy/userrtm-ocserv-node
+if [[ ! -e "$node_hook" && ! -L "$node_hook" ]]; then
+  cat > "$node_hook" <<'HOOK'
+#!/bin/sh
+set -eu
+[ -n "${RENEWED_LINEAGE:-}" ] || exit 0
+[ "$RENEWED_LINEAGE" = "/etc/letsencrypt/live/$(/usr/bin/python3 -I -c 'import json; print(json.load(open("/etc/ocserv-node/node.json"))["host"])')" ] || exit 0
+grep -Fqx "server-cert = $RENEWED_LINEAGE/fullchain.pem" /etc/ocserv/ocserv.conf || exit 0
+systemctl is-active --quiet ocserv.service || exit 0
+ocserv -t -c /etc/ocserv/ocserv.conf
+systemctl kill --kill-who=main --signal=HUP ocserv.service
+systemctl is-active --quiet ocserv.service
+HOOK
+  chmod 0755 "$node_hook"
+fi
 install -d -m 0755 /etc/systemd/system/ocserv.service.d
 cat > /etc/systemd/system/ocserv.service.d/userrtm-node.conf <<'UNIT'
 [Unit]
