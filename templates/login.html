@@ -226,14 +226,59 @@
 <body class="login-page" data-theme="dark">
   <main class="login-card">
     <div class="panel-brand login-brand"><img src="{{ url_for('panel_icon') }}" width="36" height="36" alt=""><h1 class="login-brand">UserrTM Servers</h1></div>
-    {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+    <div class="login-preferences">
+      <select id="login-language" aria-label="Dil">
+        <option value="tr">Türkçe</option><option value="tk">Türkmençe</option>
+        <option value="ru">Русский</option><option value="en">English</option>
+      </select>
+      <button id="login-theme" class="button ghost" type="button">Açık tema</button>
+    </div>
+    {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
     <form method="post" action="/login">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label>Kullanıcı adı<input name="username" autocomplete="username" required maxlength="32"></label>
-      <label>Şifre<input type="password" name="password" autocomplete="current-password" required></label>
-      <button class="button primary full" type="submit">Giriş yap</button>
+      <label><span id="login-user">Kullanıcı adı</span><input name="username" autocomplete="username" required maxlength="32"></label>
+      <label><span id="login-pass">Şifre</span><input type="password" name="password" autocomplete="current-password" required></label>
+      <button id="login-submit" class="button primary full" type="submit">Giriş yap</button>
     </form>
   </main>
+  <script nonce="{{ login_nonce }}">
+    const loginLabels = {
+      tr: ['Dil','Kullanıcı adı','Şifre','Giriş yap','Açık tema','Koyu tema',
+        'Kullanıcı adı veya şifre yanlış.', 'Çok fazla deneme. 15 dakika sonra tekrar deneyin.', 'Giriş sayfası yenilendi. Lütfen tekrar giriş yapın.'],
+      tk: ['Dil','Ulanyjy ady','Parol','Gir','Açyk tema','Garaňky tema',
+        'Ulanyjy ady ýa-da parol nädogry.', 'Synanyşyk köp boldy. 15 minutdan gaýtadan synanyşyň.', 'Giriş sahypasy täzelendi. Gaýtadan giriň.'],
+      ru: ['Язык','Имя пользователя','Пароль','Войти','Светлая тема','Тёмная тема',
+        'Неверное имя пользователя или пароль.', 'Слишком много попыток. Повторите через 15 минут.', 'Страница обновлена. Войдите снова.'],
+      en: ['Language','Username','Password','Sign in','Light theme','Dark theme',
+        'Incorrect username or password.', 'Too many attempts. Try again in 15 minutes.', 'The sign-in page was refreshed. Please sign in again.'],
+    };
+    const picker = document.querySelector('#login-language');
+    const toggle = document.querySelector('#login-theme');
+    const warning = document.querySelector('.alert');
+    const warningIndex = loginLabels.tr.indexOf(warning?.textContent);
+    function paintSignIn() {
+      const language = picker.value;
+      const labels = loginLabels[language];
+      document.documentElement.lang = language;
+      document.title = labels[3] + ' · UserrTM Servers';
+      picker.setAttribute('aria-label', labels[0]);
+      document.querySelector('#login-user').textContent = labels[1];
+      document.querySelector('#login-pass').textContent = labels[2];
+      document.querySelector('#login-submit').textContent = labels[3];
+      toggle.textContent = labels[document.body.dataset.theme === 'light' ? 5 : 4];
+      if (warningIndex >= 6) warning.textContent = labels[warningIndex];
+    }
+    const preferred = localStorage.getItem('oc-language');
+    if (Object.hasOwn(loginLabels, preferred)) picker.value = preferred;
+    if (localStorage.getItem('oc-theme') === 'light') document.body.dataset.theme = 'light';
+    picker.onchange = () => { localStorage.setItem('oc-language', picker.value); paintSignIn(); };
+    toggle.onclick = () => {
+      document.body.dataset.theme = document.body.dataset.theme === 'light' ? 'dark' : 'light';
+      localStorage.setItem('oc-theme', document.body.dataset.theme);
+      paintSignIn();
+    };
+    paintSignIn();
+  </script>
 </body>
 {% endif %}
 </html>

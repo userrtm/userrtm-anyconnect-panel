@@ -482,7 +482,7 @@ def has_recent_handshake(peer):
     for line in command('wg', 'show', WG, 'latest-handshakes').stdout.splitlines():
         key, timestamp = line.split()
         if key == peer:
-            return 0 < time.time() - int(timestamp) < 180
+            return int(timestamp) > 0 and 0 <= time.time() - int(timestamp) < 180
     return False
 
 
@@ -667,6 +667,18 @@ def sync_hub_gateway(config):
     except GatewayKeyRejected:
         clear_route()
         return
+    except OSError as error:
+        # After reboot nftables may be empty while the panel is temporarily
+        # offline. Only reuse the last verified hub over its established peer.
+        if (isinstance(error, HTTPError) and error.code < 500
+                or isinstance(getattr(error, 'reason', error), ssl.SSLError)
+                or not current.get('hub') or exists()):
+            raise
+        cached = hub_parameters(current['hub'])
+        if wireguard_peer(HUB) != cached['public_key'] or not has_recent_handshake(cached['public_key']):
+            raise
+        print('Panel unavailable. Recovering forwarding for the known WireGuard hub.', file=sys.stderr)
+        response = {'hub': cached}
     if not response.get('hub'):
         clear_route()
         desired = response.get('desired')
@@ -728,6 +740,9 @@ def synchronize():
             if route['target']:
                 try:
                     error = verify_route(route)
+                    if error == 'peer' and route.get('public_key'):
+                        add_peer(route['address'], route['public_key'])
+                        error = verify_route(route)
                 except (OSError, ValueError, subprocess.SubprocessError):
                     error = 'route'
                 if error:

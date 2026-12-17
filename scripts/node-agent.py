@@ -10,6 +10,7 @@ import os
 import re
 import runpy
 import socket
+import sqlite3
 import ssl
 import subprocess
 import sys
@@ -170,12 +171,25 @@ def enforce_mtu(text):
     return "".join(parts)
 
 
+def telemetry_config(text):
+    """Add missing global hooks only for managed nodes. Preserve custom hooks and virtual hosts."""
+    header = re.search(r'(?m)^[ \t]*\[', text)
+    boundary = header.start() if header else len(text)
+    global_config = text[:boundary]
+    if f'auth = "plain[passwd={PASSWD}]"' not in global_config:
+        return text
+    for hook in ('connect-script', 'disconnect-script'):
+        if not re.search(rf'(?m)^[ \t]*{hook}[ \t]*=', global_config):
+            global_config = global_config.rstrip('\n') + f'\n{hook} = {TRAFFIC}\n'
+    return global_config + text[boundary:]
+
+
 def repair_transport(*, if_needed=False):
     with CONFIG.with_suffix('.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         original = OCSERV.read_bytes()
         transport = runpy.run_path(TRAFFIC)['recovery_config']
-        candidate = transport(original.decode()).encode()
+        candidate = telemetry_config(transport(original.decode())).encode()
         changed = candidate != original
         if if_needed and not changed:
             return
@@ -227,13 +241,10 @@ def enable_telemetry():
     with CONFIG.with_suffix('.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         original = OCSERV.read_bytes()
-        config = original.decode()
-        if f'auth = "plain[passwd={PASSWD}]"' not in config:
+        config = telemetry_config(original.decode())
+        if config.encode() == original:
             return
-        pattern = r'(?m)^\s*disconnect-script\s*='
-        if re.search(pattern, config):
-            return
-        config = enforce_mtu(config.rstrip() + f'\ndisconnect-script = {TRAFFIC}\n')
+        config = enforce_mtu(config)
         with tempfile.NamedTemporaryFile(dir=OCSERV.parent) as staged:
             staged.write(config.encode())
             staged.flush()
@@ -264,11 +275,11 @@ def validate_accounts(accounts, revision):
         raise ValueError('VPN account snapshot revision does not match its contents.')
 
 
-def apply_accounts(accounts):
+def apply_accounts(accounts, *, reset_users=()):
     now = int(time.time())
     current = {name: line for name, (line, expires, limit) in accounts.items() if not expires or expires > now}
     previous = {line.split(':', 1)[0]: line for line in PASSWD.read_text().splitlines()}
-    revoked = set(read_json(REVOCATIONS, []))
+    revoked = set(read_json(REVOCATIONS, [])) | set(reset_users)
     revoked.update(name for name, line in previous.items() if current.get(name) != line)
     if revoked:
         write_json(REVOCATIONS, sorted(revoked))
@@ -287,7 +298,52 @@ def apply_accounts(accounts):
         online = {item['Username'] for item in sessions}
         for name in sorted(online & revoked):
             command('occtl', '--', 'disconnect', 'user', name, timeout=5)
+        if online.intersection(reset_users):
+            remaining = json.loads(command('occtl', '--json', 'show', 'users', timeout=5).stdout)
+            if any(row['Username'] in reset_users for row in remaining):
+                raise RuntimeError('Waiting for revoked node sessions to close before resetting traffic.')
     REVOCATIONS.unlink(missing_ok=True)
+
+
+def reconcile_usage(reply, accounts, deadline):
+    """Fence old sessions before new credentials, committing the generation with the counters."""
+    epoch, resets = reply.get('usage_epoch', ''), reply.get('usage_resets', {})
+    if not epoch and not resets:
+        return False
+    valid = lambda key: isinstance(key, str) and re.fullmatch(r'[0-9a-f]{32}', key)
+    if ((epoch != '' and not valid(epoch)) or not isinstance(resets, dict)
+            or not all(USER.fullmatch(name) and valid(key) for name, key in resets.items())):
+        raise ValueError('Invalid node traffic generation.')
+    traffic = runpy.run_path(TRAFFIC)
+    # Keep these markers with the node SQLite file, not in /run. A reboot or
+    # failed usage upload must not reset traffic a second time.
+    database = CONFIG.parent / 'traffic.db'
+    with sqlite3.connect(database, timeout=5) as db:
+        db.execute('CREATE TABLE IF NOT EXISTS node_usage_scope (id INTEGER PRIMARY KEY, epoch TEXT, resets TEXT)')
+        saved = db.execute('SELECT epoch, resets FROM node_usage_scope WHERE id=1').fetchone()
+        old_epoch, previous = (saved[0], json.loads(saved[1])) if saved else ('', {})
+        affected = {name for name, key in resets.items() if key != previous.get(name)}
+        if epoch != old_epoch:
+            affected.update(accounts)
+            affected.update(line.split(':', 1)[0] for line in PASSWD.read_text().splitlines())
+            traffic['ensure_tables'](db)
+            for table in ('usage', 'client_history', 'device_history', 'parallel_history', 'active_devices'):
+                affected.update(name for name, in db.execute(f'SELECT DISTINCT username FROM {table}'))
+        elif not affected and resets == previous:
+            return False
+    if affected:
+        # Keep unaffected accounts usable if disconnection or SQLite fails and
+        # retry next sync. Never hold a SQLite write lock across occtl calls.
+        safe = {name: record for name, record in accounts.items() if name not in affected}
+        write_json(SNAPSHOT, {'revision': '', 'accounts': safe, 'deadline': deadline})
+        apply_accounts(safe, reset_users=affected)
+    with sqlite3.connect(database, timeout=5) as db:
+        db.execute('BEGIN IMMEDIATE')
+        traffic['ensure_tables'](db)
+        for name in affected:
+            traffic['reset_customer_usage'](db, name)
+        db.execute('INSERT OR REPLACE INTO node_usage_scope VALUES (1, ?, ?)', (epoch, json.dumps(resets)))
+    return bool(affected)
 
 
 def boot_seconds():
@@ -365,6 +421,8 @@ def synchronize():
             accounts = snapshot['accounts']
         else:
             validate_accounts(accounts, revision)
+        if reconcile_usage(reply, accounts, started + LEASE_SECONDS):
+            sample = {}  # Collected before this reset. Wait for the next clean sample.
         write_json(SNAPSHOT, {'revision': revision, 'accounts': accounts, 'deadline': started + LEASE_SECONDS})
         apply_accounts(accounts)
         requested = reply.get('disconnect_sessions')
@@ -376,7 +434,10 @@ def synchronize():
                 print(f'Session reset could not be completed: {error}', file=sys.stderr)
         if reply.get('customer_usage') and sample.get('usage'):
             try:
-                fetch(config, sample['usage'], action='usage')
+                usage = dict(sample['usage'])
+                if reply.get('usage_ticket'):
+                    usage['usage_ticket'] = reply['usage_ticket']
+                fetch(config, usage, action='usage')
             except (OSError, ValueError) as error:
                 print(f'Customer usage report failed: {error}', file=sys.stderr)
         try:
@@ -420,6 +481,7 @@ dns = 8.8.8.8
 route = default
 tunnel-all-dns = true
 use-occtl = true
+connect-script = {TRAFFIC}
 disconnect-script = {TRAFFIC}
 """
     text = runpy.run_path(TRAFFIC)['recovery_config'](text)
@@ -482,6 +544,6 @@ if __name__ == '__main__':
     except subprocess.CalledProcessError as error:
         print(error.stderr.strip() or f'{error.cmd[0]} failed.', file=sys.stderr)
         sys.exit(1)
-    except (HTTPError, OSError, RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+    except (HTTPError, OSError, RuntimeError, ValueError, KeyError, sqlite3.Error, subprocess.TimeoutExpired) as error:
         print(f'Node operation failed: {error}', file=sys.stderr)
         sys.exit(1)

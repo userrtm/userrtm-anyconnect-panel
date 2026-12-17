@@ -48,11 +48,14 @@ if [[ -f /etc/ocserv-node/node.json ]]; then
 fi
 if [[ -f /opt/ocserv-panel/VERSION && -f /etc/systemd/system/ocserv-panel.service ]]; then
   /usr/bin/python3 -I "$APP_SRC/update_panel.py" --local "$APP_SRC"
-  if ! /usr/bin/python3 -I "$APP_SRC/update_panel.py" --speed-sysctl auto; then
-    echo "Optional FQ/BBR tuning was unavailable; the existing panel update remains installed."
-  fi
   echo "Existing panel updated."
   exit 0
+fi
+# Never bootstrap over an incomplete installation or replace its TLS/admin state.
+if [[ -e /opt/ocserv-panel/VERSION || -e /etc/systemd/system/ocserv-panel.service ||
+      -e /var/lib/ocserv-panel/panel.db || -e /etc/ocserv-panel/users.json ]]; then
+  echo "Incomplete panel installation detected. Restore the missing panel files before updating." >&2
+  exit 1
 fi
 VPN_PORT=443
 PANEL_PORT=8443
@@ -372,6 +375,7 @@ systemctl enable --now ocserv.service
 systemctl restart ocserv.service
 systemctl enable --now ocserv-panel.service
 systemctl enable --now ocserv-panel-expire.timer
+systemctl enable userrtm-dns-router.service
 
 echo
 echo "Installation complete."

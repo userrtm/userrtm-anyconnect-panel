@@ -45,6 +45,18 @@ class PanelRouteTests(unittest.TestCase):
         with self.client.session_transaction(base_url=self.base) as session:
             return session["csrf"]
 
+    def test_local_health_checks_real_database_access(self):
+        path = "/_local_health"
+        self.assertEqual(self.client.get(path, base_url=self.base).status_code, 200)
+        with tempfile.TemporaryDirectory() as directory:
+            broken = Path(directory) / "panel.db"
+            broken.write_bytes(b"invalid sqlite data")
+            with patch.object(panel, "DB_PATH", broken):
+                self.assertEqual(self.client.get(path, base_url=self.base).status_code, 503)
+            self.assertEqual(broken.read_bytes(), b"invalid sqlite data")
+        self.assertEqual(self.client.get(path, base_url=self.base,
+            environ_overrides={"REMOTE_ADDR": "192.0.2.1"}).status_code, 404)
+
     def test_customer_device_limit_accepts_ten_and_rejects_out_of_range(self):
         csrf = self.sign_in()
         path = "/api/users/customer/limit"
@@ -431,11 +443,51 @@ class PanelRouteTests(unittest.TestCase):
             fallback = self.client.get("/setup/" + "S" * 43 + "?client=openconnect",
                                        base_url=self.base, headers=headers)
             self.assertIn("const modelEndpoint", fallback.get_data(as_text=True))
-        with patch.object(panel, "helper", return_value={"users": [{"username": "modeltest"}, {"username": "other"}]}):
+        with patch.object(panel, "helper", return_value={"users": [{"username": "modeltest", "setup_token": "S" * 43}, {"username": "other"}]}):
             customers = self.client.get("/api/customers", base_url=self.base).get_json()["users"]
         self.assertEqual(customers[0]["setup_device_model"], "SM-S948B")
         self.assertEqual(customers[0]["setup_device_platform"], "Android")
         self.assertNotIn("setup_device_model", customers[1])
+
+    def test_setup_reports_are_scoped_to_account_even_on_same_second_reuse(self):
+        for value in ("Android 14", "iOS 18.1", "iphone os 17_0", "phone", "unknown", "null", "(none)", "N/A"):
+            self.assertEqual(panel.valid_setup_model(value), "")
+        panel.save_setup_model("repeat", "Pixel 9", "Android", "A"*43)
+        new_user = {"username": "repeat", "setup_token": "B"*43}
+        panel.add_customer_profile_urls({"users": [new_user]})
+        self.assertNotIn("setup_device_model", new_user)
+        with panel.app.test_request_context():
+            panel.record_event({"op": "delete_user", "username": "repeat", "force": True})
+        con = panel.db()
+        try:
+            self.assertIsNone(con.execute("SELECT 1 FROM setup_device_reports WHERE username='repeat'").fetchone())
+        finally:
+            con.close()
+
+    def test_force_delete_requires_explicit_boolean_and_csrf(self):
+        path = "/api/users/alice"
+        headers = {"X-CSRF-Token": self.sign_in()}
+        with patch.object(panel, "helper", return_value={"message": "ok"}) as helper:
+            self.assertEqual(self.client.delete(path, base_url=self.base, json={"force": True}).status_code, 400)
+            for value in ("true", 1, None):
+                self.assertEqual(self.client.delete(path, base_url=self.base, headers=headers,
+                                                    json={"force": value}).status_code, 400)
+            helper.assert_not_called()
+            self.assertEqual(self.client.delete(path, base_url=self.base, headers=headers).status_code, 200)
+            helper.assert_called_with({"op": "delete_user", "username": "alice"})
+            self.assertEqual(self.client.delete(path, base_url=self.base, headers=headers,
+                                                json={"force": True}).status_code, 200)
+            helper.assert_called_with({"op": "delete_user", "username": "alice", "force": True})
+
+    def test_profile_names_and_alternate_addresses(self):
+        profile = panel.ET.fromstring(panel.build_profile([
+            {"host": "one.example.test", "port": 443, "name": "Primary"},
+            {"host": "two.example.test", "port": 443, "name": "Backup"},
+        ]))
+        self.assertEqual([x.text for x in profile.findall(".//{*}HostName")],
+                         ["UserrTM Servers", "UserrTM Servers · two.example.test"])
+        self.assertEqual([x.text for x in profile.findall(".//{*}HostAddress")],
+                         ["one.example.test", "two.example.test"])
 
     def test_setup_pages_link_to_the_correct_xml_and_only_personal_pages_show_credentials(self):
         network = {"subscription_base_url": "https://sub.example.test:8443"}

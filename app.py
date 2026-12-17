@@ -291,6 +291,12 @@ def db():
     con.execute("CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT PRIMARY KEY, failures INTEGER NOT NULL, locked_until REAL NOT NULL, updated_at REAL NOT NULL)")
     con.execute("CREATE TABLE IF NOT EXISTS admin_events (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL, created_at REAL NOT NULL)")
     con.execute("CREATE TABLE IF NOT EXISTS setup_device_reports (username TEXT PRIMARY KEY, model TEXT NOT NULL, platform TEXT NOT NULL, reported_at REAL NOT NULL)")
+    # Old reports only identify a username. A username may now belong to
+    # someone else, so require a fresh, token-bound report after migration.
+    if "setup_hash" not in {row[1] for row in con.execute("PRAGMA table_info(setup_device_reports)")}:
+        con.execute("BEGIN IMMEDIATE")
+        if "setup_hash" not in {row[1] for row in con.execute("PRAGMA table_info(setup_device_reports)")}:
+            con.execute("ALTER TABLE setup_device_reports ADD COLUMN setup_hash TEXT")
     con.commit()
     return con
 
@@ -311,13 +317,14 @@ EVENT_LABELS = {
     "default_dns": "Varsayılan VPN DNS adresleri uygulandı",
     "save_dns_routing": "Platform bazlı DNS yönlendirmesi güncellendi",
     "configure_telegram_backup": "Telegram yedekleme ayarları güncellendi",
-    "send_panel_backup": "Panel yedeği Telegram’a gönderildi",
-    "restore_panel_backup": "Panel yedeği geri yüklendi",
+    "send_panel_backup": "Telegram yedeği gönderim sırasına alındı",
+    "restore_panel_backup": "Panel yedeği geri yükleme sırasına alındı",
     "restart": "VPN servisi yeniden başlatıldı",
     "save_network": "Abonelik ve VPN uçları güncellendi",
     "add_node": "VPN sunucusu kaydedildi",
     "remove_node": "VPN sunucusu kaldırıldı",
     "queue_node_update": "VPN sunucusu güncellemesi istendi",
+    "tunnel_domain": "Gateway adresi değişikliği istendi",
     "tunnel_enroll": "VPN tünel girişi kaydedildi",
     "tunnel_route": "VPN tünel çıkışı değiştirildi",
     "route_nodes": "Aktif ve yedek VPN sunucuları güncellendi",
@@ -331,15 +338,21 @@ def record_event(payload):
         return
     username = payload.get("username", "")
     detail = f"Kullanıcı: {username}" if username else ""
+    if op == "delete_user" and payload.get("force") is True:
+        detail += " · Force Delete"
     if op == "queue_node_update":
         detail = f"VPN sunucusu {payload['id']} · v{payload['version']}"
     if op == "set_expiry" and "renew_from" in payload:
         detail += " · +30 gün"
+    elif op == "set_expiry" and payload.get("expires_at"):
+        detail += f" · Bitiş (UTC): {time.strftime('%Y-%m-%d %H:%M', time.gmtime(payload['expires_at']))}"
     elif op == "set_expiry":
         days = payload.get("days")
         detail += f" · Süre: {'sınırsız' if days in (None, '') else str(days) + ' gün'}"
     con = db()
     try:
+        if op == "delete_user":
+            con.execute("DELETE FROM setup_device_reports WHERE username=?", (username,))
         con.execute("INSERT INTO admin_events(actor,action,detail,created_at) VALUES(?,?,?,?)", (session.get("admin", "admin"), label, detail, time.time()))
         con.commit()
     finally:
@@ -491,7 +504,7 @@ def add_customer_profile_urls(state):
         try:
             placeholders = ",".join("?" for _ in usernames)
             rows = con.execute(
-                f"SELECT username,model,platform,reported_at FROM setup_device_reports WHERE username IN ({placeholders}) AND reported_at>=?",
+                f"SELECT username,model,platform,reported_at,setup_hash FROM setup_device_reports WHERE username IN ({placeholders}) AND reported_at>=?",
                 (*usernames, time.time() - 30 * 86400),
             ).fetchall()
             reports = {row["username"]: row for row in rows}
@@ -502,7 +515,9 @@ def add_customer_profile_urls(state):
         if base and token:
             user["profile_url"] = customer_profile_url(token, base)
         report = reports.get(user.get("username"))
-        if report and report["reported_at"] >= (user.get("created_at") or 0) and valid_setup_model(report["model"]):
+        setup_token = user.get("setup_token")
+        if (report and setup_token and report["setup_hash"] == sha256(setup_token.encode()).hexdigest()
+                and report["reported_at"] >= (user.get("created_at") or 0) and valid_setup_model(report["model"])):
             user["setup_device_model"] = report["model"]
             user["setup_device_platform"] = report["platform"]
 
@@ -549,7 +564,16 @@ def login():
     if session.get("admin"):
         return redirect(url_for("index"))
     error = "Giriş sayfası yenilendi. Lütfen tekrar giriş yapın." if request.args.get("retry") == "1" else None
-    return render_template("login.html", csrf=csrf_token(), panel_version=PANEL_VERSION, error=error)
+    return login_form(error)
+
+
+def login_form(error, status=200):
+    nonce = secrets.token_urlsafe(24)
+    response = Response(render_template("login.html", csrf=csrf_token(), panel_version=PANEL_VERSION,
+                                        login_nonce=nonce, error=error), status=status, mimetype="text/html")
+    response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY.replace(
+        "script-src 'self';", f"script-src 'self' 'nonce-{nonce}';")
+    return response
 
 
 @app.get("/profile.xml")
@@ -588,9 +612,10 @@ def build_profile(endpoints):
     ET.SubElement(reconnect, f"{{{namespace}}}AutoReconnectBehavior",
                   UserControllable="false").text = "ReconnectAfterResume"
     servers = ET.SubElement(root, f"{{{namespace}}}ServerList")
-    for endpoint in endpoints:
+    for index, endpoint in enumerate(endpoints):
         entry = ET.SubElement(servers, f"{{{namespace}}}HostEntry")
-        ET.SubElement(entry, f"{{{namespace}}}HostName").text = endpoint.get("name") or endpoint["host"]
+        label = SETUP_CONNECTION_NAME if index == 0 else f"{SETUP_CONNECTION_NAME} · {vpn_server_address(endpoint)}"
+        ET.SubElement(entry, f"{{{namespace}}}HostName").text = label
         ET.SubElement(entry, f"{{{namespace}}}HostAddress").text = vpn_server_address(endpoint)
     return b'<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="utf-8")
 
@@ -643,16 +668,20 @@ def valid_setup_model(value):
     model = unicodedata.normalize("NFKC", value).strip().strip('"').strip()
     if not 1 < len(model) <= 80 or not model.isprintable():
         return ""
-    return "" if model.casefold() in {"android", "ios", "iphone", "ipad", "mobile", "generic", "unknown", "none"} else model
+    if model.casefold() in {"iphone", "ipad", "mobile", "phone", "tablet", "generic", "unknown", "none", "(none)", "null", "n/a"}:
+        return ""
+    if re.fullmatch(r"(?:android|(?:apple[- ]?)?ios|iphone os|ipados)(?:[ /_-][\d._]+)?", model, re.I):
+        return ""
+    return model
 
 
-def save_setup_model(username, model, platform):
+def save_setup_model(username, model, platform, token):
     con = db()
     try:
         con.execute(
-            "INSERT INTO setup_device_reports(username,model,platform,reported_at) VALUES(?,?,?,?) "
-            "ON CONFLICT(username) DO UPDATE SET model=excluded.model,platform=excluded.platform,reported_at=excluded.reported_at",
-            (username, model, platform, time.time()),
+            "INSERT INTO setup_device_reports(username,model,platform,reported_at,setup_hash) VALUES(?,?,?,?,?) "
+            "ON CONFLICT(username) DO UPDATE SET model=excluded.model,platform=excluded.platform,reported_at=excluded.reported_at,setup_hash=excluded.setup_hash",
+            (username, model, platform, time.time(), sha256(token.encode()).hexdigest()),
         )
         con.commit()
     finally:
@@ -690,7 +719,7 @@ def setup_page(token):
         model_saved = False
         if username and selected_client == "openconnect" and header_model and header_platform == "Android":
             try:
-                save_setup_model(username, header_model, header_platform)
+                save_setup_model(username, header_model, header_platform, token)
                 model_saved = True
             except sqlite3.Error:
                 app.logger.warning("Unable to save the setup device model")
@@ -758,7 +787,7 @@ def report_setup_device(token):
         username = details.get("username")
         if not isinstance(username, str) or not USERNAME_RE.fullmatch(username):
             return "", 404
-        save_setup_model(username, model, platform)
+        save_setup_model(username, model, platform, token)
     except (CustomerProfileNotFound, RuntimeError, OSError, subprocess.TimeoutExpired, sqlite3.Error):
         return "", 404
     return "", 204
@@ -773,8 +802,7 @@ def login_post():
     state = con.execute("SELECT failures,locked_until FROM login_attempts WHERE ip=?", (ip,)).fetchone()
     if state and state["locked_until"] > now:
         con.close()
-        return render_template("login.html", csrf=csrf_token(), panel_version=PANEL_VERSION,
-                               error="Çok fazla deneme. 15 dakika sonra tekrar deneyin."), 429
+        return login_form("Çok fazla deneme. 15 dakika sonra tekrar deneyin.", 429)
     username = request.form.get("username", "")[:32]
     password = request.form.get("password", "")[:256]
     row = con.execute("SELECT username,password_hash FROM admins WHERE username=?", (username,)).fetchone()
@@ -793,8 +821,7 @@ def login_post():
     con.execute("INSERT INTO login_attempts(ip,failures,locked_until,updated_at) VALUES(?,?,?,?) ON CONFLICT(ip) DO UPDATE SET failures=excluded.failures,locked_until=excluded.locked_until,updated_at=excluded.updated_at", (ip, 0 if locked_until else failures, locked_until, now))
     con.commit()
     con.close()
-    return render_template("login.html", csrf=csrf_token(), panel_version=PANEL_VERSION,
-                           error="Kullanıcı adı veya şifre yanlış."), 401
+    return login_form("Kullanıcı adı veya şifre yanlış.", 401)
 
 
 @app.post("/logout")
@@ -845,6 +872,17 @@ def api_customers():
 def local_health():
     if request.remote_addr not in ("127.0.0.1", "::1"):
         return "", 404
+    try:
+        # Use the running panel's own permissions and do not create or migrate a broken database.
+        con = sqlite3.connect(DB_PATH.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+        try:
+            admin = con.execute("SELECT username, password_hash FROM admins LIMIT 1").fetchone()
+            if not admin or not all(isinstance(value, str) and value for value in admin):
+                return jsonify(error="Panel administrator data is unavailable."), 503
+        finally:
+            con.close()
+    except (OSError, sqlite3.Error):
+        return jsonify(error="Panel database is unavailable."), 503
     return jsonify(version=PANEL_VERSION)
 
 
@@ -1204,7 +1242,14 @@ def api_add_user():
 @app.delete("/api/users/<username>")
 @login_required
 def api_delete_user(username):
-    return api_operation({"op": "delete_user", "username": username})
+    payload = {"op": "delete_user", "username": username}
+    if request.get_data():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) - {"force"} or type(body.get("force", False)) is not bool:
+            return jsonify(error="Invalid deletion options."), 400
+        if body.get("force"):
+            payload["force"] = True
+    return api_operation(payload)
 
 
 @app.post("/api/users/<username>/status")
@@ -1330,7 +1375,7 @@ def api_tunnel():
 def api_tunnel_admin(operation):
     if not request.is_secure:
         return jsonify(error="Tunnel administration requires HTTPS."), 403
-    operations = {"enroll": ("domain", "automatic", "public_ip"), "key": ("gateway",),
+    operations = {"domain": ("gateway", "domain", "expected"), "enroll": ("domain", "automatic", "public_ip"), "key": ("gateway",),
                   "route": ("gateway", "target", "address", "public_key"), "remove": ("gateway", "force")}
     if operation not in operations:
         return "", 404
@@ -1431,7 +1476,7 @@ def api_route_nodes():
 
 @app.post("/api/nodes/sync")
 def api_sync_node():
-    return node_agent_operation("sync_node", 1024)
+    return node_agent_operation("sync_node", 64 * 1024)  # includes per-session MTUs
 
 
 @app.post("/api/nodes/usage")

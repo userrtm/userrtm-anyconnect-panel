@@ -296,6 +296,8 @@ def reconcile_vhosts(helper, domains):
     config = helper['CONFIG']
     with Path('/run/ocserv-panel-update.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode:
+            raise RuntimeError('VPN service is stopped. Ingress change deferred.')
         original = config.read_text()
         updated = helper['enforce_mtu'](vhost_config(helper['enforce_mtu'](original), domains,
                                                     copy_legacy_udp=legacy_vhost_udp()))
@@ -360,45 +362,57 @@ def synchronize_hub(helper):
                  if state['progress'].get('gateway_applied_at') and time.time() - state['last_seen'] < 65}
         retries = json.loads(RETRIES.read_text()) if RETRIES.is_file() else {}
         errors = {}
-        for domain, state in ready.items():
+        attempted = False
+        for registration, state in ready.items():
+            domain = state['desired']['domain']
             if not dns_matches(domain, state['public_ip']):
-                errors[domain] = 'dns'
+                errors[registration] = 'dns'
                 continue
             if valid_cert(domain):
                 continue
-            errors[domain] = 'hub_cert'
-            if time.time() < retries.get(domain, 0):
+            errors[registration] = 'hub_cert'
+            if attempted or time.time() < retries.get(domain, 0):
                 continue
+            attempted = True
             try:
                 email = helper['acme_email']()
                 cert_request(domain, email)
-                errors.pop(domain)
+                errors.pop(registration)
             except (OSError, ValueError, EOFError, subprocess.SubprocessError):
                 print(f'ACME issuance failed for {domain}. Check public TCP port 80 and the Certbot log.', file=sys.stderr)
             retries[domain] = int(time.time()) + 900
             helper['write_config_file'](RETRIES, json.dumps(retries).encode(), 0o600)
-            break
 
         current = helper['load_tunnels']()['gateways']
-        valid = {domain for domain, state in gateways.items()
-                 if domain in current and not current[domain].get('removing')
-                 and current[domain].get('desired') == state['desired'] and valid_cert(domain)
-                 and (domain in ready or state.get('applied'))}
+        # An error, stale result or offline gateway must not drop a working TLS vhost.
+        # Keep the verified name while installing and probing a replacement.
+        valid = set()
+        for registration, state in current.items():
+            if not state.get('hub_key') or state.get('removing'):
+                continue
+            live = (state.get('applied') or {}).get('domain')
+            if live and valid_cert(live):
+                valid.add(live)
+            expected = (ready.get(registration) or {}).get('desired')
+            if (expected and state.get('desired') == expected and registration not in errors
+                    and valid_cert(expected['domain'])):
+                valid.add(expected['domain'])
         try:
             reconcile_vhosts(helper, valid)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             print(f'Could not apply the ingress certificates to ocserv: {error}', file=sys.stderr)
-            for domain in valid:
-                errors.setdefault(domain, 'hub_install')
+            for registration in ready:
+                errors.setdefault(registration, 'hub_install')
         results = {}
-        for domain, state in ready.items():
-            error = errors.get(domain)
+        for registration, state in ready.items():
+            domain = state['desired']['domain']
+            error = errors.get(registration)
             if domain in valid and not error:
                 checks = helper['public_endpoint_checks'](domain, 443, ipv4_only=True)
                 error = None if checks['endpoint_tls'] else 'public_tls'
             elif not error:
                 continue
-            results[domain] = state['desired'], error
+            results[registration] = state['desired'], error
         update_results(helper, results)
 
 

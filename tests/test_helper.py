@@ -71,6 +71,8 @@ class HelperTests(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout="valid", stderr="")
         if args[0] == "systemctl":
             return SimpleNamespace(returncode=0, stdout="active\n", stderr="")
+        if args == ["occtl", "--json", "show", "users"]:
+            return SimpleNamespace(returncode=0, stdout="[]", stderr="")
         if args[0] == "journalctl":
             return SimpleNamespace(returncode=0, stdout="", stderr="")
         self.fail(f"Unexpected command: {args}")
@@ -333,6 +335,456 @@ class HelperTests(unittest.TestCase):
         helper.action({"op": "set_limit", "username": "limituser", "max_same_clients": 5})
         self.assertEqual((helper.USER_CONFIG_DIR / "limituser").read_text(), "max-same-clients = 5\n")
         self.assertEqual(helper.load_meta()["users"]["limituser"]["max_same_clients"], 5)
+
+    def test_manual_backup_works_with_schedule_off(self):
+        root = Path(self.temp.name)
+        settings = root / "telegram.json"
+        status = root / "backup-status.json"
+        settings.write_text(json.dumps({"token": "test", "chat_id": "1", "interval_hours": "off"}))
+        def write(path, content, mode):
+            path.write_bytes(content)
+        with patch.multiple(helper, TELEGRAM_BACKUP=settings, BACKUP_STATUS=status), \
+                patch.object(helper.os, "geteuid", return_value=0), \
+                patch.object(helper, "write_config_file", side_effect=write), \
+                patch.object(helper, "send_panel_backup", return_value={"sent": True, "name": "test.zip"}) as send, \
+                patch.object(helper.sys, "argv", ["helper", "--telegram-backup", "--force"]):
+            helper.main()
+        send.assert_called_once_with()
+        self.assertEqual(json.loads(status.read_text())["phase"], "sent")
+        self.assertEqual(json.loads(settings.read_text())["interval_hours"], "off")
+        self.assertIn("last_sent_at", json.loads(settings.read_text()))
+
+    def test_backup_accepts_only_the_managed_sysctl_file(self):
+        def archive(name):
+            raw = b"net.core.default_qdisc = fq\n"
+            manifest = {"schema": 1, "files": {name: {"sha256": helper.hashlib.sha256(raw).hexdigest()}}, "symlinks": {}}
+            buffer = helper.io.BytesIO()
+            with helper.zipfile.ZipFile(buffer, "w") as bundle:
+                bundle.writestr("root/" + name, raw)
+                bundle.writestr("manifest.json", json.dumps(manifest))
+            return buffer.getvalue()
+        bundle, manifest = helper.validate_backup_archive(archive("etc/sysctl.d/90-userrtm-speed.conf"))
+        bundle.close()
+        self.assertIn("etc/sysctl.d/90-userrtm-speed.conf", manifest["files"])
+        with self.assertRaisesRegex(ValueError, "outside"):
+            helper.validate_backup_archive(archive("etc/sysctl.d/other.conf"))
+
+    def test_expiration_disconnects_only_revoked_accounts_and_retries(self):
+        helper.action({"op": "add_user", "username": "monthly", "password": "long-password"})
+        helper.action({"op": "add_user", "username": "valid", "password": "long-password"})
+        meta = helper.load_meta()
+        meta["users"]["monthly"]["expires_at"] = 1
+        helper.save_meta(meta)
+        calls = []
+        def run(args, input_text=None, timeout=30):
+            if args == ["occtl", "--json", "show", "users"]:
+                return SimpleNamespace(returncode=0, stdout=json.dumps([{"Username": "monthly"}, {"Username": "valid"}]))
+            if args[:4] == ["occtl", "--", "disconnect", "user"]:
+                calls.append(args[-1])
+                return SimpleNamespace(returncode=1 if len(calls) == 1 else 0)
+            return self.fake_run(args, input_text, timeout)
+        with patch.object(helper, "run", side_effect=run):
+            self.assertEqual(helper.action({"op": "expire"})["expired"], ["monthly"])
+            self.assertEqual(helper.action({"op": "expire"})["expired"], [])
+        self.assertEqual(calls, ["monthly", "monthly"])
+        self.assertEqual(helper.load_meta()["users"]["valid"]["status"], "active")
+
+    def test_ten_reported_devices_survive_node_normalization_and_merge(self):
+        now = int(helper.time.time())
+        devices = [{"model": f"Phone {i}", "platform": "Android", "agent": "Client"} for i in range(10)]
+        report = helper.normalize_usage({"available": True, "sample_time": now,
+            "users": {"alice": {"sessions": 10, "devices": devices}}}, now)
+        self.assertEqual(len(report["users"]["alice"]["devices"]), 10)
+        merged = helper.merge_usage({"available": True, "users": {}}, {"node": report}, now)
+        self.assertEqual(len(merged["users"]["alice"]["devices"]), 10)
+
+    def test_expiry_missing_password_does_not_block_other_accounts(self):
+        for name in ("first", "missing", "third"):
+            helper.action({"op": "add_user", "username": name, "password": "long-password"})
+        meta = helper.load_meta()
+        for row in meta["users"].values():
+            row["expires_at"] = 1
+        helper.save_meta(meta)
+        helper.remove_password("missing")
+        result = helper.action({"op": "expire"})
+        self.assertEqual(set(result["expired"]), {"first", "missing", "third"})
+        self.assertTrue(all(row["status"] == "expired" for row in helper.load_meta()["users"].values()))
+        self.assertTrue(all(line.endswith("!testhash") for line in helper.PASSWD.read_text().splitlines()))
+
+    def test_deleted_account_revocation_is_retried_and_blocks_early_reuse(self):
+        helper.action({"op": "add_user", "username": "old", "password": "long-password"})
+        calls = []
+        online = {"old"}
+        def run(args, input_text=None, timeout=30):
+            if args == ["occtl", "--json", "show", "users"]:
+                return SimpleNamespace(returncode=0, stdout=json.dumps([{"Username": name} for name in online]))
+            if args[:4] == ["occtl", "--", "disconnect", "user"]:
+                calls.append(args[-1])
+                return SimpleNamespace(returncode=1 if len(calls) == 1 else 0)
+            return self.fake_run(args, input_text, timeout)
+        with patch.object(helper, "run", side_effect=run):
+            helper.action({"op": "delete_user", "username": "old"})
+            self.assertEqual(helper.load_meta()["pending_revocations"], ["old"])
+            with self.assertRaisesRegex(ValueError, "still being revoked"):
+                helper.action({"op": "add_user", "username": "old", "password": "new-password"})
+            helper.action({"op": "expire"})
+            self.assertEqual(calls, ["old", "old", "old"])
+            online.clear()
+            helper.action({"op": "expire"})
+            self.assertEqual(helper.load_meta()["pending_revocations"], [])
+            helper.action({"op": "add_user", "username": "old", "password": "new-password"})
+        self.assertEqual(helper.load_meta()["users"]["old"]["status"], "active")
+
+    def test_manual_backup_preserves_schedule_edit_during_send(self):
+        root = Path(self.temp.name)
+        settings = root / "telegram.json"
+        status = root / "backup-status.json"
+        settings.write_text(json.dumps({"token": "test", "chat_id": "1", "interval_hours": "5"}))
+        def send():
+            settings.write_text(json.dumps({"token": "test", "chat_id": "1", "interval_hours": "off"}))
+            return {"sent": True, "name": "test.zip"}
+        def write(path, content, mode):
+            path.write_bytes(content)
+        with patch.multiple(helper, TELEGRAM_BACKUP=settings, BACKUP_STATUS=status), \
+                patch.object(helper.os, "geteuid", return_value=0), \
+                patch.object(helper, "write_config_file", side_effect=write), \
+                patch.object(helper, "send_panel_backup", side_effect=send), \
+                patch.object(helper.sys, "argv", ["helper", "--telegram-backup", "--force"]):
+            helper.main()
+        current = json.loads(settings.read_text())
+        self.assertEqual(current["interval_hours"], "off")
+        self.assertIn("last_sent_at", current)
+
+    def test_backup_creation_rejects_unrestorable_files(self):
+        root = Path(self.temp.name)
+        with patch.object(helper, "backup_sources", return_value=(
+                {"var/lib/ocserv-panel/panel.db": (b"x" * (65 * 1024 * 1024), 0o600, 0, 0)}, {})), \
+                patch.object(helper, "BACKUP_DIR", root / "backups"):
+            with self.assertRaisesRegex(ValueError, "64 MiB"):
+                helper.create_backup()
+        self.assertFalse((root / "backups").exists())
+
+    def test_restore_start_failure_rolls_back_old_files_and_service_states(self):
+        root = Path(self.temp.name)
+        name = "etc/ocserv/ocserv.conf"
+        added = "etc/ocserv-panel/new.json"
+        live = root / name
+        live.parent.mkdir(parents=True)
+        live.write_bytes(b"old")
+        def archive(files):
+            manifest = {"schema": 1, "files": {}, "symlinks": {}}
+            out = helper.io.BytesIO()
+            with helper.zipfile.ZipFile(out, "w") as bundle:
+                for path, raw in files.items():
+                    bundle.writestr("root/" + path, raw)
+                    manifest["files"][path] = {"sha256": helper.hashlib.sha256(raw).hexdigest(), "mode": 0o600}
+                bundle.writestr("manifest.json", json.dumps(manifest))
+            return out.getvalue()
+        previous = archive({name: b"old"})
+        incoming = archive({name: b"new", added: b"new"})
+        active = {"ocserv.service", "ocserv-panel.service"}
+        def run(args, input_text=None, timeout=30):
+            if args[0] == "ocserv":
+                return SimpleNamespace(returncode=0)
+            _, op, service = args
+            if op == "is-active":
+                return SimpleNamespace(returncode=0 if service in active else 3)
+            if op == "stop":
+                active.discard(service)
+            elif op == "start":
+                if service == "ocserv-panel.service" and live.read_bytes() == b"new":
+                    return SimpleNamespace(returncode=1)
+                active.add(service)
+            return SimpleNamespace(returncode=0)
+        def write(path, content, mode, owner=(0, 0)):
+            path.write_bytes(content)
+        with patch.object(helper, "CONFIG", live), \
+                patch.object(helper, "create_backup", return_value=(root / "safety.zip", previous)), \
+                patch.object(helper, "run", side_effect=run), \
+                patch.object(helper, "write_config_file", side_effect=write), \
+                patch.object(helper, "validate_backup_payload", return_value={"users": {}}), \
+                patch.object(helper, "validate_live_backup_data"), \
+                patch.object(helper, "verify_restored_panel"):
+            with self.assertRaisesRegex(RuntimeError, "previous files and service states restored"):
+                helper.apply_backup_archive(incoming, root=root)
+            self.assertEqual(live.read_bytes(), b"old")
+            self.assertFalse((root / added).exists())
+            self.assertEqual(active, {"ocserv.service", "ocserv-panel.service"})
+
+    def test_revocation_cursor_prevents_starvation_across_expiry_runs(self):
+        for name in ("aaa", "bbb", "ccc", "ddd"):
+            helper.action({"op": "add_user", "username": name, "password": "long-password"})
+        meta = helper.load_meta()
+        for row in meta["users"].values():
+            row["expires_at"] = 1
+        helper.save_meta(meta)
+        calls = []
+        clock = [0.0]
+        def run(args, input_text=None, timeout=30):
+            if args == ["occtl", "--json", "show", "users"]:
+                return SimpleNamespace(returncode=0, stdout=json.dumps(
+                    [{"Username": name} for name in ("aaa", "bbb", "ccc", "ddd")]))
+            if args[:4] == ["occtl", "--", "disconnect", "user"]:
+                calls.append(args[-1])
+                clock[0] += 3
+                return SimpleNamespace(returncode=1)
+            return self.fake_run(args, input_text, timeout)
+        with patch.object(helper, "run", side_effect=run), \
+                patch.object(helper.time, "monotonic", side_effect=lambda: clock[0]):
+            helper.action({"op": "expire"})
+            self.assertEqual(calls, ["aaa", "bbb", "ccc"])
+            helper.action({"op": "expire"})
+        self.assertEqual(calls[3], "ddd")
+
+    def test_backup_rejects_unreadable_customer_metadata(self):
+        root = Path(self.temp.name)
+        helper.action({"op": "add_user", "username": "alice", "password": "long-password"})
+        original_read = Path.read_bytes
+        def read(path):
+            if path == helper.META:
+                raise PermissionError("test")
+            return original_read(path)
+        # Restrict the fixture to its explicit files; no host files are read.
+        database = root / "panel.db"
+        with helper.sqlite3.connect(database):
+            pass
+        with patch.object(Path, "read_bytes", read), \
+                patch.object(helper, "PANEL_DATABASE", database):
+            with self.assertRaisesRegex(RuntimeError, "Cannot read backup file:.*users.json"):
+                helper.backup_sources()
+
+    def test_restore_safety_snapshot_after_stop_and_preserves_inactive_vpn(self):
+        root = Path(self.temp.name)
+        name = "etc/ocserv/ocserv.conf"
+        live = root / name
+        live.parent.mkdir(parents=True)
+        live.write_bytes(b"old")
+        def archive(raw):
+            manifest = {"schema": 1, "files": {name: {
+                "sha256": helper.hashlib.sha256(raw).hexdigest(), "mode": 0o600}}, "symlinks": {}}
+            out = helper.io.BytesIO()
+            with helper.zipfile.ZipFile(out, "w") as bundle:
+                bundle.writestr("root/" + name, raw)
+                bundle.writestr("manifest.json", json.dumps(manifest))
+            return out.getvalue()
+        active = {"ocserv-panel.service"}
+        def run(args, input_text=None, timeout=30):
+            if args[0] == "ocserv":
+                return SimpleNamespace(returncode=0)
+            _, op, service = args
+            if op == "is-active":
+                return SimpleNamespace(returncode=0 if service in active else 3)
+            if op == "stop":
+                active.discard(service)
+                if service == "ocserv-panel.service":
+                    live.write_bytes(b"latest")
+            elif op == "start":
+                active.add(service)
+            return SimpleNamespace(returncode=0)
+        def backup():
+            self.assertFalse(active)
+            return root / "safety.zip", archive(live.read_bytes())
+        def write(path, content, mode, owner=(0, 0)):
+            path.write_bytes(content)
+        with patch.object(helper, "CONFIG", live), \
+                patch.object(helper, "create_backup", side_effect=backup), \
+                patch.object(helper, "run", side_effect=run), \
+                patch.object(helper, "write_config_file", side_effect=write), \
+                patch.object(helper, "validate_backup_payload", return_value={"users": {}}), \
+                patch.object(helper, "validate_live_backup_data"), \
+                patch.object(helper, "verify_restored_panel", side_effect=[RuntimeError("HTTP failure"), None]) as health:
+            with self.assertRaisesRegex(RuntimeError, "previous files and service states restored"):
+                helper.apply_backup_archive(archive(b"new"), root=root)
+        self.assertEqual(health.call_count, 2)
+        self.assertEqual(live.read_bytes(), b"latest")
+        self.assertEqual(active, {"ocserv-panel.service"})
+        with patch.object(helper, "CONFIG", live), \
+                patch.object(helper, "create_backup", side_effect=backup), \
+                patch.object(helper, "run", side_effect=run), \
+                patch.object(helper, "write_config_file", side_effect=write), \
+                patch.object(helper, "validate_backup_payload", return_value={"users": {}}), \
+                patch.object(helper, "validate_live_backup_data"), \
+                patch.object(helper, "verify_restored_panel") as health:
+            self.assertTrue(helper.apply_backup_archive(archive(b"new"), root=root)["restored"])
+        health.assert_called_once_with()
+        self.assertEqual(active, {"ocserv-panel.service"})
+        self.assertEqual(live.read_bytes(), b"new")
+
+    def complete_backup_files(self, names=()):
+        db = Path(self.temp.name) / "fixture-panel.db"
+        with helper.sqlite3.connect(db) as con:
+            con.execute("CREATE TABLE IF NOT EXISTS admins (username TEXT PRIMARY KEY, password_hash TEXT NOT NULL)")
+            con.execute("INSERT OR REPLACE INTO admins VALUES ('admin', 'test-hash')")
+        return {
+            helper.BACKUP_CONFIG: b"test configuration",
+            helper.BACKUP_SECRET: b"secret",
+            helper.BACKUP_PANEL_DB: db.read_bytes(),
+            helper.BACKUP_PASSWORDS: "".join(f"{name}:*:testhash\n" for name in names).encode(),
+            helper.BACKUP_META: json.dumps({"users": {name: {"status": "active", "max_same_clients": 1} for name in names}}).encode(),
+        }
+
+    def pack_complete_backup(self, files):
+        manifest = {"schema": 1, "files": {}, "symlinks": {}}
+        out = helper.io.BytesIO()
+        with helper.zipfile.ZipFile(out, "w") as bundle:
+            for name, raw in files.items():
+                bundle.writestr("root/" + name, raw)
+                manifest["files"][name] = {"sha256": helper.hashlib.sha256(raw).hexdigest(), "mode": 0o600}
+            bundle.writestr("manifest.json", json.dumps(manifest))
+        return out.getvalue()
+
+    def test_complete_backup_validation_rejects_corruption_and_missing_metadata(self):
+        files = self.complete_backup_files(("bob",))
+        self.assertIn("bob", helper.validate_backup_data(files, files.__getitem__)["users"])
+        for name, bad in (
+                (helper.BACKUP_META, b"{broken"),
+                (helper.BACKUP_META, b'{"users":{"bob":[]}}'),
+                (helper.BACKUP_META, b'{"users":{}}'),
+                (helper.BACKUP_PANEL_DB, b"not a database"),
+                (helper.BACKUP_PANEL_DB, b""),
+                (helper.BACKUP_SECRET, b"")):
+            with self.subTest(name=name, bad=bad[:20]), self.assertRaises(ValueError):
+                invalid = {**files, name: bad}
+                helper.validate_backup_data(invalid, invalid.__getitem__)
+        missing = dict(files)
+        del missing[helper.BACKUP_META]
+        with self.assertRaisesRegex(ValueError, "metadata is missing"):
+            helper.validate_backup_data(missing, missing.__getitem__)
+
+    def test_backup_creation_and_restore_reject_corrupt_customer_payload(self):
+        files = self.complete_backup_files(("bob",))
+        files[helper.BACKUP_META] = b"{broken"
+        with patch.object(helper, "backup_sources", return_value=(
+                {name: (raw, 0o600, 0, 0) for name, raw in files.items()}, {})):
+            with self.assertRaisesRegex(ValueError, "Invalid customer data"):
+                helper.create_backup()
+        with patch.object(helper, "run") as run:
+            with self.assertRaisesRegex(ValueError, "Invalid customer data"):
+                helper.apply_backup_archive(self.pack_complete_backup(files), root=Path(self.temp.name))
+            run.assert_not_called()
+
+    def test_empty_legacy_restore_clears_previous_customer_and_limit(self):
+        root = Path(self.temp.name)
+        old = self.complete_backup_files(("alice",))
+        old[helper.BACKUP_LIMIT_PREFIX + "alice"] = b"max-same-clients = 1\n"
+        for name, raw in old.items():
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+        new = self.complete_backup_files()
+        del new[helper.BACKUP_META]
+        active = {"ocserv.service", "ocserv-panel.service"}
+        def run(args, input_text=None, timeout=30):
+            if args[0] == "ocserv":
+                return SimpleNamespace(returncode=0)
+            _, op, service = args
+            if op == "is-active":
+                return SimpleNamespace(returncode=0 if service in active else 3)
+            if op == "stop":
+                active.discard(service)
+            elif op == "start":
+                active.add(service)
+            return SimpleNamespace(returncode=0)
+        def write(path, content, mode, owner=(0, 0)):
+            path.write_bytes(content)
+        with patch.object(helper, "create_backup", return_value=(root / "safety.zip", self.pack_complete_backup(old))), \
+                patch.object(helper, "run", side_effect=run), \
+                patch.object(helper, "write_config_file", side_effect=write), \
+                patch.object(helper, "verify_restored_panel"):
+            self.assertTrue(helper.apply_backup_archive(self.pack_complete_backup(new), root=root)["restored"])
+        self.assertEqual(json.loads((root / helper.BACKUP_META).read_text()), {"users": {}})
+        self.assertEqual((root / helper.BACKUP_PASSWORDS).read_bytes(), b"")
+        self.assertFalse((root / (helper.BACKUP_LIMIT_PREFIX + "alice")).exists())
+
+    def test_backup_accepts_inactive_customer_without_password_and_old_limit(self):
+        files = self.complete_backup_files()
+        files[helper.BACKUP_META] = json.dumps({"users": {
+            "alice": {"status": "expired", "expires_at": 1, "max_same_clients": 6}}}).encode()
+        files[helper.BACKUP_LIMIT_PREFIX + "alice"] = b"max-same-clients = 6\n"
+        self.assertEqual(helper.validate_backup_data(files, files.__getitem__)["users"]["alice"]["status"], "expired")
+        with patch.object(helper, "backup_sources", return_value=(
+                {name: (raw, 0o600, 0, 0) for name, raw in files.items()}, {})), \
+                patch.object(helper, "BACKUP_DIR", Path(self.temp.name) / "backups"), \
+                patch.object(helper, "write_config_file", side_effect=lambda path, content, mode: path.write_bytes(content)):
+            path, content = helper.create_backup()
+        self.assertTrue(path.is_file())
+        bundle, manifest = helper.validate_backup_archive(content)
+        with bundle:
+            helper.validate_backup_payload(bundle, manifest)
+            self.assertEqual(bundle.read("root/" + helper.BACKUP_LIMIT_PREFIX + "alice"), b"max-same-clients = 6\n")
+
+    def test_backup_rejects_empty_comment_only_or_duplicate_device_limit(self):
+        files = self.complete_backup_files(("alice",))
+        files[helper.BACKUP_META] = json.dumps({"users": {
+            "alice": {"status": "active", "max_same_clients": 10}}}).encode()
+        path = helper.BACKUP_LIMIT_PREFIX + "alice"
+        for invalid in (b"", b"# comment\n", b"max-same-clients = 4\n",
+                        b"max-same-clients = 10\nmax-same-clients = invalid\n"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                files[path] = invalid
+                helper.validate_backup_data(files, files.__getitem__)
+        files[path] = b"max-same-clients = 10\n"
+        helper.validate_backup_data(files, files.__getitem__)
+
+    def test_restore_replaces_node_registry_and_usage_and_rolls_back(self):
+        root = Path(self.temp.name)
+        node_id = "a" * 24
+        old = self.complete_backup_files(("alice",))
+        old[helper.BACKUP_NODES] = json.dumps({"nodes": {node_id: {"name": "Old node", "last_seen": 1}},
+            "active": node_id, "standby": ""}).encode()
+        usage_path = helper.BACKUP_NODE_USAGE_PREFIX + node_id + ".json"
+        old[usage_path] = json.dumps({"available": True, "sample_time": 1, "users": {
+            "alice": {"upload": 1000, "download": 2500, "last_device": {"model": "Old Phone"}}}}).encode()
+        for name, raw in old.items():
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+        new = self.complete_backup_files(("alice",))
+        new[helper.BACKUP_META] = json.dumps({"users": {
+            "alice": {"status": "active", "max_same_clients": 10}}}).encode()
+        new[helper.BACKUP_LIMIT_PREFIX + "alice"] = b"max-same-clients = 10\n"
+        active = {"ocserv.service", "ocserv-panel.service"}
+        def run(args, input_text=None, timeout=30):
+            if args[0] == "ocserv":
+                return SimpleNamespace(returncode=0)
+            _, op, service = args
+            if op == "is-active":
+                return SimpleNamespace(returncode=0 if service in active else 3)
+            if op == "stop":
+                active.discard(service)
+            elif op == "start":
+                active.add(service)
+            return SimpleNamespace(returncode=0)
+        def write(path, content, mode, owner=(0, 0)):
+            path.write_bytes(content)
+        with patch.object(helper, "create_backup", return_value=(root / "safety.zip", self.pack_complete_backup(old))), \
+                patch.object(helper, "run", side_effect=run), \
+                patch.object(helper, "write_config_file", side_effect=write), \
+                patch.object(helper, "verify_restored_panel", side_effect=[RuntimeError("HTTP failure"), None]):
+            with self.assertRaisesRegex(RuntimeError, "previous files and service states restored"):
+                helper.apply_backup_archive(self.pack_complete_backup(new), root=root)
+        self.assertEqual((root / helper.BACKUP_NODES).read_bytes(), old[helper.BACKUP_NODES])
+        self.assertEqual((root / usage_path).read_bytes(), old[usage_path])
+        with patch.object(helper, "create_backup", return_value=(root / "safety.zip", self.pack_complete_backup(old))), \
+                patch.object(helper, "run", side_effect=run), \
+                patch.object(helper, "write_config_file", side_effect=write), \
+                patch.object(helper, "verify_restored_panel"):
+            self.assertTrue(helper.apply_backup_archive(self.pack_complete_backup(new), root=root)["restored"])
+        self.assertFalse((root / helper.BACKUP_NODES).exists())
+        self.assertFalse((root / usage_path).exists())
+        with patch.object(helper, "NODES", root / helper.BACKUP_NODES):
+            self.assertEqual(helper.load_nodes()["nodes"], {})
+        self.assertEqual((root / (helper.BACKUP_LIMIT_PREFIX + "alice")).read_bytes(), b"max-same-clients = 10\n")
+
+    def test_identical_models_are_retained_as_separate_live_sessions(self):
+        now = int(helper.time.time())
+        device = {"model": "Phone", "platform": "Android", "agent": "Client"}
+        local = {"available": True, "users": {"alice": {"sessions": 5, "devices": [device] * 5}}}
+        node = helper.normalize_usage({"available": True, "sample_time": now,
+            "users": {"alice": {"sessions": 5, "devices": [device] * 5}}}, now)
+        merged = helper.merge_usage(local, {"node": node}, now)["users"]["alice"]
+        self.assertEqual(merged["sessions"], 10)
+        self.assertEqual(len(merged["devices"]), 10)
 
     def test_expiration_locks_account(self):
         helper.action({"op": "add_user", "username": "monthly", "password": "long-password", "days": 30})

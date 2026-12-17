@@ -22,6 +22,12 @@ CPU_MAX_WINDOW = 90
 HOOK = "/usr/local/sbin/ocserv-panel-traffic"
 USER = re.compile(r"[A-Za-z0-9_-]{1,32}")
 MODEL = re.compile(r"\b(?:i(?:Phone|Pad)\s?\d{1,2},\d+|iPhone\s+\d{1,2}(?:\s+(?:Pro Max|Pro|Plus|mini|Air))?|SM-[A-Z0-9]{4,}|Pixel\s[0-9a-z ]{1,18})(?=[;),/]|$|\sBuild/)", re.I)
+ANDROID_BUILD_MODEL = re.compile(
+    r"\bAndroid(?:[ /][\d.]+)?;\s*(?:[a-z]{2}(?:[-_][a-z]{2})?;\s*)?"
+    r"([\w][\w .+/-]{0,79}?)\s+Build/[\w.-]+", re.I)
+GENERIC_DEVICE = re.compile(
+    r"(?:(?:apple[- ]?)?ios|android|iphone os|ipados|windows(?: nt)?|linux|macos|mac os x)"
+    r"(?:[ /_-][\d._]+)?|iphone|ipad|unknown|none|\(none\)|n/a|null|mobile|phone|tablet|generic|k", re.I)
 IPHONE_IDENTIFIER = re.compile(r"\biphone\s*(\d{1,2},\d+)\b", re.I)
 
 # iPhone product identifiers from https://api.ipsw.me/v4/devices.
@@ -120,17 +126,31 @@ def iphone_model_name(model):
     return IPHONE_MODELS.get(identifier[1], model) if identifier else model
 
 
+def reported_type(device_type, platform):
+    value = text(device_type)
+    if not value.isprintable() or GENERIC_DEVICE.fullmatch(value) or value.casefold() == text(platform).casefold():
+        return ""
+    return value
+
+
 def client_details(device_type="", platform="", agent=""):
+    # Keep stored/displayed values short, but parse the model even in long mobile UAs.
+    full_agent = agent[:1024] if isinstance(agent, str) else ""
     device_type, platform, agent = map(text, (device_type, platform, agent))
-    model = ""
-    if device_type.lower() not in ("", "unknown", "none", "(none)", "iphone", "ipad", "android", "mobile", "phone", "ios", "generic", "windows", "linux", "macos", "mac os x"):
-        model = device_type
+    model = reported_type(device_type, platform)
     if not model:
-        match = MODEL.search(agent) or IPHONE_IDENTIFIER.search(agent)
-        if match:
-            model = match.group().strip()
+        build = ANDROID_BUILD_MODEL.search(full_agent)
+        if build:
+            model = reported_type(build[1], platform)
+        else:
+            match = MODEL.search(full_agent) or IPHONE_IDENTIFIER.search(full_agent)
+            if match:
+                model = match.group().strip()
     if not platform:
-        match = re.search(r"\b(iOS|Android|Windows(?: NT)?|macOS|Mac OS X|Linux)(?:[ /][0-9]+(?:[._][0-9]+){0,3})?", agent, re.I)
+        # Android UAs often put the Linux kernel name before the mobile OS.
+        match = re.search(r"\b(Android|iOS)(?:[ /][0-9]+(?:[._][0-9]+){0,3})?", agent, re.I)
+        if not match:
+            match = re.search(r"\b(Windows(?: NT)?|macOS|Mac OS X|Linux)(?:[ /][0-9]+(?:[._][0-9]+){0,3})?", agent, re.I)
         if match:
             app_version = re.search(r"\b(?:AnyConnect|Secure Client)\s+(?:for\s+)?" + re.escape(match[1]) + r"\s+\d", agent, re.I)
             platform = (match[1] if app_version else match[0]).replace("_", ".")
@@ -152,6 +172,25 @@ def recording_enabled():
 
 def ensure_tables(connection):
     connection.execute("CREATE TABLE IF NOT EXISTS usage (username TEXT PRIMARY KEY, up INTEGER, down INTEGER)")
+    connection.execute("CREATE TABLE IF NOT EXISTS usage_resets (username TEXT PRIMARY KEY, reset_at INTEGER NOT NULL)")
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS active_devices (
+            session_id TEXT PRIMARY KEY, username TEXT NOT NULL, connected_at INTEGER NOT NULL,
+            model TEXT NOT NULL, platform TEXT NOT NULL, agent TEXT NOT NULL
+        )
+    """)
+    connection.execute("CREATE INDEX IF NOT EXISTS active_devices_user ON active_devices(username)")
+    # Keep the older device_history schema writable by rollback versions.
+    # Two concurrent sessions can have identical reported attributes. They are
+    # separate observations, not proof of two permanent hardware identities.
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS parallel_history (
+            username TEXT NOT NULL, session_id TEXT NOT NULL,
+            model TEXT NOT NULL, platform TEXT NOT NULL, agent TEXT NOT NULL,
+            first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+            PRIMARY KEY (username, session_id, first_seen)
+        )
+    """)
     connection.execute("""
         CREATE TABLE IF NOT EXISTS client_history (
             username TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '',
@@ -182,10 +221,34 @@ def ensure_tables(connection):
         """)
 
 
-def remember_device(connection, user, client, first_seen, last_seen):
+def reset_customer_usage(connection, username):
+    """Run after ensure_tables() under the caller's write transaction."""
+    for table in ("usage", "client_history", "device_history", "active_devices", "parallel_history"):
+        connection.execute(f"DELETE FROM {table} WHERE username=?", (username,))
+    connection.execute("INSERT OR REPLACE INTO usage_resets VALUES (?, ?)", (username, int(time.time())))
+
+
+def remember_device(connection, user, client, first_seen, last_seen, session_id="0", *, connecting=False):
     model, platform, agent = (client.get(key, "") for key in ("model", "platform", "agent"))
     if not any((model, platform, agent)):
         return
+    if session_id != "0":
+        if connecting and connection.execute("""
+            SELECT 1 FROM active_devices WHERE username=? AND session_id!=?
+               AND model=? AND platform=? AND agent=? LIMIT 1
+        """, (user, session_id, model, platform, agent)).fetchone():
+            connection.execute("INSERT OR REPLACE INTO parallel_history VALUES (?, ?, ?, ?, ?, ?, ?)",
+                               (user, session_id, model, platform, agent, first_seen, last_seen))
+            connection.execute("""
+                DELETE FROM parallel_history WHERE username=? AND rowid NOT IN
+                (SELECT rowid FROM parallel_history WHERE username=? ORDER BY last_seen DESC,rowid DESC LIMIT 30)
+            """, (user, user))
+            return
+        if not connecting and connection.execute("""
+            UPDATE parallel_history SET last_seen=MAX(last_seen,?)
+              WHERE username=? AND session_id=? AND first_seen=?
+        """, (last_seen, user, session_id, first_seen)).rowcount:
+            return
     connection.execute("""
         INSERT INTO device_history VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(username, model, platform, agent) DO UPDATE SET
@@ -206,9 +269,17 @@ def save_session():
     session_id = str(number(os.environ.get("ID")))
     now = int(time.time())
     with sqlite3.connect(DB, timeout=5) as connection:
+        # Serialize reading a session and closing it with account resets.
+        connection.execute("BEGIN IMMEDIATE")
         ensure_tables(connection)
+        reset = connection.execute("SELECT reset_at FROM usage_resets WHERE username=?", (user,)).fetchone()
+        if reset and now < reset[0]:
+            return
         if reason == "connect":
-            remember_device(connection, user, client, now, now)
+            remember_device(connection, user, client, now, now, session_id, connecting=True)
+            if session_id != "0":
+                connection.execute("INSERT OR REPLACE INTO active_devices VALUES (?, ?, ?, ?, ?, ?)",
+                                   (session_id, user, now, client["model"], client["platform"], client["agent"]))
             connection.execute("""
                 INSERT INTO client_history (username, session_id, connected_at, model, platform, agent)
                 VALUES (?, ?, ?, ?, ?, ?)
@@ -219,17 +290,22 @@ def save_session():
             duration = os.environ.get("STATS_DURATION", "")
             seconds = int(duration) if re.fullmatch(r"[0-9]{1,12}", duration) else None
             connected_at = now - seconds if seconds is not None and seconds < now else None
-            if any(client.values()):
-                remember_device(connection, user, client, connected_at or now, now)
-            elif session_id != "0":
-                # A disconnect hook sometimes omits client details. Only reuse the matching session.
-                previous = connection.execute(
-                    "SELECT model,platform,agent,connected_at FROM client_history WHERE username=? AND session_id=?",
-                    (user, session_id),
-                ).fetchone()
-                if previous:
-                    remember_device(connection, user, dict(zip(("model","platform","agent"),previous[:3])),
-                                    previous[3] or connected_at or now, now)
+            previous = connection.execute(
+                "SELECT model,platform,agent,connected_at FROM active_devices WHERE username=? AND session_id=?",
+                (user, session_id),
+            ).fetchone()
+            # A stale disconnect may arrive after delete/re-create or after a node
+            # re-sync. Require evidence that the session belongs to this account.
+            if reset and (connected_at is not None and connected_at < reset[0]
+                          or not previous and (connected_at is None or connected_at <= reset[0])):
+                return
+            if previous:
+                # Disconnect hooks frequently omit one or more attributes.
+                for key, value in zip(("model", "platform", "agent"), previous):
+                    client[key] = client[key] or value
+                connected_at = previous[3]
+                connection.execute("DELETE FROM active_devices WHERE username=? AND session_id=?", (user, session_id))
+            remember_device(connection, user, client, connected_at or now, now, session_id)
             connection.execute("""
                 INSERT INTO usage VALUES (?, ?, ?)
                 ON CONFLICT(username) DO UPDATE SET up=up+excluded.up, down=down+excluded.down
@@ -242,12 +318,12 @@ def save_session():
                     session_id=CASE WHEN connected_at IS NULL OR excluded.connected_at > connected_at
                         THEN excluded.session_id ELSE session_id END,
                     connected_at=NULLIF(MAX(COALESCE(connected_at,0), COALESCE(excluded.connected_at,0)),0),
-                    model=CASE WHEN session_id=excluded.session_id OR connected_at IS NULL OR excluded.connected_at > connected_at
-                        THEN COALESCE(NULLIF(excluded.model,''), model) ELSE model END,
-                    platform=CASE WHEN session_id=excluded.session_id OR connected_at IS NULL OR excluded.connected_at > connected_at
-                        THEN COALESCE(NULLIF(excluded.platform,''), platform) ELSE platform END,
-                    agent=CASE WHEN session_id=excluded.session_id OR connected_at IS NULL OR excluded.connected_at > connected_at
-                        THEN COALESCE(NULLIF(excluded.agent,''), agent) ELSE agent END
+                    model=CASE WHEN session_id=excluded.session_id AND session_id!='0' THEN COALESCE(NULLIF(excluded.model,''), model)
+                        WHEN connected_at IS NULL OR excluded.connected_at > connected_at THEN excluded.model ELSE model END,
+                    platform=CASE WHEN session_id=excluded.session_id AND session_id!='0' THEN COALESCE(NULLIF(excluded.platform,''), platform)
+                        WHEN connected_at IS NULL OR excluded.connected_at > connected_at THEN excluded.platform ELSE platform END,
+                    agent=CASE WHEN session_id=excluded.session_id AND session_id!='0' THEN COALESCE(NULLIF(excluded.agent,''), agent)
+                        WHEN connected_at IS NULL OR excluded.connected_at > connected_at THEN excluded.agent ELSE agent END
             """, (user, session_id, connected_at, now, client["model"], client["platform"], client["agent"]))
 
 
@@ -480,7 +556,7 @@ def cpu_report():
 
 def usage_report():
     users = {}
-    history = {}
+    active = {}
     if DB.is_file():
         with sqlite3.connect(DB, timeout=5) as connection:
             ensure_tables(connection)
@@ -490,17 +566,26 @@ def usage_report():
                 SELECT username, session_id, connected_at, disconnected_at, model, platform, agent FROM client_history
             """):
                 item = users.setdefault(user, blank_usage())
-                item.update({"connected_at": connected, "disconnected_at": disconnected,
-                             "last_device": {"model": iphone_model_name(model), "platform": platform, "agent": agent}})
-                history[user] = identifier
+                device = client_details(model, platform, agent)
+                device["model"] = iphone_model_name(device["model"])
+                item.update({"connected_at": connected, "disconnected_at": disconnected, "last_device": device})
+                # Preserve a still-open session from before upgrading the hook.
+                if identifier != "0" and connected and (not disconnected or disconnected < connected):
+                    active[user, identifier] = (connected, device)
+            for identifier, user, started, model, platform, agent in connection.execute(
+                    "SELECT session_id, username, connected_at, model, platform, agent FROM active_devices"):
+                active[user, identifier] = (started, client_details(model, platform, agent))
             for user, model, platform, agent, first, last in connection.execute("""
                 SELECT username,model,platform,agent,first_seen,last_seen FROM device_history
+                UNION ALL
+                SELECT username,model,platform,agent,first_seen,last_seen FROM parallel_history
                 ORDER BY username,last_seen DESC
             """):
                 entries = users.setdefault(user, blank_usage()).setdefault("device_history", [])
                 if len(entries) < 30:
-                    entries.append({"model": iphone_model_name(model), "platform": platform, "agent": agent,
-                                    "first_seen": first, "last_seen": last})
+                    device = client_details(model, platform, agent)
+                    device["model"] = iphone_model_name(device["model"])
+                    entries.append({**device, "first_seen": first, "last_seen": last})
     try:
         rows = live_sessions()
     except (OSError, ValueError, subprocess.TimeoutExpired):
@@ -536,12 +621,18 @@ def usage_report():
         elif identifier != "0":
             item.setdefault("live_counters", {})[f"{identifier}:{connected_at or 0}"] = [up, down]
         agent = session.get("User-Agent") or session.get("User Agent")
-        client = client_details(session.get("Device Type"), session.get("Device Platform"), agent)
+        started, saved = active.get((user, identifier), (0, {}))
+        # A worker may authenticate some time after it started. Its hook cannot
+        # predate the start minute in occtl, even when the OS reuses a worker PID.
+        if connected_at and started < connected_at:
+            saved = {}
+        # Prefer an explicit type from the connection hook over a model parsed from a UA.
+        platform = session.get("Device Platform") or saved.get("platform")
+        device_type = reported_type(session.get("Device Type"), platform) or saved.get("model")
+        client = client_details(device_type, platform, agent or saved.get("agent"))
         client["model"] = iphone_model_name(client["model"])
-        if identifier != "0" and identifier == history.get(user):
-            client = {field: value or item["last_device"][field] for field, value in client.items()}
         devices = item.setdefault("devices", [])
-        if len(devices) < 4:
+        if len(devices) < 10:
             devices.append(client)
     return {
         "available": rows is not None, "recording": recording_enabled(), "users": users,

@@ -445,7 +445,7 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 .admin-dashboard #overview { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .admin-dashboard #overview .stat-card:last-child { grid-column:auto; }
 .copy-setup-link { margin:0 0 12px; }
-.panel-menu { position:relative; z-index:4; }
+.panel-menu { position:relative; z-index:130; }
 .menu-toggle { display:flex; align-items:center; gap:9px; min-height:40px; list-style:none; cursor:pointer; }
 .menu-toggle::-webkit-details-marker { display:none; }
 .menu-icon {
@@ -646,3 +646,8 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 body[data-theme="light"]{--customer-expired:#946000}
 .expiry-status-icon{display:inline-flex;align-items:center;justify-content:center;width:34px;height:24px;border-radius:999px;color:var(--customer-expired);background:color-mix(in srgb,var(--customer-expired) 13%,var(--surface));vertical-align:middle}
 .expiry-status-icon svg{display:block;flex:none}
+
+/* Keep the sign-in preferences consistent with the dashboard. */
+.login-preferences{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}
+.login-preferences select,.login-preferences button{flex:1 1 112px;min-width:0}
+.login-page[data-theme="light"]{background:var(--bg)}

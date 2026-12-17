@@ -29,7 +29,7 @@
               <a class="nav-link" href="#logs" data-i18n="activity">Hareketler</a>
             </nav>
             <div class="menu-preferences">
-              <label class="language-picker"><span data-i18n="language">Dil</span><select id="language-select"><option value="tr">Türkçe</option><option value="ru">Русский</option><option value="en">English</option></select></label>
+              <label class="language-picker"><span data-i18n="language">Dil</span><select id="language-select"><option value="tr">Türkçe</option><option value="tk">Türkmençe</option><option value="ru">Русский</option><option value="en">English</option></select></label>
               <button id="theme-toggle" class="button ghost" type="button">☼ <span>Açık tema</span></button>
             </div>
             <form class="menu-logout" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button danger" type="submit" data-i18n="logout">Çıkış yap</button></form>
@@ -305,6 +305,7 @@
               <button id="tunnel-refresh" type="button" class="button ghost" data-i18n="refresh">Yenile</button>
               <button id="tunnel-key-button" type="button" class="button ghost" data-i18n="nodeReveal">Kayıt anahtarı</button>
               <button id="tunnel-copy-gateway" type="button" class="button ghost" data-i18n="tunnelGatewayCopy">Giriş kurulum komutunu kopyala</button>
+              <button id="tunnel-change-domain" type="button" class="button ghost" hidden></button>
               <button id="tunnel-remove" type="button" class="button danger" data-i18n="delete">Sil</button>
               <button id="tunnel-force-remove" type="button" class="button danger" data-i18n="tunnelForceRemove" hidden>Panel kaydını kaldır</button>
             </div>

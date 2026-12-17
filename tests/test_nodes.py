@@ -293,6 +293,58 @@ class NodeTests(unittest.TestCase):
         self.assertEqual([x['host'] for x in helper.profile_endpoints(network)], [second, 'exit.example.test'])
         self.assertNotEqual(self.panel('tunnel_enroll', domain=first, automatic=True, public_ip='8.8.8.8')['key'], old)
 
+    def test_domain_change_checks_dns_and_public_tls_before_switching_profiles(self):
+        original, candidate = 'old.example.test', 'new.example.test'
+        helper.HUB_CONFIG.write_text(json.dumps({'endpoint': 'exit.example.test:51821',
+            'public_key': 'C' * 43 + '=', 'tcp_port': 443, 'udp_port': 443}))
+        key = self.panel('tunnel_enroll', domain=original, automatic=True, public_ip='8.8.8.8')['key']
+        peer = 'B' * 43 + '='
+        before = self.panel('tunnel_sync', key=key, wireguard_key=peer, forwarding_ready=True)['hub']
+        self.enterContext(patch.multiple(tunnel_hub, LOCK=self.root / 'hub.lock', RETRIES=self.root / 'retry'))
+        self.enterContext(patch.object(tunnel_hub, 'vpn_ports', return_value=(443, 443)))
+        self.enterContext(patch.object(tunnel_hub, 'reconcile_firewall'))
+        self.enterContext(patch.object(tunnel_hub, 'reconcile_peers'))
+        self.enterContext(patch.object(tunnel_hub, 'valid_cert', return_value=True))
+        dns = self.enterContext(patch.object(tunnel_hub, 'dns_matches', return_value=True))
+        vhosts = self.enterContext(patch.object(tunnel_hub, 'reconcile_vhosts'))
+        checks = self.enterContext(patch.object(helper, 'public_endpoint_checks', return_value={'endpoint_tls': True}))
+        def sync():
+            tunnel_hub.synchronize_hub(helper.__dict__)
+            return self.panel('tunnel_status', gateway=original)
+        first = sync()['applied']
+        self.panel('route_nodes', active='tunnel:' + original, standby='')
+        def published():
+            return self.panel('nodes')['tunnels'][self.panel('nodes')['active']]['host']
+        def change(host, revision):
+            return self.panel('tunnel_domain', gateway=original, domain=host, expected=revision)['status']
+        with self.assertRaises(ValueError):
+            change('127.0.0.1', first['id'])
+        pending = change(candidate, first['id'])['desired']
+        with self.assertRaisesRegex(ValueError, 'already registered'):
+            self.panel('tunnel_enroll', domain=candidate)
+        with self.assertRaisesRegex(ValueError, 'Refresh'):
+            change(original, first['id'])
+        dns.return_value = False
+        self.assertEqual(sync()['error'], 'dns')
+        self.assertEqual(vhosts.call_args.args[1], {original})
+        self.assertEqual(published(), original)
+        dns.return_value = True
+        checks.return_value = {'endpoint_tls': False}
+        self.assertEqual(sync()['error'], 'public_tls')
+        self.assertEqual(vhosts.call_args.args[1], {original, candidate})
+        self.assertEqual(published(), original)
+        change(original, pending['id'])
+        tunnel_hub.update_results(helper.__dict__, {original: (pending, None)})
+        self.assertEqual(published(), original)
+        change(candidate, first['id'])
+        checks.return_value = {'endpoint_tls': True}
+        result = sync()
+        self.assertEqual(result['phase'], 'complete')
+        self.assertEqual(result['gateways'][0]['published'], candidate)
+        self.assertEqual(published(), candidate)
+        self.assertEqual(self.panel('tunnel_sync', key=key, wireguard_key=peer, forwarding_ready=True)['hub'], before)
+        self.assertEqual(tunnel_hub.peers(helper.load_tunnels()), {peer: before['address']})
+
     def test_automatic_ingress_only_forwards_vpn_and_http_challenge_ports(self):
         settings = {'address': '10.78.0.2', 'endpoint': 'exit.example.test:51821',
                     'public_key': 'C' * 43 + '=', 'tcp_port': 443, 'udp_port': 4443}

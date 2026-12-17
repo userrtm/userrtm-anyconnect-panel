@@ -17,7 +17,11 @@ TMP_DIR="$(mktemp -d -t ocserv-panel.XXXXXX)"
 cleanup() { rm -rf "$TMP_DIR"; }
 trap cleanup EXIT
 
-ARCHIVE_URL="https://github.com/${REPO}/archive/refs/heads/${BRANCH}.tar.gz"
+if [[ "$BRANCH" =~ ^[0-9a-f]{40}$ ]]; then
+  ARCHIVE_URL="https://codeload.github.com/${REPO}/tar.gz/${BRANCH}"
+else
+  ARCHIVE_URL="https://github.com/${REPO}/archive/refs/heads/${BRANCH}.tar.gz"
+fi
 echo "Downloading UserrTM AnyConnect panel installer..."
 curl -fL --retry 3 --connect-timeout 20 "$ARCHIVE_URL" | tar -xz -C "$TMP_DIR" --strip-components=1
 

@@ -3027,7 +3027,407 @@ const dashboardWords = {
     nodeTest:'Диагностика', nodeRam:'ОЗУ', nodeCpu:'ЦП', nodeTraffic:'Трафик VPN', nodeSessions:'Открытые сессии' },
 };
 for (const [code, entries] of Object.entries(nodeWords)) Object.assign(words[code], entries, dashboardWords[code]);
+words.tk = {
+  liveSpeed: "Häzirki VPN tizligi",
+  speedDownload: "Göçürip almak",
+  speedUpload: "Ýüklemek",
+  speedSampling: "Ölçelýär…",
+  speedUnavailable: "Hasaplaýjylar elýeterli däl",
+  speedWindow: "Soňky {seconds} sekuntdaky ortaça tizlik",
+  lastReportedModel: "Soňky habar berlen model – {model}",
+  cpuMetricHint: "{count} logiki prosessor",
+  cpuUsage: "CPU ulanylyşy",
+  cpuAverage: "{seconds} sekuntdaky ortaça görkeziji",
+  activeUsers: "Işjeň ulanyjylar",
+  activeMetricHint: "Möhleti dolmadyk açyk hasaplar",
+  onlineNow: "Häzir onlaýn",
+  totalKeys: "Açarlaryň umumy sany",
+  totalLiveSpeed: "Umumy VPN tizligi",
+  partialSpeed: "Doly däl ölçeg",
+  refreshCustomers: "Müşderileriň sanawyny täzele",
+  customersRefreshed: "Müşderileriň sanawy täzelendi.",
+  moreActions: "Başga amallar",
+  dataUsage: "Maglumat sarp edilişi",
+  memoryUsage: "RAM ulanylyşy",
+  sessionsCount: "{count} işjeň sessiýa",
+  liveTrafficMetric: "Işjeň sessiýalar – {traffic}",
+  memoryMetricHint: "Jemi {total} · {percent}% ulanyldy",
+  customerList: "Müşderileriň sanawy",
+  sharedProfile: "Umumy gurnama salgysy",
+  sharedProfileNote: "Müşderiler şu sahypadan profil goşýarlar we öz VPN hasaplaryna girýärler.",
+  copySharedProfile: "Salgyny göçür",
+  sharedProfileCopied: "Umumy gurnama salgysy göçürildi.",
+  personalSetup: "Şahsy salgyny göçür",
+  personalSetupCopied: "Şahsy gurnama salgysy göçürildi.",
+  setupPasswordMissing: "Şahsy salgyda parol ýok. Parol bölüminde häzirki paroly täzeden ýatda saklaň ýa-da täze parol belläň. Soňra täze salgyny göçüriň.",
+  passwordSetupUpdated: "VPN paroly täzelendi. Täze şahsy gurnama salgysyny göçüriň.",
+  clipboardUnavailable: "Brauzer maglumatlary alyş-çalyş buferine göçürip bilmedi.",
+  deleteAccount: "Hasaby poz",
+  disableAccount: "Hasaby duruz",
+  editVpnPassword: "VPN parolyny üýtget",
+  credentialsTitle: "Müşderiniň giriş maglumatlary",
+  closeModal: "Ýap",
+  accountState: "Hasabyň ýagdaýy",
+  lastConnect: "Soňky birikme",
+  lastDisconnect: "Soňky üzülme",
+  noSessionRecord: "Sessiýa ýazgysy ýok",
+  reportedDevices: "Habar berlen enjamlar",
+  modelNotReported: "Model habar berilmedi",
+  deviceModelFromSetup: "Gurnama sahypasynda anyklandy",
+  sessionLimitLabel: "{count} / {limit} işjeň sessiýa",
+  installedVersion: "Gurnalan wersiýa v{version}",
+  stageQueued: "Täzelenme başlaýar…",
+  stageChecking: "Täze wersiýa barlanýar",
+  stageDownloading: "Paket göçürilip alynýar",
+  stageValidating: "Paket barlanýar",
+  stageInstalling: "Faýllar gurnalýar",
+  stageRestarting: "Panel gaýtadan işe girizilýär",
+  stageHealth: "Paneliň elýeterliligi barlanýar",
+  stageRollback: "Öňki wersiýa dikeldilýär…",
+  updateStep: "{step}/{total} ädim · {label}",
+  updateInstalled: "Täzelenme tamamlandy · v{version}",
+  updateFailedGeneric: "Täzelenme tamamlanmady.",
+  updateInterrupted: "Täzelenme kesildi. Ýagdaýyny barlaň.",
+  updateReconnecting: "Panele gaýtadan birikilýär…",
+  defaultDns: "Adaty VPN DNS sazlamalaryny ulan",
+  defaultDnsHelp: "VPS 1.1.1.1 we 8.8.8.8 salgylaryny barlaýar. Diňe jogap berýän DNS serwerleri ýatda saklanýar.",
+  checkedAt: "Soňky barlag – {time}",
+  dnsNoResponse: "Jogap ýok",
+  repairDns: "VPN DNS-i düzet",
+  dnsRepairHint: "Iň azyndan bir VPN DNS serweri jogap bermedi. Düzedişden soň diňe işleýän serwerler ýatda saklanar. VPN-e gaýtadan birigiň.",
+  repairWhatsAppDns: "WhatsApp media DNS-i düzet",
+  whatsappDns: "WhatsApp media DNS",
+  whatsappTls: "WhatsApp media TLS · VPS",
+  dnsRepaired: "Işleýän DNS serwerleri ýatda saklandy – {servers}. VPN-e gaýtadan birigiň.",
+  dnsAlreadyWorks: "Sazlanan DNS serwerleri jogap berýär – {servers}.",
+  dnsUnchanged: "Bu DNS salgylary eýýäm ýatda saklandy.",
+  searchCustomers: "Müşderi gözle",
+  connection: "Birikme",
+  allCustomers: "Ähli müşderiler",
+  online: "Onlaýn",
+  offline: "Oflayn",
+  remaining: "Galan wagt",
+  traffic: "VPN traffigi",
+  noMatchingCustomers: "Gözlegiňize laýyk müşderi tapylmady.",
+  daysHours: "{days} gün {hours} sag",
+  hoursMinutes: "{hours} sag {minutes} min",
+  minutesOnly: "{minutes} min",
+  connectedNow: "{count} müşderi onlaýn",
+  telemetryUnavailable: "Häzirki ýagdaý elýeterli däl",
+  liveOnly: "Diňe işjeň sessiýalar",
+  panelUpdate: "Paneli täzelemek",
+  checkingUpdate: "Täzelenmeler barlanýar…",
+  checkUpdate: "Wersiýany barla",
+  installUpdate: "Täzelenmäni gurna",
+  updateBanner: "↑ v{version} elýeterli",
+  updateRunning: "Täzelenme gurnalýar. Panel gysga wagtlyk gaýtadan işe girizilip biler.",
+  updateFailed: "v{version} wersiýasyna täzelenme tamamlanmady.",
+  releaseInfo: "Gurnalan v{current} · Täze v{latest}",
+  upToDate: "Panel täzelendi · v{version}",
+  releaseUnavailable: "Gurnalan v{version} · Täze wersiýa barada maglumat ýok.",
+  updateTimeout: "Täzelenmäniň netijesine garaşylýar. Sazlamalarda gaýtadan barlaň.",
+  diagnostics: "VPN birikmesini barlamak",
+  diagnosticsHint: "Serweriň ugrukdyrylyşyny, NAT, DNS we boş duran mobil birikmäniň dikeldilişini barlaýar. Telefonyň tizligini ölçemeýär.",
+  runDiagnostics: "Birikmäni barla",
+  repairNetwork: "VPN traffigini düzet",
+  testForwarding: "IPv4 ugrukdyrma",
+  testRoute: "VPN-iň esasy ugry",
+  testNat: "NAT, UDP ugrukdyrma we TCP paketiniň ölçegi",
+  testMobileDpd: "Boş duran mobil birikmäni barlamak",
+  testTcpFallback: "UDP duranda TCP-e geçmek",
+  testKeepalive: "Boş duran birikmäni saklamak",
+  disconnectSession: "Sessiýany kes",
+  confirmDisconnectSession: "«{user}» ulanyjysynyň işjeň VPN sessiýalary kesilsinmi?",
+  sessionDisconnected: "Müşderiniň sessiýasy kesildi.",
+  sessionResetQueued: "Sessiýany kesmek haýyşy node nobatyna goşuldy.",
+  noSessionToReset: "Kesmek üçin işjeň sessiýa tapylmady.",
+  sessionResetUnavailable: "Käbir serwerler sessiýalary barada habar berip bilmedi.",
+  testDns: "VPN DNS serweri",
+  testHttps: "VPS-den HTTPS elýeterliligi",
+  testUdp: "VPN UDP diňleýjisi",
+  testOk: "Geçdi",
+  testFail: "Barla",
+  repairDone: "VPN traffigi we mobil enjamyň täzeden birikme sazlamalary ulanyldy. Müşderilere gaýtadan birikmek gerek bolup biler.",
+  confirmRepair: "VPN sazlamalary düzediler. VPN hyzmaty gaýtadan işe girizilende müşderileriň birikmesi gysga wagtlyk kesilip biler. Dowam etmelimi?",
+  panelName: "ANYCONNECT PANELI",
+  overview: "Umumy syn",
+  customers: "Müşderiler",
+  settings: "Sazlamalar",
+  activity: "Hereketler",
+  panelVersion: "Paneliň wersiýasy",
+  logout: "Çyk",
+  controlCenter: "DOLANDYRYŞ MERKEZI",
+  language: "Dil",
+  lightTheme: "Açyk tema",
+  darkTheme: "Garaňky tema",
+  serverStatus: "SERWERIŇ ÝAGDAÝY",
+  loading: "Ýüklenýär",
+  checkingService: "Hyzmat barlanýar",
+  customerAccounts: "MÜŞDERI HASAPLARY",
+  activeAndDisabled: "Işjeň we duruzylan hasaplar",
+  vpnAddress: "VPN SALGYSY",
+  connectionPort: "Birikme porty",
+  domainWarning: "Sertifikat sazlamalarynda VPN domeni tapylmady. Profil salgylary işlemän biler. Gurnama skriptini şol VPN domeni bilen täzeläň.",
+  authWarning: "VPN ulanyjy faýly",
+  authWarningEnd: "tapylmady. Panelde döredilen hasaplar birigip bilmezligi mümkin.",
+  accessManagement: "GIRIŞI DOLANDYRMAK",
+  addCustomer: "＋ Müşderi goş",
+  username: "Ulanyjy ady",
+  vpnPassword: "VPN paroly",
+  passwordPlaceholder: "Paroly giriziň ýa-da dörediň",
+  generatePassword: "Ygtybarly parol döret",
+  deviceLimit: "Bir wagtda birigip bilýän enjamlaryň sany",
+  deviceLimitShort: "ENJAM ÇÄGI",
+  device1: "1 enjam",
+  device2: "2 enjam",
+  device3: "3 enjam",
+  device4: "4 enjam",
+  subscriptionTerm: "Abunalyk möhleti",
+  byDays: "Gün sany",
+  specificDate: "Gutarýan senesi",
+  unlimited: "Çäksiz",
+  days: "Gün",
+  expiryDate: "Gutarýan senesi",
+  createCustomer: "Müşderi döret",
+  cancel: "Ýatyr",
+  status: "ÝAGDAÝ",
+  expiry: "GUTARÝAN SENESI",
+  profile: "ANYCONNECT PROFILI",
+  actions: "AMALLAR",
+  customersLoading: "Müşderiler ýüklenýär…",
+  serverSettings: "SERWER SAZLAMALARY",
+  subscriptionAndServers: "Hemişelik abunalyk we VPN serwerleri",
+  subscriptionNote: "Bu salgy umumy we şahsy gurnama salgylarynda ulanylýar. XML-de ilki saýlanan işjeň VPN serweri, soňra ätiýaçlyk serwer görkezilýär.",
+  subscriptionBase: "Esasy abunalyk salgysy",
+  subscriptionRequired: "Müşderi döretmezden öň Sazlamalarda esasy abunalyk salgysyny ýatda saklaň.",
+  subscriptionExample: "Mysal üçin https://sub.example.com. Fly.io ýaly HTTPS ters proksi salgysyny ulanyp bilersiňiz.",
+  primaryVpn: "Esasy VPN domeni ýa-da IP",
+  backupVpn: "Ätiýaçlyk VPN domeni ýa-da IP",
+  hostPlaceholder: "vpn.example.com ýa-da IP",
+  backupPlaceholder: "Ätiýaçlyk domen ýa-da IP",
+  port: "Port",
+  backupPort: "Ätiýaçlyk port",
+  activeServer: "Profilde birinji görkezilýän serwer",
+  primary: "Esasy",
+  backup: "Ätiýaçlyk",
+  saveServers: "Abunalygy we serwerleri ýatda sakla",
+  dnsServers: "DNS serwerleri",
+  dnsHelp: "Her setire bir IPv4 ýa-da IPv6 salgysyny giriziň",
+  saveDns: "DNS sazlamalaryny ýatda sakla",
+  vpnService: "VPN hyzmaty",
+  serviceCheckNote: "Gaýtadan işe girizmezden öň sazlamalary barlaň.",
+  checkConfig: "Sazlamalary barla",
+  restartVpn: "VPN-i gaýtadan işe giriz",
+  changePanelPassword: "Paneliň parolyny üýtget",
+  currentPassword: "Paneliň häzirki paroly",
+  newPassword: "Täze parol",
+  newPasswordPlaceholder: "Täze paroly giriziň",
+  updatePanelPassword: "Paneliň parolyny täzele",
+  adminActions: "DOLANDYRYJYNYŇ AMALLARY",
+  recentActivity: "Soňky hereketler",
+  refresh: "Täzele",
+  activityLoading: "Hereketler ýüklenýär…",
+  vpnLogs: "VPN hyzmatynyň ýazgylary",
+  chooseExpiry: "Möhleti nähili bellemek isleýärsiňiz?",
+  save: "Ýatda sakla",
+  unlimitedDate: "Çäksiz",
+  unknown: "Näbelli",
+  serviceStartUnknown: "Başlanan wagty elýeterli däl",
+  notConfigured: "Sazlanmadyk",
+  noLogs: "Heniz ýazgy ýok.",
+  noCustomers: "Heniz müşderi ýok. Ilkinji hasaby goşuň.",
+  noActivity: "Dolandyryjynyň hereketleri entek ýok.",
+  done: "Bolýar",
+  active: "Işjeň",
+  disabled: "Duruzylan",
+  stop: "Duruz",
+  extend: "Möhleti uzalt",
+  enable: "Işe giriz",
+  unavailable: "Elýeterli däl",
+  term: "Möhlet",
+  deviceLimitAction: "Enjam çägi",
+  password: "Parol",
+  delete: "Poz",
+  confirmDelete: "«{user}» hasaby hemişelik pozulsynmy?",
+  confirmDisable: "«{user}» hasaby duruzylsynmy?",
+  confirmRestart: "VPN hyzmaty gaýtadan işe girizilsinmi? Häzir birigen ulanyjylaryň birikmesi kesiler.",
+  passwordPrompt: "«{user}» üçin täze VPN paroly",
+  passwordInvalid: "Parol boş bolmaly däl we 128 nyşandan geçmeli däl.",
+  expiryInvalid: "Möhlet 1–3650 gün aralygynda bolmaly.",
+  dateRequired: "Gutarýan senesini saýlaň.",
+  createdCopied: "Müşderi goşuldy. Giriş maglumatlary we profil göçürildi.",
+  customerAdded: "Müşderi goşuldy.",
+  limitUpdated: "Bir wagtda birigip bilýän enjamlaryň çägi täzelendi.",
+  customerDeleted: "Müşderi pozuldy.",
+  enabledToast: "Hasap işe girizildi.",
+  disabledToast: "Hasap duruzyldy.",
+  expiryUpdated: "Abunalyk möhleti täzelendi.",
+  passwordUpdated: "VPN paroly täzelendi.",
+  dnsSaved: "DNS sazlamalary ýatda saklandy.",
+  serversSaved: "Abunalyk we serwerler ýatda saklandy.",
+  configValid: "Sazlamalar dogry.",
+  vpnRestarted: "VPN hyzmaty gaýtadan işe girizildi.",
+  creating: "Döredilýär…",
+  unlimitedTerm: "Çäksiz",
+  expiryTitle: "Abunalyk möhleti · {user}",
+  unnamed: "Ulanyjy",
+  copyCredentials: "Ulanyjy ady – {user}\nVPN paroly – {password}\nBir wagtda birigip bilýän enjamlaryň çägi – {limit}\nŞahsy AnyConnect gurnama salgysy – {url}",
+  eventAdd: "Müşderi döredildi",
+  eventDelete: "Müşderi pozuldy",
+  eventDisable: "Müşderi duruzyldy",
+  eventEnable: "Müşderi işe girizildi",
+  eventExpiry: "Abunalyk möhleti täzelendi",
+  eventPassword: "VPN paroly täzelendi",
+  eventDns: "DNS sazlamalary üýtgedildi",
+  eventRestart: "VPN hyzmaty gaýtadan işe girizildi",
+  eventNetwork: "Abunalyk we VPN salgylary täzelendi",
+  nodesTitle: "VPN serwerleri",
+  nodeActive: "Işjeň VPN serweri",
+  nodeStandby: "Ätiýaçlyk VPN serweri",
+  nodeRouteHint: "Esasy paneli ýa-da taýýar node serwerini saýlap, ýatda saklaň. Müşderiler şol bir gurnama salgysynda Birik düwmesine basyp saýlanan serwere birigýärler.",
+  nodePublished: "Gurnama salgysyndaky VPN salgysy",
+  nodeLocal: "Sazlamalardaky VPN serweri",
+  nodeNoStandby: "Sazlamalardaky ätiýaçlyk serwer",
+  nodeFailover: "Ätiýaçlyk serwere geç",
+  nodeAdd: "Node goş",
+  nodeName: "Serweriň ady",
+  nodeHost: "VPN we sertifikat üçin domen",
+  nodeMakeKey: "Hasaba alyş açaryny döret",
+  nodeCopyKey: "Açary göçür",
+  nodeCopied: "Node açary göçürildi.",
+  nodeKeyHint: "Täze VPS-de gurnama skriptini işlediň. Node saýlap, panel salgysyny we şu açary giriziň. TLS sazlamak üçin node serwerinde sudo any-node certificate buýrugyny işlediň.",
+  nodeEmpty: "Heniz dolandyrylýan VPN node serweri ýok.",
+  nodeReady: "Taýýar",
+  nodePending: "Hasaba alynmagyna garaşylýar",
+  nodeOffline: "Panelden aýryldy",
+  nodeCertificate: "SSL-e garaşylýar",
+  nodeVpn: "VPN hyzmatyny barla",
+  nodeSyncing: "Hasaplar deňleşdirilýär",
+  nodeLastSeen: "Soňky aragatnaşyk",
+  nodeCertExpiry: "Sertifikatyň gutarýan senesi",
+  nodeRoutingSaved: "VPN serweriniň saýlawy täzelendi.",
+  nodeConfirmFailover: "Işjeň VPN serweri {name} serwerine çalşyrylsynmy? Müşderiler şol bir salgy bilen gaýtadan birigip bilerler.",
+  nodeConfirmRemove: "{name} panelden aýrylsynmy? Hasaplary deňleşdirmäge bolan rugsady ýatyrylar.",
+  nodeRemoved: "Node aýryldy.",
+  panelMenu: "Menýu",
+  copySharedSetup: "Umumy gurnama salgysyny göçür",
+  nodeReveal: "Hasaba alyş açary",
+  nodeRecover: "Täze hasaba alyş açaryny döret",
+  nodeKeyWaiting: "Node panele birigenden soň açar görkeziler.",
+  nodeSaved: "Node ýatda saklandy. Açary görmek üçin göz nyşanyna basyň.",
+  testServer: "Barlanjak VPN serweri",
+  testLocal: "Esasy panel serweri",
+  testEndpointDns: "DNS salgysyny çözmek",
+  testEndpointTcp: "VPN TCP birikmesi",
+  testEndpointTls: "TLS sertifikatyny barlamak",
+  testExternal: "Node barlaglary soňky hasabatdan alyndy. Birikmäni dikeldiş sazlamalaryny ulanmak üçin häzirki node gurnaýjysyny gaýtadan işlediň.",
+  nodeMetricsWait: "Görkezijilere garaşylýar. Şu VPS-de häzirki node gurnaýjysyny işlediň.",
+  nodeVersion: "Node wersiýasy",
+  nodeUpdate: "Node serwerini täzele",
+  nodeUpdateAvailable: "v{version} elýeterli",
+  nodeUpdateCurrent: "Iň täze wersiýa",
+  nodeUpdateConfirm: "«{name}» serwerinde v{version} gurnalsynmy?",
+  nodeUpdateQueued: "Täzelenme nobata goşuldy",
+  nodeUpdateRunning: "Täzelenýär",
+  nodeUpdateInstalled: "Täzelenme gurnaldy",
+  nodeUpdateFailed: "Täzelenme başa barmady",
+  nodeUpdateExpired: "Node täzelenmäni tassyklamady",
+  nodeUpdateBootstrap: "Panelden täzelemek üçin şu node serwerinde häzirki gurnaýjyny bir gezek işlediň.",
+  nodeUpdateNoRelease: "Wersiýa barada maglumat ýok",
+  tunnelTitle: "VPN tuneli",
+  tunnelDomain: "Giriş şlýuzynyň VPN domeni",
+  tunnelEnroll: "Giriş VPS-ini hasaba al",
+  tunnelExit: "VPN çykyş serweri",
+  tunnelIP: "Çykyş WireGuard IPv4",
+  tunnelApply: "Çykyşy ulan",
+  tunnelLocal: "Esasy panel serweri",
+  tunnelDirect: "Tunel öçük · Göni VPN",
+  tunnelWaiting: "Giriş VPS-ine garaşylýar",
+  tunnelConfigure: "Müşderiniň VPN domenini hasaba alyň, soňra giriş VPS-inde gurnaýjyny --gateway bilen işlediň.",
+  tunnelActive: "Işjeň çykyş · {name}",
+  tunnelTesting: "Saýlanan çykyş barlanýar",
+  tunnelTls: "Çykyş serweri şlýuzyň domeni üçin dogry sertifikat görkezip bilmedi.",
+  tunnelCertificateHint: "VPN sertifikatyny almak we gurnamak üçin çykyş VPS-inde ({name}) buýrugy işlediň.",
+  tunnelCertificateCopy: "TLS gurnama buýrugyny göçür",
+  tunnelInstallerCopied: "Gurnama buýrugy göçürildi.",
+  tunnelPublic: "Şlýuzyň domenine daşarky TLS elýeterliligi tassyklanmady. DNS we şlýuzyň gorag diwaryny barlaň.",
+  tunnelRoute: "Şlýuz WireGuard arkaly çykyş serwerine ýetip bilmedi.",
+  tunnelFirewall: "Şlýuz ugrukdyrma düzgünlerini ulanyp bilmedi.",
+  tunnelConfirm: "VPN çykyşy {name} serwerine çalşyrylsynmy? Häzirki sessiýalar gaýtadan birikmeli bolup biler.",
+  tunnelKeyHint: "Giriş VPS-i --gateway gurnamasynda şu açary sorar.",
+  tunnelCopied: "Şlýuzyň açary göçürildi.",
+  tunnelCurrentExit: "Häzirki çykyş",
+  tunnelDirectNow: "Göni birikme",
+  tunnelReady: "Çykyşy saýlamaga taýýar",
+  tunnelNotConfigured: "Şlýuzyň domenini hasaba al",
+  tunnelSaving: "Ýatda saklanýar…",
+  tunnelSaved: "Çykyş haýyşy ýatda saklandy.",
+  tunnelRegistered: "Şlýuzyň domeni ýatda saklandy.",
+  tunnelGateway: "Giriş VPS-i",
+  tunnelSetupMode: "Gurnama",
+  tunnelAutomatic: "Esasy panele awtomatik tunel",
+  tunnelManual: "WireGuard-y el bilen sazlamak",
+  tunnelHubHint: "Esasy panel VPS-inde tunel çykyşyny bir gezek taýýarlaň, soňra täzeläň.",
+  tunnelHubCopy: "Esasy paneliň gurnama buýrugyny göçür",
+  tunnelPublicIp: "Şlýuzyň daşarky IPv4 salgysy",
+  tunnelGatewayCopy: "Şlýuzyň gurnama buýrugyny göçür",
+  tunnelCertificatePending: "TLS sertifikaty taýýarlanýar",
+  tunnelHubCertificateError: "Sertifikat alnyp bilinmedi. Şlýuzyň TCP 80 portuny we DNS A ýazgysyny barlaň.",
+  tunnelHubCertificateInstallError: "Sertifikat alyndy, emma esasy VPN hyzmatyna ýüklenmedi. Esasy serwerde userrtm-tunnel-hub hyzmatynyň ýazgylaryny barlaň.",
+  tunnelAdd: "Tunel goş",
+  tunnelRemovalLabel: "Aýrylýar",
+  tunnelForceRemove: "Paneldäki ýazgyny aýyr",
+  tunnelForceConfirm: "Hasaba alyş we açar derrew ýatyrylar. Şlýuz panele birigip, ýatyryş habaryny alýança ugrukdyrma dowam edip biler.",
+  tunnelQueued: "Ýatda saklandy · Şlýuza garaşylýar",
+  tunnelGatewayCheck: "WireGuard we çykyş serweri barlanýar",
+  tunnelPublicCheck: "Şlýuza daşarky elýeterlilik barlanýar",
+  tunnelDone: "Tunel işe girizildi",
+  tunnelDoneDetails: "Gurnama salgysyny täzeden açyň. Täze VPN birikmeleri şlýuzyň domenini ulanýar.",
+  tunnelSelectDetails: "Şlýuzyň domenini ulanmak üçin Işjeň VPN serweri bölüminde VPN tunelini saýlap, ýatda saklaň.",
+  tunnelOffDone: "Tunel öçürildi",
+  tunnelFailed: "Çykyş tassyklanmady",
+  tunnelUnconfirmed: "Barlag jogaby gijikýär",
+  tunnelUnconfirmedDetails: "Şlýuz heniz netije ibermedi. Birikmesini barlap, täzeden synanyşyň.",
+  tunnelStepSaved: "Haýyş",
+  tunnelStepGateway: "WireGuard we çykyş",
+  tunnelStepPublic: "Daşarky elýeterlilik we TLS",
+  tunnelRetry: "Täzeden synanyş",
+  tunnelPeer: "Bu IP üçin WireGuard ýoldaşy ýok. Aşakda çykyş serweriniň açyk açaryny giriziň we täzeden synanyşyň.",
+  tunnelExitKey: "Çykyşyň WireGuard açyk açary",
+  tunnelExitKeyHint: "Çykyş serwerinde sudo wg show userrtm public-key buýrugyny işlediň. Ýoldaş eýýäm sazlanan bolsa, boş goýuň.",
+  tunnelExitKeyUpdate: "Ýoldaşy panelden goşmak üçin giriş VPS-ini täzeläň.",
+  tunnelPeerConfig: "WireGuard ýoldaşy ýatda saklanmady. Açary we IP salgysyny barlaň.",
+  tunnelRemoveTitle: "VPN tunelini aýyr",
+  tunnelRemoveConfirm: "Şlýuzyň domeni aýrylar we hasaba alyş açary ýatyrylar. Tunel arkaly birigen müşderilere gaýtadan birikmek gerek bolup biler.",
+  tunnelRemoving: "Aýrylýar · Şlýuza garaşylýar",
+  tunnelRemoved: "Tuneliň ýazgysy aýryldy.",
+  tunnelRemoveFailed: "Tuneliň ýazgysyny aýryp bolmady",
+  tunnelRemoveWait: "Şlýuz aýrylmagyny heniz tassyklamady.",
+  tunnelHandshake: "Ýakynda WireGuard birikmesi bolmady. 51820/UDP elýeterliligini we ýoldaş açarlaryny barlaň.",
+  tunnelDns: "Şlýuz üçin daşarky IPv4 salgysy tapylmady. DNS A ýazgysyny barlaň.",
+  tunnelPublicTcp: "Şlýuz 443/TCP arkaly elýeterli däl. DNS salgysyny we gorag diwaryny barlaň.",
+  tunnelPublicTls: "Şlýuza birikildi, emma TLS sertifikaty şu domen üçin tassyklanmady.",
+  tunnelRouteDetails: "Çykyşyň WireGuard IP salgysynda VPN porty elýeterli däl. ocserv diňleýjisini we çykyş serweriniň gorag diwaryny barlaň.",
+  nodeTest: "Barlaglar",
+  nodeRam: "RAM",
+  nodeCpu: "CPU",
+  nodeTraffic: "VPN traffigi",
+  nodeSessions: "Açyk sessiýalar",
+};
 const tunnelDiagnosticWords = {
+  nodeUsagePending: ['Node trafik eşitlemesi bekleniyor. Eski bir sürüm kullanıyorsan node’u güncelle.', 'Waiting for node traffic to sync. Update the node if it runs an older version.', 'Ожидание синхронизации трафика узла. Обновите узел, если используется старая версия.', 'Node traffiginiň deňleşdirilmegine garaşylýar. Köne wersiýa ulanylýan bolsa, node serwerini täzeläň.'],
+  gatewayRename: ['Gateway domainini değiştir', 'Change gateway domain', 'Сменить домен шлюза', 'Gateway domenini üýtget'],
+  gatewayRenameHint: ['Yeni domaini önce aynı gateway IP adresine yönlendir. DNS ve TLS doğrulanana kadar mevcut adres yayımlanır. Sertifika kurulumu VPN bağlantılarını kesebilir.', 'Point the new domain to the same gateway IP first. The current address stays published until DNS and TLS pass. Certificate installation may interrupt VPN sessions.', 'Сначала направьте новый домен на тот же IP шлюза. До проверки DNS и TLS сохраняется прежний адрес. Установка сертификата может прервать VPN-сеансы.', 'Täze domeni ilki şol gateway IP salgysyna ugrukdyryň. DNS we TLS barlanýança öňki salgy ulanylýar. Sertifikat gurnalan wagty VPN birikmeleri kesilip biler.'],
+  gatewayUndo: ['Değişikliği iptal et', 'Cancel domain change', 'Отменить смену домена', 'Domen çalşygyny ýatyr'],
+  gatewayUndoHint: ['{name} kullanılmaya devam edilsin mi?', 'Keep using {name}?', 'Продолжить использовать {name}?', '{name} ulanylmagyny dowam etmelimi?'],
+  missingPasswordHint: ['Bu hesabı açmadan önce Şifre menüsünden yeni bir VPN şifresi belirle.', 'Set a VPN password from the Password menu before enabling this account.', 'Задайте пароль VPN в меню «Пароль» перед включением аккаунта.', 'Hasaby işe girizmezden öň Parol bölüminde täze VPN parolyny belläň.'],
+  customerPages: ['Müşteri sayfaları', 'Customer pages', 'Страницы клиентов', 'Müşderi sahypalary'],
+  updateProgress: ['Güncelleme ilerlemesi', 'Update progress', 'Ход обновления', 'Täzelenmäniň gidişi'],
+  forceDelete: ['Zorla sil', 'Force Delete', 'Удалить принудительно', 'Mejbury poz'],
+  confirmForce: ['Normal silme başarısız olduysa “{user}” hesabını zorla silebilirsin. Devam edilsin mi?', 'If normal deletion failed, you can force removal of “{user}”. Continue?', 'Если обычное удаление не удалось, можно принудительно удалить «{user}». Продолжить?', 'Adaty pozmak başa barmadyk bolsa, «{user}» hasabyny mejbury pozup bilersiňiz. Dowam etmelimi?'],
+  verifyForce: ['Bu işlem geri alınamaz. Onaylamak için “{user}” yaz.', 'This cannot be undone. Type “{user}” to confirm.', 'Отменить действие нельзя. Для подтверждения введите «{user}».', 'Bu amaly yzyna gaýtaryp bolmaýar. Tassyklamak üçin «{user}» ýazyň.'],
+  mismatchForce: ['Kullanıcı adı eşleşmedi. Hesap silinmedi.', 'Username did not match. Account retained.', 'Имя не совпадает. Аккаунт сохранён.', 'Ulanyjy ady gabat gelmedi. Hasap pozulmady.'],
+  sessionIndex: ['Oturum {n}', 'Session {n}', 'Сеанс {n}', '{n}-nji sessiýa'],
   customerFilter: ['Müşterileri filtrele','Filter customers','Фильтр клиентов','Müşderileri süz'],
   expiryToday: ['Bugün bitecekler','Expiring today','Истекают сегодня','Şu gün möhleti dolýanlar'],
   expiryThree: ['3 gün içinde bitecekler','Expiring within 3 days','Истекают за 3 дня','3 günüň içinde möhleti dolýanlar'],
@@ -3188,7 +3588,8 @@ let selectedDiagnosticTarget = 'local';
 let gatewayMeasurement = null;
 let diagnosticTargetRequest = null;
 let speedPollTarget = null;
-let language = localStorage.getItem('oc-language') || 'tr';
+const panelLanguage = code => ['tr','tk','ru','en'].includes(code) ? code : 'tr';
+let language = panelLanguage(localStorage.getItem('oc-language'));
 const refreshChoices = [0,5,15,30,60];
 let customerRefreshSeconds = Number(localStorage.getItem('oc-customer-refresh') ?? '15');
 if (!refreshChoices.includes(customerRefreshSeconds)) customerRefreshSeconds = 15;
@@ -3199,13 +3600,15 @@ if (!customerPageSizes.includes(customerPageSize)) customerPageSize = 10;
 let customerPage = 1;
 const t = (key) => (words[language] && words[language][key]) || words.tr[key] || key;
 const fill = (key, values = {}) => Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, value), t(key));
-const locale = () => ({ tr:'tr-TR', ru:'ru-RU', en:'en-US' }[language] || 'tr-TR');
+const locale = () => ({ tr:'tr-TR', tk:'tk-TM', ru:'ru-RU', en:'en-US' }[language] || 'tr-TR');
 
 function applyLanguage() {
   document.documentElement.lang = language;
   document.querySelectorAll('[data-i18n]').forEach((node) => { node.textContent = t(node.dataset.i18n); });
   document.querySelectorAll('[data-i18n-placeholder]').forEach((node) => { node.placeholder = t(node.dataset.i18nPlaceholder); });
   $('#language-select').value = language;
+  $('.customer-page-navigation').setAttribute('aria-label', t('customerPages'));
+  $('#update-progress').setAttribute('aria-label', t('updateProgress'));
   $('#copy-shared-profile').title = t('copySharedSetup');
   $('#copy-shared-profile').setAttribute('aria-label', t('copySharedSetup'));
   $('#refresh-nodes').title = t('refresh');
@@ -3266,7 +3669,7 @@ const customerActionIcons = {
 };
 
 function customerActionIcon(action) {
-  return `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${customerActionIcons[action] || ''}</svg>`;
+  return `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${customerActionIcons[action === 'force-delete' ? 'delete' : action] || ''}</svg>`;
 }
 
 function dateText(value, options = { dateStyle: 'medium' }) {
@@ -3500,7 +3903,7 @@ function renderUsers(users = []) {
       const expiry = Number(user.expires_at) || '';
       const actionButton = (action, key, attrs = '', menu = false) => {
         const kind = menu ? 'menu-item' : 'icon';
-        return `<button class="button ghost customer-action-${kind} ${action === 'delete' ? 'danger' : ''}" type="button" data-action="${action}" data-user="${name}" title="${label(key)}" aria-label="${label(key)}" ${attrs}>${customerActionIcon(action)}${menu ? `<span>${label(key)}</span>` : `<span class="sr-only">${label(key)}</span>`}</button>`;
+        return `<button class="button ghost customer-action-${kind} ${['delete', 'force-delete'].includes(action) ? 'danger' : ''}" type="button" data-action="${action}" data-user="${name}" title="${label(key)}" aria-label="${label(key)}" ${attrs}>${customerActionIcon(action)}${menu ? `<span>${label(key)}</span>` : `<span class="sr-only">${label(key)}</span>`}</button>`;
       };
       return `<details class="customer-detail" data-user="${name}" data-account-status="${escapeHtml(status)}" ${expanded.has(user.username) ? 'open' : ''}>
           <summary class="customer-summary">
@@ -3519,6 +3922,7 @@ function renderUsers(users = []) {
               <div><dt>${label('lastConnect')}</dt><dd><time class="last-connect"></time></dd></div>
             </dl>
             ${status === 'active' && user.setup_url && user.setup_password_saved === false ? `<p class="customer-setup-note muted">${label('setupPasswordMissing')}</p>` : ''}
+            ${user.password_missing ? `<p class="customer-setup-note muted">${label('missingPasswordHint')}</p>` : ''}
             <div class="customer-actions">
               ${status === 'active' && user.setup_url ? actionButton('copy-setup', 'personalSetup', `data-url="${escapeHtml(user.setup_url)}"`) : ''}
               ${status === 'active' && user.setup_url ? actionButton('qr', 'profileQr', `data-url="${escapeHtml(user.setup_url)}"`) : ''}
@@ -3530,8 +3934,9 @@ function renderUsers(users = []) {
                 <div class="customer-more-menu" data-menu-for="${name}" role="group" aria-label="${label('moreActions')}" hidden>
                   ${actionButton('limit', 'deviceLimitAction', `data-limit="${Number(user.max_same_clients) || 1}"`, true)}
                   ${actionButton('password', 'password', '', true)}
-                  <button type="button" class="button ghost customer-account-switch" role="switch" aria-checked="${status === 'active'}" aria-label="${label('accountSwitch')}" data-action="account-switch" data-user="${name}" data-status="${escapeHtml(status)}" data-expires="${expiry}"><span class="account-switch-copy"><strong>${label('accountSwitch')}</strong><small>${label(status === 'disabled' ? 'accountPaused' : status)}</small></span><i class="account-switch-track" aria-hidden="true"></i></button>
+                  <button type="button" class="button ghost customer-account-switch" role="switch" ${user.password_missing && status === 'disabled' ? 'disabled' : ''} aria-checked="${status === 'active'}" aria-label="${label('accountSwitch')}" data-action="account-switch" data-user="${name}" data-status="${escapeHtml(status)}" data-expires="${expiry}"><span class="account-switch-copy"><strong>${label('accountSwitch')}</strong><small>${label(status === 'disabled' ? 'accountPaused' : status)}</small></span><i class="account-switch-track" aria-hidden="true"></i></button>
                   ${actionButton('delete', 'delete', '', true)}
+                  ${actionButton('force-delete', 'forceDelete', '', true)}
                 </div>
               </div>
             </div>
@@ -3562,19 +3967,22 @@ function reportedDevices(data, user) {
   const first = devices.find(device => device.model) || devices[0];
   const lastModel = online && !first?.model ? data?.last_device?.model : '';
   const remembered = lastModel ? fill('lastReportedModel', { model:lastModel }) : '';
-  const missingOpenConnectModel = device => !device.model && /OpenConnect.*Agent/i.test(device.agent || '');
-  const setupModel = user.setup_device_platform === 'Android' && devices.some(missingOpenConnectModel) ? user.setup_device_model : '';
-  const setupLabel = setupModel ? `${setupModel} · ${t('deviceModelFromSetup')}` : '';
-  const singleDevice = devices.length === 1 && (data?.sessions || 0) <= 1;
-  const summary = first?.model || setupLabel || remembered || (first && missingOpenConnectModel(first) ? t('modelNotReported') : first?.platform) || '';
-  const details = devices.map(device => {
-    const showSetup = singleDevice && setupModel && missingOpenConnectModel(device);
-    const fallback = missingOpenConnectModel(device) ? t('modelNotReported') : device.platform;
-    const title = device.model || (showSetup && setupModel) || fallback || t('modelNotReported');
-    const rest = [showSetup && t('deviceModelFromSetup'), device.platform !== title && device.platform, device.agent].filter(Boolean).join(' · ');
+  // A browser and a VPN app can belong to different devices on the same account.
+  const needsSetup = devices.some(device => !device.model && /OpenConnect/i.test(device.agent || '')
+    && /^Android\b/i.test(device.platform || ''));
+  const setupModel = needsSetup && user.setup_device_platform === 'Android' ? user.setup_device_model : '';
+  const fallback = device => /android|ios|iphone|ipad/i.test([device.platform,device.agent].join(' '))
+    ? t('modelNotReported') : device.platform || t('modelNotReported');
+  const summary = first?.model || (first && fallback(first)) || (online ? t('modelNotReported') : '');
+  const details = devices.map((device, index) => {
+    const title = device.model || fallback(device);
+    const rest = [
+      online && devices.length > 1 && fill('sessionIndex', {n:index + 1}),
+      device.platform !== title && device.platform, device.agent,
+    ].filter(Boolean).join(' · ');
     return { title, rest };
   });
-  if (setupModel && !singleDevice) details.push({title:setupModel,rest:t('deviceModelFromSetup')});
+  if (setupModel) details.push({title:setupModel,rest:t('deviceModelFromSetup')});
   if (remembered) details.push({title:remembered,rest:''});
   return { summary, details };
 }
@@ -3849,7 +4257,7 @@ function setBusy(button, busy) {
 }
 
 $('#language-select').onchange = (event) => {
-  language = ['tr','ru','en'].includes(event.target.value) ? event.target.value : 'tr';
+  language = panelLanguage(event.target.value);
   localStorage.setItem('oc-language', language);
   applyLanguage();
 };
@@ -3972,11 +4380,12 @@ function askAction({ title, message, confirmLabel = 'save', danger = false, fiel
   input.hidden = input.disabled = !field;
   input.required = Boolean(field);
   input.type = field?.type || 'text';
-  input.autocomplete = isLimit ? 'off' : 'new-password';
+  input.autocomplete = field?.type === 'password' ? 'new-password' : 'off';
+  input.autocapitalize = 'none';
   input.inputMode = isLimit ? 'numeric' : 'text';
   input.min = isLimit ? '1' : '';
   input.max = isLimit ? '10' : '';
-  input.maxLength = 128;
+  input.maxLength = title === 'gatewayRename' ? 253 : 128;
   input.value = field?.value || '';
   copyBox.hidden = !isCopy;
   copyBox.value = copy ?? '';
@@ -4150,6 +4559,7 @@ function renderNodes(reset = false) {
           <strong class="node-status">${e(t(statusKeys[node.status] || 'unknown'))}</strong>
         </div>
       </header>
+      ${node.usage_pending ? `<p class="notice warning node-usage-pending">${e(t('nodeUsagePending'))}</p>` : ''}
       ${stats ? `<dl class="node-metrics">
         <div><dt>${e(t('nodeTraffic'))}</dt><dd>${stats.traffic == null ? '—' : e(trafficText(stats.traffic))}</dd></div>
         <div><dt>${e(t('nodeRam'))}</dt><dd>${ramPercent == null ? '—' : e(percent(ramPercent))}</dd>
@@ -4223,7 +4633,13 @@ function renderTunnelFeedback() {
   badge.dataset.phase = failed ? phase : pending || tunnelSaving ? 'pending' : route?.target ? 'active' : 'idle';
   badge.textContent = t(failed || tunnel?.removing ? title : pending || tunnelSaving ? 'tunnelTesting' : route?.target ? 'active' : 'tunnelDirectNow');
   $('#tunnel-endpoints').hidden = !tunnel?.domain;
-  $('#tunnel-domain').textContent = tunnel?.domain || '';
+  const live = tunnel?.applied?.domain || tunnel?.domain || '';
+  const domainPending = tunnel?.mode === 'automatic' && live && desired?.domain && desired.domain !== live;
+  $('#tunnel-domain').textContent = domainPending ? `${live} → ${desired.domain}` : live;
+  const change = $('#tunnel-change-domain');
+  change.hidden = tunnel?.mode !== 'automatic' || !tunnel?.applied?.target || Boolean(tunnel?.removing);
+  change.disabled = tunnelSaving;
+  change.textContent = t(domainPending ? 'gatewayUndo' : 'gatewayRename');
   $('#tunnel-current-exit').textContent = tunnelName(route?.target);
 
   const certificateSetup = $('#tunnel-certificate-setup');
@@ -4253,8 +4669,8 @@ function renderTunnel() {
   if (!tunnel) return;
   const gatewayPicker = $('#tunnel-gateway');
   $('#tunnel-gateway-picker').hidden = tunnelGateways.length === 0;
-  const choices = tunnelGateways.map(({domain, removing}) =>
-    [domain, removing ? `${domain} · ${t('tunnelRemovalLabel')}` : domain]);
+  const choices = tunnelGateways.map(({domain, published, removing}) =>
+    [domain, removing ? `${published || domain} · ${t('tunnelRemovalLabel')}` : published || domain]);
   choices.push(['', t('tunnelAdd')]);
   const pickerSignature = JSON.stringify(choices);
   if (gatewayPicker.dataset.options !== pickerSignature) {
@@ -4447,6 +4863,29 @@ async function removeTunnel(force) {
     void load();
   }
 }
+$('#tunnel-change-domain').onclick = async () => {
+  if (tunnelSaving || tunnel?.mode !== 'automatic' || !tunnel?.applied?.target || tunnel.removing) return;
+  const gateway = tunnelGateway;
+  const expected = tunnel.desired.id;
+  const live = tunnel.applied.domain;
+  const pending = live !== tunnel.desired.domain;
+  const choice = pending
+    ? await askAction({title:'gatewayUndo', message:fill('gatewayUndoHint',{name:live}), confirmLabel:'gatewayUndo'})
+    : await askAction({title:'gatewayRename', message:t('gatewayRenameHint'), field:{type:'text'}});
+  if (!choice || gateway !== tunnelGateway || expected !== tunnel.desired?.id) return;
+  const domain = pending ? live : choice.trim();
+  if (!domain || (!pending && live === domain)) return;
+  tunnelSaving = true;
+  tunnelError = '';
+  renderTunnel();
+  try {
+    if (tunnelRequest) await tunnelRequest.catch(() => {});
+    ({status:tunnel} = await api('/api/tunnel/domain','POST',{gateway,domain,expected}));
+    tunnelWatched = pending ? null : tunnel.desired.id;
+  } catch (error) { tunnelError = error.message; toast(error.message, true); }
+  finally { tunnelSaving = false; renderTunnel(); }
+  await loadTunnel(true);
+};
 $('#tunnel-remove').onclick = () => removeTunnel(false);
 $('#tunnel-force-remove').onclick = () => removeTunnel(true);
 $('#tunnel-route').onsubmit = async (event) => {
@@ -4799,6 +5238,13 @@ $('#users-body').onclick = async (event) => {
       if (!Number.isInteger(limit) || limit < 1 || limit > 10) throw new Error(t('limitInvalid'));
       await api(`${path}/limit`, 'POST', { max_same_clients:limit });
       toast(t('limitUpdated'));
+    } else if (action === 'force-delete') {
+      if (!await askAction({ title:'forceDelete', message:fill('confirmForce', { user }), confirmLabel:'forceDelete', danger:true })) return;
+      const typed = await askAction({ title:'forceDelete', message:fill('verifyForce', { user }), field:{ type:'text' }, confirmLabel:'forceDelete', danger:true });
+      if (typed === null) return;
+      if (typed !== user) throw new Error(t('mismatchForce'));
+      await api(path, 'DELETE', { force:true });
+      toast(t('customerDeleted'));
     } else if (action === 'delete') {
       if (!await askAction({ title:'deleteAccount', message:fill('confirmDelete', { user }), confirmLabel:'delete', danger:true })) return;
       await api(path, 'DELETE');
