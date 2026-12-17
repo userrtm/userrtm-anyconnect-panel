@@ -88,6 +88,8 @@ for attempt in 1 2; do
     echo "OpenConnect via gateway, DTLS connection $attempt verified."
 done
 
+if [[ -n "${USERRTM_SOAK_SECONDS:-}" ]]; then source tests/check-soak.sh; fi
+
 # One account, ten active sessions through the same gateway and one excess login.
 for index in {1..10}; do
     start_vpn_client "sim$index" "$tmp_dir/client-$index.log"

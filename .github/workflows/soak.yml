@@ -1,0 +1,23 @@
+name: Sustained VPN traffic
+on:
+  pull_request:
+    paths:
+      - tests/check-soak.sh
+      - .github/workflows/soak.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  traffic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Continuous two-way payload, link interruption, service restart
+        run: |
+          printf 'iperf3 iperf3/start_daemon boolean false\n' | sudo debconf-set-selections
+          sudo apt-get -q update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iptables nftables wireguard-tools iperf3 iputils-ping ocserv openconnect
+          sudo env USERRTM_SOAK_SECONDS=720 bash tests/check-tunnel-linux.sh
