@@ -465,7 +465,7 @@ def test_commit_first_then_close_only_incompatible_workers_and_retry_from_live_s
     def control(args, timeout):
         if args == ['occtl', '--json', 'show', 'users']:
             return SimpleNamespace(returncode=0, stdout=json.dumps(rows))
-        assert args[:-1] == ['occtl', '--', 'disconnect', 'id']
+        assert args[:-1] == ['occtl', 'disconnect', 'id']
         assert h.load_meta()['users']['alice']['tunnel'] == TWO
         closed.append(args[-1])
         return SimpleNamespace(returncode=1)
@@ -476,7 +476,7 @@ def test_commit_first_then_close_only_incompatible_workers_and_retry_from_live_s
         with pytest.raises(OSError):
             move(h, 'alice', TWO)
     assert not closed
-    move(h, 'alice', TWO)
+    assert move(h, 'alice', TWO)['sessions_pending']
     assert closed == ['11', '14', '15']
     assert connect(h, 'alice', TWO) and not connect(h, 'alice', ONE)
     assert connect(h, 'bob', ONE)
@@ -496,3 +496,26 @@ def test_unreadable_live_inventory_aborts_move_before_commit(hub):
     with pytest.raises(ValueError, match='tunnel_sessions'):
         move(h, 'alice', TWO)
     assert h.META.read_bytes() == before
+
+
+def test_selected_account_all_workers_move_and_verified_after_unlock(hub):
+    h = hub
+    assign(h, ONE, 'alice')
+    assign(h, TWO)
+    rows = [{'Username': name, 'ID': i, 'State': 'connected', 'vhost': ONE, 'IP': IP[ONE]}
+            for i, name in enumerate(('alice', 'bob', 'alice'), 1)]
+    commands = []
+
+    def control(args, timeout):
+        if args == ['occtl', '--json', 'show', 'users']:
+            return SimpleNamespace(returncode=0, stdout=json.dumps(rows))
+        commands.append(args)
+        assert args == ['occtl', 'disconnect', 'user', 'alice']
+        rows[:] = [row for row in rows if row['Username'] != 'alice']
+        return SimpleNamespace(returncode=0)
+
+    h.run = control
+    result = move(h, 'alice', TWO)
+    assert not result.get('sessions_pending') and '_check_closed' not in result
+    assert len(commands) == 1
+    assert [row['Username'] for row in rows] == ['bob']

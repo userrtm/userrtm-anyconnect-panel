@@ -904,12 +904,7 @@ def tunnel_allows(meta, source, request):
                 and (not expires or expires > int(time.time())))
 
 
-def incompatible_tunnel_sessions(meta, gateways, *, moved=None):
-    """Choose exact ocserv worker IDs. Never disconnect accounts by username on a move."""
-    if moved is None:
-        moved = {name for name, row in meta['users'].items() if isinstance(row, dict) and row.get('tunnel')}
-    if not moved:
-        return []
+def read_tunnel_sessions():
     try:
         result = run(['occtl', '--json', 'show', 'users'], timeout=5)
         rows = json.loads(result.stdout) if result.returncode == 0 else None
@@ -917,6 +912,17 @@ def incompatible_tunnel_sessions(meta, gateways, *, moved=None):
             raise ValueError
     except (OSError, ValueError, TypeError, subprocess.SubprocessError):
         raise ValueError('tunnel_sessions') from None
+    return rows
+
+
+def incompatible_tunnel_sessions(meta, gateways, *, moved=None):
+    """Preserve every worker already using the selected gateway."""
+    if moved is None:
+        moved = {name for name, row in meta['users'].items() if isinstance(row, dict) and row.get('tunnel')}
+    if not moved:
+        return []
+    rows = read_tunnel_sessions()
+    keep = set()
     blocked = []
     for row in rows:
         name = row.get('Username')
@@ -934,24 +940,35 @@ def incompatible_tunnel_sessions(meta, gateways, *, moved=None):
         vhost = str(row.get('vhost') or '').lower().rstrip('.')
         if target and gateway.get('hub_address') and (
                 ip == gateway['hub_address'] if ip else vhost in (target, host)):
+            keep.add(name)
             continue
         identifier = str(row.get('ID', ''))
         if not re.fullmatch(r'[1-9][0-9]{0,9}', identifier):
             raise ValueError('tunnel_sessions')
-        blocked.append(identifier)
-    return blocked
+        blocked.append((name, identifier))
+    return [(name, identifier, name in keep) for name, identifier in blocked]
 
 
 def close_tunnel_sessions(workers):
     # The policy has committed. Any retry must use a fresh inventory and
     # current assignments, never an old worker ID that may have been reused.
     deadline = time.monotonic() + 6
-    for worker in workers:
+    sent = set()
+    for name, worker, mixed in workers:
+        # Only use account-wide disconnect if all of this account's sessions
+        # must leave. The customer lock excludes new grants during the command.
+        if mixed or name.startswith('-') or not USERNAME_RE.fullmatch(name):
+            selector = ('id', worker)
+        else:
+            selector = ('user', name)
+        if selector in sent:
+            continue
+        sent.add(selector)
         try:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
-            result = run(['occtl', '--', 'disconnect', 'id', worker], timeout=min(remaining, 2))
+            result = run(['occtl', 'disconnect', *selector], timeout=min(remaining, 2))
             if result.returncode == 0:
                 continue
         except (OSError, subprocess.SubprocessError):
@@ -1021,6 +1038,8 @@ def set_tunnel_membership(req):
         workers = incompatible_tunnel_sessions(meta, gateways, moved=moved)
         save_meta(meta)
     close_tunnel_sessions(workers)
+    if workers:
+        result['_check_closed'] = {(name, worker) for name, worker, _ in workers}
     return result
 
 
@@ -4610,6 +4629,22 @@ def locked_action(req):
         else:
             fcntl.flock(lock, fcntl.LOCK_EX)
         result = action(req)
+    if req.get('op') in ('set_tunnel_policy', 'set_user_tunnel'):
+        # Never wait for disconnect hooks while holding the lock they need.
+        old = result.pop('_check_closed', None)
+        if old:
+            for delay in (0.05, 0.2, 0.4):
+                time.sleep(delay)
+                try:
+                    live = {(row.get('Username'), str(row.get('ID'))) for row in read_tunnel_sessions()
+                            if row.get('State') == 'connected'}
+                except (ValueError, TypeError):
+                    result['sessions_pending'] = True
+                    break
+                if old.isdisjoint(live):
+                    break
+            else:
+                result['sessions_pending'] = True
     if req.get('op') == 'tunnel_sync' and result:
         probe = result.pop('probe', None)
         if probe:

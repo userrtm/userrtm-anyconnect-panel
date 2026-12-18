@@ -3441,6 +3441,7 @@ const tunnelDiagnosticWords = {
   tunnelReleaseWarning: ['Hesabı tünelden çıkarıp genel VPN erişimini açıyorum.','I am unassigning this account and restoring general VPN access.','Я отвязываю эту учётную запись и возвращаю ей общий доступ к VPN.','Hasaby tunelden aýryp, umumy VPN elýeterliligini açýaryn.'],
   tunnelListSaved: ['Tünel müşteri listesi güncellendi','Tunnel customer list updated','Список клиентов туннеля обновлён','Tuneliň müşderi sanawy täzelendi'],
   tunnelMoved: ['Müşterinin VPN tüneli değiştirildi','Customer tunnel updated','Туннель клиента изменён','Müşderiniň VPN tuneli üýtgedildi'],
+  tunnelSessionsPending: ['Tünel ataması kaydedildi. Önceki oturumların kapandığı henüz doğrulanamadı.','Tunnel assignment saved. Closure of previous sessions has not yet been confirmed.','Назначение туннеля сохранено. Завершение прежних сеансов пока не подтверждено.','Tunel belligi ýatda saklandy. Öňki sessiýalaryň ýapylandygy entek tassyklanmady.'],
   tunnel_changed: ['Liste değişti. Pencereyi kapatıp yenile ve tekrar dene.','The list changed. Close, refresh and try again.','Список изменился. Закройте окно, обновите список и повторите.','Sanaw üýtgedi. Penjiräni ýapyp, sanawy täzeläň we gaýtadan synanyşyň.'],
   tunnel_unavailable: ['Tünel henüz hazır değil.','Tunnel is not ready yet.','Туннель ещё не готов.','Tunel entek taýýar däl.'],
   tunnel_in_use: ['Önce müşterileri taşı ve tünel kısıtlamasını kaldır.','Move customers and remove the restriction first.','Сначала перенесите клиентов и снимите ограничение.','Ilki müşderileri geçiriň we çäklendirmäni aýryň.'],
@@ -4811,9 +4812,10 @@ function openTunnelAccess(gatewayId, username) {
     unlock.disabled = $('#access-cancel').disabled = true;
     error.hidden = true;
     try {
-      await api(path,'POST',payload);
+      const result = await api(path,'POST',payload);
       await closeModal(dialog);
-      toast(t(group ? 'tunnelListSaved' : 'tunnelMoved'));
+      if (result?.sessions_pending === true) toast(t('tunnelSessionsPending'), true);
+      else toast(t(group ? 'tunnelListSaved' : 'tunnelMoved'));
       await load();
       if (group) void loadNodes();
     } catch (failure) {

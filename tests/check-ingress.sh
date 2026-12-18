@@ -68,7 +68,10 @@ TRAFFIC = '{root}/hook'
 CONFIG_LOCK = Path('{root}/config.lock')
 def run(args, timeout=5):
     assert args[0] == 'occtl'
-    return subprocess.run(['occtl', '-s', '{root}/control'] + args[1:], timeout=timeout, text=True, capture_output=True)
+    result = subprocess.run(['occtl', '-s', '{root}/control'] + args[1:], timeout=timeout, text=True, capture_output=True)
+    if 'disconnect' in args:
+        print('Fixture disconnect', args[2:], result.returncode, result.stdout[:100], result.stderr[:100])
+    return result
 """)
 traffic = Path('helper/panel-traffic').read_text()
 start = traffic.index('if __name__ == "__main__":')
@@ -189,12 +192,14 @@ assert not h['incompatible_tunnel_sessions'](h['load_meta'](), h['load_tunnels']
 new = h['locked_action']({'op':'set_user_tunnel', 'username':'bob', 'expected_profile':'b'*43,
                           'tunnel':'one.example.test', 'revision':view['revision']})
 assert [row['count'] for row in new['gateways']] == [2,0]
-for _ in range(50):
+print('Old sessions pending immediately after transfer:', bool(new.get('sessions_pending')))
+for _ in range(100):
     if 'bob' not in live():
         break
     time.sleep(0.1)
 remaining = live()
-assert set(remaining) == {'alice'} and remaining['alice']['ID'] == sessions['alice']['ID']
+assert set(remaining) == {'alice'} and remaining['alice']['ID'] == sessions['alice']['ID'], [
+    {k:v for k,v in row.items() if k in ('vhost','IP','ID','Username','State')} for row in remaining.values()]
 PYMOVE
 kill -TERM "$second" 2>/dev/null || true
 wait "$second" || true

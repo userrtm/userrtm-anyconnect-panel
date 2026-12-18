@@ -97,6 +97,8 @@ def panel(browser, request):
                 calls.append((path, req.method, req.post_data_buffer))
                 return route.fulfill(json={"started": True, "restore_id": "restore-job"})
             calls.append((path, req.method, req.post_data_json))
+            if path == "/api/users/member00/tunnel" and req.method == "POST":
+                return route.fulfill(json={"sessions_pending": True})
             if path == "/api/users" and req.method == "POST":
                 return route.fulfill(json={"setup_url": BASE + "/setup/new"})
             if path == "/api/backups/configure":
@@ -367,6 +369,7 @@ def test_tunnel_access_filters_creation_and_release(panel):
     page.click("#access-submit")
     page.wait_for_selector("#access-dialog", state="hidden")
     assert ("/api/users/member00/tunnel", "POST", {"revision": "rev-1", "expected_profile": "0"*43, "tunnel": ""}) in calls
+    pw.expect(page.locator("#toast.show.error")).to_have_text(page.evaluate("t('tunnelSessionsPending')"))
     page.click("#show-add")
     fits(page)
     assert page.locator("#new-tunnel").evaluate("el=>el.required && !el.checkValidity()")
@@ -440,6 +443,7 @@ def test_tunnel_access_bulk_selection_preview_and_conflict(panel):
     page.click("#access-submit")
     page.wait_for_selector("#access-dialog", state="hidden")
     post, = [body for path, method, body in calls if path == "/api/tunnel-policy" and method == "POST"]
+    pw.expect(page.locator("#toast.show:not(.error)")).to_have_text(page.evaluate("t('tunnelListSaved')"))
     assert post == {"gateway": "next", "managed": True, "revision": "rev-1", "default": "next",
                     "members": [{"username": f"member{i:02d}", "expected_profile": f"{i:043d}"}
                                 for i in [12, *range(12)]]}
