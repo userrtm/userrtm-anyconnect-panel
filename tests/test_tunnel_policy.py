@@ -389,17 +389,110 @@ def test_primary_backup_and_other_published_gateways_cannot_override_personal_ro
 def test_missing_assigned_tunnel_does_not_select_another_endpoint(hub):
     h = hub
     call(h, 'add_user', username='bob', password='fixture')
+    call(h, 'add_user', username='carol', password='fixture')
     assign(h, ONE, 'alice')
     assign(h, TWO, 'bob')
     account = h.load_meta()['users']['alice']
     registry = h.load_tunnels()
     del registry['gateways'][ONE]
     h.save_tunnels(registry)
+    assert not card(h, ONE)['ready'] and card(h, ONE)['count'] == 1
+    with pytest.raises(ValueError, match='tunnel_unavailable'):
+        h.create_backup()
     for action, field in [('customer_profile', 'profile_token'), ('customer_setup', 'setup_token')]:
-        with pytest.raises((ValueError, RuntimeError)):
+        with pytest.raises(ValueError, match='tunnel_unavailable'):
             call(h, action, token=account[field])
     for route in [ONE, TWO, MAIN]:
         assert not connect(h, 'alice', route)
     assert connect(h, 'bob', TWO)
     assert not connect(h, 'bob', ONE)
     assert_only(h, 'bob', TWO)
+    assert connect(h, 'carol', MAIN) and not connect(h, 'carol', ONE, vhost=MAIN)
+    move(h, 'alice', TWO)
+    assert_only(h, 'alice', TWO)
+    assign(h, ONE, managed=False)
+    assert card(h, TWO)['count'] == 2
+
+
+def test_unassigned_gets_safe_general_backup_when_both_selected_hosts_are_managed(hub):
+    h = hub
+    h.NETWORK.write_text(json.dumps({'primary_host': ONE, 'primary_port': 443,
+                                     'backup_host': MAIN, 'backup_port': 443}))
+    call(h, 'route_nodes', active=h.tunnel_choice(ONE), standby=h.tunnel_choice(TWO))
+    assign(h, ONE, 'alice')
+    assign(h, TWO)
+    assert [entry['host'] for entry in call(h, 'profile')['endpoints']] == [MAIN]
+
+
+def test_missing_hub_metadata_cannot_silently_reset_assignments(hub):
+    h = hub
+    assign(h, ONE, 'alice')
+    h.META.unlink()
+    assert not connect(h, 'alice', TWO)
+    with pytest.raises(RuntimeError, match='Missing hub customer metadata'):
+        call(h, 'customers')
+    assert not h.META.exists()
+
+
+def test_old_node_that_received_credentials_requires_upgrade(hub):
+    h = hub
+    node = call(h, 'add_node', host='east.example.test', name='East')
+    assert 'alice' in call(h, 'sync_node', key=node['key'])['accounts']
+    before = h.META.read_bytes()
+    with pytest.raises(ValueError, match='tunnel_update_nodes'):
+        assign(h, ONE, 'alice')
+    assert h.META.read_bytes() == before
+    h.local_admission_inventory = lambda _: []
+    call(h, 'sync_node', key=node['key'], checks={'admission': True, 'initial_workers': {}})
+    assign(h, ONE, 'alice')
+    assert 'alice' not in call(h, 'sync_node', key=node['key'])['accounts']
+
+
+def test_commit_first_then_close_only_incompatible_workers_and_retry_from_live_state(hub, monkeypatch):
+    h = hub
+    call(h, 'add_user', username='bob', password='fixture')
+    assign(h, ONE, 'alice', 'bob')
+    assign(h, TWO)
+    rows = [
+        {'Username': 'alice', 'ID': 11, 'State': 'connected', 'vhost': ONE, 'IP': IP[ONE]},
+        {'Username': 'bob', 'ID': 12, 'State': 'connected', 'vhost': ONE, 'IP': IP[ONE]},
+        {'Username': 'alice', 'ID': 13, 'State': 'connected', 'vhost': TWO, 'IP': '::ffff:' + IP[TWO]},
+        {'Username': 'alice', 'ID': 14, 'State': 'connected', 'vhost': ONE},
+        {'Username': 'alice', 'ID': 15, 'State': 'connected', 'vhost': TWO, 'IP': IP[MAIN]},
+    ]
+    closed = []
+
+    def control(args, timeout):
+        if args == ['occtl', '--json', 'show', 'users']:
+            return SimpleNamespace(returncode=0, stdout=json.dumps(rows))
+        assert args[:-1] == ['occtl', '--', 'disconnect', 'id']
+        assert h.load_meta()['users']['alice']['tunnel'] == TWO
+        closed.append(args[-1])
+        return SimpleNamespace(returncode=1)
+    h.run = control
+    h.sys.stderr = io.StringIO()
+    with monkeypatch.context() as m:
+        m.setattr(h, 'save_meta', lambda data: (_ for _ in ()).throw(OSError('disk full')))
+        with pytest.raises(OSError):
+            move(h, 'alice', TWO)
+    assert not closed
+    move(h, 'alice', TWO)
+    assert closed == ['11', '14', '15']
+    assert connect(h, 'alice', TWO) and not connect(h, 'alice', ONE)
+    assert connect(h, 'bob', ONE)
+    closed.clear()
+    rows[0]['Username'] = 'bob'  # A reused worker must not be closed on retry.
+    rows[3]['vhost'] = TWO
+    h.expire_users(retry_inactive=True)
+    assert closed == ['15']
+
+
+def test_unreadable_live_inventory_aborts_move_before_commit(hub):
+    h = hub
+    assign(h, ONE, 'alice')
+    assign(h, TWO)
+    before = h.META.read_bytes()
+    h.run = lambda *a, **k: SimpleNamespace(returncode=1, stdout='')
+    with pytest.raises(ValueError, match='tunnel_sessions'):
+        move(h, 'alice', TWO)
+    assert h.META.read_bytes() == before

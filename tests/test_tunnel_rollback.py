@@ -86,8 +86,40 @@ def test_no_tunnel_policy_preserves_legacy_recovery(installation):
     users = updater.STATUS.with_name('users.json')
     users.unlink()
     assert updater.check_tunnel_compatibility({}) is False
+    users.with_name('tunnel.json').write_text('{"gateways": {"manual.example.test": {}}}')
+    assert updater.check_tunnel_compatibility({}) is False
     users.write_text('{"users": {}, "tunnel_policy": {"managed": [], "default": ""}}')
     assert updater.check_tunnel_compatibility({}) is False
+
+
+@pytest.mark.parametrize('registry', [
+    {'gateways': {'manual.example.test': {}, 'auto.example.test': {'hub_address': '10.78.0.2'}}},
+    {'domain': 'auto.example.test', 'hub_address': '10.78.0.2'},
+])
+def test_missing_hub_metadata_cannot_bypass_rollback_protection(installation, registry):
+    installation.cli('--local', str(ROOT))
+    snapshot, = updater.list_snapshots()
+    users = updater.STATUS.with_name('users.json')
+    users.unlink()
+    users.with_name('tunnel.json').write_text(json.dumps(registry))
+    installation.commands.clear()
+    for args in [('--rollback', snapshot['id']), ('--recover',)]:
+        with pytest.raises(RuntimeError, match='active tunnel policy'):
+            installation.cli(*args)
+    assert not installation.commands
+    assert not users.exists()
+    assert updater.list_snapshots() == [snapshot]
+    assert updater.check_tunnel_compatibility({}) is True
+
+
+@pytest.mark.parametrize('registry', [[], {'gateways': []}, {'gateways': {'auto.example.test': None}}])
+def test_missing_users_and_unreadable_gateway_records_block_rollback(installation, registry):
+    users = updater.STATUS.with_name('users.json')
+    users.unlink()
+    users.with_name('tunnel.json').write_text(json.dumps(registry))
+    with pytest.raises(ValueError, match='Cannot verify WireGuard gateways'):
+        updater.apply_release({})
+    assert not installation.commands
 
 
 def test_missing_config_cannot_be_replaced_by_a_legacy_snapshot_without_hooks(installation):

@@ -433,6 +433,11 @@ def expire_users(meta=None, *, retry_inactive=False):
         save_meta(meta)
     pending = pending_revocations(meta)
     if retry_inactive:
+        if meta.get('tunnel_policy'):
+            try:
+                close_tunnel_sessions(incompatible_tunnel_sessions(meta, load_tunnels()['gateways']))
+            except (OSError, ValueError, KeyError):
+                print('Cannot check tunnel session assignments. Will retry.', file=sys.stderr)
         revoked.update(name for name, record in meta['users'].items()
                        if USERNAME_RE.fullmatch(name) and isinstance(record, dict)
                        and record.get('status') in ('disabled', 'expired'))
@@ -586,6 +591,11 @@ def profile_endpoints(config=None, *, meta=None, assigned=''):
     local = local_vpn_endpoint() if 'local' in (selection, routing['standby']) else None
     active = local if selection == 'local' else relays.get(selection) or routing['nodes'].get(selection)
     standby = local if routing['standby'] == 'local' else relays.get(routing['standby']) or routing['nodes'].get(routing['standby'])
+    if active and active['host'] in reserved:
+        active = None
+    if standby and standby['host'] in reserved:
+        standby = None
+    endpoints = [entry for entry in endpoints if entry['host'] not in reserved]
     primary = active or next(iter(endpoints), None)
     address = (primary['host'], primary['port']) if primary else None
     fallback = next((item for item in (standby, *endpoints)
@@ -822,6 +832,12 @@ def checked_tunnel_member(meta, supplied):
 
 
 def check_tunnel_target(view, key, *, enrolling=False):
+    # A legacy node can still accept an old account snapshot without asking
+    # the hub. Require central admission on nodes that already synced.
+    nodes = load_nodes()
+    if any(n.get('last_seen') and (not n.get('admission') or admission_state(nodes) is None)
+           for n in nodes['nodes'].values()):
+        raise ValueError('tunnel_update_nodes')
     if not view['hook_ready']:
         raise ValueError('tunnel_hook')
     if not any(row['id'] == key and row['ready'] and (enrolling or row['managed']) for row in view['gateways']):
@@ -888,6 +904,61 @@ def tunnel_allows(meta, source, request):
                 and (not expires or expires > int(time.time())))
 
 
+def incompatible_tunnel_sessions(meta, gateways, *, moved=None):
+    """Choose exact ocserv worker IDs. Never disconnect accounts by username on a move."""
+    if moved is None:
+        moved = {name for name, row in meta['users'].items() if isinstance(row, dict) and row.get('tunnel')}
+    if not moved:
+        return []
+    try:
+        result = run(['occtl', '--json', 'show', 'users'], timeout=5)
+        rows = json.loads(result.stdout) if result.returncode == 0 else None
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise ValueError
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        raise ValueError('tunnel_sessions') from None
+    blocked = []
+    for row in rows:
+        name = row.get('Username')
+        if not isinstance(name, str) or name not in moved or row.get('State') != 'connected':
+            continue
+        target = meta['users'][name].get('tunnel')
+        gateway = gateways.get(target, {})
+        host = (gateway.get('applied') or {}).get('domain')
+        # Existing sessions can outlive a domain rename on the same WG peer.
+        try:
+            address = ipaddress.ip_address(row.get('IP') or row.get('Remote IP') or '')
+            ip = str(getattr(address, 'ipv4_mapped', None) or address)
+        except ValueError:
+            ip = None
+        vhost = str(row.get('vhost') or '').lower().rstrip('.')
+        if target and gateway.get('hub_address') and (
+                ip == gateway['hub_address'] if ip else vhost in (target, host)):
+            continue
+        identifier = str(row.get('ID', ''))
+        if not re.fullmatch(r'[1-9][0-9]{0,9}', identifier):
+            raise ValueError('tunnel_sessions')
+        blocked.append(identifier)
+    return blocked
+
+
+def close_tunnel_sessions(workers):
+    # The policy has committed. Any retry must use a fresh inventory and
+    # current assignments, never an old worker ID that may have been reused.
+    deadline = time.monotonic() + 6
+    for worker in workers:
+        try:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            result = run(['occtl', '--', 'disconnect', 'id', worker], timeout=min(remaining, 2))
+            if result.returncode == 0:
+                continue
+        except (OSError, subprocess.SubprocessError):
+            pass
+        print('Could not disconnect a previous tunnel session.', file=sys.stderr)
+
+
 def set_tunnel_membership(req):
     # The caller holds CUSTOMER_LOCK. Do not race a release swap or recovery.
     with CONFIG_LOCK.open('a') as lock:
@@ -947,7 +1018,9 @@ def set_tunnel_membership(req):
         else:
             meta.pop('tunnel_policy', None)
         result = tunnel_policy_view(meta, gateways)
+        workers = incompatible_tunnel_sessions(meta, gateways, moved=moved)
         save_meta(meta)
+    close_tunnel_sessions(workers)
     return result
 
 

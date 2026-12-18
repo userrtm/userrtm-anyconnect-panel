@@ -838,19 +838,32 @@ def resume_telegram():
         raise
 
 
-def check_tunnel_compatibility(staged):
-    """Software rollback keeps users.json, so it must also retain the access checks."""
+def tunnel_protection_required():
     try:
         metadata = json.loads(STATUS.with_name('users.json').read_bytes())
     except FileNotFoundError:
-        return False
+        # Match the connection hook. A fresh standalone install can lack users.json,
+        # but a hub with missing assignments must keep refusing new connections.
+        try:
+            tunnels = json.loads(STATUS.with_name('tunnel.json').read_bytes())
+        except FileNotFoundError:
+            return False
+        gateways = tunnels.get('gateways', {'legacy': tunnels}) if isinstance(tunnels, dict) else None
+        if not isinstance(gateways, dict) or not all(isinstance(row, dict) for row in gateways.values()):
+            raise ValueError('Cannot verify WireGuard gateways without customer metadata.')
+        return any(row.get('hub_address') for row in gateways.values())
     if not isinstance(metadata, dict) or not isinstance(metadata.get('users'), dict):
         raise ValueError('Cannot verify customer tunnel assignments.')
     policy = metadata.get('tunnel_policy', {})
     if not isinstance(policy, dict):
         raise ValueError('Cannot verify the tunnel policy.')
-    if not (policy.get('managed') or policy.get('default')
-            or any(isinstance(record, dict) and 'tunnel' in record for record in metadata['users'].values())):
+    return bool(policy.get('managed') or policy.get('default')
+                or any(isinstance(record, dict) and 'tunnel' in record for record in metadata['users'].values()))
+
+
+def check_tunnel_compatibility(staged):
+    """Software rollback keeps users.json, so it must also retain the access checks."""
+    if not tunnel_protection_required():
         return False
 
     # Older snapshots can contain only a subset of files. Check the effective

@@ -4,6 +4,27 @@
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
+## 1.8.34 adayında tünel müşterileri
+
+Her **otomatik WireGuard girişine** hangi müşterilerin bağlanacağını seçebilirsiniz. Tünel başına kişi sınırı yoktur. Karttaki sayı, çevrimdışı, durdurulmuş ve süresi dolmuş hesaplar dahil tüm atanmış müşterileri gösterir. Hesap başına eşzamanlı cihaz sınırı ayrı çalışır. Manuel giriş ve bağımsız VPN node'ları bu listede yer almaz.
+
+### İlk grupları oluşturma
+
+1. Güncellemeden önce şifreli yedek alın ve geri yüklenebildiğini doğrulayın. Mevcut sunucular ilk kurulumda genel erişimde kalır. Daha önce hesap eşitlemiş eski VPN node'larını güncelleyin ve merkeze bağlanmalarını bekleyin.
+2. **VPN sunucuları → Tünel müşterileri** bölümünde ilk girişte **Müşteri ata** seçin. Bu girişte kalacak mevcut hesapların tamamını işaretleyin. Onaydan sonra seçilmeyen hesaplar bu girişten tekrar bağlanamaz. Hâlihazırda doğru girişte olan atanmış müşterilerin oturumları korunur.
+3. İkinci otomatik geçidin domaini ve bağlantısı doğrulanınca aynı bölümde **Müşteri ata** ile yönetimi açın. Boş bir grupla başlayabilirsiniz. **Yeni müşteriler için varsayılan yap** isteğe bağlıdır. Varsayılanı değiştirmek önceki müşterileri taşımaz.
+4. **Müşteri ekle → Müşteri tüneli** alanında domain ve sayıya bakarak seçim yapın. Tünel atadığınız kişiye kendi kurulum bağlantısını veya QR kodunu verin. Genel erişim, yönetilen girişleri kapsamaz.
+
+### Seçili müşterileri taşıma
+
+Hedef girişin **Yönet** düğmesini açın. **Şu anki tünel** filtresinden kaynak girişi seçin. Arama yapıp isimleri işaretleyin veya **Görünenleri seç** düğmesini kullanın. **Taşınacaklar** bölümündeki isimleri ve toplamı kontrol edip onaylayın. Hedefin mevcut üyeleri korunur. Başka bir yönetici listeyi değiştirirse listeyi yenileyip yeniden seçin.
+
+Her atanmış hesabın tek bir girişi vardır. Taşımada kişisel bağlantı, parola, cihaz sınırı, süre ve geçmiş korunur. Eski girişteki seçili oturumlar kapatılır. Uzak node'lardaki açık oturumlar eşitleme sırasında kapanır. Telefonda kayıtlı eski profil kendiliğinden güncellenmeyebilir. Aynı kişisel bağlantıdan profili tekrar içe aktarıp yeniden bağlanın. Domain değişince onaylanmış yeni adres aynı müşteri grubuna uygulanır.
+
+Atanan giriş kaybolursa başka bir sunucu otomatik açılmaz. Yeni giriş için hesabı taşıyın. Genel erişime döndürmek için müşteri menüsündeki **Müşteri tüneli** seçeneğini kullanın. Bir tüneli kaldırmadan önce üyelerini taşıyıp yönetimi kapatın.
+
+**Geri dönüş** için tünel atamasını destekleyen bir sürüm yedeği seçin. Güncel kurtarma aracı, atama varken bu kuralları tanımayan sürüme dönüşü engeller. Eski kurtarma betiğini elle çalıştırmak bu korumayı devre dışı bırakabilir. Daha eski bir sürüme dönmeniz gerekiyorsa erişimin genişleyeceğini dikkate alın ve önce tüm atamaları ve tünel kısıtlamalarını panelden kaldırın.
+
 ## Sürüm 1.8.33
 
 **Yükseltmeden önce** sunucu yedeğinizin geri yüklenebilir olduğunu doğrulayın.

@@ -8,12 +8,15 @@ mkdir -m 711 "$lab"
 server=
 client=
 first=
+second=
 cleanup_ingress() {
     local rc=$?
-    for pid in "$client" "$first" "$server"; do
+    for pid in "$client" "$first" "$second" "$server"; do
         if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" || true; fi
     done
     if (( rc )); then
+        echo "Ingress test failed at probe ${stage:-startup}."
+        grep -hiE 'failed|error|refused|denied|Established DTLS connection' "$lab"/client*.log 2>/dev/null | grep -viE 'cookie|session|key|token|password' | tail -10 || true
         # The decision log contains only fixture names and namespace addresses.
         cat "$lab/decisions" 2>/dev/null || true
         grep -E 'Error|Traceback|line [0-9]+, in ' "$lab/server.log" | tail -15 || true
@@ -50,7 +53,7 @@ for i, domain in enumerate(domains, start=2):
                         'applied': applied, 'desired': applied, 'last_seen': int(time.time())}
 (root/'tunnel.json').write_text(json.dumps({'gateways': gateways, 'legacy': ''}))
 (root/'users.json').write_text(json.dumps({
-    'users': {'alice': {'tunnel': one}, 'bob': {'tunnel': two}, 'unassigned': {}},
+    'users': {'alice': {'tunnel': one}, 'bob': {'tunnel': two, 'profile_token': 'b'*43}, 'unassigned': {}},
     'tunnel_policy': {'managed': domains, 'default': two},
 }))
 # No node registry. A standalone hub must enforce its gateway policy too.
@@ -61,6 +64,11 @@ NODES = Path('{root}/nodes.json')
 CUSTOMER_LOCK = Path('{root}/accounts.lock')
 META = Path('{root}/users.json')
 TUNNEL = Path('{root}/tunnel.json')
+TRAFFIC = '{root}/hook'
+CONFIG_LOCK = Path('{root}/config.lock')
+def run(args, timeout=5):
+    assert args[0] == 'occtl'
+    return subprocess.run(['occtl', '-s', '{root}/control'] + args[1:], timeout=timeout, text=True, capture_output=True)
 """)
 traffic = Path('helper/panel-traffic').read_text()
 start = traffic.index('if __name__ == "__main__":')
@@ -86,6 +94,8 @@ listen-host = 10.78.0.1
 tcp-port = 443
 udp-port = 443
 socket-file = {root}/socket
+use-occtl = true
+occtl-socket-file = {root}/control
 run-as-user = nobody
 run-as-group = nogroup
 device = vpns
@@ -115,6 +125,7 @@ ss -H -ltn 'sport = :443' | grep -q '10.78.0.1:443'
 pin="$(openssl x509 -in "$lab/fullchain.pem" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)"
 probe() {
     local index="$1" user="$2" name="$3" public="$4" source="$5" expect="$6"
+    stage="$index"
     local log="$lab/client-$index.log"
     : > "$lab/decisions"
     openconnect --protocol=anyconnect --non-inter --passwd-on-stdin --user="$user" \
@@ -131,6 +142,7 @@ probe() {
         grep -qi 'Established DTLS connection' "$log"
         kill -0 "$client"
         if [[ "$user" == alice ]]; then first="$client"; client=; return; fi
+        if [[ "$index" == 8 ]]; then second="$client"; client=; return; fi
         kill -TERM "$client"
         wait "$client" || true
     else
@@ -154,3 +166,41 @@ probe 8 bob two.example.test 198.51.100.6 10.78.0.3 True
 kill -0 "$first"
 ip link show probe1 >/dev/null
 echo 'Both assigned gateways carried DTLS. Wrong peer, wrong SNI, direct and unassigned logins refused. Second account reconnected while first stayed up.'
+
+# Commit a real account transfer and verify only its previous live worker leaves.
+stage=transfer
+python3 - "$lab" <<'PYMOVE'
+import json
+from pathlib import Path
+import runpy
+import sys
+import time
+root = Path(sys.argv[1])
+h = runpy.run_path(str(root/'helper'))
+def live():
+    rows = json.loads(h['run'](['occtl','--json','show','users']).stdout)
+    return {r['Username']:r for r in rows if r.get('State') == 'connected'}
+sessions = live()
+assert {'alice','bob'} == set(sessions), sorted(sessions)
+view = h['locked_action']({'op':'tunnel_policy'})
+assert view['hook_ready']
+assert not h['incompatible_tunnel_sessions'](h['load_meta'](), h['load_tunnels']()['gateways']), [
+    {k:v for k,v in row.items() if k in ('vhost','IP','Remote IP','Username')} for row in sessions.values()]
+new = h['locked_action']({'op':'set_user_tunnel', 'username':'bob', 'expected_profile':'b'*43,
+                          'tunnel':'one.example.test', 'revision':view['revision']})
+assert [row['count'] for row in new['gateways']] == [2,0]
+for _ in range(50):
+    if 'bob' not in live():
+        break
+    time.sleep(0.1)
+remaining = live()
+assert set(remaining) == {'alice'} and remaining['alice']['ID'] == sessions['alice']['ID']
+PYMOVE
+kill -TERM "$second" 2>/dev/null || true
+wait "$second" || true
+second=
+probe 9 bob two.example.test 198.51.100.6 10.78.0.3 False
+probe 10 bob one.example.test 192.0.2.2 10.78.0.2 True
+kill -0 "$first"
+ip link show probe1 >/dev/null
+echo 'Live account moved to the first gateway. Only its old session closed. Old login refused, new DTLS login verified.'

@@ -3423,10 +3423,11 @@ const tunnelDiagnosticWords = {
   tunnelCount: ['{count} müşteri','{count} customers','Клиентов · {count}','{count} müşderi'],
   tunnelTransfer: ['Taşınacak hesapları onaylıyorum.','I confirm these transfers.','Подтверждаю перенос клиентов.','Geçiriljek hasaplary tassyklaýaryn.'],
   tunnelCurrent: ['Şu anki tünel','Current tunnel','Текущий туннель','Häzirki tunel'],
-  tunnelSelectShown: ['Görünenleri seç','Select visible','Выбрать видимых','Görünýänleri saýla'],
+  tunnelSelectShown: ['Sonuçları seç','Select matches','Выбрать все результаты','Netijeleri saýla'],
   tunnelClear: ['Seçimi temizle','Clear selection','Очистить выбор','Saýlawy aýyr'],
   tunnelPreview: ['Taşınacaklar · {count}','Moving · {count}','К переносу · {count}','Geçiriljekler · {count}'],
   tunnelChoose: ['VPN sunucusu seç','Select a VPN server','Выберите VPN-сервер','VPN serwerini saýlaň'],
+  tunnelNotManaged: ['Atama kapalı','Assignments off','Назначение отключено','Bellemek öçürilen'],
   tunnelNewDefault: ['Yeni müşteriler için varsayılan yap','Make default for new customers','По умолчанию для новых клиентов','Täze müşderiler üçin esasy tunel et'],
   tunnelDefault: ['Yeni müşteriler için varsayılan','Default for new customers','По умолчанию для новых клиентов','Täze müşderiler üçin esasy'],
   tunnelProtect: ['Müşteri ata','Assign','Назначить','Müşderi belle'],
@@ -3436,7 +3437,7 @@ const tunnelDiagnosticWords = {
   tunnelRestricted: ['Yalnız atananlar','Assigned only','Только назначенные','Diňe bellenenler'],
   tunnelProtectWarning: ['Bu tüneli yalnızca seçtiğim hesaplara açıyorum. Seçmediğim müşteriler bu tünelden tekrar bağlanamaz.','I am restricting this tunnel to the selected accounts. Other customers will no longer be able to connect through it.','Этот туннель будет доступен только выбранным клиентам. Остальные не смогут подключиться через него снова.','Bu tuneli diňe saýlan hasaplaryma açýaryn. Beýleki müşderiler bu tunel arkaly gaýtadan birigip bilmezler.'],
   tunnelOpenWarning: ['Bu tünel genel VPN erişimi olan müşterilere açılacak.','This tunnel will open to customers with general VPN access.','Туннель станет доступен клиентам с общим доступом к VPN.','Bu tunel umumy VPN elýeterliligi bolan müşderilere açylar.'],
-  tunnelReconnect: ['Atanan hesaplar yalnızca seçilen tünelden bağlanabilir. Değişiklik bağlantıyı kesebilir. Müşteri kişisel kurulum bağlantısını yeniden açıp profili güncellemeli.','Assigned accounts can only use their selected tunnel. Changes may disconnect them. Ask them to reopen their personal setup link and refresh their profile.','Назначенный клиент сможет использовать только выбранный туннель. Связь может прерваться. Попросите клиента заново открыть личную ссылку и обновить профиль.','Bellenen hasaplar diňe saýlanan tunel arkaly birigip biler. Üýtgeşme birikmäni kesip biler. Müşderi şahsy gurnama salgysyny açyp, profilini täzelemeli.'],
+  tunnelReconnect: ['Atanan hesaplar yalnızca seçilen tüneli kullanabilir. Diğer bağlantılar kesilebilir. Gerekirse müşteriler kişisel kurulum bağlantısından profili tekrar içe aktarıp yeniden bağlanmalı.','Assigned customers can only use their selected tunnel. Other connections may drop. They may need to reimport their profile from their personal setup link and reconnect.','Назначенные клиенты смогут использовать только выбранный туннель. Другие подключения могут прерваться. При необходимости клиентам следует заново импортировать профиль по личной ссылке и подключиться.','Bellenen müşderiler diňe saýlanan tuneli ulanyp biler. Beýleki birikmeler kesilip biler. Zerur bolsa, müşderiler şahsy gurnama salgysyndan profili täzeden import edip, gaýtadan birikmeli.'],
   tunnelReleaseWarning: ['Hesabı tünelden çıkarıp genel VPN erişimini açıyorum.','I am unassigning this account and restoring general VPN access.','Я отвязываю эту учётную запись и возвращаю ей общий доступ к VPN.','Hasaby tunelden aýryp, umumy VPN elýeterliligini açýaryn.'],
   tunnelListSaved: ['Tünel müşteri listesi güncellendi','Tunnel customer list updated','Список клиентов туннеля обновлён','Tuneliň müşderi sanawy täzelendi'],
   tunnelMoved: ['Müşterinin VPN tüneli değiştirildi','Customer tunnel updated','Туннель клиента изменён','Müşderiniň VPN tuneli üýtgedildi'],
@@ -3445,6 +3446,7 @@ const tunnelDiagnosticWords = {
   tunnel_in_use: ['Önce müşterileri taşı ve tünel kısıtlamasını kaldır.','Move customers and remove the restriction first.','Сначала перенесите клиентов и снимите ограничение.','Ilki müşderileri geçiriň we çäklendirmäni aýryň.'],
   tunnel_required: ['Yeni müşteri için bir tünel seç.','Select a tunnel for the new customer.','Выберите туннель для нового клиента.','Täze müşderi üçin tunel saýlaň.'],
   tunnel_hook: ['VPN giriş denetimi etkin değil. Ana sunucunun bağlantı ayarlarını kontrol et.','VPN admission checks are off. Check the main server configuration.','Проверка входа VPN отключена. Проверьте настройки основного сервера.','VPN giriş barlagy işjeň däl. Esasy serweriň sazlamalaryny barlaň.'],
+  tunnel_update_nodes: ['Önce eski VPN node’larını güncelle ve eşitle.','Update and sync the older VPN nodes first.','Сначала обновите и синхронизируйте устаревшие VPN-узлы.','Ilki köne VPN düwünlerini täzeläň we sinhronlaň.'],
   tunnel_invalid: ['Tünel ve müşteri seçimini kontrol et.','Check the tunnel and customer selection.','Проверьте выбор туннеля и клиентов.','Tunel we müşderi saýlawyňyzy barlaň.'],
   tunnel_sessions: ['Açık bağlantılar doğrulanamadı. Listeyi yenileyip tekrar dene.','Active sessions could not be verified. Refresh and retry.','Не удалось проверить активные сеансы. Обновите список и повторите.','Açyk birikmeleri barlap bolmady. Sanawy täzeläp gaýtadan synanyşyň.'],
   nodeUsagePending: ['Node trafik eşitlemesi bekleniyor. Eski bir sürüm kullanıyorsan node’u güncelle.', 'Waiting for node traffic to sync. Update the node if it runs an older version.', 'Ожидание синхронизации трафика узла. Обновите узел, если используется старая версия.', 'Node traffiginiň deňleşdirilmegine garaşylýar. Köne wersiýa ulanylýan bolsa, node serwerini täzeläň.'],
@@ -4614,9 +4616,10 @@ function tunnelFilterOptions(select, groups) {
 }
 function tunnelTargetOptions(select, policy, selected, general, creating = false) {
   const choices = general ? [new Option(t('tunnelReleased'), creating ? '*' : '')] : [];
-  for (const gateway of managedTunnels(policy)) {
-    const ready = gateway.ready && policy.hook_ready;
-    const label = gateway.domain + ' · ' + fill('tunnelCount', {count:gateway.count}) + (ready ? '' : ' · ' + t('tunnel_unavailable'));
+  for (const gateway of creating ? policy.gateways : managedTunnels(policy)) {
+    const ready = gateway.managed && gateway.ready && policy.hook_ready;
+    const count = gateway.managed ? fill('tunnelCount', {count:gateway.count}) : t('tunnelNotManaged');
+    const label = gateway.domain + ' · ' + count + (gateway.managed && !ready ? ' · ' + t('tunnel_unavailable') : '');
     const option = new Option(label, gateway.id);
     option.disabled = !ready;
     choices.push(option);
@@ -4629,17 +4632,27 @@ function tunnelTargetOptions(select, policy, selected, general, creating = false
   select.replaceChildren(...choices);
   select.value = selected;
 }
+// Keep the routing decision tied to the policy that was shown when the form opened.
+let newTunnelPolicy;
 function renderNewTunnel(reset = false) {
-  const policy = cachedState?.tunnel_policy;
   const select = $('#new-tunnel');
-  const enabled = Boolean(policy?.default || managedTunnels(policy).length);
-  $('#new-tunnel-field').hidden = select.disabled = !enabled;
-  if (!enabled) return;
   const open = !$('#add-form-wrap').classList.contains('hidden');
-  const selected = open && !reset && select.options.length ? select.value : policy.default;
+  if (!open || reset) newTunnelPolicy = cachedState?.tunnel_policy;
+  const policy = newTunnelPolicy;
+  const enabled = Boolean(policy?.gateways?.length);
+  $('#new-tunnel-field').hidden = select.disabled = !enabled;
+  if (!enabled) return select.replaceChildren();
+  const initial = managedTunnels(policy).length ? policy.default : '*';
+  const selected = open && !reset && select.options.length ? select.value : initial;
   select.required = true;
   tunnelTargetOptions(select, policy, selected, !policy.default, true);
 }
+$('#manage-tunnels').onclick = event => {
+  event.preventDefault();
+  $('#add-form-wrap').classList.add('hidden');
+  showView('nodes');
+  $('#tunnel-access').scrollIntoView({block:'start'});
+};
 function renderTunnelAccess() {
   const policy = cachedState?.tunnel_policy;
   const groups = managedTunnels(policy);
@@ -4658,8 +4671,9 @@ function renderTunnelAccess() {
     const disabled = !policy.hook_ready || (!gateway.managed && !gateway.ready);
     return `<article class="access-card">
       <strong>${escapeHtml(gateway.domain)}</strong>
-      <b>${gateway.managed ? escapeHtml(fill('tunnelCount', {count:gateway.count})) : ''}</b>
-      <small>${escapeHtml(state.join(' · '))}</small>
+      <div>${gateway.managed ? `<b>${escapeHtml(fill('tunnelCount', {count:gateway.count}))}</b>` : ''}
+        <small>${escapeHtml(state.join(' · '))}</small>
+      </div>
       <button type="button" class="button ghost" data-access-id="${escapeHtml(gateway.id)}" ${disabled?'disabled':''}>${escapeHtml(t(gateway.managed?'tunnelManage':'tunnelProtect'))}</button>
     </article>`;
   }).join('');
@@ -4704,6 +4718,7 @@ function openTunnelAccess(gatewayId, username) {
     }
     $('#access-title').textContent = group.domain;
     current.checked = group.id === policy.default;
+    current.disabled = !group.ready && !current.checked;
     const list = $('#access-members');
     const filter = $('#access-filter');
     const search = $('#access-search');
@@ -4735,6 +4750,7 @@ function openTunnelAccess(gatewayId, username) {
         (!filter.value || (member.tunnel || '*') === filter.value) && member.username.toLowerCase().includes(query));
       $('#access-empty').hidden = matches.length > 0;
       const available = matches.filter(member => member.tunnel !== group.id && member.profile_token && group.ready);
+      $('#access-select').textContent = t('tunnelSelectShown') + ' · ' + available.length;
       $('#access-select').disabled = !available.length;
       $('#access-select').onclick = () => {
         available.forEach(member => additions.add(member));
@@ -5375,9 +5391,13 @@ $('#add-form').onsubmit = async (event) => {
   setBusy(submit, true);
   try {
     const expiry = expiryPayload(mode, formData.get('days'), formData.get('expiry_date'));
-    const policy = cachedState?.tunnel_policy;
+    const policy = newTunnelPolicy;
+    const latest = cachedState?.tunnel_policy;
+    if ((policy?.gateways?.length || latest?.gateways?.length) && policy?.revision !== latest?.revision) {
+      throw new Error(t('tunnel_changed'));
+    }
     const target = formData.get('tunnel');
-    if ((managedTunnels().length || policy?.default) && !target) throw new Error(t('tunnel_required'));
+    if ((managedTunnels(policy).length || policy?.default) && !target) throw new Error(t('tunnel_required'));
     const assignment = target === null ? {} : { tunnel:target === '*' ? '' : target, tunnel_revision:policy.revision };
     const result = await api('/api/users', 'POST', { username, password, ...expiry, max_same_clients, ...assignment });
     const credentials = fill('copyCredentials', { user:username, password, limit:max_same_clients, url:result.setup_url });

@@ -555,6 +555,7 @@ TUNNEL_ERRORS = {
     "tunnel_required": "Choose a VPN tunnel for this customer.",
     "tunnel_hook": "Check the VPN server connection hook before enabling tunnel assignments.",
     "tunnel_invalid": "Invalid VPN tunnel assignment.",
+    "tunnel_update_nodes": "Update and synchronize older VPN nodes first.",
     "tunnel_sessions": "Check active VPN sessions and retry.",
 }
 

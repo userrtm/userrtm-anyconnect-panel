@@ -97,6 +97,8 @@ def panel(browser, request):
                 calls.append((path, req.method, req.post_data_buffer))
                 return route.fulfill(json={"started": True, "restore_id": "restore-job"})
             calls.append((path, req.method, req.post_data_json))
+            if path == "/api/users" and req.method == "POST":
+                return route.fulfill(json={"setup_url": BASE + "/setup/new"})
             if path == "/api/backups/configure":
                 return route.fulfill(json={"configured": True, "encryption_ready": True})
             if path == "/api/backups/send":
@@ -351,6 +353,11 @@ def test_tunnel_access_filters_creation_and_release(panel):
     row = page.locator("details[data-user=member00]")
     row.locator("summary").click()
     assert "published.example.test" in row.inner_text()
+    row.locator("[data-action=copy-setup]").click()
+    page.wait_for_function("window.copied === 'https://panel.example.test/setup/0'")
+    row.locator("[data-action=qr]").click()
+    assert page.input_value("#profile-qr-link") == BASE + "/setup/0"
+    page.click("#profile-qr-dialog button[type=submit]")
     row.locator("[data-menu-toggle]").click()
     row.locator("[data-action=tunnel]").click()
     assert page.input_value("#access-target") == "old"
@@ -366,7 +373,7 @@ def test_tunnel_access_filters_creation_and_release(panel):
     labels = page.locator("#new-tunnel option").all_text_contents()
     assert any("published.example.test" in label and "12" in label for label in labels)
     assert page.locator("#new-tunnel [value=down]").evaluate("el=>el.disabled")
-    assert not page.locator("#new-tunnel [value=fresh]").count()
+    assert page.locator("#new-tunnel [value=fresh]").evaluate("el=>el.disabled")
     page.select_option("#new-tunnel", "next")
     page.fill("#add-form [name=username]", "another")
     page.fill("#add-form [name=password]", "sample-password")
@@ -374,11 +381,26 @@ def test_tunnel_access_filters_creation_and_release(panel):
     page.wait_for_selector("#add-form", state="hidden")
     post, = [body for path, method, body in calls if path == "/api/users" and method == "POST"]
     assert post["tunnel"] == "next" and post["tunnel_revision"] == "rev-1"
+    assert BASE + "/setup/new" in page.evaluate("window.copied")
+    assert "/shared" not in page.evaluate("window.copied")
     policy.update(default="old", revision="rev-2")
     page.evaluate("load()")
     page.click("#show-add")
     assert page.input_value("#new-tunnel") == "old"
     assert not page.locator("#new-tunnel option[value='*']").count()
+    # A background refresh must never turn a stale selection into an unrestricted account.
+    page.fill("#add-form [name=username]", "stale")
+    page.fill("#add-form [name=password]", "sample-password")
+    policy.update(gateways=[], default="", revision="rev-3")
+    page.evaluate("load()")
+    assert page.input_value("#new-tunnel") == "old"
+    page.click("#add-form [type=submit]")
+    assert page.is_visible("#add-form")
+    assert page.input_value("#new-tunnel") == "old"
+    assert len([path for path, method, _ in calls if path == "/api/users" and method == "POST"]) == 1
+    page.click("#cancel-add")
+    page.click("#show-add")
+    assert page.is_hidden("#new-tunnel")
 
 
 def test_tunnel_access_bulk_selection_preview_and_conflict(panel):
@@ -428,6 +450,9 @@ def test_tunnel_access_bulk_selection_preview_and_conflict(panel):
     page.wait_for_selector("#access-error")
     assert page.inner_text("#access-error") == page.evaluate("t('tunnel_changed')")
     assert page.is_visible("#access-dialog")
+    page.route("**/api/tunnel-policy", lambda route: route.fulfill(status=400, json={"code": "tunnel_update_nodes", "error": "raw"}))
+    page.click("#access-submit")
+    pw.expect(page.locator("#access-error")).to_have_text(page.evaluate("t('tunnel_update_nodes')"))
 
 
 def test_gateway_domain_request_and_cancel(panel):
