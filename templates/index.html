@@ -124,6 +124,7 @@
         <label><span data-i18n="username">Kullanıcı adı</span><input name="username" placeholder="musteri01" required maxlength="32" autocomplete="off"></label>
         <label><span data-i18n="vpnPassword">VPN şifresi</span><div class="password-field"><input name="password" type="text" placeholder="İstediğin parolayı yaz veya üret" data-i18n-placeholder="passwordPlaceholder" required maxlength="128" autocomplete="new-password"><button class="text-button" id="generate-password" type="button" data-i18n="generatePassword">Güvenli şifre üret</button></div></label>
         <label><span data-i18n="deviceLimit">Eşzamanlı cihaz sınırı</span><select name="max_same_clients"><option value="1" selected data-i18n="device1">1 cihaz</option><option value="2" data-i18n="device2">2 cihaz</option><option value="3" data-i18n="device3">3 cihaz</option><option value="4" data-i18n="device4">4 cihaz</option><option value="5" data-i18n="device5">5 cihaz</option><option value="6" data-i18n="device6">6 cihaz</option><option value="7" data-i18n="device7">7 cihaz</option><option value="8" data-i18n="device8">8 cihaz</option><option value="9" data-i18n="device9">9 cihaz</option><option value="10" data-i18n="device10">10 cihaz</option></select></label>
+        <label id="new-tunnel-field" hidden><span data-i18n="customerTunnel">Müşteri tüneli</span><select id="new-tunnel" name="tunnel" disabled></select></label>
         <label><span data-i18n="subscriptionTerm">Abonelik süresi</span><select id="new-expiry-mode"><option value="days" selected data-i18n="byDays">Gün sayısı</option><option value="date" data-i18n="specificDate">Bitiş tarihi</option><option value="unlimited" data-i18n="unlimited">Sınırsız</option></select></label>
         <label id="new-days-wrap"><span data-i18n="days">Gün</span><input name="days" type="number" min="1" max="3650" value="30" inputmode="numeric" required></label>
         <label id="new-date-wrap" class="hidden"><span data-i18n="expiryDate">Bitiş tarihi</span><input name="expiry_date" type="date"></label>
@@ -132,6 +133,7 @@
       <div class="customer-toolbar">
         <label><span data-i18n="searchCustomers">Müşteri ara</span><input id="customer-search" type="search" autocomplete="off"></label>
         <label><span data-i18n="customerFilter">Müşterileri filtrele</span><select id="customer-filter"><option value="all" data-i18n="allCustomers">Tüm müşteriler</option><option value="online" data-i18n="online">Çevrimiçi</option><option value="offline" data-i18n="offline">Çevrimdışı</option><option value="expired" data-i18n="expired">Süresi doldu</option><option value="expiry1" data-i18n="expiryToday">Bugün bitecekler</option><option value="expiry3" data-i18n="expiryThree">3 gün içinde bitecekler</option><option value="expiry7" data-i18n="expirySeven">7 gün içinde bitecekler</option></select></label>
+        <label id="tunnel-filter-field" hidden><span data-i18n="customerTunnel">Müşteri tüneli</span><select id="tunnel-filter"></select></label>
       </div>
         <div class="customer-register-head" aria-hidden="true"><span data-i18n="username">Kullanıcı adı</span><span data-i18n="connection">Bağlantı</span><span data-i18n="dataUsage">Veri kullanımı</span><span></span></div>
       </div>
@@ -327,6 +329,12 @@
           </form>
         </div>
       </details>
+      <section id="tunnel-access" class="setting-block" hidden aria-labelledby="access-heading">
+        <h3 id="access-heading" data-i18n="tunnelMembers">Tünel müşterileri</h3>
+        <p class="muted" data-i18n="tunnelAccessHint">Atananlar yalnızca seçtiğin tüneli kullanır. Ortak bağlantı yerine kişisel kurulum bağlantılarını paylaş.</p>
+        <p id="access-unavailable" class="notice warning" role="status" data-i18n="tunnel_hook" hidden></p>
+        <div id="tunnel-access-list"></div>
+      </section>
       <div id="node-list" class="node-list" aria-live="polite"><p class="muted" data-i18n="loading">Yükleniyor</p></div>
       <details class="setting-block node-add">
         <summary data-i18n="nodeAdd">Node ekle</summary>
@@ -352,6 +360,37 @@
       </form>
     </dialog>
     <section id="logs" class="panel"><div class="panel-head"><div><p class="eyebrow" data-i18n="adminActions">YÖNETİCİ EYLEMLERİ</p><h2 data-i18n="recentActivity">Son hareketler</h2></div><button id="refresh" class="button ghost" type="button" data-i18n="refresh">Yenile</button></div><div id="activity-list" class="activity-list"><p class="muted" data-i18n="activityLoading">Hareketler yükleniyor…</p></div><details class="server-logs"><summary data-i18n="vpnLogs">VPN servis günlükleri</summary><pre id="logs-output" class="logs">Kayıtlar yükleniyor…</pre></details></section>
+    <dialog id="access-dialog" class="modal" aria-labelledby="access-title">
+      <form id="access-form">
+        <div class="modal-head"><h2 id="access-title"></h2></div>
+        <div id="access-group" hidden>
+          <strong id="access-count" role="status"></strong>
+          <label><span data-i18n="searchCustomers">Müşteri ara</span><input id="access-search" type="search" autocomplete="off"></label>
+          <label><span data-i18n="tunnelCurrent"></span><select id="access-filter"></select></label>
+          <div class="node-actions">
+            <button type="button" class="button ghost" id="access-select" data-i18n="tunnelSelectShown"></button>
+            <button type="button" class="button ghost" id="access-clear" data-i18n="tunnelClear"></button>
+          </div>
+          <div id="access-members"></div>
+          <p id="access-empty" class="muted" data-i18n="noMatchingCustomers" hidden></p>
+          <details id="access-preview" hidden>
+            <summary id="access-preview-count"></summary>
+            <p id="access-preview-list"></p>
+          </details>
+          <p class="muted" data-i18n="tunnelMoveHint"></p>
+          <label class="access-check"><input id="access-default" type="checkbox"><span data-i18n="tunnelNewDefault"></span></label>
+          <button type="button" class="button danger" id="access-disable" data-i18n="tunnelUnprotect" hidden></button>
+        </div>
+        <label id="access-customer" hidden><span data-i18n="customerTunnel">Müşteri tüneli</span><select id="access-target"></select></label>
+        <p class="muted" data-i18n="tunnelReconnect"></p>
+        <label class="access-check" id="access-consent"><input id="access-confirm" type="checkbox"><span id="access-notice"></span></label>
+        <p id="access-error" class="modal-error" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="button ghost" id="access-cancel" data-i18n="cancel">Vazgeç</button>
+          <button type="submit" class="button primary" id="access-submit" data-i18n="save">Kaydet</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="expiry-dialog" class="modal" aria-labelledby="expiry-title">
       <form id="expiry-form" method="dialog">
         <div class="modal-head"><h2 id="expiry-title"></h2></div>

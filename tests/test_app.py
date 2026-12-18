@@ -222,6 +222,98 @@ class PanelRouteTests(unittest.TestCase):
                                         "attempt": None, "error": None, "peer_config": True,
                                         "wireguard_key": None, "forwarding_ready": None})
 
+    def test_tunnel_policy_and_user_transfer_require_admin_and_guarded_references(self):
+        path, single = "/api/tunnel-policy", "/api/users/alice/tunnel"
+        self.assertEqual(self.client.get(path, base_url=self.base).status_code, 401)
+        headers = {"X-CSRF-Token": self.sign_in()}
+        member = {"username": "alice", "expected_profile": "A" * 43}
+        policy = {"gateway": "one.example.test", "managed": True, "members": [member],
+                  "default": "one.example.test", "revision": "b" * 64}
+        transfer = {"tunnel": "two.example.test", "expected_profile": member["expected_profile"],
+                    "revision": policy["revision"]}
+        with patch.object(panel, "helper", return_value={"gateways": []}) as helper:
+            response = self.client.get(path, base_url=self.base)
+            self.assertEqual(response.get_json(), {"gateways": []})
+            self.assertIn("no-store", response.headers["Cache-Control"])
+            helper.assert_called_once_with({"op": "tunnel_policy"})
+            for url, data, operation in ((path, policy, {"op": "set_tunnel_policy"}),
+                                         (single, transfer, {"op": "set_user_tunnel", "username": "alice"})):
+                helper.reset_mock()
+                self.assertEqual(self.client.post(url, base_url=self.base, json=data).status_code, 400)
+                for bad in ({"op": "delete_user"}, {"username": "other"}, {"revision": None}, {"revision": ""}):
+                    response = self.client.post(url, base_url=self.base, json={**data, **bad}, headers=headers)
+                    self.assertEqual(response.get_json()["code"], "tunnel_invalid")
+                helper.assert_not_called()
+                self.assertEqual(self.client.post(url, base_url=self.base, json=data, headers=headers).status_code, 200)
+                helper.assert_called_once_with({**operation, **data})
+            for bad in ({"gateway": ""}, {"managed": 1}, {"default": False}, {"members": None},
+                        {"members": [member, member]}, {"members": [{"username": "alice"}]},
+                        {"members": [{**member, "key": "other"}]}, {"members": ["alice"]}):
+                response = self.client.post(path, base_url=self.base, json={**policy, **bad}, headers=headers)
+                self.assertEqual(response.get_json()["code"], "tunnel_invalid")
+            for bad in ({"tunnel": []}, {"expected_profile": "short"}, {"tunnel": None}):
+                response = self.client.post(single, base_url=self.base, json={**transfer, **bad}, headers=headers)
+                self.assertEqual(response.get_json()["code"], "tunnel_invalid")
+            self.assertEqual(helper.call_count, 1)
+            bulk = {**policy, "members": [{"username": f"client{i}", "expected_profile": f"{i:043d}"}
+                                         for i in range(120)]}
+            response = self.client.post(path, base_url=self.base, json=bulk, headers=headers)
+            self.assertEqual(response.status_code, 200)
+            helper.assert_called_with({"op": "set_tunnel_policy", **bulk})
+            helper.side_effect = RuntimeError("tunnel_changed")
+            response = self.client.post(single, base_url=self.base, json={**transfer, "tunnel": ""}, headers=headers)
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(response.get_json()["code"], "tunnel_changed")
+            self.assertEqual(helper.call_args.args[0]["tunnel"], "")
+        with panel.app.test_request_context():
+            panel.record_event({"op": "set_tunnel_policy", **policy})
+            panel.record_event({"op": "set_user_tunnel", "username": "alice", **transfer})
+            events = panel.recent_events(2)
+            self.assertIn("alice", events[0]["detail"])
+            self.assertIn(transfer["tunnel"], events[0]["detail"])
+            self.assertIn(policy["gateway"], events[1]["detail"])
+            self.assertNotIn(member["expected_profile"], str(events))
+            self.assertNotIn(policy["revision"], str(events))
+
+    def test_customer_creation_supports_explicit_and_default_tunnels_for_admin_and_reseller(self):
+        routes = [("/api/users", {"X-CSRF-Token": self.sign_in()}),
+                  ("/api/v1/customers", {"Authorization": "Bearer test-token"})]
+        token_file = SimpleNamespace(read_text=lambda **kwargs: "test-token")
+        credential = {"username": "alice", "password": "test-password"}
+        assignment = {"tunnel": "first.example.test", "tunnel_domain": "new.example.test"}
+        account = {"profile_token": "P" * 43, "setup_token": "S" * 43, **assignment}
+        network = {"subscription_base_url": self.base}
+        with patch.object(panel, "API_TOKEN_FILE", token_file):
+            for path, headers in routes:
+                for options in ({}, {"tunnel": assignment["tunnel"], "tunnel_revision": "e" * 64}):
+                    with patch.object(panel, "helper", side_effect=[network, dict(account)]) as helper:
+                        res = self.client.post(path, base_url=self.base, json={**credential, **options}, headers=headers)
+                        self.assertEqual(res.status_code, 201)
+                        data = res.get_json()
+                        self.assertEqual(data["tunnel_domain"], assignment["tunnel_domain"])
+                        self.assertNotIn("shared_profile_url", data)
+                        self.assertNotIn("setup_token", data)
+                        self.assertNotIn("password", data)
+                        self.assertEqual("setup_url" in data, path == "/api/users")
+                        helper.assert_called_with({"op": "add_user", **credential, "days": None,
+                                                   "max_same_clients": 1, **options})
+                with patch.object(panel, "helper", side_effect=[network, RuntimeError("tunnel_unavailable")]) as helper:
+                    for bad in ({"tunnel": None}, {"tunnel": ["other"]}, {"tunnel_revision": False}):
+                        response = self.client.post(path, base_url=self.base, json={**credential, **bad}, headers=headers)
+                        self.assertEqual(response.get_json()["code"], "tunnel_invalid")
+                    helper.assert_not_called()
+                    response = self.client.post(path, base_url=self.base, json=credential, headers=headers)
+                    self.assertEqual(response.status_code, 409)
+                    self.assertEqual(response.get_json()["code"], "tunnel_unavailable")
+            state = {"users": [{"username": "alice", **account}], "settings": network,
+                     "tunnel_policy": {"default": assignment["tunnel"], "revision": "r" * 64}}
+            with patch.object(panel, "helper", return_value=state):
+                data = self.client.get("/api/v1/customers", base_url=self.base, headers=routes[1][1]).get_json()
+            self.assertEqual(data["customers"][0]["tunnel"], assignment["tunnel"])
+            self.assertEqual(data["customers"][0]["tunnel_domain"], assignment["tunnel_domain"])
+            self.assertNotIn("tunnel_policy", data)
+            self.assertNotIn(account["setup_token"], str(data))
+
     def test_node_update_requires_csrf_and_the_confirmed_published_version(self):
         csrf = self.sign_in()
         path = f"/api/nodes/{'a' * 24}/update"
@@ -309,6 +401,33 @@ class PanelRouteTests(unittest.TestCase):
         self.assertEqual(reconnect.find("a:AutoReconnectBehavior", namespace).text, "ReconnectAfterResume")
         self.assertIsNone(profile_xml.find(".//a:AlwaysOn", namespace))
         self.assertEqual(response.headers["Cache-Control"], "no-store, private")
+
+    def test_assigned_customer_xml_and_mobile_links_never_expose_alternative_tunnels(self):
+        setup = "/setup/" + "S" * 43
+        xml = "/customer-profile/" + "P" * 43 + ".xml"
+        for domain in ("one.example.test", "renamed.example.test", "two.example.test"):
+            details = {"network": {"subscription_base_url": self.base, "backup_host": "spare.example.test"},
+                       "username": "alice", "profile_token": "P" * 43, "tunnel": "original.example.test",
+                       "tunnel_domain": domain, "endpoints": [{"host": domain, "port": 443}]}
+            with patch.object(panel, "helper", return_value=details):
+                profile = self.client.get(xml, base_url=self.base)
+                servers = panel.ET.fromstring(profile.data).findall(".//{*}HostAddress")
+                self.assertEqual([server.text for server in servers], [domain])
+                for client in ("cisco", "openconnect"):
+                    response = self.client.get(setup, query_string={"client": client}, base_url=self.base)
+                    text = response.get_data(as_text=True)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertIn(domain, text)
+                    self.assertNotIn("spare.example.test", text)
+                    self.assertNotIn("original.example.test", text)
+                    self.assertNotIn('id="setup-backups-title"', text)
+        for endpoints in ([], [{"host": "spare.example.test"}], [*details["endpoints"], {"host": "spare.example.test"}]):
+            with patch.object(panel, "helper", return_value={**details, "endpoints": endpoints}), \
+                    patch.object(panel.app.logger, "exception"):
+                for path in (xml, setup + "?client=openconnect", setup + "?client=cisco"):
+                    response = self.client.get(path, base_url=self.base)
+                    self.assertEqual(response.status_code, 503)
+                    self.assertNotIn(b"spare.example.test", response.data)
 
     def test_removed_local_routes_do_not_appear_in_profiles_or_setup(self):
         setup_token, profile_token = "S" * 43, "P" * 43

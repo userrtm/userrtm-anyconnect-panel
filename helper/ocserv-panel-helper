@@ -101,6 +101,8 @@ CUSTOMER_OPERATIONS = {
     'nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key',
 }
 CUSTOMER_OPERATIONS.update(TUNNEL_OPERATIONS)
+CUSTOMER_OPERATIONS.update({'tunnel_policy', 'set_tunnel_policy', 'set_user_tunnel', 'profile'})
+TUNNEL_POLICY_VERSION = 1
 MAX_EXPIRY = 10 * 365 * 86400
 NAT = '/usr/local/sbin/ocserv-nat'
 TRAFFIC = '/usr/local/sbin/ocserv-panel-traffic'
@@ -132,6 +134,9 @@ def load_meta():
     try:
         data = json.loads(META.read_text(encoding='utf-8'))
     except FileNotFoundError:
+        if (TUNNEL.exists() and users_list() and
+                any(g.get('hub_address') for g in load_tunnels()['gateways'].values())):
+            raise RuntimeError('Missing hub customer metadata. Restore users.json from backup.')
         data = {'users': {}}
     if not isinstance(data, dict) or not isinstance(data.get('users'), dict):
         raise RuntimeError('Customer metadata is invalid; restore /etc/ocserv-panel/users.json from backup.')
@@ -555,7 +560,7 @@ def network_settings():
     return default
 
 
-def profile_endpoints(config=None):
+def profile_endpoints(config=None, *, meta=None, assigned=''):
     if config is None:
         config = network_settings()
     candidates = {
@@ -564,9 +569,19 @@ def profile_endpoints(config=None):
     }
     order = [config['active_endpoint'], 'backup' if config['active_endpoint'] == 'primary' else 'primary']
     endpoints = [candidates[key] for key in order if candidates[key]['host']]
-    routing = load_nodes()
     registry = load_tunnels()
     relays = published_tunnels(registry)
+    if meta is None:
+        meta = load_meta()
+    managed, _ = tunnel_membership(meta, registry['gateways'])
+    if assigned:
+        if (assigned not in managed or tunnel_choice(assigned) not in relays
+                or not verified_ingress(registry['gateways'], assigned)):
+            raise ValueError('tunnel_unavailable')
+        return [relays[tunnel_choice(assigned)]]
+    reserved = set(managed) | {(registry['gateways'].get(key, {}).get('applied') or {}).get('domain')
+                               for key in managed}
+    routing = load_nodes()
     selection = active_vpn_selection(routing, registry, relays)
     local = local_vpn_endpoint() if 'local' in (selection, routing['standby']) else None
     active = local if selection == 'local' else relays.get(selection) or routing['nodes'].get(selection)
@@ -580,17 +595,21 @@ def profile_endpoints(config=None):
         candidates.extend(endpoints[:1])
     unique = {}
     for item in candidates:
-        if item:
+        if item and item['host'] not in reserved:
             address = (item['host'], item['port'])
             unique.setdefault(address, {key: item[key] for key in ('name', 'host', 'port')})
     return list(unique.values())
 
 
-def profile_details():
+def profile_details(meta=None, record=None):
     network = network_settings()
-    endpoints = profile_endpoints(network)
+    assigned = (record or {}).get('tunnel', '')
+    endpoints = profile_endpoints(network, meta=meta, assigned=assigned)
     if not endpoints:
         raise RuntimeError('No active VPN endpoint is configured.')
+    if assigned:
+        return {'endpoints': endpoints, 'network': {'subscription_base_url': network['subscription_base_url']},
+                'tunnel': assigned, 'tunnel_domain': endpoints[0]['host']}
     return {'endpoints': endpoints, 'network': network}
 
 
@@ -710,6 +729,226 @@ def load_tunnels():
 
 def save_tunnels(registry):
     write_config_file(TUNNEL, json.dumps(registry).encode(), 0o600)
+
+
+def tunnel_hook_configured(text):
+    # A custom connect script may still serve legacy installations. Do not silently
+    # enable per-gateway permissions when ocserv would not run our check.
+    global_text = re.split(r'(?m)^[ \t]*\[', text, maxsplit=1)[0]
+    line = r'(?m)^[ \t]*connect-script[ \t]*=[ \t]*([^#\n]+)'
+    scripts = [s.strip().strip('"') for s in re.findall(line, text)]
+    return bool(re.search(line, global_text)) and all(path == TRAFFIC for path in scripts)
+
+
+def tunnel_hook_ready():
+    try:
+        return (tunnel_hook_configured(CONFIG.read_text()) and os.access(TRAFFIC, os.X_OK)
+                and 'TUNNEL_POLICY_VERSION = 1' in Path(TRAFFIC).read_text().splitlines())
+    except (OSError, UnicodeError):
+        return False
+
+
+def verified_ingress(gateways, key):
+    gateway = gateways.get(key) or {}
+    applied = gateway.get('applied') or {}
+    address = gateway.get('hub_address')
+    try:
+        ip = ipaddress.IPv4Address(address)
+        return bool(isinstance(address, str) and ip in HUB_NET and 2 <= ip.packed[-1] <= 254
+                    and sum(other.get('hub_address') == address for other in gateways.values()) == 1
+                    and not gateway.get('removing') and gateway.get('hub_key')
+                    and applied.get('target') == 'local' and applied.get('domain')
+                    and validate_endpoint_host(applied['domain']) == applied['domain'])
+    except (ValueError, TypeError):
+        return False
+
+
+def tunnel_membership(meta, gateways, *, strict=False):
+    """IDs are original registrations. A successful DNS rename only changes the public host."""
+    policy = meta.get('tunnel_policy', {})
+    if not isinstance(policy, dict):
+        raise ValueError('tunnel_invalid')
+    managed, default = policy.get('managed', []), policy.get('default', '')
+    if (not isinstance(managed, list) or not all(isinstance(k, str) and k for k in managed)
+            or len(set(managed)) != len(managed) or not isinstance(default, str)
+            or (default and default not in managed)):
+        raise ValueError('tunnel_invalid')
+    members = {key: set() for key in managed}
+    if strict and not all(verified_ingress(gateways, key) for key in managed):
+        raise ValueError('tunnel_unavailable')
+    for name, row in meta['users'].items():
+        if isinstance(row, dict) and 'tunnel' in row:
+            key = row['tunnel']
+            if not isinstance(key, str) or key not in members:
+                raise ValueError('tunnel_invalid')
+            members[key].add(name)
+    return members, default
+
+
+def tunnel_policy_view(meta, gateways):
+    members, default = tunnel_membership(meta, gateways)
+    now = int(time.time())
+    rows, identities = [], []
+    for key in sorted(set(gateways) | set(members)):
+        gateway = gateways.get(key, {})
+        if key not in members and (not gateway.get('hub_address') or gateway.get('removing')):
+            continue
+        applied = gateway.get('applied') or {}
+        host = applied.get('domain') or key
+        ready = bool(verified_ingress(gateways, key)
+                     and not gateway.get('error') and gateway.get('desired') == applied
+                     and 0 <= now - gateway.get('last_seen', 0) <= NODE_HEARTBEAT_MAX_AGE)
+        rows.append({'id': key, 'domain': host, 'managed': key in members, 'ready': ready,
+                     'count': len(members.get(key, ()))})
+        identities.append((key, host, gateway.get('key_hash'), gateway.get('hub_address'),
+                           gateway.get('hub_key'), (gateway.get('desired') or {}).get('id')))
+    # Heartbeats and byte counters must not invalidate an open editing dialog.
+    accounts = sorted((name, row.get('tunnel'), row.get('profile_token'))
+                      for name, row in meta['users'].items() if isinstance(row, dict))
+    revision = hashlib.sha256(json.dumps([identities, sorted(members), default, accounts]).encode()).hexdigest()
+    return {'gateways': rows, 'default': default, 'revision': revision, 'hook_ready': tunnel_hook_ready()}
+
+
+def checked_tunnel_member(meta, supplied):
+    if not isinstance(supplied, dict):
+        raise ValueError('tunnel_invalid')
+    name = supplied.get('username')
+    validate_username(name)
+    record = meta['users'].get(name)
+    expected = supplied.get('expected_profile')
+    if not expected or not record or record.get('profile_token') != expected:
+        raise ValueError('tunnel_changed')
+    return name
+
+
+def check_tunnel_target(view, key, *, enrolling=False):
+    if not view['hook_ready']:
+        raise ValueError('tunnel_hook')
+    if not any(row['id'] == key and row['ready'] and (enrolling or row['managed']) for row in view['gateways']):
+        raise ValueError('tunnel_unavailable')
+
+
+def creation_tunnel(meta, req):
+    policy = meta.get('tunnel_policy', {})
+    key = req.get('tunnel', policy.get('default', ''))
+    if key == '' and not policy.get('default') and 'tunnel_revision' not in req:
+        return {}
+    if not isinstance(key, str):
+        raise ValueError('tunnel_invalid')
+    gateways = load_tunnels()['gateways']
+    view = tunnel_policy_view(meta, gateways)
+    if 'tunnel_revision' in req and req['tunnel_revision'] != view['revision']:
+        raise ValueError('tunnel_changed')
+    if not key:
+        if view['default']:
+            raise ValueError('tunnel_required')
+        return {}
+    check_tunnel_target(view, key)
+    return {'tunnel': key, 'tunnel_domain': gateways[key]['applied']['domain']}
+
+
+def tunnel_allows(meta, source, request):
+    """Verify the actual WireGuard source peer, not a client-provided server choice."""
+    name = request.get('username')
+    if not isinstance(name, str):
+        return False
+    record = meta['users'].get(name, {})
+    if source != 'local':
+        return 'tunnel' not in record
+    if 'tunnel_policy' not in meta and 'tunnel' not in record:
+        return True
+    gateways = load_tunnels()['gateways']
+    members, _ = tunnel_membership(meta, gateways)
+    if not members:
+        return True
+    address = request.get('ingress_ip')
+    if not isinstance(address, str) or not address:
+        return False
+    try:
+        address = str(ipaddress.ip_address(address))
+    except ValueError:
+        return False
+    vhost = request.get('vhost') or ''
+    if not isinstance(vhost, str):
+        return False
+    vhost = vhost.lower().rstrip('.')
+    peer = next((key for key in members if gateways.get(key, {}).get('hub_address') == address), None)
+    if 'tunnel' not in record:
+        if ipaddress.ip_address(address) in HUB_NET and not any(
+                g.get('hub_address') == address for g in gateways.values()):
+            return False
+        return peer is None and vhost not in members and not any(
+            (gateways.get(key, {}).get('applied') or {}).get('domain') == vhost for key in members)
+    if (peer != record['tunnel'] or not verified_ingress(gateways, peer)
+            or (vhost and gateways[peer]['applied']['domain'] != vhost)):
+        return False
+    expires = record.get('expires_at')
+    entry = users_list().get(name, '').rsplit(':', 1)[-1]
+    return bool(entry and not entry.startswith(('!', '*')) and record.get('status', 'active') == 'active'
+                and (not expires or expires > int(time.time())))
+
+
+def set_tunnel_membership(req):
+    # The caller holds CUSTOMER_LOCK. Do not race a release swap or recovery.
+    with CONFIG_LOCK.open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError('tunnel_changed') from None
+        meta = load_meta()
+        gateways = load_tunnels()['gateways']
+        view = tunnel_policy_view(meta, gateways)
+        if req.get('revision') != view['revision']:
+            raise ValueError('tunnel_changed')
+        members, default = tunnel_membership(meta, gateways)
+        managed = set(members)
+        if req['op'] == 'set_user_tunnel':
+            name = checked_tunnel_member(meta, req)
+            target = req.get('tunnel')
+            if not isinstance(target, str):
+                raise ValueError('tunnel_invalid')
+            if target:
+                check_tunnel_target(view, target)
+            selected = {name}
+        else:
+            target, enabled = req.get('gateway'), req.get('managed')
+            selected_rows, default = req.get('members'), req.get('default')
+            if (not isinstance(target, str) or not target or type(enabled) is not bool
+                    or not isinstance(selected_rows, list) or not isinstance(default, str)):
+                raise ValueError('tunnel_invalid')
+            selected = {checked_tunnel_member(meta, entry) for entry in selected_rows}
+            if len(selected) != len(selected_rows):
+                raise ValueError('tunnel_invalid')
+            existing = members.get(target, set())
+            if enabled:
+                if not existing.issubset(selected):
+                    raise ValueError('tunnel_in_use')
+                if target not in managed or selected != existing:
+                    check_tunnel_target(view, target, enrolling=True)
+                managed.add(target)
+            else:
+                if selected or existing or target not in managed:
+                    raise ValueError('tunnel_in_use')
+                managed.remove(target)
+            if default and default not in managed:
+                raise ValueError('tunnel_required')
+            if default and default != view['default']:
+                check_tunnel_target(view, default, enrolling=default == target)
+        moved = {name for name in selected if meta['users'][name].get('tunnel', '') != target}
+        for name in moved:
+            row = meta['users'][name]
+            if target:
+                row['tunnel'] = target
+            else:
+                row.pop('tunnel', None)
+            row.pop('web_login_codes', None)
+        if managed:
+            meta['tunnel_policy'] = {'managed': sorted(managed), 'default': default}
+        else:
+            meta.pop('tunnel_policy', None)
+        result = tunnel_policy_view(meta, gateways)
+        save_meta(meta)
+    return result
 
 
 def tunnel_choice(domain):
@@ -1036,6 +1275,8 @@ def tunnel_action(req):
             raise ValueError('Choose an enrolled automatic WireGuard gateway.')
         return schedule_tunnel_speed(registry, domain, state, now) if op == 'tunnel_speed_start' else tunnel_speed_status(state, now)
     if op == 'tunnel_remove':
+        if domain in load_meta().get('tunnel_policy', {}).get('managed', []):
+            raise ValueError('tunnel_in_use')
         desired, applied = state.get('desired'), state.get('applied')
         force = req.get('force') is True
         if force or not desired or (desired == applied and not desired['target'] and not state.get('removing')):
@@ -1130,7 +1371,7 @@ def node_accounts():
                 or not re.fullmatch(r'[A-Za-z0-9./$+_=,-]{13,512}', fields[2])):
             continue
         record = records.get(username, {})
-        if not isinstance(record, dict) or record.get('status', 'active') != 'active':
+        if not isinstance(record, dict) or record.get('status', 'active') != 'active' or 'tunnel' in record:
             continue
         expiry = record.get('expires_at')
         if expiry is not None and (type(expiry) is not int or expiry < 0):
@@ -1538,6 +1779,14 @@ def reconcile_node_admissions(registry, source, usage, now):
 
 def session_admission(registry, source, request):
     """Serialized by CUSTOMER_LOCK, including competing local and remote connects."""
+    if not isinstance(request, dict):
+        return {'allowed': False}
+    if request.get('event') == 'connect':
+        try:
+            if not tunnel_allows(load_meta(), source, request):
+                return {'allowed': False}
+        except (ValueError, TypeError, KeyError, OSError, RuntimeError):
+            return {'allowed': False}
     state = admission_state(registry)
     if source == 'local' and (not registry['nodes'] or state is None):
         return {'allowed': True}  # Single-server installs continue to use ocserv.
@@ -1763,6 +2012,9 @@ def node_action(req):
             raise ValueError('Port 80 is reserved for certificate validation.')
         if len(nodes) >= 32 or any(node['host'] == host for node in nodes.values()):
             raise ValueError('This node domain is already registered or the node limit was reached.')
+        if any(host in (key, (item.get('applied') or {}).get('domain'), (item.get('desired') or {}).get('domain'))
+               for key, item in load_tunnels()['gateways'].items()):
+            raise ValueError('This VPN gateway domain is already registered.')
         if not nodes:
             # Standalone sessions bypass this registry. Seed them on the first new agent sync.
             registry.pop('admission', None)
@@ -1984,6 +2236,7 @@ def expiry_from_request(req):
 
 def snapshot(meta):
     active_entries = users_list()
+    gateways = load_tunnels()['gateways'] if meta.get('tunnel_policy') else {}
     users = []
     changed = False
     names = set(active_entries) | set(meta['users'])
@@ -2012,6 +2265,8 @@ def snapshot(meta):
             'profile_token': record['profile_token'],
             'setup_token': record['setup_token'],
             'setup_password_saved': has_setup_password(record, active_entries.get(username)),
+            'tunnel': record.get('tunnel', ''),
+            'tunnel_domain': (gateways.get(record.get('tunnel'), {}).get('applied') or {}).get('domain', ''),
             'max_same_clients': record.setdefault('max_same_clients', 1),
         })
     if changed:
@@ -2042,8 +2297,9 @@ def active_customer(token, field, meta=None):
 
 
 def customer_profile(token):
-    username, _, _ = active_customer(token, 'profile_token')
-    return {'username': username, **profile_details()}
+    meta = load_meta()
+    username, record, _ = active_customer(token, 'profile_token', meta)
+    return {'username': username, **profile_details(meta, record)}
 
 
 def customer_setup(token):
@@ -2054,7 +2310,7 @@ def customer_setup(token):
     password = None
     if has_setup_password(record, entry):
         password = setup_cipher().decrypt(record['setup_password'].encode()).decode()
-    details = profile_details()
+    details = profile_details(meta, record)
     code = None
     if password is not None and web_login_available(details['endpoints'][0]):
         code = issue_web_login_code(meta, record, entry)
@@ -2958,6 +3214,11 @@ def validate_backup_data(names, read, *, missing_passwords=()):
         if records[name].get('max_same_clients', 1) != 1 and BACKUP_LIMIT_PREFIX + name not in names:
             raise ValueError(f'Customer device settings are missing: {name}')
     validate_backup_settings(names, read)
+    if 'tunnel_policy' in meta or any('tunnel' in record for record in records.values()):
+        saved = backup_json(read(BACKUP_TUNNELS)) if BACKUP_TUNNELS in names else {}
+        tunnel_membership(meta, saved.get('gateways', {}), strict=True)
+        if not tunnel_hook_configured(read(BACKUP_CONFIG).decode('utf-8')):
+            raise ValueError('tunnel_hook')
     node_ids = backup_node_ids(names, read)
     for name in names:
         if backup_node_usage_id(name) in node_ids:
@@ -3954,6 +4215,10 @@ def fleet_usage():
 
 def action(req):
     op = req.get('op')
+    if op == 'tunnel_policy':
+        return tunnel_policy_view(load_meta(), load_tunnels()['gateways'])
+    if op in ('set_tunnel_policy', 'set_user_tunnel'):
+        return set_tunnel_membership(req)
     if op in TUNNEL_OPERATIONS:
         return tunnel_action(req)
     if op == 'session_admission':
@@ -4053,7 +4318,8 @@ def action(req):
         meta = load_meta()
         return {
             'users': snapshot(meta),
-            'settings': {**get_settings(), **network_settings(), 'endpoints': profile_endpoints(),
+            'tunnel_policy': tunnel_policy_view(meta, load_tunnels()['gateways']),
+            'settings': {**get_settings(), **network_settings(), 'endpoints': profile_endpoints(meta=meta),
                          **maintenance_state()},
             'service': service_status(),
             'logs': run(['journalctl', '-u', 'ocserv', '-n', '40', '--no-pager', '-o', 'cat']).stdout,
@@ -4062,7 +4328,8 @@ def action(req):
         meta = load_meta()
         expire_users(meta)
         meta = load_meta()
-        return {'users': snapshot(meta), 'settings': network_settings()}
+        return {'users': snapshot(meta), 'settings': network_settings(),
+                'tunnel_policy': tunnel_policy_view(meta, load_tunnels()['gateways'])}
     if op == 'profile':
         return profile_details()
     if op == 'customer_profile':
@@ -4079,6 +4346,7 @@ def action(req):
         meta = load_meta()
         if username in users_list() or username in meta['users']:
             raise ValueError('Customer already exists. Use password reset or re-enable instead.')
+        assignment = creation_tunnel(meta, req)
         if username in pending_revocations(meta):
             if username in revoke_local_sessions({username}):
                 raise ValueError('Previous VPN sessions are still being revoked. Try again after the expiry check.')
@@ -4098,11 +4366,12 @@ def action(req):
                 'created_at': time.time(),
                 'profile_token': profile_token,
                 'max_same_clients': max_same_clients,
+                **({'tunnel': assignment['tunnel']} if assignment else {}),
                 **setup_credentials(username, encrypted_password),
             }
             save_meta(meta)
         return {'message': 'Customer added.', 'profile_token': profile_token,
-                'setup_token': meta['users'][username]['setup_token']}
+                'setup_token': meta['users'][username]['setup_token'], **assignment}
     if op == 'delete_user':
         username = req.get('username', '')
         validate_username(username)

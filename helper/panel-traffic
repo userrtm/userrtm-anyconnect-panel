@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
 """Collect VPN traffic, reported client information and server utilization."""
 import fcntl
+import ipaddress
 import json
 import os
 import re
@@ -18,6 +19,7 @@ CONFIG = Path("/etc/ocserv/ocserv.conf")
 NODE_CONFIG = Path("/etc/ocserv-node/node.json")
 NODE_AGENT = "/usr/local/sbin/any-node"
 NODE_REGISTRY = Path("/etc/ocserv-panel/nodes.json")
+TUNNEL_POLICY_VERSION = 1
 PANEL_HELPER = "/usr/local/sbin/ocserv-panel-helper"
 GRANTS = Path("/run/userrtm-ocserv-admission")
 DB = (Path("/etc/ocserv-node") if NODE_CONFIG.is_file()
@@ -283,6 +285,50 @@ def remember_device(connection, user, client, first_seen, last_seen, session_id=
     """, (user, user))
 
 
+def admission_document(path):
+    try:
+        value = json.loads(path.read_bytes())
+    except FileNotFoundError:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("Invalid VPN admission data.")
+    return value
+
+
+def local_admission_required():
+    # A WireGuard hub can serve multiple gateways without any external node.
+    # This is only a fast path. The actual decision reads the current customer
+    # and gateway records again under the panel's account lock.
+    try:
+        meta = json.loads(NODE_REGISTRY.with_name("users.json").read_bytes())
+    except FileNotFoundError:
+        # A fresh standalone installation need not have customer metadata yet.
+        # Losing it on an existing hub must not open the managed gateways.
+        tunnels = admission_document(NODE_REGISTRY.with_name("tunnel.json"))
+        gateways = tunnels.get("gateways", {"legacy": tunnels})
+        if not isinstance(gateways, dict) or any(
+                not isinstance(state, dict) or state.get("hub_address") for state in gateways.values()):
+            raise ValueError("Missing customer metadata on a WireGuard hub.")
+        meta = {"users": {}}
+    if not isinstance(meta, dict) or not isinstance(meta.get("users"), dict):
+        raise ValueError("Invalid customer metadata.")
+    if "tunnel_policy" in meta or any(
+            isinstance(row, dict) and "tunnel" in row for row in meta["users"].values()):
+        return True
+    return bool(admission_document(NODE_REGISTRY).get("nodes"))
+
+
+def ingress_ip(value):
+    # IP_REAL is the numeric peer address supplied by ocserv. IP_REMOTE is
+    # the allocated VPN address and the advertised hostname comes from the client.
+    if not value:
+        return ""
+    address = ipaddress.ip_address(value)
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        return str(address.ipv4_mapped)
+    return str(address)
+
+
 def admit_session(env):
     """Reserve before ocserv accepts a connection. Do not hold a telemetry DB lock while waiting."""
     event = env.get("REASON")
@@ -292,14 +338,14 @@ def admit_session(env):
     if remote:
         if not json.loads(NODE_CONFIG.read_bytes()).get("admission"):
             return True
-    elif not NODE_REGISTRY.is_file() or not json.loads(NODE_REGISTRY.read_bytes()).get("nodes"):
+    elif event == "connect" and not local_admission_required():
         return True
     worker, user = env.get("ID", ""), env.get("USERNAME", "")
     if not USER.fullmatch(user) or not re.fullmatch(r"[1-9][0-9]{0,9}", worker):
         return False
-    GRANTS.mkdir(mode=0o700, exist_ok=True)
     path = GRANTS / f"{user}.{worker}"
     if event == "connect":
+        GRANTS.mkdir(mode=0o700, exist_ok=True)
         grant = secrets.token_hex(16)
         path.write_text(f"{grant} {int(time.time())}", encoding="ascii")
     else:
@@ -316,6 +362,9 @@ def admit_session(env):
         if remote:
             allowed = runpy.run_path(NODE_AGENT)["request_admission"](body)
         else:
+            if event == "connect":
+                body["ingress_ip"] = ingress_ip(env.get("IP_REAL"))
+                body["vhost"] = env.get("VHOST", "").lower()
             respond = runpy.run_path(PANEL_HELPER)["locked_action"]
             allowed = respond({"op": "session_admission", "admission": body}).get("allowed") is True
         return allowed

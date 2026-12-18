@@ -4,20 +4,24 @@ set -Eeuo pipefail
 tmp_dir="$(mktemp -d)"
 hub_namespace=userrtm-test-hub
 relay_namespace=userrtm-test-relay
+other_namespace=userrtm-test-second-relay
 created_hub=0
 created_relay=0
+created_other=0
 listener=
 transport=
 cleanup() {
   if [[ -n "$listener" ]]; then kill "$listener" 2>/dev/null || true; fi
   if [[ -n "$transport" ]]; then kill "$transport" 2>/dev/null || true; fi
   if (( created_relay )); then ip netns del "$relay_namespace"; fi
+  if (( created_other )); then ip netns del "$other_namespace"; fi
   if (( created_hub )); then ip netns del "$hub_namespace"; fi
   rm -r "$tmp_dir"
 }
 trap cleanup EXIT
 hub() { ip netns exec "$hub_namespace" "$@"; }
 relay() { ip netns exec "$relay_namespace" "$@"; }
+other() { ip netns exec "$other_namespace" "$@"; }
 
 ip netns add "$hub_namespace"
 created_hub=1
@@ -206,6 +210,39 @@ PY
 
 if command -v openconnect >/dev/null; then
   hub bash tests/check-openconnect.sh "$tmp_dir"
+
+  # Route another public test address through a distinct WireGuard peer.
+  # Both relay domains terminate on the same ocserv process and password file.
+  ip netns add "$other_namespace"
+  created_other=1
+  ip link add hub-wan2 netns "$hub_namespace" type veth peer name relay-wan netns "$other_namespace"
+  hub ip addr add 198.51.100.5/30 dev hub-wan2
+  hub ip link set hub-wan2 up
+  other ip addr add 198.51.100.6/30 dev relay-wan
+  other ip link set relay-wan up
+  other ip link set lo up
+  other ip link add userrtm type wireguard
+  (umask 077; wg genkey > "$tmp_dir/other.key")
+  other_pub="$(wg pubkey < "$tmp_dir/other.key")"
+  hub wg set userrtm-hub peer "$other_pub" allowed-ips 10.78.0.3/32
+  other wg set userrtm private-key "$tmp_dir/other.key" peer "$hub_pub" \
+    allowed-ips 10.78.0.1/32 endpoint 198.51.100.5:51821 persistent-keepalive 25
+  other ip addr add 10.78.0.3/32 dev userrtm
+  other ip link set userrtm mtu 1420 up
+  other ip route add 10.78.0.1/32 dev userrtm
+  other sysctl -qw net.ipv4.ip_forward=1
+  other python3 - <<'PY'
+import runpy
+agent = runpy.run_path('scripts/tunnel-agent.py')
+rules = agent['hub_rules']('relay-wan', {'address': '10.78.0.3', 'tcp_port': 443, 'udp_port': 443})
+agent['command']('nft', '-f', '-', text=rules)
+PY
+  hub python3 - <<'PY'
+import runpy
+runpy.run_path('scripts/tunnel-hub.py')['reconcile_firewall'](443, 443, ['10.78.0.2', '10.78.0.3'])
+PY
+  other ping -n -W 2 -c 2 10.78.0.1
+  hub bash tests/check-ingress.sh "$tmp_dir" "$relay_pub" "$other_pub"
 else
   echo "OpenConnect executable unavailable, skipping client handshake."
 fi
