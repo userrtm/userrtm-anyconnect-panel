@@ -97,6 +97,10 @@ def panel(browser, request):
                 calls.append((path, req.method, req.post_data_buffer))
                 return route.fulfill(json={"started": True, "restore_id": "restore-job"})
             calls.append((path, req.method, req.post_data_json))
+            if path == "/api/users/member00/tunnel" and req.method == "POST":
+                return route.fulfill(json={"sessions_pending": True})
+            if path == "/api/users" and req.method == "POST":
+                return route.fulfill(json={"setup_url": BASE + "/setup/new"})
             if path == "/api/backups/configure":
                 return route.fulfill(json={"configured": True, "encryption_ready": True})
             if path == "/api/backups/send":
@@ -315,6 +319,144 @@ def test_replaced_account_drops_cached_and_late_traffic(panel):
         await pending;
         return cleared && !telemetry && !document.querySelector('[data-user=member00] .customer-device').textContent;
     }""")
+
+
+def tunnel_dashboard(page, default=""):
+    dashboard(page)
+    state = page.evaluate("cachedState")
+    users = state["users"]
+    for member in users[:12]:
+        member.update(tunnel="old", tunnel_domain="published.example.test")
+    users[12].update(tunnel="next", tunnel_domain="next.example.test")
+    policy = state["tunnel_policy"] = {
+        "revision": "rev-1", "hook_ready": True, "default": default,
+        "gateways": [
+            {"id": "old", "domain": "published.example.test", "managed": True, "ready": True, "count": 12},
+            {"id": "next", "domain": "next.example.test", "managed": True, "ready": True, "count": 1},
+            {"id": "fresh", "domain": "fresh.example.test", "managed": False, "ready": True, "count": 0},
+            {"id": "down", "domain": "offline.example.test", "managed": True, "ready": False, "count": 0},
+        ]}
+    page.route("**/api/state", lambda route: route.fulfill(json=state))
+    page.route("**/api/customers", lambda route: route.fulfill(json={"users": users, "tunnel_policy": policy}))
+    page.evaluate("load()")
+    return policy
+
+
+def test_tunnel_access_filters_creation_and_release(panel):
+    page, calls = panel
+    policy = tunnel_dashboard(page)
+    page.select_option("#customer-page-size", "25")
+    page.select_option("#tunnel-filter", "*")
+    assert page.locator(".customer-detail").count() == 12
+    page.select_option("#tunnel-filter", "old")
+    page.select_option("#customer-filter", "online")
+    page.fill("#customer-search", "member00")
+    assert page.locator(".customer-detail").count() == 1
+    row = page.locator("details[data-user=member00]")
+    row.locator("summary").click()
+    assert "published.example.test" in row.inner_text()
+    row.locator("[data-action=copy-setup]").click()
+    page.wait_for_function("window.copied === 'https://panel.example.test/setup/0'")
+    row.locator("[data-action=qr]").click()
+    assert page.input_value("#profile-qr-link") == BASE + "/setup/0"
+    page.click("#profile-qr-dialog button[type=submit]")
+    row.locator("[data-menu-toggle]").click()
+    row.locator("[data-action=tunnel]").click()
+    assert page.input_value("#access-target") == "old"
+    page.select_option("#access-target", "")
+    assert "published.example.test" in page.inner_text("#access-notice")
+    page.check("#access-confirm")
+    page.click("#access-submit")
+    page.wait_for_selector("#access-dialog", state="hidden")
+    assert ("/api/users/member00/tunnel", "POST", {"revision": "rev-1", "expected_profile": "0"*43, "tunnel": ""}) in calls
+    pw.expect(page.locator("#toast.show.error")).to_have_text(page.evaluate("t('tunnelSessionsPending')"))
+    page.click("#show-add")
+    fits(page)
+    assert page.locator("#new-tunnel").evaluate("el=>el.required && !el.checkValidity()")
+    labels = page.locator("#new-tunnel option").all_text_contents()
+    assert any("published.example.test" in label and "12" in label for label in labels)
+    assert page.locator("#new-tunnel [value=down]").evaluate("el=>el.disabled")
+    assert page.locator("#new-tunnel [value=fresh]").evaluate("el=>el.disabled")
+    page.select_option("#new-tunnel", "next")
+    page.fill("#add-form [name=username]", "another")
+    page.fill("#add-form [name=password]", "sample-password")
+    page.click("#add-form [type=submit]")
+    page.wait_for_selector("#add-form", state="hidden")
+    post, = [body for path, method, body in calls if path == "/api/users" and method == "POST"]
+    assert post["tunnel"] == "next" and post["tunnel_revision"] == "rev-1"
+    assert BASE + "/setup/new" in page.evaluate("window.copied")
+    assert "/shared" not in page.evaluate("window.copied")
+    policy.update(default="old", revision="rev-2")
+    page.evaluate("load()")
+    page.click("#show-add")
+    assert page.input_value("#new-tunnel") == "old"
+    assert not page.locator("#new-tunnel option[value='*']").count()
+    # A background refresh must never turn a stale selection into an unrestricted account.
+    page.fill("#add-form [name=username]", "stale")
+    page.fill("#add-form [name=password]", "sample-password")
+    policy.update(gateways=[], default="", revision="rev-3")
+    page.evaluate("load()")
+    assert page.input_value("#new-tunnel") == "old"
+    page.click("#add-form [type=submit]")
+    assert page.is_visible("#add-form")
+    assert page.input_value("#new-tunnel") == "old"
+    assert len([path for path, method, _ in calls if path == "/api/users" and method == "POST"]) == 1
+    page.click("#cancel-add")
+    page.click("#show-add")
+    assert page.is_hidden("#new-tunnel")
+
+
+def test_tunnel_access_bulk_selection_preview_and_conflict(panel):
+    page, calls = panel
+    tunnel_dashboard(page, "old")
+    page.evaluate("showView('nodes')")
+    for language in LABELS:
+        page.click("#panel-menu > summary")
+        page.select_option("#language-select", language)
+        page.click("#panel-menu > summary")
+        fits(page)
+        page.click("[data-access-id=fresh]")
+        assert page.evaluate("t('tunnelProtectWarning')") in page.inner_text("#access-notice")
+        assert page.locator("#access-dialog").evaluate("el=>el.scrollWidth <= el.clientWidth")
+        assert page.locator("#access-confirm").evaluate("el=>el.required && !el.checked")
+        page.click("#access-cancel")
+    page.click("[data-access-id=next]")
+    assert page.locator("#access-members input:checked:disabled").count() == 1
+    assert not page.is_visible("#access-disable")
+    page.select_option("#access-filter", "old")
+    page.fill("#access-search", "member1")
+    page.click("#access-select")
+    assert page.locator("#access-members input:checked").count() == 2
+    page.click("#access-clear")
+    assert page.locator("#access-members input:checked").count() == 0
+    page.fill("#access-search", "")
+    page.click("#access-select")
+    page.select_option("#access-filter", "*")
+    assert "13" in page.inner_text("#access-count")
+    assert "published.example.test → next.example.test · 12" in page.inner_text("#access-notice")
+    page.click("#access-preview-count")
+    assert page.inner_text("#access-preview-list").split(", ") == [f"member{i:02d}" for i in range(12)]
+    page.click("#access-submit")
+    assert not any(path == "/api/tunnel-policy" for path, _, _ in calls)
+    page.check("#access-default")
+    page.check("#access-confirm")
+    page.click("#access-submit")
+    page.wait_for_selector("#access-dialog", state="hidden")
+    post, = [body for path, method, body in calls if path == "/api/tunnel-policy" and method == "POST"]
+    pw.expect(page.locator("#toast.show:not(.error)")).to_have_text(page.evaluate("t('tunnelListSaved')"))
+    assert post == {"gateway": "next", "managed": True, "revision": "rev-1", "default": "next",
+                    "members": [{"username": f"member{i:02d}", "expected_profile": f"{i:043d}"}
+                                for i in [12, *range(12)]]}
+    page.route("**/api/tunnel-policy", lambda route: route.fulfill(status=409, json={"code": "tunnel_changed", "error": "conflict"}))
+    page.click("[data-access-id=fresh]")
+    page.check("#access-confirm")
+    page.click("#access-submit")
+    page.wait_for_selector("#access-error")
+    assert page.inner_text("#access-error") == page.evaluate("t('tunnel_changed')")
+    assert page.is_visible("#access-dialog")
+    page.route("**/api/tunnel-policy", lambda route: route.fulfill(status=400, json={"code": "tunnel_update_nodes", "error": "raw"}))
+    page.click("#access-submit")
+    pw.expect(page.locator("#access-error")).to_have_text(page.evaluate("t('tunnel_update_nodes')"))
 
 
 def test_gateway_domain_request_and_cancel(panel):

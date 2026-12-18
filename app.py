@@ -25,6 +25,7 @@ DB_PATH = Path(os.environ.get("PANEL_DB", "/var/lib/ocserv-panel/panel.db"))
 HELPER = "/usr/local/sbin/ocserv-panel-helper"
 API_TOKEN_FILE = Path("/etc/ocserv-panel/api-token")
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+PROFILE_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{40,}")
 VERSION_FILE = Path(__file__).with_name("VERSION")
 PANEL_VERSION = VERSION_FILE.read_text(encoding="utf-8").strip() if VERSION_FILE.is_file() else "dev"
 SETUP_APP_LOGOS = {
@@ -327,6 +328,8 @@ EVENT_LABELS = {
     "tunnel_domain": "Gateway adresi değişikliği istendi",
     "tunnel_enroll": "VPN tünel girişi kaydedildi",
     "tunnel_route": "VPN tünel çıkışı değiştirildi",
+    "set_tunnel_policy": "Tünel müşteri listesi güncellendi",
+    "set_user_tunnel": "Müşterinin VPN tüneli değiştirildi",
     "route_nodes": "Aktif ve yedek VPN sunucuları güncellendi",
 }
 
@@ -340,6 +343,10 @@ def record_event(payload):
     detail = f"Kullanıcı: {username}" if username else ""
     if op == "queue_node_update":
         detail = f"VPN sunucusu {payload['id']} · v{payload['version']}"
+    if op == "set_tunnel_policy":
+        detail = f"{payload['gateway']} · {len(payload['members'])} müşteri · Varsayılan: {payload['default'] or '—'}"
+    if op == "set_user_tunnel":
+        detail += f" · {payload['tunnel'] or 'Atama kaldırıldı'}"
     if op == "set_expiry" and "renew_from" in payload:
         detail += " · +30 gün"
     elif op == "set_expiry" and payload.get("expires_at"):
@@ -541,11 +548,30 @@ def agent_json(limit):
     return body
 
 
+TUNNEL_ERRORS = {
+    "tunnel_changed": "The tunnel or customer changed. Refresh and retry.",
+    "tunnel_unavailable": "This VPN tunnel is unavailable.",
+    "tunnel_in_use": "This VPN tunnel is still in use.",
+    "tunnel_required": "Choose a VPN tunnel for this customer.",
+    "tunnel_hook": "Check the VPN server connection hook before enabling tunnel assignments.",
+    "tunnel_invalid": "Invalid VPN tunnel assignment.",
+    "tunnel_update_nodes": "Update and synchronize older VPN nodes first.",
+    "tunnel_sessions": "Check active VPN sessions and retry.",
+}
+
+
+def operation_error(exc):
+    code = str(exc)
+    if code in TUNNEL_ERRORS:
+        return jsonify(error=TUNNEL_ERRORS[code], code=code), 400 if code == "tunnel_invalid" else 409
+    return jsonify(error=code), 400
+
+
 def api_operation(payload):
     try:
         return jsonify(helper(payload))
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
-        return jsonify(error=str(exc)), 400
+        return operation_error(exc)
 
 
 # Keep the shortcut icon available on the first update from older file manifests.
@@ -632,8 +658,20 @@ def build_profile(endpoints):
     return b'<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="utf-8")
 
 
+def profile_servers(details):
+    """Keep XML and both mobile setup links on the same assigned gateway."""
+    endpoints = details["endpoints"]
+    if not endpoints:
+        raise ValueError("No VPN endpoint is available.")
+    if details.get("tunnel") or details.get("tunnel_domain"):
+        if (len(endpoints) != 1 or not details.get("tunnel_domain")
+                or vpn_server_address(endpoints[0]) != details["tunnel_domain"]):
+            raise ValueError("Assigned VPN endpoint is unavailable.")
+    return endpoints
+
+
 def profile_response(details, filename, *, cache_control):
-    body = build_profile(details["endpoints"])
+    body = build_profile(profile_servers(details))
     disposition = "attachment" if request.args.get("download") == "1" else "inline"
     return Response(body, mimetype="application/xml", headers={
         "Cache-Control": cache_control,
@@ -649,7 +687,7 @@ def customer_profile(token):
         return profile_response(details, f'{details["username"]}.xml', cache_control="no-store, private")
     except CustomerProfileNotFound:
         return Response("Profile not found or inactive.", status=404, mimetype="text/plain", headers={"Cache-Control": "no-store"})
-    except (RuntimeError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
+    except (RuntimeError, KeyError, TypeError, ValueError, OSError, subprocess.TimeoutExpired):
         app.logger.exception("Unable to serve customer profile")
         return Response("Profile temporarily unavailable.", status=503, mimetype="text/plain", headers={"Cache-Control": "no-store"})
 
@@ -749,7 +787,8 @@ def setup_page(token):
         if not base:
             raise SubscriptionNotConfigured()
         profile = customer_profile_url(details["profile_token"], base) if token else shared_profile_url(base)
-        server = vpn_server_address(details["endpoints"][0])
+        endpoints = profile_servers(details)
+        server = vpn_server_address(endpoints[0])
         username = details.get("username") if token else None
         # A shared link has no account to associate with the browser report.
         model = android_setup_model() if username and selected_client == "openconnect" else ""
@@ -772,7 +811,7 @@ def setup_page(token):
             "username": username,
             "password": details.get("password") if username else None,
             "server": server,
-            "standby_servers": [vpn_server_address(item) for item in details["endpoints"][1:]],
+            "standby_servers": [vpn_server_address(item) for item in endpoints[1:]],
             "profile": profile,
             "openconnect_uri": f"openconnect://{server}",
             "model_saved": model_saved,
@@ -1198,12 +1237,32 @@ def api_v1_customers():
         users = []
         for user in state.get("users", []):
             item = {key: user.get(key) for key in fields}
-            if "profile_url" in user:
-                item["profile_url"] = user["profile_url"]
+            for key in ("profile_url", "tunnel", "tunnel_domain"):
+                if user.get(key):
+                    item[key] = user[key]
             users.append(item)
         return jsonify({"customers": users})
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
         return jsonify(error=str(exc)), 400
+
+
+def valid_tunnel_id(value):
+    # The helper resolves the registration ID, which can differ from the
+    # published domain after a rename. An empty string explicitly clears it.
+    return isinstance(value, str) and (value == "" or re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", value))
+
+
+def valid_tunnel_revision(value):
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value)
+
+
+def customer_tunnel_options(body):
+    # Omission delegates default selection to the helper under the customer lock.
+    if "tunnel" in body and not valid_tunnel_id(body["tunnel"]):
+        raise ValueError("tunnel_invalid")
+    if "tunnel_revision" in body and not valid_tunnel_revision(body["tunnel_revision"]):
+        raise ValueError("tunnel_invalid")
+    return {key: body[key] for key in ("tunnel", "tunnel_revision") if key in body}
 
 
 @app.post("/api/v1/customers")
@@ -1217,22 +1276,25 @@ def api_v1_add_customer():
             raise ValueError("Username must use 1–32 letters, numbers, underscore or hyphen.")
         if not isinstance(password, str) or not password or len(password) > 128 or "\n" in password or "\r" in password:
             raise ValueError("VPN password must be non-empty and at most 128 characters.")
+        options = customer_tunnel_options(body)
         base = required_subscription_base()
         created = helper({
             "op": "add_user", "username": username, "password": password,
             **({"expires_at": body.get("expires_at")} if "expires_at" in body else {"days": body.get("days")}),
             "max_same_clients": body.get("max_same_clients", 1),
+            **options,
         })
         return jsonify({
             "username": username,
             "message": created.get("message", "Customer added."),
             "profile_url": customer_profile_url(created["profile_token"], base),
             "profile_token": created["profile_token"],
+            **{key: created[key] for key in ("tunnel", "tunnel_domain") if created.get(key)},
         }), 201
     except SubscriptionNotConfigured:
         return jsonify(error="Set the primary subscription URL before creating a customer.", code="subscription_not_configured"), 409
     except (RuntimeError, ValueError, KeyError, OSError, subprocess.TimeoutExpired) as exc:
-        return jsonify(error=str(exc)), 400
+        return operation_error(exc)
 
 
 @app.delete("/api/v1/customers/<username>")
@@ -1306,14 +1368,17 @@ def api_add_user():
         password = body.get("password", "")
         if not isinstance(password, str) or not password or len(password) > 128 or '\n' in password or '\r' in password:
             raise ValueError("VPN şifresi boş olamaz; en fazla 128 karakter olabilir.")
+        options = customer_tunnel_options(body)
         base = required_subscription_base()
         created = helper({
             "op": "add_user", "username": username, "password": password,
             **({"expires_at": body.get("expires_at")} if "expires_at" in body else {"days": body.get("days")}),
             "max_same_clients": body.get("max_same_clients", 1),
+            **options,
         })
         created["profile_url"] = customer_profile_url(created["profile_token"], base)
-        created["shared_profile_url"] = shared_profile_url(base)
+        if not created.get("tunnel"):
+            created["shared_profile_url"] = shared_profile_url(base)
         token = created.pop("setup_token", None)
         if token:
             created["setup_url"] = setup_url(base, token)
@@ -1321,7 +1386,7 @@ def api_add_user():
     except SubscriptionNotConfigured:
         return jsonify(error="Müşteri oluşturmadan önce ana abonelik adresini kaydet.", code="subscription_not_configured"), 409
     except (RuntimeError, ValueError, KeyError, OSError, subprocess.TimeoutExpired) as exc:
-        return jsonify(error=str(exc)), 400
+        return operation_error(exc)
 
 
 @app.delete("/api/users/<username>")
@@ -1337,7 +1402,7 @@ def api_delete_user(username):
             return jsonify(error="Invalid deletion options."), 400
         if "expected_profile" in body:
             token = body["expected_profile"]
-            if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{40,}", token):
+            if not isinstance(token, str) or not PROFILE_TOKEN_RE.fullmatch(token):
                 return jsonify(error="Invalid customer reference."), 400
             payload["expected_profile"] = token
     return api_operation(payload)
@@ -1459,6 +1524,57 @@ def api_profile_settings():
 @login_required
 def api_tunnel():
     return api_operation({"op": "tunnel_status", "gateway": request.args.get("gateway")})
+
+
+def valid_tunnel_member(username, token):
+    return (isinstance(username, str) and USERNAME_RE.fullmatch(username)
+            and isinstance(token, str) and PROFILE_TOKEN_RE.fullmatch(token))
+
+
+@app.get("/api/tunnel-policy")
+@login_required
+def api_tunnel_policy():
+    return api_operation({"op": "tunnel_policy"})
+
+
+@app.post("/api/tunnel-policy")
+@login_required
+def api_set_tunnel_policy():
+    if not request.is_secure:
+        return jsonify(error="Tunnel administration requires HTTPS."), 403
+    try:
+        body = json_body()
+        if (set(body) != {"gateway", "managed", "members", "default", "revision"}
+                or not body["gateway"] or not valid_tunnel_id(body["gateway"])
+                or type(body["managed"]) is not bool or not valid_tunnel_id(body["default"])
+                or not valid_tunnel_revision(body["revision"]) or not isinstance(body["members"], list)):
+            raise ValueError("tunnel_invalid")
+        names = set()
+        for member in body["members"]:
+            if (not isinstance(member, dict) or set(member) != {"username", "expected_profile"}
+                    or not valid_tunnel_member(member["username"], member["expected_profile"])
+                    or member["username"] in names):
+                raise ValueError("tunnel_invalid")
+            names.add(member["username"])
+        return api_operation({"op": "set_tunnel_policy", **body})
+    except ValueError as exc:
+        return operation_error(exc)
+
+
+@app.post("/api/users/<username>/tunnel")
+@login_required
+def api_user_tunnel(username):
+    if not request.is_secure:
+        return jsonify(error="Tunnel administration requires HTTPS."), 403
+    try:
+        body = json_body()
+        if (set(body) != {"tunnel", "expected_profile", "revision"}
+                or not valid_tunnel_member(username, body["expected_profile"])
+                or not valid_tunnel_id(body["tunnel"]) or not valid_tunnel_revision(body["revision"])):
+            raise ValueError("tunnel_invalid")
+        return api_operation({"op": "set_user_tunnel", "username": username, **body})
+    except ValueError as exc:
+        return operation_error(exc)
 
 
 @app.post("/api/tunnel/<operation>")

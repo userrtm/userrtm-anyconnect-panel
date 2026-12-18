@@ -21,6 +21,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 REPO = "userrtm/userrtm-anyconnect-panel"
+TUNNEL_POLICY_VERSION = 1
 APP = Path("/opt/ocserv-panel")
 PRIVATE_RECOVERY = Path("/var/lib/userrtm-panel-recovery")
 CONFIG = Path("/etc/ocserv/ocserv.conf")
@@ -837,14 +838,61 @@ def resume_telegram():
         raise
 
 
+def tunnel_protection_required():
+    try:
+        metadata = json.loads(STATUS.with_name('users.json').read_bytes())
+    except FileNotFoundError:
+        # Match the connection hook. A fresh standalone install can lack users.json,
+        # but a hub with missing assignments must keep refusing new connections.
+        try:
+            tunnels = json.loads(STATUS.with_name('tunnel.json').read_bytes())
+        except FileNotFoundError:
+            return False
+        gateways = tunnels.get('gateways', {'legacy': tunnels}) if isinstance(tunnels, dict) else None
+        if not isinstance(gateways, dict) or not all(isinstance(row, dict) for row in gateways.values()):
+            raise ValueError('Cannot verify WireGuard gateways without customer metadata.')
+        return any(row.get('hub_address') for row in gateways.values())
+    if not isinstance(metadata, dict) or not isinstance(metadata.get('users'), dict):
+        raise ValueError('Cannot verify customer tunnel assignments.')
+    policy = metadata.get('tunnel_policy', {})
+    if not isinstance(policy, dict):
+        raise ValueError('Cannot verify the tunnel policy.')
+    return bool(policy.get('managed') or policy.get('default')
+                or any(isinstance(record, dict) and 'tunnel' in record for record in metadata['users'].values()))
+
+
+def check_tunnel_compatibility(staged):
+    """Software rollback keeps users.json, so it must also retain the access checks."""
+    if not tunnel_protection_required():
+        return False
+
+    # Older snapshots can contain only a subset of files. Check the effective
+    # result, including the updater that would process the next rollback.
+    marker = f'TUNNEL_POLICY_VERSION = {TUNNEL_POLICY_VERSION}'.encode('ascii')
+    for name in ('helper/ocserv-panel-helper', 'helper/panel-traffic', 'update_panel.py'):
+        path = FILES[name]
+        if path in staged:
+            target = staged[path]
+            content, mode = target[:2] if target else (b'', 0)
+        else:
+            content, mode = (path.read_bytes(), path.stat().st_mode) if path.is_file() else (b'', 0)
+        if marker not in content.splitlines() or (name.startswith('helper/') and not mode & 0o111):
+            raise RuntimeError('This software cannot enforce the active tunnel policy. '
+                               'Choose a compatible snapshot to keep customer access restricted.')
+    return True
+
+
 def apply_release(staged, *, report=ignore_progress, recovery_source=None, recovering=False, restart_panel=False):
     """Use one transaction for upgrades and manual rollbacks, including rollback of a failed rollback."""
+    protected = check_tunnel_compatibility(staged)
+    if protected and CONFIG in staged and recovery_source is None and not CONFIG.is_file():
+        raise RuntimeError('Restore the current VPN configuration before rolling back with an active tunnel policy.')
     if CONFIG in staged and CONFIG.is_file() and recovery_source is None:
-        # Legacy software snapshots sometimes include an earlier VPN topology.
+        # Legacy software snapshots can drop the admission hook or restore an earlier VPN topology.
         # Removing a loaded vhost via HUP (even on failure recovery) can kill
         # active ocserv workers. Keep the current VPN config in both directions.
         pattern = rb'(?im)^[ \t]*\[vhost:([^\]]+)\]'
-        if set(re.findall(pattern, CONFIG.read_bytes())) != set(re.findall(pattern, staged[CONFIG][0])):
+        if protected or set(re.findall(pattern, CONFIG.read_bytes())) != set(re.findall(pattern, staged[CONFIG][0])):
             staged = {path: value for path, value in staged.items() if path != CONFIG}
             command('ocserv', '-t', '-c', str(CONFIG))
     if CONFIG in staged:

@@ -1,8 +1,33 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.33](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.33)**
+**[Kararlı sürüm v1.8.34](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.34)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.34
+
+**Yükseltme öncesinde** şifreli yedek alın ve geri yüklenebildiğini doğrulayın. v1.8.31, v1.8.32 ve v1.8.33 sürümlerinden **Ayarlar → Panel güncellemesi → Sürümü kontrol et → Güncellemeyi yükle** yoluyla yükseltebilirsiniz. v1.8.30 için ana panel sunucusunda [sürüme sabitlenmiş kurulum komutunu](#tek-komutla-kurulum) kullanın. Paneli yenileyip kurulu sürümün v1.8.34 olduğunu kontrol edin.
+
+### Tünel müşterileri
+
+Her **otomatik WireGuard girişine** hangi müşterilerin bağlanacağını seçebilirsiniz. Tünel başına kişi sınırı yoktur. Karttaki sayı, çevrimdışı, durdurulmuş ve süresi dolmuş hesaplar dahil tüm atanmış müşterileri gösterir. Hesap başına eşzamanlı cihaz sınırı ayrı çalışır. Manuel giriş ve bağımsız VPN node'ları bu listede yer almaz.
+
+### İlk grupları oluşturma
+
+1. Güncelleme mevcut hesapları kendiliğinden taşımaz. Daha önce hesap eşitlemiş eski VPN node’larını **VPN sunucuları → Node’u güncelle** ile güncelleyin ve merkeze bağlanmalarını bekleyin.
+2. **VPN sunucuları → Tünel müşterileri** bölümünde ilk girişte **Müşteri ata** seçin. Bu girişte kalacak mevcut hesapların tamamını işaretleyin. Onaydan sonra seçilmeyen hesaplar bu girişten tekrar bağlanamaz. Hâlihazırda doğru girişte olan atanmış müşterilerin oturumları korunur.
+3. İkinci otomatik geçidin domaini ve bağlantısı doğrulanınca aynı bölümde **Müşteri ata** ile yönetimi açın. Boş bir grupla başlayabilirsiniz. **Yeni müşteriler için varsayılan yap** isteğe bağlıdır. Varsayılanı değiştirmek önceki müşterileri taşımaz.
+4. **Müşteri ekle → Müşteri tüneli** alanında domain ve sayıya bakarak seçim yapın. Tünel atadığınız kişiye kendi kurulum bağlantısını veya QR kodunu verin. Genel erişim, yönetilen girişleri kapsamaz.
+
+### Seçili müşterileri taşıma
+
+Hedef girişin **Yönet** düğmesini açın. **Şu anki tünel** filtresinden kaynak girişi seçin. Arama yapıp isimleri işaretleyin veya **Görünenleri seç** düğmesini kullanın. **Taşınacaklar** bölümündeki isimleri ve toplamı kontrol edip onaylayın. Hedefin mevcut üyeleri korunur. Başka bir yönetici listeyi değiştirirse listeyi yenileyip yeniden seçin.
+
+Her atanmış hesabın tek bir girişi vardır. Taşımada kişisel bağlantı, parola, cihaz sınırı, süre ve geçmiş korunur. Panel eski girişteki seçili oturumların kapatılmasını ister ve sonucu kontrol eder. Kapanış doğrulanamazsa uyarı gösterir. Uzak node’lardaki açık oturumlar eşitleme sırasında kapanır. Telefonda kayıtlı eski profil kendiliğinden güncellenmeyebilir. Aynı kişisel bağlantıdan profili tekrar içe aktarıp yeniden bağlanın. Domain değişince onaylanmış yeni adres aynı müşteri grubuna uygulanır.
+
+Atanan giriş kaybolursa başka bir sunucu otomatik açılmaz. Yeni giriş için hesabı taşıyın. Genel erişime döndürmek için müşteri menüsündeki **Müşteri tüneli** seçeneğini kullanın. Bir tüneli kaldırmadan önce üyelerini taşıyıp yönetimi kapatın.
+
+**Geri dönüş** için tünel atamasını destekleyen bir sürüm yedeği seçin. Güncel kurtarma aracı, atama varken bu kuralları tanımayan sürüme dönüşü engeller. Eski kurtarma betiğini elle çalıştırmak bu korumayı devre dışı bırakabilir. Daha eski bir sürüme dönmeniz gerekiyorsa erişimin genişleyeceğini dikkate alın ve önce tüm atamaları ve tünel kısıtlamalarını panelden kaldırın.
 
 ## Sürüm 1.8.33
 
@@ -246,7 +271,7 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te şu komutu çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.33 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.33/install.sh)
+USERRTM_INSTALL_REF=v1.8.34 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.34/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.
