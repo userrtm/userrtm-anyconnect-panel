@@ -1,0 +1,135 @@
+name: Publish v1.8.37
+on:
+  push:
+    branches: [release-run-v1.8.37-07011e11]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'userrtm/userrtm-anyconnect-panel' && github.ref == 'refs/heads/release-run-v1.8.37-07011e11'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET: 07011e110efdcc3cecbe9d5505f73eb1c9d80531
+      CHECK_RUN: '50538040738'
+    steps:
+      - name: Require successful validation and the approved main commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          for check in 50536648549 50536648709 50536648585; do
+            pr_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$check")
+            test "$(jq -r .head_sha <<< "$pr_run")" = "6da14c7767d48b368ee4d228466ee2478ff36224"
+            test "$(jq -r .event <<< "$pr_run")" = pull_request
+            test "$(jq -r .conclusion <<< "$pr_run")" = success
+          done
+          for _ in {1..75}; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CHECK_RUN")
+            test "$(jq -r .head_sha <<< "$result")" = "$TARGET"
+            test "$(jq -r .name <<< "$result")" = 'Tunnel validation'
+            test "$(jq -r .event <<< "$result")" = push
+            test "$(jq -r .head_branch <<< "$result")" = main
+            if [[ $(jq -r .status <<< "$result") == completed ]]; then break; fi
+            sleep 5
+          done
+          test "$(jq -r .conclusion <<< "$result")" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$TARGET"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$TARGET" --jq .tree.sha)" = "dc0dc6d1805d15f9a11cc2a5a4e4d1ad525b51f0"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=$TARGET" --jq .content | base64 -d)" = 1.8.37
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v1.8.37" | jq -e 'all(.[]; .ref != "refs/tags/v1.8.37")'
+      - name: Check public updater downloads against the tested files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsS --retry 4 --retry-all-errors --max-time 25 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$TARGET/VERSION" -o candidate-version
+          test "$(cat candidate-version)" = '1.8.37'
+          curl -fsS --retry 4 --retry-all-errors --max-time 30 "https://codeload.github.com/$GITHUB_REPOSITORY/tar.gz/$TARGET" -o candidate.tar.gz
+          test "$(stat -c %s candidate.tar.gz)" -le 8388608
+          mkdir unpacked
+          tar --extract --gzip --file=candidate.tar.gz --strip-components=1 --directory=unpacked --no-same-owner
+          cd unpacked
+          sha256sum --check - <<'DIGESTS'
+          82517a68e207e7f02c1b741370bb887deb3e0557282c4f65f96cb3a2ce92041f  README.md
+          e969a9392c026abb1856ed5e1b2deb8167f0003c604d6c289c2d0fc098e3d6f9  VERSION
+          b3a517a46dd753f2176437f0c534f219540bd70f1e295e79f2eb130a698604b5  app.py
+          1bbeb3b9aa4a5d12474904bd08efa3c5afb772ab1158ce73873ec79c119255d8  helper/dns-router.py
+          1d6b6391868d67741c0b8e18f34dc3806d8b30c11251d59acdbe25d85ed52063  helper/ocserv-panel-helper
+          f9a2658f0b9c2a318a73ef06134270b0eb39ae89ba12d61d0bc47cfc243190f0  helper/panel-traffic
+          f455d3ba93909e4f8d894d1ebf28a36b2b50a2e93b18709ca91a1671f4891f0b  install.sh
+          ca9056e25f025df2a476e1996b8579e51a0a67abe4eb7b0400d93812b6e8c692  requirements.txt
+          ec469b02feaf59f9bb702ce999bdb7c58d44fee028ec999cb5394eef31f57587  scripts/any-menu.sh
+          679477025a1f24536f12da2644937eba5046603d51b217bf0d33092d6edae769  scripts/install-core.sh
+          9015d8209148e0439b9b9ee04185c8d613d5ecef7e2855ec3eae2cf368a3e49b  scripts/install-node.sh
+          2d435927c040a49a9e1d6c692a97fe4a57bbf35bcaf5b389f6ca5491665b2601  scripts/install-preflight.py
+          d8d85e194011a8e78adc488f23c70fbbfa4eede6f2071ebcc46c815e8ac1d922  scripts/install-tunnel.sh
+          93435a609db690da9e6ec92b7b6461ea35e4a367734d0553e072629d0881a667  scripts/node-agent.py
+          a9b4340b836d0b8f389a5f3ba328b7cf655a6f0f4a178811bd64451075c44f53  scripts/ocserv-nat
+          d7a3e1022b6c7be7a1a89eefb5003bc17f72c1201923ad71f1d4c96805e2eea9  scripts/tunnel-agent.py
+          fd1d55b07bb6224a8253ccd96f32bb19f9f476e733fdfe18111dfbb7f3867256  scripts/tunnel-hub.py
+          b71f2c7ca944e8176b113836b4710ba2afa7cb3ed4fc1e21e2adf0d3e111aa97  static/app.js
+          7cd372f9fac7fd2bcd1ce99e5362e5100d416189653ba4acd62706ca1236d413  static/cisco-secure-client-icon.png
+          03642c34394050ac919dd6ee2b4961b7517140da586f66072f7aef4c74066720  static/openconnect-icon.png
+          59bf1e367da9bb2782bfe339055c3ea44a7e81a6e7e362cb34ed18edcc5d1936  static/style.css
+          e68970b0b492012ce19f528e266707113ea808cf3bd66540e5e45fad8f2f46be  static/userrtm-vpn-logo.svg
+          4f61f0ed64d24f283ef1b2a00383d866e6077725ef8df5b45b35978f9a4b0545  templates/index.html
+          e33e295cade17cbe033a7e08ea202bd40fcbabb783c7d3cce0b044a1d95b094c  templates/login.html
+          0ef3bae950592795b05a1a71a4786b8e938289355764078759008e156c7a2733  update_panel.py
+          DIGESTS
+          echo "Verified panel, VPN node and installation files at $TARGET"
+      - name: Create the stable tag and GitHub release
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$TARGET"
+          gh release create v1.8.37 --target "$TARGET" --repo "$GITHUB_REPOSITORY" --latest --title 'UserrTM AnyConnect Panel v1.8.37' --notes-file - <<'RELEASE_EOF'
+          ## UserrTM AnyConnect Panel v1.8.37
+
+          ### Bağlantı kalitesi
+
+          - **Ayarlar → Bu cihazdan hız testi** tarayıcı ile panel arasındaki HTTPS gecikmesini ve kısa indirme/yükleme hızını ölçer. Yalnızca başlattığınızda yaklaşık 2,5 MiB veri aktarılır. Panel adresi VPN rotasının dışında kalabilir.
+          - **Müşteriler → Şu an çevrimiçi → Ölç → Oturumu test et** ile ana sunucuda veya doğrulanmış otomatik WireGuard girişindeki en fazla iki etkin oturumu sınayın. Küçük ICMP paketleri ile gecikme, gecikme değişimi ve kısmi kayıp ölçülür. Oturumun IPv4 MTU boyutunda ek paketler gönderilir. ICMP yanıtı yoksa kayıp oranı belirsiz kalır.
+          - DTLS ve TLS sayımları, giriş sunucusu ve MTU listesi aynı oturumları esas alır. Eksik taşıma bilgileri gizlenir. Uzak node hesaplarında erişilebilen bağlantı bilgileri gösterilir.
+          - **Hareketler → Bağlantı geçmişi** manuel oturum ve sunucu testlerinin son 24 saatini hesap bilgileri olmadan özetler. Aynı alan adındaki tekrarlayan UDP uyarıları zaman ve sayıyla gruplanır.
+          - DNS yanıt süreleri ve WireGuard test hedefleri görünür. Akıllı DNS etkinse yanıt alınmayan ilk çözümleyiciden yedeğe daha hızlı geçilir. Çalışan Akıllı DNS servisi yeni süreyi bir sonraki başlangıcında kullanır.
+
+          - Geçici ölçüm dosyaları ve SQLite yan dosyaları yedekleme ve geri yüklemenin dışında kalır. Başarısız yeniden ölçümlerde eski teşhis sonuçları temizlenir. Akıllı DNS ayarları ve DNS onarımları aynı anda yazılamaz.
+
+          ### Güncelleme
+
+          Şifreli panel yedeğini doğrulayın. WireGuard anahtarlarını da içeren ayrı bir VPS yedeğini saklayın. Düşük trafikli bir saatte **Ayarlar → Panel güncellemesi → Sürümü kontrol et → Güncellemeyi yükle** yolunu izleyin. Giriş VPS’lerini yeniden kurmanız gerekmez. Oturum testi ana VPS’te iproute2 ve iputils-ping kullanır. Ölçümler DNS, MTU ve müşteri ayarlarını değiştirmez.
+
+          Gerekirse **Ayarlar → Panel sürümleri ve geri alma** bölümünde önceki sürümü seçin. Panel açılamıyorsa ana VPS’te sağlam bir geri dönüş kopyasıyla `sudo /usr/local/sbin/userrtm-panel-recover --recover` komutunu kullanın.
+
+          [Kurulum ve kullanım](https://github.com/userrtm/userrtm-anyconnect-panel/blob/v1.8.37/README.md) · [PR #50](https://github.com/userrtm/userrtm-anyconnect-panel/pull/50)
+
+          ### Doğrulama
+
+          Yalıtılmış Linux OpenConnect ve WireGuard testleri, üç sunucuda ortak oturum sınırı, Ubuntu yükseltme ve yeniden başlatma, SQLite ve ZIP, Chromium mobil ve masaüstü ekranları. 12 dakikalık yerel laboratuvar testinde 3.580 veri alışverişi tamamlandı. WireGuard kesintisinden sonra aynı istemcide trafik yeniden aktı. VPN sunucusu yeniden başladıktan sonra yeni giriş ve veri aktarımı doğrulandı. Fiziksel Android ve iPhone ile operatör veya üçüncü taraf video performansı bu testlerin dışındadır.
+
+          [Ubuntu VM upgrade and reboot](https://github.com/userrtm/userrtm-anyconnect-panel/actions/runs/50536648549) · [Tunnel validation](https://github.com/userrtm/userrtm-anyconnect-panel/actions/runs/50536648709) · [Sustained VPN traffic](https://github.com/userrtm/userrtm-anyconnect-panel/actions/runs/50536648585) · [main doğrulaması](https://github.com/userrtm/userrtm-anyconnect-panel/actions/runs/50538040738)
+          RELEASE_EOF
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.8.37" --jq .object.sha)" = "$TARGET"
+          gh release view v1.8.37 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName,url | tee "$RUNNER_TEMP/release.json"
+          jq -e '.tagName == "v1.8.37" and .isDraft == false and .isPrerelease == false' "$RUNNER_TEMP/release.json"
+          for _ in {1..10}; do
+            latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            if [[ "$latest" == v1.8.37 ]]; then break; fi
+            sleep 3
+          done
+          test "$latest" = v1.8.37
+          echo "Verified stable latest release $latest at $TARGET"
+      - name: Verify the public tag installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsS --retry 5 --retry-delay 4 --retry-all-errors --max-time 20 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/v1.8.37/install.sh" -o install.sh
+          cmp unpacked/install.sh install.sh
+          curl -fsS --retry 5 --retry-delay 4 --retry-all-errors --max-time 30 "https://codeload.github.com/$GITHUB_REPOSITORY/tar.gz/refs/tags/v1.8.37" -o tagged.tar.gz
+          mkdir tagged
+          tar --extract --gzip --file=tagged.tar.gz --strip-components=1 --directory=tagged --no-same-owner
+          diff -qr unpacked tagged
+          echo "Verified installer and full tagged package at v1.8.37"
