@@ -237,3 +237,40 @@ def test_stale_heartbeat_and_failed_inventory_are_not_displayed_as_live(dashboar
     finally:
         registry['gateways'][ONE]['last_seen'] = old
         h.save_tunnels(registry)
+
+
+def test_public_probe_retries_and_recovers_without_losing_wireguard_sessions(dashboard15):
+    page, h = dashboard15.page, dashboard15.h
+    registry = h.load_tunnels()
+    gateway = registry['gateways'][ONE]
+    original = dict(gateway)
+    cards = page.locator('#tunnel-access-list')
+    notice = cards.locator('.gateway-probe')
+    try:
+        gateway.update(error='public_tls', probe_retry=True)
+        h.save_tunnels(registry)
+        page.reload()
+        pw.expect(notice).to_have_attribute('data-level', 'retry')
+        pw.expect(notice).to_contain_text('TLS')
+        pw.expect(notice).to_contain_text('Tekrar kontrol ediliyor')
+        pw.expect(cards.locator('.gateway-health')).to_have_attribute('data-status', 'up')
+        pw.expect(cards.locator('.gateway-stats dd')).to_have_text(['15', '2', '3'])
+        cards.locator(f'[data-tunnel-id="{ONE}"]').click()
+        pw.expect(page.locator('#tunnel-feedback')).to_have_attribute('data-phase', 'retry')
+        pw.expect(page.locator('#tunnel-state')).to_have_text('Tekrar kontrol ediliyor')
+        gateway.pop('probe_retry')
+        h.save_tunnels(registry)
+        page.click('#refresh-nodes')
+        pw.expect(notice).to_have_attribute('data-level', 'error')
+        pw.expect(notice).not_to_contain_text('Tekrar kontrol ediliyor')
+        pw.expect(cards.locator('.gateway-health')).to_have_attribute('data-status', 'up')
+        fits(page)
+        registry['gateways'][ONE] = original
+        h.save_tunnels(registry)
+        page.click('#refresh-nodes')
+        pw.expect(notice).to_have_count(0)
+        pw.expect(cards.locator('.gateway-stats dd')).to_have_text(['15', '2', '3'])
+        assert all(method == 'GET' for method, _, _ in dashboard15.requests)
+    finally:
+        registry['gateways'][ONE] = original
+        h.save_tunnels(registry)
