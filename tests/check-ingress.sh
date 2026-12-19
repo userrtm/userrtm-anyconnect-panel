@@ -183,8 +183,19 @@ h = runpy.run_path(str(root/'helper'))
 def live():
     rows = json.loads(h['run'](['occtl','--json','show','users']).stdout)
     return {r['Username']:r for r in rows if r.get('State') == 'connected'}
+def verify_metrics(second):
+    expected = {'one.example.test': (1, 1), 'two.example.test': (second, second)}
+    for _ in range(10):
+        samples = h['locked_action']({'op':'tunnel_metrics'})['gateways']
+        counts = {row['id']: (row['online'], row['sessions']) for row in samples}
+        if counts == expected:
+            print('Observed unique customers and active sessions per WireGuard peer:', counts)
+            return
+        time.sleep(0.1)
+    raise AssertionError((expected, counts))
 sessions = live()
 assert {'alice','bob'} == set(sessions), sorted(sessions)
+verify_metrics(1)
 view = h['locked_action']({'op':'tunnel_policy'})
 assert view['hook_ready']
 assert not h['incompatible_tunnel_sessions'](h['load_meta'](), h['load_tunnels']()['gateways']), [
@@ -200,6 +211,7 @@ for _ in range(100):
 remaining = live()
 assert set(remaining) == {'alice'} and remaining['alice']['ID'] == sessions['alice']['ID'], [
     {k:v for k,v in row.items() if k in ('vhost','IP','ID','Username','State')} for row in remaining.values()]
+verify_metrics(0)
 PYMOVE
 kill -TERM "$second" 2>/dev/null || true
 wait "$second" || true
