@@ -169,3 +169,32 @@ def test_unknown_transport_survives_node_and_fleet_aggregation(hub):
     assert combined['alice']['sessions'] == 2
     assert combined['alice']['transport_known'] is False
     assert combined['bob'].get('transport_known', True) is True
+
+
+def test_gateway_mtu_comparison_ignores_other_domains(hub):
+    hub.CONFIG.write_text(f'mtu = 1320\n[vhost:{ONE}]\nmtu = 1290\n[vhost:{TWO}]\nmtu = 1500\n')
+    first = diagnose(hub, ONE, [])
+    second = diagnose(hub, TWO, [])
+    assert first['mtu_config'] == 1290
+    assert first['mtu_config_values'] == [1290]
+    assert hub.mtu_comparison(dict(first, wg_mtu=1420)) is True
+    assert hub.mtu_comparison(dict(second, wg_mtu=1420)) is False
+    hub.CONFIG.write_text(f'mtu = 1320\n[vhost:{ONE}]\ndns = 192.0.2.1\n[vhost:{TWO}]\nmtu = 1500\n')
+    inherited = diagnose(hub, ONE, [])
+    assert inherited['mtu_config_values'] == [1320]
+    assert inherited['mtu_policy_ok'] is True
+
+
+def test_remote_exit_never_presents_unattributed_interfaces_as_an_entry(hub):
+    key = 'f' * 24
+    gateways = hub.load_tunnels()
+    gateways['gateways'][ONE]['applied']['target'] = key
+    hub.load_tunnels = lambda: gateways
+    checks = {'mtu_config': 1320, 'mtu_config_values': [1320, 1500],
+              'mtu_sessions': {'vpns1': 1254, 'vpns9': 1420}}
+    hub.load_nodes = lambda: {'nodes': {key: {'last_seen': int(time.time()), 'checks': checks}}}
+    first = diagnose(hub, ONE, [])
+    assert 'mtu_sessions' not in first and 'mtu_config' not in first
+    checks.update(mtu_config_values=[1320, 1320])
+    uniform = diagnose(hub, ONE, [])
+    assert 'mtu_sessions' not in uniform and uniform['mtu_config'] == 1320

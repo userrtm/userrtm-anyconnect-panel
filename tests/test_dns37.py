@@ -179,3 +179,14 @@ def test_smart_dns_enabled_while_repair_is_running(helper):
         helper.action({'op': 'repair_dns'})
     assert helper.DNS_ROUTING.read_text() == saved
     assert helper.CONFIG.read_text() == content
+
+
+def test_smart_dns_writer_cannot_overlap_configuration_repairs(helper):
+    import fcntl
+    helper.save_dns_routing = Mock(return_value={'enabled': True})
+    with helper.CONFIG_LOCK.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with pytest.raises(RuntimeError, match='Another panel operation'):
+            helper.action({'op': 'save_dns_routing'})
+        helper.save_dns_routing.assert_not_called()
+    assert helper.action({'op': 'save_dns_routing'}) == {'enabled': True}

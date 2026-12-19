@@ -142,6 +142,7 @@ def test_live_probe_targets_observed_session_only_on_request(panel):
         with page.expect_request(CLIENT):
             start.click()
         pw.expect(start).to_be_enabled()
+        pw.expect(dialog.locator('#client-probe-target')).not_to_contain_text('1262')
         pw.expect(result).to_contain_text('20%')
         pw.expect(result).to_contain_text('22 ms')
         pw.expect(result).to_contain_text('1262')
@@ -262,3 +263,35 @@ def test_history_on_demand_shows_only_aggregates_and_clears_failed_refresh(panel
     page.click('#quality-reload')
     pw.expect(result).to_have_text(page.evaluate("t('probeProblem')"))
     pw.expect(page.locator('#quality-reload')).to_be_enabled()
+
+
+def test_failed_check_or_changed_target_clears_previous_dns_and_mtu(panel):
+    page, _ = panel
+    targets = {'local': {'host': 'panel.example.test', 'port': 443},
+               'tunnel:next': {'host': 'next.example.test', 'port': 443, 'name': 'Next'}}
+    page.route(BASE + '/api/diagnostics/targets', lambda r: r.fulfill(json=targets))
+    report = {'target': 'tunnel:next', 'automatic_gateway': True, 'wg_mtu': 1420,
+              'dns_resolvers': [{'address': '192.0.2.9', 'ok': True, 'latency_ms': 17}]}
+    page.route(BASE + '/api/diagnostics?target=*', lambda r: r.fulfill(json=report))
+    settings(page)
+    page.select_option('#diagnostic-target', 'tunnel:next')
+    start = page.locator('#run-diagnostics')
+    rows = page.locator('#diagnostic-list')
+    resolvers = page.locator('#resolver-list')
+    start.click()
+    pw.expect(rows).to_contain_text('1420')
+    pw.expect(resolvers).to_contain_text('17 ms')
+    targets.pop('tunnel:next')
+    page.evaluate('loadDiagnosticTargets()')
+    pw.expect(page.locator('#diagnostic-target')).to_have_value('local')
+    pw.expect(rows).to_be_empty()
+    pw.expect(resolvers).to_be_empty()
+    report.update(target='local', automatic_gateway=False, forwarding=False)
+    start.click()
+    pw.expect(resolvers).to_contain_text('17 ms')
+    pw.expect(page.locator('#repair-network')).to_be_visible()
+    page.route(BASE + '/api/diagnostics?target=*', lambda r: r.fulfill(status=503, json={'error': 'unavailable'}))
+    start.click()
+    pw.expect(resolvers).to_be_empty()
+    pw.expect(rows).to_be_empty()
+    pw.expect(page.locator('#repair-network')).to_be_hidden()

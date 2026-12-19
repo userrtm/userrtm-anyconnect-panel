@@ -4681,7 +4681,14 @@ $('#presence-list').addEventListener('click', event => {
   const account = cachedState?.users.find(row => row.username === username);
   if (!account?.profile_token || !server?.available || !server.users[username]) return;
   qualitySelection = {username,expected_profile:account.profile_token,gateway};
-  $('#client-probe-target').textContent = [username, server.host || t('presenceLocal'), qualityDetails(server.details?.[username])].filter(Boolean).join(' · ');
+  const heading = $('#client-probe-target');
+  heading.textContent = [username,server.host || t('presenceLocal')].join(' · ');
+  const info = qualityDetails(server.details?.[username]);
+  if (info) {
+    const snapshot = document.createElement('span');
+    snapshot.textContent = ' · ' + info;
+    heading.append(snapshot);
+  }
   $('#client-probe-result').replaceChildren();
   setBusy($('#client-probe-start'),false);
   qualityDialog.showModal();
@@ -4696,6 +4703,7 @@ $('#client-probe-start').onclick = async function() {
   const selection = qualitySelection;
   if (!selection || this.disabled) return;
   const result = $('#client-probe-result');
+  $('#client-probe-target span')?.remove();
   setBusy(this,true);
   result.textContent = t('qualityWait');
   try {
@@ -5987,8 +5995,7 @@ $('#node-list').onclick = async (event) => {
   const test = event.target.closest('[data-node-test]');
   if (test) {
     selectedDiagnosticTarget = test.dataset.nodeTest;
-    diagnosticsReport = null;
-    renderDiagnostics();
+    clearDiagnostics();
     showView('settings');
     await loadDiagnosticTargets(selectedDiagnosticTarget);
     $('#diagnostic-target').scrollIntoView({ block:'center' });
@@ -6661,6 +6668,7 @@ let requestingUpdate = false;
 let monitoringUpdate = false;
 let updateConnection = '';
 let diagnosticsReport = null;
+let diagnosticGeneration = 0;
 const shownVersion = document.querySelector('meta[name="panel-version"]').content;
 const updateStages = new Map([
   ['checking', 'stageChecking'], ['downloading', 'stageDownloading'], ['validating', 'stageValidating'],
@@ -6823,23 +6831,39 @@ function renderDiagnosticTargets() {
     return new Option(server.host ? `${role} · ${server.host}:${server.port}` : role, id);
   }));
   if (!control.options.length) control.add(fallback);
-  if (!Object.hasOwn(diagnosticTargets, selectedDiagnosticTarget)) selectedDiagnosticTarget = 'local';
+  if (!Object.hasOwn(diagnosticTargets, selectedDiagnosticTarget) && selectedDiagnosticTarget !== 'local') {
+    selectedDiagnosticTarget = 'local';
+    clearDiagnostics();
+  }
   control.value = selectedDiagnosticTarget;
 }
 
 async function loadDiagnosticTargets(target = selectedDiagnosticTarget) {
   selectedDiagnosticTarget = target;
   diagnosticTargetRequest ||= api('/api/diagnostics/targets');
-  try { diagnosticTargets = await diagnosticTargetRequest; renderDiagnosticTargets(); }
+  try {
+    const next = await diagnosticTargetRequest;
+    const previous = diagnosticTargets?.[selectedDiagnosticTarget];
+    const current = next[selectedDiagnosticTarget];
+    if (previous && (previous.host !== current?.host || previous.port !== current?.port)) clearDiagnostics();
+    diagnosticTargets = next;
+    renderDiagnosticTargets();
+  }
   catch (error) { toast(error.message, true); }
   finally { diagnosticTargetRequest = null; }
 }
 
 $('#diagnostic-target').onchange = (event) => {
   selectedDiagnosticTarget = event.target.value;
-  diagnosticsReport = null;
-  renderDiagnostics();
+  clearDiagnostics();
 };
+
+function clearDiagnostics() {
+  diagnosticGeneration++;
+  diagnosticsReport = null;
+  gatewayMeasurement = null;
+  renderDiagnostics();
+}
 
 function renderDiagnostics() {
   renderGatewayTraffic();
@@ -7045,16 +7069,22 @@ async function testConnection() {
   const button = $('#run-diagnostics');
   if (button.disabled) return;
   const target = selectedDiagnosticTarget;
+  const generation = ++diagnosticGeneration;
   setBusy(button, true);
   try {
     const report = await api(`/api/diagnostics?target=${encodeURIComponent(target)}`);
-    if (selectedDiagnosticTarget === target) {
+    if (selectedDiagnosticTarget === target && generation === diagnosticGeneration) {
       diagnosticsReport = report;
       renderDiagnostics();
       if (['queued', 'running'].includes(report.speed_test?.phase)) pollTunnelSpeed(target);
     }
   }
-  catch (error) { toast(error.message, true); }
+  catch (error) {
+    if (generation === diagnosticGeneration) {
+      clearDiagnostics();
+      toast(error.message, true);
+    }
+  }
   finally { setBusy(button, false); }
 }
 $('#run-diagnostics').onclick = testConnection;

@@ -3263,6 +3263,7 @@ def runtime_backup_path(name):
                      'etc/ocserv-panel/users.restore.lock', 'etc/ocserv-panel/telegram-backup.json',
                      'etc/ocserv-panel/telegram-backup.send.lock', 'etc/ocserv-panel/telegram-backup.kdf.lock')
             or name.startswith('etc/ocserv-panel/.telegram-backup.json-')
+            or name in PROBE_RUNTIME_FILES
             or name.startswith('var/lib/ocserv-panel/backups/')
             or name.startswith('etc/ocserv/userrtm-panel-update-backup-'))
 
@@ -3365,6 +3366,8 @@ BACKUP_LIMIT_PREFIX = 'etc/ocserv/config-per-user/'
 BACKUP_NODES = 'etc/ocserv-panel/nodes.json'
 BACKUP_NODE_USAGE_PREFIX = 'etc/ocserv-panel/node-usage/'
 DATABASE_SIDECARS = ('-wal', '-shm', '-journal')
+PROBE_RUNTIME_FILES = {'var/lib/ocserv-panel/network-observations.sqlite3' + suffix
+                       for suffix in ('', *DATABASE_SIDECARS)}
 BACKUP_DATABASES = (BACKUP_PANEL_DB, BACKUP_TRAFFIC_DB)
 BACKUP_SIDECARS = {db + suffix for db in BACKUP_DATABASES for suffix in DATABASE_SIDECARS}
 BACKUP_NETWORK = 'var/lib/ocserv-panel/network.json'
@@ -4309,13 +4312,16 @@ def check_connectivity(content):
     return {'dns': dns_ok, 'dns_resolvers': resolvers, 'https': web.result()}
 
 
+def gateway_vhost_section(content, domain):
+    if not domain:
+        return ''
+    match = re.search(r'(?im)^[ \t]*\[vhost:' + re.escape(domain) + r'\][ \t]*$', content)
+    return re.split(r'(?m)^[ \t]*\[', content[match.end():], maxsplit=1)[0] if match else ''
+
+
 def check_whatsapp_media(content, domain=None):
-    addresses = configured_dns(content)
-    if domain:
-        sections = re.split(r'(?m)(^\[vhost:[^\n]+\]\s*\n)', content)
-        override = next((config_values(section, 'dns') for heading, section in zip(sections[1::2], sections[2::2])
-                         if heading.strip() == f'[vhost:{domain}]'), [])
-        addresses = override or addresses
+    section = gateway_vhost_section(content, domain)
+    addresses = config_values(section, 'dns') or configured_dns(content)
     with ThreadPoolExecutor(max_workers=5) as pool:
         endpoint = pool.submit(public_endpoint_checks, WHATSAPP_MEDIA_HOST, 443, ipv4_only=True)
         resolvers = dns_resolver_results(pool, addresses, WHATSAPP_MEDIA_HOST)
@@ -4732,22 +4738,27 @@ def diagnose_target(identifier):
         if exit_id == 'local':
             internal.update(vpn_service_checks())
             content = CONFIG.read_text(encoding='utf-8')
-            internal.update(mtu_settings(content))
+            section = gateway_vhost_section(content, target['host'])
+            mtu_source = section if config_values(section, 'mtu') else ''.join(global_config_lines(content)[0])
+            internal.update(mtu_settings(mtu_source))
             internal.update(check_whatsapp_media(content, target['host']))
             try:
                 traffic = runpy.run_path(TRAFFIC)
-                if gateway.get('hub_address'):
-                    section = re.search(r'(?m)^\[vhost:' + re.escape(target['host']) + r'\]\s*$', content)
-                    if section:
-                        following = re.split(r'(?m)^\s*\[', content[section.end():], maxsplit=1)[0]
-                        internal.update(traffic['recovery_checks'](following))
+                if gateway.get('hub_address') and section:
+                    internal.update(traffic['recovery_checks'](section))
                 internal.update(gateway_session_diagnostics(gateways, gateway_id, target['host'], traffic))
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
                 pass
         elif exit_id:
             exit_node = load_nodes()['nodes'].get(exit_id, {})
             if 0 <= time.time() - exit_node.get('last_seen', 0) <= NODE_HEARTBEAT_MAX_AGE:
-                internal.update({k: v for k, v in (exit_node.get('checks') or {}).items() if k.startswith('mtu_')})
+                # Legacy remote exits report all interfaces together. Only a
+                # uniform configured MTU can be attributed to this entry.
+                checks = exit_node.get('checks') or {}
+                values = checks.get('mtu_config_values') or []
+                if values and set(values) == {checks.get('mtu_config')}:
+                    internal.update({k: checks[k] for k in ('mtu_config', 'mtu_config_values', 'mtu_policy_ok')
+                                     if k in checks})
         internal['mtu_compatible'] = mtu_comparison(internal)
     return {**internal, **public_endpoint_checks(target['host'], target['port']),
             'target': identifier, 'host': target['host'], 'port': target['port']}
@@ -5018,7 +5029,13 @@ def action(req, *, include_logs=True):
             raise ValueError('DNS entries must be valid IPv4 or IPv6 addresses.')
         return {'results': [{'address': address, 'ok': responds_to_dns(address)} for address in addresses]}
     if op == 'save_dns_routing':
-        return save_dns_routing(req)
+        # The routing and repair writers must serialize their read/modify/reload cycle.
+        with CONFIG_LOCK.open('a') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise RuntimeError('Another panel operation is updating the VPN configuration.') from None
+            return save_dns_routing(req)
     if op == 'configure_telegram_backup':
         return configure_telegram_backup(req.get('token', ''), req.get('chat_id', ''),
                                          str(req['interval']) if 'interval' in req else None, req.get('passphrase', ''))
