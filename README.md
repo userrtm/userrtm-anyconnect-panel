@@ -1,8 +1,26 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.36](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.36)**
+**[Kararlı sürüm v1.8.37](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.37)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.37
+
+### Video takıldığında veya bir site geç açıldığında
+
+1. **Ayarlar → Bu cihazdan hız testi → Hızı ölç** ile sorun yaşadığınız telefonda ölçüm yapın. Aynı ağda ve aynı tarayıcıda VPN açık ve kapalıyken tekrarlayın. Test yaklaşık 2,5 MiB veri aktarır. Yedi küçük HTTPS isteğinin ortanca gecikmesini, ardışık ölçümlerin ortalama mutlak farkını ve iki yönde kısa aktarım hızını gösterir. Panel adresi VPN rotasının dışında kalabilir. Bu test telefon ile panel arasındaki HTTPS yolunu ölçer. Başka bir sitenin video hızını veya UDP kaybını doğrudan ölçmez.
+2. **Müşteriler → Şu an çevrimiçi** ekranında bağlı olduğunuz sunucuyu açın. Hesabınızın yanındaki **Ölç → Oturumu test et** düğmesini kullanın. Ana sunucu ve doğrulanmış otomatik WireGuard girişleri desteklenir. Uzak node için yalnız güvenilir oturum bilgisi gösterilir. DTLS ve TLS sayıları toplam oturum sayısı sabitken iki ölçüm arasında değişmişse liste açıkken değişim saati görünür. Aynı hesaptaki bir cihaz çıkıp başka bir cihaz girmiş de olabilir.
+3. En fazla iki açık oturumun her birine beş küçük ICMP paketi gönderilir. En az bir yanıt varsa panel ortalama gidiş dönüş süresini ve kısmi kaybı, iki veya daha fazla yanıt varsa gecikmenin standart sapmasını gösterir. Ardından oturumun gerçek IPv4 MTU boyutunda, parçalanmama bayraklı iki paket gönderilir. En az bir büyük yanıt testin geçmesi için yeterlidir. Yanıt gelmemesi cihazın ICMP filtrelemesinden kaynaklanabilir. Tek ölçüme dayanarak MTU değiştirmeyin. Bu kontrol yolun en yüksek MTU değerini aramaz.
+4. **Ayarlar → VPN bağlantı teşhisi** bölümünde aynı girişi seçin. Yerel çıkışlı tünellerde DNS süreleri mevcut WhatsApp medya sorgusundan, ana sunucuda example.com sorgusundan alınır. Akıllı DNS’in yalnız VPN içinden ulaşılabilen adresi ölçülemezse panel bunu belirtir. **WireGuard hız testi** giriş VPS’i ve ana sunucu arasındaki hattı sınar. Hedefler TCP için 75 Mbps ve UDP için 35 Mbps’dir.
+5. **Hareketler → Bağlantı geçmişi** son 24 saat diliminde manuel oturum ve sunucu kontrollerini saatlik olarak toplar. Aynı oturum yeniden ölçülürse yeniden sayılır. Test yapılmayan saatler ve tarayıcı hız testleri bu toplama girmez. Yalnız toplamlar saklanır. Hesap adları, IP adresleri ve erişim anahtarları bu tabloya yazılmaz. **VPN servis günlükleri** aynı alan adına ait tekrarlanan UDP uyarılarını sayısı ve son UTC zamanıyla gruplar.
+
+### Güvenli yükseltme
+
+Önce şifreli panel yedeğinin açıldığını doğrulayın. WireGuard anahtarları ve yapılandırması için ayrıca VPS yedeğini saklayın. Düşük trafikli bir saatte **Ayarlar → Panel güncellemesi → Sürümü kontrol et → Güncellemeyi yükle** yolunu izleyin. Sayfayı yenileyin. Sürüm numarasını, tünelleri, müşteri sayılarını ve bir deneme hesabıyla bağlantıyı kontrol edin. Bu güncelleme için giriş VPS’lerini yeniden kurmanız gerekmez.
+
+Oturum testi ana sunucuda Ubuntu paketleri `iproute2` ve `iputils-ping` kullanır. Temiz kurulum bunları yükler. Mevcut sunucuda araçlar eksikse ölçüm kullanılamaz. Akıllı DNS açıksa yedek çözümleyiciye daha kısa sürede geçiş, DNS hizmeti bir sonraki kez başladığında devreye girer. Kapalı Akıllı DNS kendiliğinden açılmaz. Güncelleme mevcut DNS sırasını ve MTU değerini bu ölçümlere göre değiştirmez.
+
+Gerekirse **Ayarlar → Panel sürümleri ve geri alma** bölümünde güncelleme öncesi kopyayı seçin. Panel açılamıyorsa ana VPS’te sağlam bir geri dönüş kopyasıyla `sudo /usr/local/sbin/userrtm-panel-recover --recover` komutunu kullanın. Bu komut yazılımı kurtarır. Müşteri kayıtları için ayrıca doğrulanmış yedek gerekir.
 
 ## Sürüm 1.8.36
 
@@ -316,7 +334,7 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te şu komutu çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.36 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.36/install.sh)
+USERRTM_INSTALL_REF=v1.8.37 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.37/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.

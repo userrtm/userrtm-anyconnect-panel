@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
 """Narrow root helper for ocserv. It accepts typed operations, never shell commands."""
 import base64
+import calendar
 import ctypes
 import fcntl
 import grp
@@ -1304,7 +1305,7 @@ def gateway_session_ip(row):
     return None
 
 
-def session_started_before(row, since):
+def session_started_before(row, since, *, utc=False):
     if type(since) not in (int, float) or since <= 0:
         return False
     raw = str(row.get('raw_connected_at', ''))
@@ -1315,21 +1316,82 @@ def session_started_before(row, since):
     if not isinstance(clock, str):
         return False
     try:
-        minute = time.mktime(time.strptime(clock, '%Y-%m-%d %H:%M'))
+        parsed = time.strptime(clock, '%Y-%m-%d %H:%M')
+        minute = calendar.timegm(parsed) if utc else time.mktime(parsed)
         return minute + 60 <= since
     except (ValueError, TypeError, OverflowError, OSError):
         return False
 
 
-def local_session_groups(gateways, customers=None):
-    """Share one occtl inventory across all ingress peers. Never infer a live route from a subscription."""
+def ingress_maps(gateways):
     peers = {g['hub_address']: key for key, g in gateways.items() if verified_ingress(gateways, key)}
-    if not peers and customers is None:
-        return {}
     hosts = {}
     for key in peers.values():
         for host in (key, gateways[key]['applied']['domain']):
             hosts[host] = key if hosts.get(host, key) == key else None
+    return peers, hosts
+
+
+def session_ingress(row, gateways, peers, hosts, *, utc=False):
+    """Use the forwarding peer, never a subscription or the client's private VPN address."""
+    ip = gateway_session_ip(row)
+    key = peers.get(ip)
+    if not (row.get('IP') or row.get('Remote IP')):
+        # A malformed or unknown address must not be overridden by client SNI.
+        host = str(row.get('vhost') or '').lower().rstrip('.')
+        key = hosts.get(host)
+        # Anonymous legacy summaries cannot tie an old alias to an existing customer.
+        if key and not row.get('Username') and host != gateways[key]['applied']['domain']:
+            key = None
+    if key and not session_started_before(row, gateways[key].get('registered_at'), utc=utc):
+        return key
+    # A worker may still be draining when its address is reassigned.
+    address = ipaddress.ip_address(ip) if ip else None
+    return 'local' if address and address not in HUB_NET and address not in TUNNEL_NET else 'unknown'
+
+
+def session_device(row):
+    device = row.get('Device')
+    return device if isinstance(device, str) and re.fullmatch(r'vpns[0-9]{1,10}', device) else None
+
+
+def session_mtu(row):
+    """Observe this worker only. The configured ocserv MTU is not a negotiated value."""
+    value = row.get('MTU')
+    if value is None:
+        device = session_device(row)
+        if not device:
+            return None
+        try:
+            value = (Path('/sys/class/net') / device / 'mtu').read_text().strip()
+        except (OSError, ValueError):
+            return None
+    if isinstance(value, str) and re.fullmatch(r'[0-9]{2,5}', value):
+        value = int(value)
+    return value if type(value) is int and 68 <= value <= 65535 else None
+
+
+def session_transport(rows, dtls_session):
+    """Omit both counts when even one worker has no usable transport telemetry."""
+    dtls = 0
+    for row in rows:
+        cipher = row.get('DTLS cipher')
+        if cipher is not None and not isinstance(cipher, str):
+            return {}
+        if dtls_session(row):
+            dtls += 1
+        # occtl can omit empty values, including the DTLS field on TLS-only workers.
+        elif not any(isinstance(row.get(k), str) and row[k].strip()
+                     for k in ('DTLS cipher', 'TLS ciphersuite', 'TLS cipher')):
+            return {}
+    return {'dtls': dtls, 'tls': len(rows) - dtls}
+
+
+def local_session_groups(gateways, customers=None, *, details=None):
+    """Share one occtl inventory across all ingress peers. Never infer a live route from a subscription."""
+    peers, hosts = ingress_maps(gateways)
+    if not peers and customers is None:
+        return {}
     try:
         # A dashboard refresh cannot wait as long as a connect hook's two-second
         # lock deadline. No traffic history or customer state is modified here.
@@ -1337,6 +1399,7 @@ def local_session_groups(gateways, customers=None):
     except ValueError:
         return None
     groups = {key: {} for key in peers.values()}
+    workers = {}
     for row in rows:
         name = row.get('Username')
         if row.get('State') != 'connected' or not isinstance(name, str) or not USERNAME_RE.fullmatch(name):
@@ -1345,23 +1408,25 @@ def local_session_groups(gateways, customers=None):
             account = customers.get(name)
             if not isinstance(account, dict) or session_started_before(row, account.get('created_at')):
                 continue
-        ip = gateway_session_ip(row)
-        host = str(row.get('vhost') or '').lower().rstrip('.')
-        key = peers.get(ip)
-        if not (row.get('IP') or row.get('Remote IP')):
-            # Only legacy inventories without a peer can use the verified vhost.
-            # A malformed or unknown address must not be overridden by client SNI.
-            key = hosts.get(host)
-        if key and session_started_before(row, gateways[key].get('registered_at')):
-            # A worker may still be draining when its address is reassigned.
-            key = None
-        if not key:
-            if customers is None:
-                continue
-            address = ipaddress.ip_address(ip) if ip else None
-            key = 'local' if address and address not in HUB_NET and address not in TUNNEL_NET else 'unknown'
+        key = session_ingress(row, gateways, peers, hosts)
+        if customers is None and key not in groups:
+            continue
         group = groups.setdefault(key, {})
         group[name] = group.get(name, 0) + 1
+        if details is not None:
+            workers.setdefault((key, name), []).append(row)
+    if workers:
+        try:
+            dtls_session = runpy.run_path(TRAFFIC).get('dtls_session')
+        except (OSError, RuntimeError, ValueError):
+            dtls_session = None
+        for (key, name), sessions in workers.items():
+            info = session_transport(sessions, dtls_session) if dtls_session else {}
+            mtus = [session_mtu(row) for row in sessions]
+            if None not in mtus:
+                info['mtus'] = sorted(mtus)
+            if info:
+                details.setdefault(key, {})[name] = info
     return groups
 
 
@@ -1796,6 +1861,11 @@ def normalize_usage(report, now):
             'disconnected_at': usage_integer(row.get('disconnected_at'), now + 300),
             'last_device': usage_device(row.get('last_device')),
         }
+        # A legacy/malformed report still contributes usage, but a default zero
+        # is not evidence that all its workers were using TLS.
+        if (row.get('transport_known') is not False and type(row.get('sessions')) is int and row['sessions'] == sessions
+                and type(row.get('dtls')) is int and 0 <= row['dtls'] <= sessions):
+            entry['transport_known'] = True
         if isinstance(row.get('session_keys'), list):
             entry['session_keys'] = [key for key in row['session_keys'][:sessions]
                                      if isinstance(key, str) and SESSION_KEY.fullmatch(key)]
@@ -2965,6 +3035,9 @@ def save_dns(values, mode='manual'):
         original = CONFIG.read_text(encoding='utf-8')
         current = configured_dns(original)
         if mode in ('repair', 'media'):
+            if dns_routing_config().get('enabled'):
+                raise RuntimeError('Smart DNS is enabled. Review the upstreams in Smart DNS settings.')
+
             def probe(address):
                 return responds_to_dns(address) and (mode != 'media' or responds_to_dns(address, WHATSAPP_MEDIA_HOST))
 
@@ -2983,6 +3056,8 @@ def save_dns(values, mode='manual'):
             raise ValueError('DNS entries must be valid IPv4 or IPv6 addresses.') from None
         routing = dns_routing_config()
         if routing.get('enabled'):
+            if mode in ('repair', 'media'):
+                raise RuntimeError('Smart DNS was enabled during the checks. DNS settings were kept.')
             routing['default_upstreams'] = addresses
             routing['fallback_dns'] = addresses
             write_config_file(DNS_ROUTING, (json.dumps(routing, ensure_ascii=False, indent=2) + '\n').encode(), 0o600)
@@ -4202,6 +4277,22 @@ def responds_to_dns(resolver, hostname='example.com'):
         return False
 
 
+def dns_resolver_results(pool, addresses, hostname='example.com'):
+    routing = dns_routing_config()
+
+    def probe(address):
+        # Only traffic arriving from vpns+ is redirected to the Smart DNS
+        # router. A port 53 probe from the VPS would test the wrong service.
+        if routing.get('enabled') and address == routing.get('client_dns'):
+            return {'address': address, 'ok': None, 'latency_ms': None, 'smart': True}
+        start = time.monotonic()
+        ok = responds_to_dns(address, hostname)
+        elapsed = round((time.monotonic() - start) * 1000, 2) if ok else None
+        return {'address': address, 'ok': ok, 'latency_ms': elapsed}
+
+    return list(pool.map(probe, addresses[:4]))
+
+
 def check_connectivity(content):
     def https_available():
         try:
@@ -4210,11 +4301,12 @@ def check_connectivity(content):
         except subprocess.TimeoutExpired:
             return False
 
-    addresses = configured_dns(content)[:4]
     with ThreadPoolExecutor(max_workers=5) as pool:
         web = pool.submit(https_available)
-        resolvers = [{'address': address, 'ok': ok} for address, ok in zip(addresses, pool.map(responds_to_dns, addresses))]
-    return {'dns': any(item['ok'] for item in resolvers), 'dns_resolvers': resolvers, 'https': web.result()}
+        resolvers = dns_resolver_results(pool, configured_dns(content))
+    answers = [item['ok'] for item in resolvers]
+    dns_ok = True if any(answers) else (None if None in answers else False)
+    return {'dns': dns_ok, 'dns_resolvers': resolvers, 'https': web.result()}
 
 
 def check_whatsapp_media(content, domain=None):
@@ -4226,24 +4318,35 @@ def check_whatsapp_media(content, domain=None):
         addresses = override or addresses
     with ThreadPoolExecutor(max_workers=5) as pool:
         endpoint = pool.submit(public_endpoint_checks, WHATSAPP_MEDIA_HOST, 443, ipv4_only=True)
-        answers = list(pool.map(lambda address: responds_to_dns(address, WHATSAPP_MEDIA_HOST), addresses[:4]))
-    return {'whatsapp_dns': bool(answers) and all(answers), 'whatsapp_tls': endpoint.result()['endpoint_tls']}
+        resolvers = dns_resolver_results(pool, addresses, WHATSAPP_MEDIA_HOST)
+    answers = [item['ok'] for item in resolvers]
+    dns_ok = False if not answers or False in answers else (None if None in answers else True)
+    checks = {'whatsapp_dns': dns_ok, 'whatsapp_tls': endpoint.result()['endpoint_tls']}
+    if domain:
+        # A local gateway exit uses this vhost's resolvers. Reuse its existing
+        # media probe without replacing the main panel's example.com timings.
+        checks['dns_resolvers'] = resolvers
+    return checks
+
+
+def mtu_settings(content):
+    values = [int(value) for value in re.findall(r'(?m)^[ \t]*mtu[ \t]*=[ \t]*(\d+)\b', content)]
+    global_lines, _ = global_config_lines(content)
+    configured = re.findall(r'(?m)^[ \t]*mtu[ \t]*=[ \t]*(\d+)\b', ''.join(global_lines))
+    return {'mtu_target': 1320, 'mtu_config': int(configured[-1]) if configured else None,
+            'mtu_config_values': values,
+            'mtu_policy_ok': bool(configured and all(v == 1320 for v in values))}
 
 
 def mtu_diagnostics(content=None):
     content = CONFIG.read_text(encoding='utf-8') if content is None else content
-    values = [int(value) for value in re.findall(r'(?m)^[ \t]*mtu[ \t]*=[ \t]*(\d+)\b', content)]
     interfaces = {}
     for path in Path('/sys/class/net').glob('vpns*/mtu'):
         try:
             interfaces[path.parent.name] = int(path.read_text().strip())
         except (OSError, ValueError):
             continue
-    global_lines, _ = global_config_lines(content)
-    configured = re.findall(r'(?m)^[ \t]*mtu[ \t]*=[ \t]*(\d+)\b', ''.join(global_lines))
-    return {'mtu_target': 1320, 'mtu_config': int(configured[-1]) if configured else None,
-            'mtu_config_values': values, 'mtu_sessions': interfaces,
-            'mtu_policy_ok': bool(configured and all(v == 1320 for v in values))}
+    return {**mtu_settings(content), 'mtu_sessions': interfaces}
 
 
 def mtu_comparison(report):
@@ -4281,6 +4384,143 @@ def diagnostics():
         **transport['recovery_checks'](content),
         **check_connectivity(content),
     }
+
+
+def probe_pool():
+    lines, _ = global_config_lines(CONFIG.read_text(encoding='utf-8'))
+    content = ''.join(lines)
+    network, = config_values(content, 'ipv4-network')
+    if '/' not in network:
+        mask, = config_values(content, 'ipv4-netmask')
+        network += '/' + mask
+    pool = ipaddress.IPv4Network(network)
+    if not any(pool.subnet_of(ipaddress.IPv4Network(block))
+               for block in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')):
+        raise ValueError
+    return pool
+
+
+def probe_ip_info(*args):
+    result = run(['ip', '-j', '-4', *args], timeout=0.5)
+    if result.returncode:
+        raise ValueError
+    row, = json.loads(result.stdout)
+    return row
+
+
+def probe_endpoint(row, pool):
+    """occtl reports IPv4 from the client's perspective. Verify both ends in the kernel."""
+    device, mtu = session_device(row), session_mtu(row)
+    peer, local = row.get('IPv4'), row.get('P-t-P IPv4')
+    if (not device or not mtu or not 576 <= mtu <= 1500 or not isinstance(peer, str)
+            or not isinstance(local, str) or peer == local):
+        raise ValueError
+    for raw in (local, peer):
+        ip = ipaddress.IPv4Address(raw)
+        if (str(ip) != raw or ip not in pool or ip in (pool.network_address, pool.broadcast_address)
+                or ip in HUB_NET or ip in TUNNEL_NET):
+            raise ValueError
+    link = probe_ip_info('addr', 'show', 'dev', device)
+    address, = link['addr_info']
+    if (link['ifname'] != device or type(link['ifindex']) is not int or link['ifindex'] <= 0
+            or not {'POINTOPOINT', 'UP'}.issubset(link['flags']) or link['mtu'] != mtu
+            or address['family'] != 'inet' or address['local'] != local or address['address'] != peer):
+        raise ValueError
+    route = probe_ip_info('route', 'get', peer)
+    if (route['dev'] != device or route['dst'] != peer or route.get('gateway') or route.get('via')
+            or route.get('type', 'unicast') != 'unicast' or route['prefsrc'] != local):
+        raise ValueError
+    return device, peer, mtu, link['ifindex']
+
+
+def probe_inventory(req):
+    # Never hold the account/admission lock while waiting for occtl, ip or ping.
+    with CUSTOMER_LOCK.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        name, record, _ = active_customer(req['expected_profile'], 'profile_token')
+        validate_username(name)
+        if name != req['username']:
+            raise ValueError
+        gateways = load_tunnels()['gateways']
+    peers, hosts = ingress_maps(gateways)
+    gateway = req['gateway']
+    if gateway != 'local' and gateway not in peers.values():
+        raise ValueError
+    rows = [r for r in read_tunnel_sessions(timeout=0.8) if r.get('State') == 'connected']
+    matches = [r for r in rows if r.get('Username') == name
+               and session_ingress(r, gateways, peers, hosts) == gateway]
+    if not matches:
+        raise ValueError
+    pool = probe_pool()
+    targets = []
+    for row in sorted(matches, key=lambda r: str(r.get('ID')))[:2]:
+        identifier = str(row.get('ID'))
+        started = str(row.get('raw_connected_at', ''))
+        if not re.fullmatch(r'[1-9][0-9]{0,11}', started):
+            started = row.get('Connected at') or row.get('Last connected at')
+            time.strptime(started, '%Y-%m-%d %H:%M')
+        # A legacy vhost alone may be useful for display but cannot verify the forwarding peer.
+        ingress_ip = gateway_session_ip(row)
+        if (not re.fullmatch(r'[1-9][0-9]{0,9}', identifier) or not ingress_ip
+                or session_started_before(row, record.get('created_at'))
+                or any(r is not row and (str(r.get('ID')) == identifier
+                       or r.get('Device') == row.get('Device') or r.get('IPv4') == row.get('IPv4'))
+                       for r in rows)):
+            raise ValueError
+        targets.append((*probe_endpoint(row, pool), identifier, started, ingress_ip))
+    return len(matches), targets
+
+
+def probe_echo(target, *, large=False):
+    device, peer, mtu = target[:3]
+    count = 2 if large else 5
+    # DF at negotiated *inner* IPv4 MTU, including 20-byte IP and 8-byte ICMP headers.
+    payload = mtu - 28 if large else 56
+    result = run(['env', 'LC_ALL=C', 'ping', '-4', '-n', '-I', device, '-c', str(count),
+                  '-i', '0.2', '-W', '1', '-w', '2', '-M', 'do', '-s', str(payload), peer], timeout=2.5)
+    summary = re.search(r'(?m)^([0-9]+) packets transmitted, ([0-9]+) received,', result.stdout)
+    if (result.returncode not in (0, 1) or not summary or int(summary[1]) != count
+            or int(summary[2]) > count):
+        raise ValueError
+    received = int(summary[2])
+    if large:
+        return bool(received)
+    avg = deviation = None
+    if received:
+        stats = re.search(r'(?m)^rtt min/avg/max/mdev = [0-9.]+/([0-9.]+)/[0-9.]+/([0-9.]+) ms', result.stdout)
+        if not stats:
+            raise ValueError
+        avg = float(stats[1])
+        deviation = float(stats[2]) if received > 1 else None
+    # Silent clients may filter ICMP. Do not present silence as 100% measured packet loss.
+    return {'sent': count, 'received': received, 'loss_pct': 100 * (count - received) / count if received else None,
+            'latency_ms': avg, 'jitter_ms': deviation, 'mtu': mtu, 'mtu_ok': None}
+
+
+def client_probe(req):
+    """Probe only live, uniquely identified sessions. Never expose private addresses or raw output."""
+    status, total = 'unavailable', 0
+    try:
+        if set(req) != {'op', 'username', 'expected_profile', 'gateway'}:
+            raise ValueError
+        total, targets = probe_inventory(req)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            samples = list(executor.map(probe_echo, targets))
+            status = 'changed'
+            if probe_inventory(req) != (total, targets):
+                raise ValueError
+            responding = [(t, s) for t, s in zip(targets, samples) if s['received']]
+            if responding:
+                status = 'unavailable'
+                checks = [(s, executor.submit(probe_echo, t, large=True)) for t, s in responding]
+                for sample, future in checks:
+                    sample['mtu_ok'] = future.result()
+                status = 'changed'
+                if probe_inventory(req) != (total, targets):
+                    raise ValueError
+        return {'status': 'ok', 'total': total, 'tested': len(samples), 'samples': samples}
+    except (OSError, ValueError, TypeError, RuntimeError, KeyError, AttributeError, subprocess.SubprocessError):
+        return {'status': status, 'total': total, 'tested': 0, 'samples': []}
 
 
 def vpn_service_checks():
@@ -4415,6 +4655,50 @@ def public_endpoint_checks(host, port, *, ipv4_only=False):
     return results
 
 
+def gateway_session_diagnostics(gateways, key, host, traffic):
+    """Keep unknown inventory distinct from a successful zero-worker sample."""
+    peers, hosts = ingress_maps(gateways)
+    gateway = gateways[key]
+    automatic = 'hub_address' in gateway or 'hub_key' in gateway
+    if automatic and key not in peers.values():
+        return {}
+    if not callable(traffic.get('live_sessions')):
+        return {}
+    active = traffic['live_sessions']()
+    if not isinstance(active, list) or not all(isinstance(row, dict) for row in active):
+        return {}
+    sessions = []
+    unresolved = False
+    for row in active:
+        if not isinstance(row.get('State'), str):
+            return {}
+        if row.get('State') != 'connected':
+            continue
+        # panel-traffic requests UTC for human-readable occtl timestamps.
+        if automatic:
+            ingress = session_ingress(row, gateways, peers, hosts, utc=True)
+            if ingress == 'unknown':
+                unresolved = True
+            if ingress != key:
+                continue
+        elif str(row.get('vhost') or '').lower().rstrip('.') != host:
+            continue
+        sessions.append(row)
+    if unresolved and not sessions:
+        return {}
+    result = {}
+    if callable(traffic.get('dtls_session')):
+        transport = session_transport(sessions, traffic['dtls_session'])
+        result.update({'sessions_' + name: count for name, count in transport.items()})
+    # Never present a different tunnel's or a direct subscriber's interface as
+    # part of this gateway. An incomplete list is not a measured zero.
+    interfaces = {device: mtu for row in sessions
+                  if (device := session_device(row)) and (mtu := session_mtu(row))}
+    if len(interfaces) == len(sessions):
+        result['mtu_sessions'] = interfaces
+    return result
+
+
 def diagnose_target(identifier):
     target = diagnostic_targets().get(identifier)
     if not target:
@@ -4425,7 +4709,9 @@ def diagnose_target(identifier):
     if node and seen and time.time() - seen <= NODE_HEARTBEAT_MAX_AGE:
         internal = {**(node.get('checks') or {}), 'udp_port': target['port']}
     if identifier.startswith('tunnel:'):
-        gateway = load_tunnels()['gateways'].get(identifier.split(':', 1)[1], {})
+        gateways = load_tunnels()['gateways']
+        gateway_id = identifier.split(':', 1)[1]
+        gateway = gateways.get(gateway_id, {})
         stamp = gateway.get('diagnostic_at', 0)
         fresh = bool(stamp and 0 <= time.time() - stamp <= NODE_HEARTBEAT_MAX_AGE)
         internal = {'gateway_report_fresh': fresh, 'gateway_report_at': stamp}
@@ -4444,25 +4730,18 @@ def diagnose_target(identifier):
                 pass
         exit_id = (gateway.get('applied') or {}).get('target')
         if exit_id == 'local':
-            internal.update(mtu_diagnostics())
             internal.update(vpn_service_checks())
             content = CONFIG.read_text(encoding='utf-8')
+            internal.update(mtu_settings(content))
             internal.update(check_whatsapp_media(content, target['host']))
-            if gateway.get('hub_address'):
-                recovery = runpy.run_path(TRAFFIC)['recovery_checks']
-                section = re.search(r'(?m)^\[vhost:' + re.escape(target['host']) + r'\]\s*$', content)
-                if section:
-                    following = re.split(r'(?m)^\s*\[', content[section.end():], maxsplit=1)[0]
-                    internal.update(recovery(following))
             try:
                 traffic = runpy.run_path(TRAFFIC)
-                active = traffic['live_sessions']()
-                if active is not None:
-                    sessions = [session for session in active
-                                if session.get('vhost') == target['host']
-                                and session.get('State') == 'connected']
-                    internal['sessions_dtls'] = sum(traffic['dtls_session'](session) for session in sessions)
-                    internal['sessions_tls'] = len(sessions) - internal['sessions_dtls']
+                if gateway.get('hub_address'):
+                    section = re.search(r'(?m)^\[vhost:' + re.escape(target['host']) + r'\]\s*$', content)
+                    if section:
+                        following = re.split(r'(?m)^\s*\[', content[section.end():], maxsplit=1)[0]
+                        internal.update(traffic['recovery_checks'](following))
+                internal.update(gateway_session_diagnostics(gateways, gateway_id, target['host'], traffic))
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
                 pass
         elif exit_id:
@@ -4506,6 +4785,9 @@ def merge_usage(local, nodes, now):
                 active[username] = {'sessions': item['sessions'], 'live_counters': counters}
                 row['sessions'] += item['sessions']
                 row['dtls'] += item.get('dtls', 0)
+                if (item.get('transport_known') is False or type(item.get('dtls')) is not int
+                        or (source != 'local' and item.get('transport_known') is not True)):
+                    row['transport_known'] = False
                 row['counter_count'] += len(counters)
                 # Live entries represent sessions, not unique physical device identities.
                 row['devices'].extend(item.get('devices', [])[:max(0, 10 - len(row['devices']))])
@@ -4522,7 +4804,7 @@ def merge_usage(local, nodes, now):
             'coverage_complete': complete, 'live_traffic': live}
 
 
-def node_presence(registry, node_id, node, customers, now):
+def node_presence(registry, node_id, node, customers, now, *, details=None):
     """Only accepted reports can identify online customers. Archived totals are never live sessions."""
     if (node.get('usage_pending') or not NODE_ID.fullmatch(node_id)
             or (registry.get('usage_epoch') and not node.get('usage_scoped'))):
@@ -4550,6 +4832,10 @@ def node_presence(registry, node_id, node, customers, now):
         created = account.get('created_at')
         if sessions and (type(created) not in (int, float) or int(created) <= (sampled or received)):
             users[name] = sessions
+            dtls = row.get('dtls')
+            if (details is not None and row.get('transport_known') is True
+                    and type(dtls) is int and 0 <= dtls <= sessions):
+                details[name] = {'dtls': dtls, 'tls': sessions - dtls}
     return users
 
 
@@ -4560,7 +4846,8 @@ def server_presence():
     # This read must not provision missing links, trigger expiration or reset usage.
     accounts = {name: {} for name in users_list()}
     accounts.update(meta['users'])
-    groups = local_session_groups(gateways, accounts)
+    details = {}
+    groups = local_session_groups(gateways, accounts, details=details)
     registry = load_nodes()
     now = int(time.time())
     servers = []
@@ -4573,12 +4860,15 @@ def server_presence():
     servers.append({'kind': 'local', 'id': 'local', 'host': domain if re.fullmatch(r'[A-Za-z0-9.-]{1,253}', domain) else '',
                     'available': groups is not None, 'users': (groups or {}).get('local', {})})
     for key, node in registry['nodes'].items():
-        users = node_presence(registry, key, node, accounts, now)
+        users = node_presence(registry, key, node, accounts, now, details=details.setdefault(key, {}))
         servers.append({'kind': 'node', 'id': key, 'host': node['host'], 'name': node['name'],
                         'available': users is not None, 'users': users or {}})
     if groups and groups.get('unknown'):
         servers.append({'kind': 'unknown', 'id': 'unknown', 'host': '',
                         'available': True, 'users': groups['unknown']})
+    for server in servers:
+        if server['available'] and details.get(server['id']):
+            server['details'] = details[server['id']]
     return {'server_time': now, 'revision': policy['revision'], 'servers': servers,
             'coverage_complete': all(row['available'] and row['kind'] != 'unknown' for row in servers)}
 
@@ -4595,7 +4885,98 @@ def fleet_usage():
     return merge_usage(local or {'server_time': now, 'available': False}, nodes, now)
 
 
-def action(req):
+_VHOST_UDP_WARNING = re.compile(r'warning: udp-port is ignored on ([a-zA-Z0-9._-]{1,253}) virtual host')
+_JOURNAL_WINDOW = 512
+_JOURNAL_EVENTS = 40
+_JOURNAL_BYTES = 32768
+
+
+def _ocserv_events(limit, *filters):
+    # Journal JSON preserves the record boundary, even for multiline client data.
+    # Without --all, oversized fields become null instead of unbounded strings.
+    result = run(['journalctl', '-u', 'ocserv', '-n', str(limit), '--quiet', '--no-pager',
+                  '-o', 'json', '--output-fields=MESSAGE', *filters], timeout=1)
+    if result.returncode:
+        raise OSError('Service journal unavailable.')
+    events = []
+    for line in result.stdout.strip().split('\n', limit)[:limit]:
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+            timestamp = row['__REALTIME_TIMESTAMP']
+            if not isinstance(timestamp, str) or not re.fullmatch('[0-9]{1,17}', timestamp):
+                continue
+            message = row['MESSAGE']
+        except (ValueError, KeyError, TypeError, RecursionError):
+            continue
+        if not isinstance(message, str):
+            message = '[…]'
+        events.append((int(timestamp), message))
+    if not events and result.stdout.strip():
+        raise ValueError('Service journal format unavailable.')
+    return events
+
+
+def _safe_service_message(message):
+    message = ''.join(c if c.isprintable() else ' ' for c in message[:4096])
+    message = re.sub(r'(?i)(?:https?://|/setup/|/customer-profile/)\S+', '[…]', message)
+    message = re.sub(r'''(?i)\b(password|passwd|passphrase|authorization|bearer|cookie|secret|token|otp|'''
+                     r'''(?:api|private|access|auth|bot|session|setup)[ _-]?(?:key|token))\b["']?'''
+                     r'''(?:\s*[:=]|\s+(?!(?:authentication failed|expired|invalid)\b)).*''',
+                     r'\1 […]', message)
+    return re.sub(r'[A-Za-z0-9_+/=-]{40,}', '[…]', message)
+
+
+def service_logs():
+    summary = {'available': False, 'window': 0, 'udp_warnings': 0, 'truncated': False}
+    try:
+        events = _ocserv_events(_JOURNAL_WINDOW)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {'logs': '', 'log_summary': summary}
+    summary.update(available=True, window=len(events))
+    warnings, other = {}, []
+    for stamp, message in events:
+        match = _VHOST_UDP_WARNING.fullmatch(message)
+        if not match:
+            other.append((stamp, message))
+            continue
+        host = match[1].lower().rstrip('.')
+        summary['udp_warnings'] += 1
+        count = warnings[host][2] if host in warnings else 0
+        warnings[host] = (stamp, message, count + 1)
+
+    # If even the extended tail is saturated, try the last hour for other
+    # events. Older journalctl builds without grep still show the first read.
+    if len(events) == _JOURNAL_WINDOW and len(other) < _JOURNAL_EVENTS:
+        try:
+            context = _ocserv_events(_JOURNAL_EVENTS, '--since=-1h',
+                                     '--grep=^(?!' + _VHOST_UDP_WARNING.pattern + '$)')
+            other.extend((stamp, msg) for stamp, msg in context
+                         if stamp < events[0][0] and not _VHOST_UDP_WARNING.fullmatch(msg))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+
+    summary['truncated'] = len(events) == _JOURNAL_WINDOW or len(other) > _JOURNAL_EVENTS
+    visible = sorted(other, key=lambda row: row[0])[-_JOURNAL_EVENTS:]
+    visible.extend((stamp, f'{message} ×{count}') for stamp, message, count in warnings.values())
+    lines, remaining = [], _JOURNAL_BYTES
+    for stamp, message in reversed(sorted(visible, key=lambda row: row[0])):
+        date = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(stamp // 1000000))
+        message = _safe_service_message(message)
+        if len(message) > 500:
+            message = message[:499] + '…'
+            summary['truncated'] = True
+        line = f'{date} {message}'
+        remaining -= len(line.encode('utf-8')) + 1
+        if remaining < 0:
+            summary['truncated'] = True
+            break
+        lines.append(line)
+    return {'logs': '\n'.join(reversed(lines)), 'log_summary': summary}
+
+
+def action(req, *, include_logs=True):
     op = req.get('op')
     if op == 'server_presence':
         return server_presence()
@@ -4613,6 +4994,8 @@ def action(req):
         return fleet_usage()
     if op == 'diagnostics':
         return diagnose_target(req['target']) if 'target' in req else diagnostics()
+    if op == 'client_probe':
+        return client_probe(req)
     if op == 'diagnostic_targets':
         return diagnostic_targets()
     if op == 'repair_nat':
@@ -4706,7 +5089,7 @@ def action(req):
             'settings': {**get_settings(), **network_settings(), 'endpoints': profile_endpoints(meta=meta),
                          **maintenance_state()},
             'service': service_status(),
-            'logs': run(['journalctl', '-u', 'ocserv', '-n', '40', '--no-pager', '-o', 'cat']).stdout,
+            **(service_logs() if include_logs else {}),
         }
     if op == 'customers':
         meta = load_meta()
@@ -4920,7 +5303,10 @@ def locked_action(req):
                     time.sleep(0.02)
         else:
             fcntl.flock(lock, fcntl.LOCK_EX)
-        result = action(req)
+        result = action(req, include_logs=False)
+    if req.get('op') == 'state':
+        # A slow journal must not block new VPN logins on the account lock.
+        result.update(service_logs())
     if req.get('op') in ('set_tunnel_policy', 'set_user_tunnel'):
         # Never wait for disconnect hooks while holding the lock they need.
         old = result.pop('_check_closed', None)

@@ -180,6 +180,15 @@
           <button id="check-update" type="button" class="button ghost" data-i18n="checkUpdate">Sürümü kontrol et</button>
           <button id="install-update" type="button" class="button primary hidden" data-i18n="installUpdate">Güncellemeyi yükle</button>
         </article>
+        <article class="setting-block panel-tool quality-box">
+          <h3 data-i18n="deviceTitle">Bu cihazdan hız testi</h3>
+          <p class="muted" data-i18n="deviceHint"></p>
+          <div class="quality-actions">
+            <button type="button" class="button primary" id="device-probe-start" data-i18n="deviceStart">Hızı ölç</button>
+            <button type="button" class="button ghost" id="device-probe-cancel" data-i18n="deviceStop" hidden>Durdur</button>
+          </div>
+          <div id="device-probe-result" role="status" class="quality-results"></div>
+        </article>
         <article class="setting-block panel-tool">
           <h3 data-i18n="diagnostics">VPN bağlantı teşhisi</h3>
           <p class="muted" data-i18n="diagnosticsHint">Kontroller VPS üzerinde çalışır. Telefonda uygulama hızını ölçmez.</p>
@@ -192,7 +201,7 @@
           <button id="gateway-traffic" type="button" class="button ghost hidden" data-i18n="gatewayTraffic">Gateway trafiğini ölç</button>
           <p id="gateway-traffic-note" role="status" class="muted" hidden></p>
           <ul id="gateway-traffic-result" class="diagnostic-list" aria-live="polite" hidden></ul>
-          <button id="run-tunnel-speed" type="button" class="button ghost hidden" data-i18n="detailedSpeedTest">Detaylı hız testi</button>
+          <button id="run-tunnel-speed" type="button" class="button ghost hidden" data-i18n="detailedSpeedTest">WireGuard hız testi</button>
           <p id="tunnel-speed-status" class="muted" role="status" hidden></p>
           <ul id="tunnel-speed-list" class="diagnostic-list" aria-live="polite"></ul>
           <button id="repair-network" type="button" class="button ghost hidden" data-i18n="repairNetwork">Yönlendirmeyi onar</button>
@@ -387,7 +396,28 @@
         </div>
       </form>
     </dialog>
-    <section id="logs" class="panel"><div class="panel-head"><div><p class="eyebrow" data-i18n="adminActions">YÖNETİCİ EYLEMLERİ</p><h2 data-i18n="recentActivity">Son hareketler</h2></div><button id="refresh" class="button ghost" type="button" data-i18n="refresh">Yenile</button></div><div id="activity-list" class="activity-list"><p class="muted" data-i18n="activityLoading">Hareketler yükleniyor…</p></div><details class="server-logs"><summary data-i18n="vpnLogs">VPN servis günlükleri</summary><pre id="logs-output" class="logs">Kayıtlar yükleniyor…</pre></details></section>
+    <section id="logs" class="panel"><div class="panel-head"><div><p class="eyebrow" data-i18n="adminActions">YÖNETİCİ EYLEMLERİ</p><h2 data-i18n="recentActivity">Son hareketler</h2></div><button id="refresh" class="button ghost" type="button" data-i18n="refresh">Yenile</button></div><div id="activity-list" class="activity-list"><p class="muted" data-i18n="activityLoading">Hareketler yükleniyor…</p></div>
+      <details id="quality-history" class="server-logs">
+        <summary data-i18n="qualityHistory">Bağlantı geçmişi · 24 saat</summary>
+        <p class="muted" data-i18n="qualityHistoryHint"></p>
+        <button id="quality-reload" type="button" class="button ghost" data-i18n="refresh">Yenile</button>
+        <div id="quality-hours" class="quality-results" role="status"></div>
+      </details>
+      <details class="server-logs"><summary data-i18n="vpnLogs">VPN servis günlükleri</summary><p class="muted" id="log-summary" hidden></p><pre id="logs-output" class="logs">Kayıtlar yükleniyor…</pre></details></section>
+    <dialog id="client-probe-dialog" class="modal" aria-labelledby="client-probe-title">
+      <div class="quality-sheet">
+        <header class="modal-head">
+          <h2 id="client-probe-title" data-i18n="qualityTitle">Oturum kalitesi</h2>
+          <p id="client-probe-target"></p>
+        </header>
+        <p class="muted" data-i18n="qualityHint"></p>
+        <div id="client-probe-result" class="quality-results" role="status"></div>
+        <div class="quality-actions">
+          <button type="button" id="client-probe-start" class="button primary" data-i18n="qualityStart">Oturumu test et</button>
+          <button type="button" id="client-probe-close" class="button ghost" data-i18n="qualityClose">Kapat</button>
+        </div>
+      </div>
+    </dialog>
     <dialog id="presence-dialog" class="modal" aria-labelledby="presence-title">
       <div class="presence-panel">
         <header class="presence-header">

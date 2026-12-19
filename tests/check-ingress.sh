@@ -9,11 +9,17 @@ server=
 client=
 first=
 second=
+mobile=userrtm-test-ingress-client
+created_mobile=0
 cleanup_ingress() {
     local rc=$?
     for pid in "$client" "$first" "$second" "$server"; do
         if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" || true; fi
     done
+    if (( created_mobile )); then
+        iptables -t nat -D POSTROUTING -o hub-wan+ -s 203.0.113.6/32 -j MASQUERADE 2>/dev/null || true
+        ip netns del "$mobile" || true
+    fi
     if (( rc )); then
         echo "Ingress test failed at probe ${stage:-startup}."
         grep -hiE 'failed|error|refused|denied|Established DTLS connection' "$lab"/client*.log 2>/dev/null | grep -viE 'cookie|session|key|token|password' | tail -10 || true
@@ -70,7 +76,14 @@ META = Path('{root}/users.json')
 TUNNEL = Path('{root}/tunnel.json')
 TRAFFIC = '{root}/hook'
 CONFIG_LOCK = Path('{root}/config.lock')
+real_run = run
+probe_calls = []
 def run(args, timeout=5):
+    if (args[:5] in (['ip', '-j', '-4', 'addr', 'show'], ['ip', '-j', '-4', 'route', 'get'])
+            or args[:6] == ['env', 'LC_ALL=C', 'ping', '-4', '-n', '-I']):
+        result = real_run(args, timeout=timeout)
+        probe_calls.append((args, result.returncode, result.stdout[:600]))
+        return result
     assert args[0] == 'occtl'
     result = subprocess.run(['occtl', '-s', '{root}/control'] + args[1:], timeout=timeout, text=True, capture_output=True)
     if 'disconnect' in args:
@@ -111,6 +124,7 @@ max-same-clients = 3
 server-cert = {root}/fullchain.pem
 server-key = {root}/privkey.pem
 ipv4-network = 10.98.0.0/24
+mtu = 1320
 connect-script = {hook}
 disconnect-script = {hook}
 route = default
@@ -119,6 +133,32 @@ dns = 10.98.0.1
 config = runpy.run_path('helper/panel-traffic')['recovery_config'](config)
 (root/'ocserv.conf').write_text(hub['vhost_config'](config, set(domains), copy_legacy_udp=hub['legacy_vhost_udp']()))
 PY
+
+# Keep Bob's private VPN address off the hub. The two relay endpoints
+# are the client's only underlay routes. Echo replies must traverse his TUN.
+ip netns add "$mobile"
+created_mobile=1
+ip link add probe-in type veth peer name probe-out netns "$mobile"
+ip addr add 203.0.113.5/30 dev probe-in
+ip link set probe-in up
+ip -n "$mobile" link set lo up
+ip -n "$mobile" addr add 203.0.113.6/30 dev probe-out
+ip -n "$mobile" link set probe-out up
+for address in 192.0.2.2 198.51.100.6; do
+    ip -n "$mobile" route add "$address/32" via 203.0.113.5
+done
+sysctl -qw net.ipv4.ip_forward=1
+iptables -t nat -A POSTROUTING -o hub-wan+ -s 203.0.113.6/32 -j MASQUERADE
+cat > "$lab/connect.sh" <<'SCRIPT'
+#!/bin/bash
+set -eu
+if [[ "$reason" == connect || "$reason" == reconnect ]]; then
+    ip link set dev "$TUNDEV" mtu 1320 up
+    ip addr replace "$INTERNAL_IP4_ADDRESS/32" dev "$TUNDEV"
+    ip route replace 10.98.0.0/24 dev "$TUNDEV"
+fi
+SCRIPT
+chmod 700 "$lab/connect.sh"
 
 ocserv -t -c "$lab/ocserv.conf"
 ocserv -f -d 2 -c "$lab/ocserv.conf" -p "$lab/server.pid" > "$lab/server.log" 2>&1 &
@@ -134,9 +174,15 @@ probe() {
     local index="$1" user="$2" name="$3" public="$4" source="$5" expect="$6"
     stage="$index"
     local log="$lab/client-$index.log"
+    local connect_script=/bin/true
+    local -a runner=()
+    if [[ "$index" == 8 || "$index" == 10 ]]; then
+        runner=(ip netns exec "$mobile")
+        connect_script="$lab/connect.sh"
+    fi
     : > "$lab/decisions"
-    openconnect --protocol=anyconnect --non-inter --passwd-on-stdin --user="$user" \
-        --servercert="pin-sha256:$pin" --script=/bin/true --interface="probe$index" \
+    "${runner[@]}" openconnect --protocol=anyconnect --non-inter --passwd-on-stdin --user="$user" \
+        --servercert="pin-sha256:$pin" --script="$connect_script" --interface="probe$index" \
         --resolve="$name:$public" "https://$name" <<< "$password" > "$log" 2>&1 &
     client=$!
     for _ in {1..100}; do
@@ -165,31 +211,70 @@ probe() {
 # The transfer changes the assignment before Bob reconnects. A presence
 # report must show his real peer, then no session, then the new peer.
 verify_presence() {
-    python3 - "$lab" "$1" <<'PYPRESENCE'
+    python3 - "$lab" "$1" "$mobile" <<'PYPRESENCE'
+import json
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 import time
 
 h = runpy.run_path(str(Path(sys.argv[1]) / 'helper'))
 bob_peer = sys.argv[2]
+mobile = sys.argv[3]
 expected = {'one.example.test': {'alice': 1}, 'two.example.test': {}}
 if bob_peer != 'offline':
     expected[bob_peer]['bob'] = 1
 revision = h['locked_action']({'op': 'tunnel_policy'})['revision']
-for _ in range(10):
+for _ in range(30):
     report = h['locked_action']({'op': 'server_presence'})
     assert report['revision'] == revision
     servers = report['servers']
     peers = {s['id']: s['users'] for s in servers if s['kind'] == 'tunnel' and s['available']}
-    if report['coverage_complete'] and peers == expected:
+    details = {s['id']: s.get('details', {}) for s in servers if s['kind'] == 'tunnel'}
+    ready = all(details.get(peer, {}).get(user, {}).get('dtls') == 1
+                for peer, users in expected.items() for user in users)
+    if report['coverage_complete'] and peers == expected and ready:
         local, = [s for s in servers if s['kind'] != 'tunnel']
         assert local['kind'] == 'local' and local['host'] == 'main.example.test' and not local['users']
-        print('Live gateway customer lists verified:', peers)
+        print('Live gateway customer lists and DTLS verified:', peers)
         break
     time.sleep(0.1)
 else:
-    raise AssertionError((expected, peers, report['coverage_complete']))
+    raise AssertionError((expected, peers, details, report['coverage_complete']))
+
+def packets(interface):
+    output = subprocess.check_output(['ip', '-n', mobile, '-j', '-s', 'link', 'show', 'dev', interface])
+    link, = json.loads(output)
+    counters = link.get('stats64') or link['stats']
+    return [counters[direction]['packets'] for direction in ('rx', 'tx')]
+
+for peer in expected:
+    h['probe_calls'].clear()
+    request = {'op': 'client_probe', 'username': 'bob', 'expected_profile': 'b'*43, 'gateway': peer}
+    if peer != bob_peer:
+        result = h['locked_action'](request)
+        assert result['status'] == 'unavailable' and result['tested'] == 0 and not result['samples'], result
+        assert not any(args[0] == 'env' for args, _, _ in h['probe_calls'])
+        assert 'bob' not in details[peer]
+        continue
+    info = details[peer]['bob']
+    assert info['tls'] == 0 and len(info['mtus']) == 1, info
+    interface = 'probe8' if peer == 'two.example.test' else 'probe10'
+    before = packets(interface)
+    result = h['locked_action'](request)
+    after = packets(interface)
+    if result['status'] != 'ok':
+        fields = ('Username', 'Device', 'MTU', 'IPv4', 'P-t-P IPv4', 'State')
+        print('Fixture inventory:', [{k: row.get(k) for k in fields} for row in h['read_tunnel_sessions']()])
+        print('Fixture interface, route and ping:', h['probe_calls'])
+    assert result['status'] == 'ok' and result['total'] == result['tested'] == 1, result
+    sample, = result['samples']
+    assert sample['received'] == sample['sent'] > 0 and sample['loss_pct'] == 0, sample
+    assert sample['latency_ms'] >= 0 and sample['jitter_ms'] >= 0, sample
+    assert sample['mtu'] == info['mtus'][0] and sample['mtu_ok'] is True, sample
+    assert all(end - start >= sample['received'] for start, end in zip(before, after)), (before, after)
+    print('Real client echo and MTU over DTLS via', peer, 'verified:', sample)
 PYPRESENCE
 }
 

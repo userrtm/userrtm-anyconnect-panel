@@ -3459,6 +3459,35 @@ const tunnelDiagnosticWords = {
   presenceEmpty: ['Bu grupta müşteri yok.','No customers in this group.','В группе нет клиентов.','Bu toparda müşderi ýok.'],
   presenceSelected: ['Atanan tünel','Assigned tunnel','Назначенный туннель','Bellenen tunel'],
   presenceNode: ['VPN node','VPN node','VPN-узел','VPN hyzmat serweri'],
+  deviceTitle: ["Bu cihazdan hız testi","Speed from this device","Скорость с этого устройства","Şu enjamdan tizlik synagy"],
+  deviceHint: ["Tarayıcıdan panele HTTPS üzerinden yaklaşık 2,5 MiB aktarır. VPN açıkken ve kapalıyken karşılaştır. Panel adresi VPN dışında kalabilir.","Transfers about 2.5 MiB to and from this panel over HTTPS. Compare with VPN on and off. The panel address may bypass the VPN.","Передаёт около 2,5 МиБ между браузером и панелью по HTTPS. Сравните с VPN и без него. Адрес панели может идти в обход VPN.","Brauzer bilen paneliň arasynda HTTPS arkaly takmynan 2,5 MiB geçirilýär. VPN açyk we ýapyk wagty deňeşdiriň. Paneliň salgysy VPN-den geçmezligi mümkin."],
+  deviceStart: ["Hızı ölç","Measure speed","Измерить скорость","Tizligi ölçe"],
+  deviceStop: ["Durdur","Stop","Остановить","Duruz"],
+  deviceCancelled: ["Ölçüm durduruldu.","Measurement stopped.","Измерение остановлено.","Ölçeg duruzyldy."],
+  probeProblem: ["Ölçüm tamamlanamadı. Bir dakika sonra tekrar dene.","Measurement failed. Try again in one minute.","Измерение не удалось. Повторите через минуту.","Ölçeg tamamlanmady. Bir minutdan gaýtalaň."],
+  qualityWait: ["Ölçülüyor…","Measuring…","Измерение…","Ölçenýär…"],
+  qualityDown: ["İndirme","Download","Скачивание","Ýüklemek"],
+  qualityUp: ["Yükleme","Upload","Отправка","Ýük ugratmak"],
+  qualityRtt: ["Gecikme","Latency","Задержка","Gijikme"],
+  qualitySpread: ["Gecikme değişimi","Delay variation","Колебание задержки","Gijikmäniň üýtgemegi"],
+  qualityLoss: ["ICMP kaybı","ICMP loss","Потери ICMP","ICMP ýitgisi"],
+  qualityOpen: ["Ölç","Test","Проверить","Barla"],
+  qualityTitle: ["Oturum kalitesi","Session quality","Качество сеанса","Sessiýanyň hili"],
+  qualityHint: ["Sunucu en fazla iki açık oturuma küçük ICMP paketleri ve geçerli MTU boyutunda paketler gönderir. VPN ayarları değişmez.","The server sends small ICMP packets and full MTU probes to up to two active sessions. VPN settings stay unchanged.","Сервер отправит небольшие ICMP-пакеты и пакеты размером с MTU максимум в два активных сеанса. Настройки VPN сохранятся.","Serwer iki aktiw sessiýa çenli kiçi ICMP paketlerini we MTU ölçegindäki paketleri iberer. VPN sazlamalary üýtgemez."],
+  qualityStart: ["Oturumu test et","Test session","Проверить сеанс","Sessiýany barla"],
+  qualityClose: ["Kapat","Close","Закрыть","Ýap"],
+  qualityChanged: ["Oturum değişti veya ölçülemedi. Çevrimiçi listeyi yenile.","Session changed or unavailable. Refresh the online list.","Сеанс изменился или недоступен. Обновите список подключений.","Sessiýa üýtgedi ýa-da elýeterli däl. Sanawy täzeläň."],
+  qualityNoReply: ["ICMP yanıtı yok. Cihaz ping’i engelliyor olabilir. Kayıp oranı belirlenemedi.","No ICMP reply. The device may block ping. Loss is unknown.","Нет ответа ICMP. Устройство может блокировать ping. Потери неизвестны.","ICMP jogaby ýok. Enjam ping-i bloklap biler. Ýitgi näbelli."],
+  qualityMtuMiss: ["Büyük pakete yanıt yok","No large packet reply","Нет ответа на большой пакет","Uly pakete jogap ýok"],
+  qualityPacket: ["Yanıt / gönderilen","Replies / sent","Ответы / отправлено","Jogap / iberilen"],
+  qualitySample: ["Ölçülen oturum","Sessions tested","Проверено сеансов","Barlanan sessiýalar"],
+  qualityChanges: ["DTLS / TLS dağılımı değişti","DTLS / TLS mix changed","Изменилось соотношение DTLS / TLS","DTLS / TLS paýy üýtgedi"],
+  qualityLogs: ["Son {window} kayıtta {count} sanal sunucu UDP uyarısı gruplandı. Bu uyarı tek başına DTLS kesintisi göstermez.","Grouped {count} virtual host UDP warnings in the latest {window} records. This warning alone does not establish a DTLS outage.","В последних {window} записях сгруппировано предупреждений UDP для виртуальных хостов — {count}. Это само по себе не доказывает сбой DTLS.","Soňky {window} ýazgyda wirtual serweriň {count} UDP duýduryşy toparlandy. Diňe şu duýduryş DTLS kesilmesini aňlatmaýar."],
+  qualityHistory: ["Bağlantı geçmişi · 24 saat","Connection history · 24 hours","История соединений · 24 часа","Birikme taryhy · 24 sagat"],
+  qualityHistoryHint: ["Tüm sunuculardaki manuel oturum ve VPN testlerinin saatlik toplamları. Tekrar ölçülen oturumlar yeniden sayılır.","Hourly totals for manual session and VPN checks across all servers. Repeated samples count again.","Почасовые суммы ручных проверок сеансов и VPN на всех серверах. Повторные замеры учитываются снова.","Ähli serwerlerde el bilen geçirilen sessiýa we VPN synaglarynyň sagatlyk jemi. Gaýtalanan ölçegler täzeden sanalýar."],
+  qualityIssues: ["Kısmi kayıp · Yanıtsız · MTU yanıtsız","Partial loss · No reply · MTU unanswered","Частичная потеря · Нет ответа · Нет ответа MTU","Bölekleýin ýitgi · Jogapsyz · MTU jogapsyz"],
+  qualityChecks: ["VPN testleri · DNS sorunu","VPN checks · DNS issues","Проверки VPN · Сбои DNS","VPN synaglary · DNS meselesi"],
+  qualitySmart: ["Akıllı DNS sadece tünel içinden ölçülebilir.","Smart DNS can only be measured inside the VPN.","Умный DNS можно проверить только внутри VPN.","Akylly DNS diňe VPN içinden ölçelýär."],
   probeRetry: ['Tekrar kontrol ediliyor','Rechecking','Повторная проверка','Täzeden barlanýar'],
   probeNetwork: ['Dış erişim doğrulanamadı','External access unverified','Внешний доступ не подтверждён','Daşarky giriş tassyklanmady'],
   probeDns: ['DNS kaydı doğrulanamadı','DNS record unverified','Не удалось проверить DNS','DNS ýazgysy tassyklanmady'],
@@ -3534,8 +3563,8 @@ const tunnelDiagnosticWords = {
   ocservRestarts: ['Otomatik ocserv yeniden başlatmaları', 'Automatic ocserv restarts', 'Автоматические перезапуски ocserv', 'ocserv-iň awtomatik gaýtadan başladylyşy'],
   udpForwarding: ['VPN UDP yönlendirme/NAT kuralları', 'VPN UDP forwarding/NAT rules', 'Правила пересылки/NAT для UDP VPN', 'VPN UDP ugradyş/NAT düzgünleri'],
   udpFirewall: ['Sunucu güvenlik duvarında UDP 443', 'UDP 443 in server firewall', 'UDP 443 в брандмауэре сервера', 'Serwer gorag diwarynda UDP 443'],
-  detailedSpeedTest: ['Detaylı hız testi', 'Detailed speed test', 'Подробный тест скорости', 'Giňişleýin tizlik synagy'],
-  speedHint: ['WireGuard hattı · Telefonda ölçülen VPN hızından ayrı', 'WireGuard link · Does not measure phone VPN speeds', 'Канал WireGuard · Без измерения скорости телефона', 'WireGuard kanaly · Telefonyň VPN tizligini ölçemeýär'],
+  detailedSpeedTest: ["WireGuard hız testi","WireGuard speed test","Тест скорости WireGuard","WireGuard tizlik synagy"],
+  speedHint: ["WireGuard hattı · Test hedefi TCP 75, UDP 35 Mbps. Telefon hızını ölçmez.","WireGuard link · Test targets TCP 75, UDP 35 Mbps. Excludes the phone link.","Канал WireGuard · Цели теста TCP 75, UDP 35 Мбит/с. Без участка до телефона.","WireGuard ugry · Synag maksady TCP 75, UDP 35 Mbps. Telefonyň tizligini ölçemeýär."],
   speedUntested: ['Test edilmedi', 'Not tested', 'Тест не проводился', 'Barlanmady'],
   sessionRefreshed: ['Oturum sayfası yenileniyor. İşlemi tekrar deneyin.', 'Refreshing the session page. Try the action again.', 'Страница сеанса обновляется. Повторите действие.', 'Sessiýa sahypasy täzelenýär. Amaly täzeden synanyşyň.'],
   speedQueued: ['Ağ geçidi bekleniyor…', 'Waiting for the gateway…', 'Ожидание шлюза…', 'Şlýuza garaşylýar…'],
@@ -4189,8 +4218,9 @@ function paintCustomers(users) {
     const count = state === 'unknown' ? '—' : data?.sessions || 0;
     row.querySelector('.device-count').textContent = fill('sessionLimitLabel', { count, limit:Number(user.max_same_clients) || 1 });
     const transport = row.querySelector('.session-transport');
-    transport.hidden = state !== 'online';
-    transport.textContent = state === 'online' ? (data.dtls === data.sessions ? 'DTLS/UDP' : data.dtls ? 'DTLS + TLS' : 'TLS/TCP') : '';
+    transport.hidden = state !== 'online' || data?.transport_known === false || !Number.isInteger(data?.dtls)
+      || data.dtls < 0 || data.dtls > data.sessions;
+    transport.textContent = !transport.hidden ? (data.dtls === data.sessions ? 'DTLS/UDP' : data.dtls ? 'DTLS + TLS' : 'TLS/TCP') : '';
     row.querySelector('.time-left').textContent = remainingTime(user);
     const meter = row.querySelector('progress');
     if (meter) {
@@ -4308,6 +4338,7 @@ function renderState(data) {
   $('#auth-path').textContent = settings.auth_passwd || 'ocserv';
   $('#dns-input').value = (settings.dns || []).join('\n');
   const routing = settings.dns_routing || {};
+  $('#repair-whatsapp-dns').classList.toggle('hidden', Boolean(routing.enabled));
   $('#dns-routing-defaults').value = (routing.default_upstreams || []).join('\n');
   $('#dns-routing-rules').value = JSON.stringify(routing.rules || [], null, 2);
   $('#smart-dns-status').textContent = routing.enabled ? `${t('smartDnsEnabled')} · ${routing.client_dns || ''}` : t('smartDnsDisabled');
@@ -4330,6 +4361,9 @@ function renderState(data) {
   }
   $('#node-published-endpoint').hidden = !endpoint;
   $('#logs-output').textContent = compactServiceLogs(data.logs) || t('noLogs');
+  const summary = data.log_summary;
+  $('#log-summary').hidden = !summary?.udp_warnings;
+  $('#log-summary').textContent = summary?.udp_warnings ? fill('qualityLogs',{window:summary.window,count:summary.udp_warnings}) : '';
 }
 
 async function load({ waitForTelemetry = false } = {}) {
@@ -4427,7 +4461,10 @@ const presenceDialog = $('#presence-dialog');
 const viewTitles = { overview:'overview', customers:'customers', nodes:'nodesTitle', settings:'settings', logs:'activity' };
 function showView(name, updateHash = true) {
   if (!Object.hasOwn(viewTitles, name)) name = 'customers';
-  if (document.body.dataset.view === 'settings' && name !== 'settings') clearBackupSecrets();
+  if (document.body.dataset.view === 'settings' && name !== 'settings') {
+    clearBackupSecrets();
+    deviceMeasurement?.abort('stopped');
+  }
   document.body.dataset.view = name;
   $('#view-title').textContent = t(viewTitles[name]);
   document.querySelectorAll('.nav-link').forEach((link) => link.classList.toggle('active', link.hash === `#${name}`));
@@ -4529,6 +4566,190 @@ function labelPresenceButtons() {
   }
 }
 
+// Browser HTTPS measurements never use client-provided URLs or a gateway worker.
+let deviceMeasurement = null;
+const qualityNumber = value => Number.isFinite(value)
+  ? value.toLocaleString(locale(), {maximumFractionDigits:2}) : '—';
+const qualityMs = value => Number.isFinite(value) ? qualityNumber(value) + ' ms' : '—';
+function qualityTable(rows) {
+  return '<dl>' + rows.map(([key,value,check]) =>
+    '<dt>' + escapeHtml(t(key)) + '</dt><dd' + (check ? ' class="check"' : '') + '>' + escapeHtml(value) + '</dd>'
+  ).join('') + '</dl>';
+}
+
+async function deviceRequest(mode, signal, body) {
+  const response = await fetch('/api/diagnostics/device/' + mode, {
+    method:'POST', cache:'no-store', credentials:'same-origin', redirect:'error', signal,
+    headers:{'X-CSRF-Token':csrf, 'Content-Type':'application/octet-stream'}, body
+  });
+  if (!response.ok) throw new Error('probe');
+  if (mode === 'upload') {
+    if ((await response.json()).received !== body.byteLength) throw new Error('upload size');
+    return body.byteLength;
+  }
+  const bytes = (await response.arrayBuffer()).byteLength;
+  if (bytes !== (mode === 'ping' ? 32 : 524288)) throw new Error('download size');
+  return bytes;
+}
+
+async function measureDevice() {
+  if (deviceMeasurement) return;
+  const controller = new AbortController();
+  deviceMeasurement = controller;
+  const result = $('#device-probe-result');
+  const start = $('#device-probe-start');
+  const cancel = $('#device-probe-cancel');
+  setBusy(start, true);
+  cancel.hidden = false;
+  result.textContent = t('qualityWait');
+  const timeout = setTimeout(() => controller.abort('timeout'), 45000);
+  try {
+    await deviceRequest('ping',controller.signal);
+    const delays = [];
+    for (let i = 0; i < 7; i++) {
+      const began = performance.now();
+      await deviceRequest('ping',controller.signal);
+      delays.push(performance.now() - began);
+    }
+    const variation = delays.slice(1).reduce((sum,d,i) => sum + Math.abs(d - delays[i]),0) / (delays.length - 1);
+    const median = delays.sort((a,b) => a - b)[3];
+    const payload = new Uint8Array(131072);
+    crypto.getRandomValues(payload.subarray(0,65536));
+    crypto.getRandomValues(payload.subarray(65536));
+    const rates = [];
+    for (const mode of ['download','upload']) {
+      result.textContent = t(mode === 'download' ? 'qualityDown' : 'qualityUp') + ' · ' + t('qualityWait');
+      const began = performance.now();
+      let bytes = 0;
+      for (let i = 0; i < 4; i++) bytes += await deviceRequest(mode,controller.signal,mode === 'upload' ? payload : undefined);
+      const ms = performance.now() - began;
+      if (ms <= 0) throw new Error('timer');
+      rates.push(qualityNumber(bytes * 8 / (ms * 1000)) + ' Mbps');
+    }
+    result.innerHTML = qualityTable([['qualityRtt','HTTPS · ' + qualityMs(median)],['qualitySpread',qualityMs(variation)],
+      ['qualityDown',rates[0]],['qualityUp',rates[1]]]);
+  } catch {
+    result.textContent = t(controller.signal.reason === 'stopped' ? 'deviceCancelled' : 'probeProblem');
+  } finally {
+    clearTimeout(timeout);
+    deviceMeasurement = null;
+    setBusy(start,false);
+    cancel.hidden = true;
+  }
+}
+$('#device-probe-start').onclick = measureDevice;
+$('#device-probe-cancel').onclick = () => deviceMeasurement?.abort('stopped');
+document.addEventListener('visibilitychange',() => {
+  if (document.hidden) deviceMeasurement?.abort('stopped');
+});
+
+function qualityDetails(detail) {
+  const items = [];
+  if (Number.isInteger(detail?.dtls) && Number.isInteger(detail?.tls)) items.push('DTLS ' + detail.dtls + ' · TLS ' + detail.tls);
+  if (detail?.mtus?.length) items.push('MTU ' + [...new Set(detail.mtus)].join(' / '));
+  return items.join(' · ');
+}
+
+// Compare only consecutive observations on the same entry and account.
+// A changed mix is not proof of a dropped session or a specific device switching.
+function trackTransports(view, report) {
+  const next = new Map();
+  if (view.report?.revision !== report?.revision) view.transports = null;
+  for (const server of report?.servers || []) {
+    if (!server.available) continue;
+    for (const [name,info] of Object.entries(server.details || {})) {
+      if (!Number.isInteger(info.dtls) || !Number.isInteger(info.tls)) continue;
+      const key = server.id + '/' + name;
+      const last = view.transports?.get(key);
+      const mix = info.dtls + '/' + info.tls;
+      const total = info.dtls + info.tls;
+      const at = last?.total !== total ? null : last.mix !== mix ? Date.now() : last.at;
+      next.set(key,{mix,total,at});
+    }
+  }
+  view.transports = next;
+}
+
+const qualityDialog = $('#client-probe-dialog');
+let qualitySelection = null;
+$('#presence-list').addEventListener('click', event => {
+  const control = event.target.closest('[data-probe-user]');
+  if (!control || qualityDialog.open || presenceView?.mode !== 'online') return;
+  const username = control.dataset.probeUser;
+  const gateway = control.closest('[data-server]').dataset.server;
+  const server = presenceView.report?.servers.find(row => row.id === gateway);
+  const account = cachedState?.users.find(row => row.username === username);
+  if (!account?.profile_token || !server?.available || !server.users[username]) return;
+  qualitySelection = {username,expected_profile:account.profile_token,gateway};
+  $('#client-probe-target').textContent = [username, server.host || t('presenceLocal'), qualityDetails(server.details?.[username])].filter(Boolean).join(' · ');
+  $('#client-probe-result').replaceChildren();
+  setBusy($('#client-probe-start'),false);
+  qualityDialog.showModal();
+});
+$('#client-probe-close').onclick = () => closeModal(qualityDialog);
+qualityDialog.addEventListener('close', () => {
+  qualitySelection = null;
+  $('#client-probe-target').textContent = '';
+  $('#client-probe-result').replaceChildren();
+});
+$('#client-probe-start').onclick = async function() {
+  const selection = qualitySelection;
+  if (!selection || this.disabled) return;
+  const result = $('#client-probe-result');
+  setBusy(this,true);
+  result.textContent = t('qualityWait');
+  try {
+    const data = await api('/api/diagnostics/client','POST',selection);
+    if (selection !== qualitySelection || !qualityDialog.open) return;
+    if (!['ok','partial'].includes(data.status) || !data.samples?.length
+        || !cachedState?.users.some(user => user.username === selection.username && user.profile_token === selection.expected_profile)) {
+      result.textContent = t('qualityChanged');
+      return;
+    }
+    result.textContent = t('qualitySample') + ' · ' + data.tested + ' / ' + data.total;
+    for (const sample of data.samples) {
+      const rows = [['qualityPacket',sample.received + ' / ' + sample.sent]];
+      if (sample.received) {
+        rows.push(['qualityRtt',qualityMs(sample.latency_ms)],['qualitySpread',qualityMs(sample.jitter_ms)],
+          ['qualityLoss',Number.isFinite(sample.loss_pct) ? qualityNumber(sample.loss_pct) + '%' : '—',sample.loss_pct > 0]);
+      }
+      const mtu = sample.mtu_ok === true ? t('testOk') : sample.mtu_ok === false ? t('qualityMtuMiss') : '—';
+      rows.push(['MTU',sample.mtu + ' · ' + mtu,sample.mtu_ok === false]);
+      result.insertAdjacentHTML('beforeend',qualityTable(rows));
+      if (!sample.received) result.insertAdjacentHTML('beforeend','<p class="muted">' + escapeHtml(t('qualityNoReply')) + '</p>');
+    }
+  } catch {
+    if (selection === qualitySelection) result.textContent = t('probeProblem');
+  } finally {
+    if (selection === qualitySelection) setBusy(this,false);
+  }
+};
+
+async function showQualityHistory() {
+  const button = $('#quality-reload');
+  const result = $('#quality-hours');
+  if (button.disabled) return;
+  setBusy(button,true);
+  try {
+    const {hours} = await api('/api/diagnostics/history');
+    result.innerHTML = hours.map(hour => {
+      const when = new Date(hour.hour * 1000).toLocaleString(locale(),{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+      const rows = [];
+      if (hour.samples) rows.push(['qualitySample',hour.samples],
+        ['qualityIssues',[hour.loss,hour.missing,hour.mtu].join(' · '),hour.loss || hour.mtu]);
+      if (hour.checks) rows.push(['qualityChecks',hour.checks + ' · ' + hour.dns,hour.dns]);
+      if (hour.dtls || hour.tls) rows.push(['DTLS / TLS',hour.dtls + ' / ' + hour.tls]);
+      return '<time>' + escapeHtml(when) + '</time>' + qualityTable(rows);
+    }).join('') || escapeHtml(t('noLogs'));
+  } catch {
+    result.textContent = t('probeProblem');
+  } finally {
+    setBusy(button,false);
+  }
+}
+$('#quality-reload').onclick = showQualityHistory;
+$('#quality-history').ontoggle = event => { if (event.target.open) void showQualityHistory(); };
+
 function presenceGroups(view) {
   const {mode,report} = view;
   const accounts = new Map((cachedState?.users || []).map(user => [user.username,user]));
@@ -4543,7 +4764,7 @@ function presenceGroups(view) {
       for (const [username,count] of Object.entries(server.users)) {
         const account = accounts.get(username);
         if (!account || !Number.isInteger(count) || count <= 0) continue;
-        members.push({account,count});
+        members.push({account,count,detail:server.details?.[username]});
         live.set(username,(live.get(username) || 0) + count);
       }
     }
@@ -4611,7 +4832,7 @@ function renderPresence(reset = false) {
     const count = group.available ? users.length : '—';
     const details = [group.caption, !group.available ? t('presenceNoData')
       : online ? fill('sessionsCount',{count:total}) : ''].filter(Boolean).join(' · ');
-    const members = users.map(({account,count}) => {
+    const members = users.map(({account,count,detail}) => {
       const name = account.username;
       names.add(name);
       const assigned = online && account.tunnel && account.tunnel !== group.id;
@@ -4620,7 +4841,12 @@ function renderPresence(reset = false) {
       const live = count ? 'true' : report?.coverage_complete ? 'false' : 'unknown';
       const status = count ? fill('sessionsCount',{count}) : state !== 'active' ? t(state)
         : live === 'false' ? t('offline') : '—';
-      return `<div class="presence-user" data-username="${e(name)}" data-live="${live}"><b>${e(name)}${mismatch}</b><span>${e(status)}</span></div>`;
+      const info = qualityDetails(detail);
+      const at = view.transports?.get(group.id + '/' + name)?.at;
+      const change = online && at ? '<small class="check">' + e(t('qualityChanges')) + ' · ' + e(new Date(at).toLocaleTimeString(locale())) + '</small>' : '';
+      const button = online && account.profile_token && ['local','tunnel'].includes(group.kind)
+        ? '<button type="button" class="button ghost quality-open" data-probe-user="' + e(name) + '" aria-label="' + e(t('qualityOpen') + ' · ' + name) + '">' + e(t('qualityOpen')) + '</button>' : '';
+      return `<div class="presence-user" data-username="${e(name)}" data-live="${live}"><b>${e(name)}${mismatch}${info ? '<small>' + e(info) + '</small>' : ''}${change}</b><span>${e(status)}</span>${button}</div>`;
     }).join('');
     const empty = !group.available ? 'presenceNoData' : online ? 'presenceNoOnline' : 'presenceEmpty';
     rows.push(`<details class="presence-group" data-server="${e(group.id)}" ${open ? 'open' : ''}>
@@ -4645,7 +4871,7 @@ function renderPresence(reset = false) {
 
 async function refreshPresence() {
   const view = presenceView;
-  if (!view || view.loading || document.hidden) return;
+  if (!view || view.loading || document.hidden || qualityDialog.open) return;
   view.loading = true;
   setBusy($('#presence-refresh'),true);
   try {
@@ -4661,9 +4887,11 @@ async function refreshPresence() {
         break;
       }
     }
+    trackTransports(view,report);
     view.report = report;
     view.failed = !report;
   } catch {
+    view.transports = null;
     view.report = null;
     view.failed = true;
   } finally {
@@ -6681,10 +6909,13 @@ function renderDiagnostics() {
   const local = selectedDiagnosticTarget === 'local';
   const repairable = result.forwarding === false || result.nat === false || result.udp_firewall === false || result.transport_update === true;
   $('#repair-network').classList.toggle('hidden', !local || !repairable);
-  $('#resolver-list').innerHTML = (result.dns_resolvers || []).map(({address, ok}) =>
-    `<li><span>${escapeHtml(address)}</span><b data-result="${ok === true}">${escapeHtml(t(ok ? 'testOk' : 'dnsNoResponse'))}</b></li>`
-  ).join('');
-  const dnsNeedsRepair = result.dns === false || (result.dns_resolvers || []).some(resolver => !resolver.ok);
+  const resolvers = result.dns_resolvers || [];
+  $('#resolver-list').innerHTML = resolvers.map(({address, ok, latency_ms, smart}) => {
+    const status = smart ? t('qualitySmart') : ok === false ? t('dnsNoResponse') : ok === true
+      ? [t('testOk'),Number.isFinite(latency_ms) ? qualityMs(latency_ms) : ''].filter(Boolean).join(' · ') : t('unknown');
+    return '<li><span>' + escapeHtml(address) + '</span><b data-result="' + (ok === true ? 'true' : ok === false ? 'false' : 'null') + '">' + escapeHtml(status) + '</b></li>';
+  }).join('');
+  const dnsNeedsRepair = !resolvers.some(row => row.smart) && (result.dns === false || resolvers.some(row => row.ok === false));
   $('#repair-dns').classList.toggle('hidden', !local || !dnsNeedsRepair);
   $('#dns-repair-hint').classList.toggle('hidden', !local || !dnsNeedsRepair);
   renderTunnelSpeed();
