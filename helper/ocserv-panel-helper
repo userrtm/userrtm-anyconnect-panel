@@ -101,7 +101,7 @@ CUSTOMER_OPERATIONS = {
     'nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key',
 }
 CUSTOMER_OPERATIONS.update(TUNNEL_OPERATIONS)
-CUSTOMER_OPERATIONS.update({'tunnel_policy', 'set_tunnel_policy', 'set_user_tunnel', 'profile'})
+CUSTOMER_OPERATIONS.update({'tunnel_policy', 'set_tunnel_policy', 'set_user_tunnel', 'profile', 'server_presence'})
 TUNNEL_POLICY_VERSION = 1
 MAX_EXPIRY = 10 * 365 * 86400
 NAT = '/usr/local/sbin/ocserv-nat'
@@ -1227,6 +1227,7 @@ def hub_gateway_sync(state, request, now):
     elif request.get('forwarding_ready') is False or not state['progress'].get('gateway_applied_at'):
         state['progress'].pop('gateway_applied_at', None)
         if request.get('forwarding_ready') is False:
+            state.pop('probe_retry', None)
             state['error'] = 'wireguard'
     if isinstance(request.get('speed_result'), dict):
         completed_speed(state, request['speed_result'], now)
@@ -1246,10 +1247,15 @@ def tunnel_registration(state):
     return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
+def retrying_public_probe(state):
+    return bool(state.get('probe_retry') is True and state.get('error') in ('dns', 'public_tcp', 'public_tls')
+                and state.get('applied') and state.get('applied') == state.get('desired'))
+
+
 def tunnel_status(state, now):
     desired, applied = state.get('desired'), state.get('applied')
     progress = state.get('progress') or {}
-    connected = bool(state.get('last_seen')) and now - state['last_seen'] <= NODE_HEARTBEAT_MAX_AGE
+    connected = bool(state.get('last_seen')) and 0 <= now - state['last_seen'] <= NODE_HEARTBEAT_MAX_AGE
     phase = 'idle'
     if desired:
         if state.get('error'):
@@ -1270,6 +1276,7 @@ def tunnel_status(state, now):
             phase = 'queued'
     return {**{key: state.get(key) for key in ('domain', 'last_seen', 'desired', 'applied', 'error', 'addresses')},
             **({'registration': tunnel_registration(state)} if state else {}),
+            **({'probe_retry': True} if retrying_public_probe(state) else {}),
             'connected': connected, 'phase': phase, 'progress': progress,
             'removing': bool(state.get('removing')), 'peer_config': state.get('peer_config', False),
             'mode': 'automatic' if state.get('hub_address') else 'manual',
@@ -1277,6 +1284,7 @@ def tunnel_status(state, now):
 
 
 def set_tunnel_request(state, route, now):
+    state.pop('probe_retry', None)
     state.update(desired={**route, 'id': secrets.token_hex(12)}, error=None, progress={'requested_at': now})
 
 
@@ -1296,10 +1304,27 @@ def gateway_session_ip(row):
     return None
 
 
-def gateway_session_totals(gateways):
-    """One local inventory for all verified peers, independent of customer assignments."""
+def session_started_before(row, since):
+    if type(since) not in (int, float) or since <= 0:
+        return False
+    raw = str(row.get('raw_connected_at', ''))
+    if re.fullmatch(r'[1-9][0-9]{0,11}', raw):
+        return int(raw) < int(since)
+    # Older occtl versions use local time with only minute precision.
+    clock = row.get('Connected at') or row.get('Last connected at')
+    if not isinstance(clock, str):
+        return False
+    try:
+        minute = time.mktime(time.strptime(clock, '%Y-%m-%d %H:%M'))
+        return minute + 60 <= since
+    except (ValueError, TypeError, OverflowError, OSError):
+        return False
+
+
+def local_session_groups(gateways, customers=None):
+    """Share one occtl inventory across all ingress peers. Never infer a live route from a subscription."""
     peers = {g['hub_address']: key for key, g in gateways.items() if verified_ingress(gateways, key)}
-    if not peers:
+    if not peers and customers is None:
         return {}
     hosts = {}
     for key in peers.values():
@@ -1310,31 +1335,39 @@ def gateway_session_totals(gateways):
         # lock deadline. No traffic history or customer state is modified here.
         rows = read_tunnel_sessions(timeout=0.8)
     except ValueError:
-        return {}
-    users = {key: set() for key in peers.values()}
-    sessions = {key: 0 for key in peers.values()}
+        return None
+    groups = {key: {} for key in peers.values()}
     for row in rows:
         name = row.get('Username')
         if row.get('State') != 'connected' or not isinstance(name, str) or not USERNAME_RE.fullmatch(name):
             continue
+        if customers is not None:
+            account = customers.get(name)
+            if not isinstance(account, dict) or session_started_before(row, account.get('created_at')):
+                continue
         ip = gateway_session_ip(row)
         host = str(row.get('vhost') or '').lower().rstrip('.')
-        key = peers.get(ip) if ip else hosts.get(host)
+        key = peers.get(ip)
+        if not (row.get('IP') or row.get('Remote IP')):
+            # Only legacy inventories without a peer can use the verified vhost.
+            # A malformed or unknown address must not be overridden by client SNI.
+            key = hosts.get(host)
+        if key and session_started_before(row, gateways[key].get('registered_at')):
+            # A worker may still be draining when its address is reassigned.
+            key = None
         if not key:
-            continue
-        # A released address can be assigned to a new gateway while an older
-        # worker drains. occtl uses local time with only minute precision.
-        registered = gateways[key].get('registered_at')
-        if type(registered) is int and row.get('Connected at'):
-            try:
-                minute = time.mktime(time.strptime(row['Connected at'], '%Y-%m-%d %H:%M'))
-                if minute + 60 <= registered:
-                    continue
-            except (ValueError, TypeError, OverflowError, OSError):
-                pass
-        users[key].add(name)
-        sessions[key] += 1
-    return {key: (len(names), sessions[key]) for key, names in users.items()}
+            if customers is None:
+                continue
+            address = ipaddress.ip_address(ip) if ip else None
+            key = 'local' if address and address not in HUB_NET and address not in TUNNEL_NET else 'unknown'
+        group = groups.setdefault(key, {})
+        group[name] = group.get(name, 0) + 1
+    return groups
+
+
+def gateway_session_totals(gateways):
+    groups = local_session_groups(gateways) or {}
+    return {key: (len(users), sum(users.values())) for key, users in groups.items()}
 
 
 def tunnel_metrics(gateways, now):
@@ -1348,7 +1381,14 @@ def tunnel_metrics(gateways, now):
         phase = tunnel_status(gateway if connected else {**gateway, 'last_seen': 0}, now)['phase']
         online, sessions = totals.get(key, (None, None))
         rx, tx = checks.get('wg_rx'), checks.get('wg_tx')
-        metrics.append({'id': key, 'connected': connected, 'phase': phase, 'online': online,
+        reason = gateway.get('error')
+        issue = {}
+        if phase == 'failed' and reason in (*TUNNEL_GATEWAY_ERRORS, 'hub_cert', 'hub_install', 'dns',
+                                            'public_tcp', 'public_tls', 'public'):
+            issue['error'] = reason
+            if retrying_public_probe(gateway):
+                issue['probe_retry'] = True
+        metrics.append({'id': key, 'connected': connected, 'phase': phase, 'online': online, **issue,
                         'sessions': sessions, 'sample_at': sample, 'wireguard': wireguard,
                         'rx': rx if type(rx) is int and diagnostic_number(rx) else None,
                         'tx': tx if type(tx) is int and diagnostic_number(tx) else None})
@@ -1544,6 +1584,7 @@ def tunnel_action(req):
             raise ValueError('tunnel_domain_used')
         if host == applied['domain']:
             # Invalidate any result still in flight, without changing credentials or the peer.
+            state.pop('probe_retry', None)
             state.update(desired=applied, error=None)
         else:
             ready = (state.get('progress') or {}).get('gateway_applied_at')
@@ -4481,6 +4522,67 @@ def merge_usage(local, nodes, now):
             'coverage_complete': complete, 'live_traffic': live}
 
 
+def node_presence(registry, node_id, node, customers, now):
+    """Only accepted reports can identify online customers. Archived totals are never live sessions."""
+    if (node.get('usage_pending') or not NODE_ID.fullmatch(node_id)
+            or (registry.get('usage_epoch') and not node.get('usage_scoped'))):
+        return None
+    usage = read_node_usage(node_id)
+    if (not isinstance(usage, dict) or usage.get('available') is not True
+            or not isinstance(usage.get('users'), dict)):
+        return None
+    received = usage.get('received_at')
+    for stamp in (node.get('last_seen'), received):
+        if type(stamp) is not int or not 0 <= now - stamp <= NODE_HEARTBEAT_MAX_AGE:
+            return None
+    sampled = usage.get('sampled_at')
+    if sampled and (type(sampled) is not int or not -5 <= now - sampled <= NODE_HEARTBEAT_MAX_AGE):
+        return None
+    users = {}
+    for name, row in usage['users'].items():
+        account = customers.get(name)
+        if (not isinstance(account, dict) or not USERNAME_RE.fullmatch(name)
+                or (not node.get('usage_scoped') and name in registry.get('usage_resets', {}))):
+            continue
+        sessions = row.get('sessions', 0) if isinstance(row, dict) else None
+        if type(sessions) is not int or not 0 <= sessions <= 1024:
+            return None
+        created = account.get('created_at')
+        if sessions and (type(created) not in (int, float) or int(created) <= (sampled or received)):
+            users[name] = sessions
+    return users
+
+
+def server_presence():
+    meta = load_meta()
+    gateways = load_tunnels()['gateways']
+    policy = tunnel_policy_view(meta, gateways)
+    # This read must not provision missing links, trigger expiration or reset usage.
+    accounts = {name: {} for name in users_list()}
+    accounts.update(meta['users'])
+    groups = local_session_groups(gateways, accounts)
+    registry = load_nodes()
+    now = int(time.time())
+    servers = []
+    for gateway in policy['gateways']:
+        key = gateway['id']
+        users = groups.get(key) if groups is not None else None
+        servers.append({'kind': 'tunnel', 'id': key, 'host': gateway['domain'],
+                        'available': users is not None, 'users': users or {}})
+    domain = VPN_DOMAIN.read_text().strip() if VPN_DOMAIN.is_file() else ''
+    servers.append({'kind': 'local', 'id': 'local', 'host': domain if re.fullmatch(r'[A-Za-z0-9.-]{1,253}', domain) else '',
+                    'available': groups is not None, 'users': (groups or {}).get('local', {})})
+    for key, node in registry['nodes'].items():
+        users = node_presence(registry, key, node, accounts, now)
+        servers.append({'kind': 'node', 'id': key, 'host': node['host'], 'name': node['name'],
+                        'available': users is not None, 'users': users or {}})
+    if groups and groups.get('unknown'):
+        servers.append({'kind': 'unknown', 'id': 'unknown', 'host': '',
+                        'available': True, 'users': groups['unknown']})
+    return {'server_time': now, 'revision': policy['revision'], 'servers': servers,
+            'coverage_complete': all(row['available'] and row['kind'] != 'unknown' for row in servers)}
+
+
 def fleet_usage():
     try:
         report = run([TRAFFIC, '--live'], timeout=12)
@@ -4495,6 +4597,8 @@ def fleet_usage():
 
 def action(req):
     op = req.get('op')
+    if op == 'server_presence':
+        return server_presence()
     if op == 'tunnel_policy':
         return tunnel_policy_view(load_meta(), load_tunnels()['gateways'])
     if op in ('set_tunnel_policy', 'set_user_tunnel'):

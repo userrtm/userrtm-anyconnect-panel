@@ -3443,6 +3443,32 @@ const tunnelDiagnosticWords = {
   tunnel_hub_required: ['Ana panelde WireGuard çıkışını kur ve yenile.','Set up the WireGuard hub on the main server and refresh.','Настройте WireGuard на основном сервере и обновите страницу.','Esasy serwerde WireGuard çykyşyny gurup, sahypany täzeläň.'],
   tunnelMembers: ['Tünel müşterileri','Tunnel customers','Клиенты туннелей','Tunel müşderileri'],
   customerTunnel: ['Müşteri tüneli','Customer tunnel','Туннель клиента','Müşderiniň tuneli'],
+  presenceTitle: ['Sunucu dağılımı','Customers by server','Клиенты по серверам','Serwerler boýunça müşderiler'],
+  presenceKeys: ['Anahtarlar','Keys','Ключи','Açarlar'],
+  presenceClose: ['Kapat','Close','Закрыть','Ýap'],
+  presenceSearch: ['Müşteri veya sunucu ara','Find a customer or server','Найти клиента или сервер','Müşderi ýa-da serwer gözle'],
+  presenceLocal: ['Ana sunucu · Doğrudan','Main server · Direct','Основной сервер · Напрямую','Esasy serwer · Göni'],
+  presenceUnknown: ['Giriş belirlenemedi','Unknown gateway','Вход не определён','Giriş belli däl'],
+  presenceGeneral: ['Tünel atanmamış','No assigned tunnel','Без назначенного туннеля','Tunel bellenmedik'],
+  presenceHintOnline: ['Bağlantılar kullanıldıkları girişte görünür. Birden çok sunucuya bağlı müşteri toplamda bir kez sayılır.','Sessions are grouped by their actual entry point. Each customer counts once in the total, even on multiple servers.','Сеансы сгруппированы по точке входа. В общем числе каждый клиент учитывается один раз.','Baglanyşyklar ulanylýan giriş boýunça görkezilýär. Birnäçe serwere baglanan müşderi jemi sanda bir gezek hasaplanýar.'],
+  presenceHintAssigned: ['Hesaplar atandıkları tünele göre listelenir. Anlık bağlantıları görmek için Çevrimiçi’yi aç.','Accounts are grouped by assigned tunnel. Open Online for live connections.','Клиенты сгруппированы по назначенному туннелю. Подключения показаны во вкладке «В сети».','Hasaplar bellenen tunel boýunça görkezilýär. Häzirki baglanyşyklary Onlaýn bölüminde görüň.'],
+  presencePartial: ['Bazı sunuculardan güncel veri alınamadı. Yalnızca doğrulanan bağlantılar sayıldı.','Some servers have no recent data. Only confirmed sessions are counted.','Часть серверов не ответила. Учтены только подтверждённые подключения.','Käbir serwerlerden täze maglumat alynmady. Diňe tassyklanan baglanyşyklar hasaplandy.'],
+  presenceError: ['Güncel liste alınamadı. Yenile düğmesiyle tekrar dene.','Cannot load the current list. Use Refresh to try again.','Не удалось получить список. Нажмите «Обновить».','Täze sanawy alyp bolmady. Täzelemek üçin gaýtadan synanyşyň.'],
+  presenceNoData: ['Veri alınamadı','Unavailable','Нет данных','Maglumat ýok'],
+  presenceNoOnline: ['Şu an bağlı müşteri yok.','No customers are online.','Сейчас нет подключений.','Häzir baglanan müşderi ýok.'],
+  presenceEmpty: ['Bu grupta müşteri yok.','No customers in this group.','В группе нет клиентов.','Bu toparda müşderi ýok.'],
+  presenceSelected: ['Atanan tünel','Assigned tunnel','Назначенный туннель','Bellenen tunel'],
+  presenceNode: ['VPN node','VPN node','VPN-узел','VPN hyzmat serweri'],
+  probeRetry: ['Tekrar kontrol ediliyor','Rechecking','Повторная проверка','Täzeden barlanýar'],
+  probeNetwork: ['Dış erişim doğrulanamadı','External access unverified','Внешний доступ не подтверждён','Daşarky giriş tassyklanmady'],
+  probeDns: ['DNS kaydı doğrulanamadı','DNS record unverified','Не удалось проверить DNS','DNS ýazgysy tassyklanmady'],
+  probeTcp: ['TCP 443 yanıt vermedi','No response on TCP 443','Нет ответа на TCP 443','TCP 443 jogap bermedi'],
+  probeTls: ['TLS sertifikası doğrulanamadı','TLS certificate unverified','Сертификат TLS не подтверждён','TLS şahadatnamasy tassyklanmady'],
+  probeCert: ['Sertifika alınamadı','Could not issue certificate','Сертификат не получен','Şahadatnama alynmady'],
+  probeInstall: ['Sertifika yüklenemedi','Certificate install failed','Сертификат не установлен','Şahadatnama gurulmady'],
+  probeForward: ['Yönlendirme hazır değil','Forwarding is not ready','Маршрутизация не готова','Ýönlendiriş taýýar däl'],
+  probePaused: ['Kontrol tamamlanana kadar yeni atama yapılamaz.','New assignments are paused until verification succeeds.','Новые назначения приостановлены до успешной проверки.','Barlag üstünlikli tamamlanýança täze müşderi belläp bolmaýar.'],
+  probeDnsDetail: ['Giriş domaininin A kaydını ve kayıtlı VPS adresini kontrol et.','Check the gateway A record and its registered VPS address.','Проверьте A-запись шлюза и адрес VPS в панели.','Giriş domeniniň A ýazgysyny we VPS salgysyny barlaň.'],
   tunnelAccessHint: ['Atananlar yalnızca seçtiğin tüneli kullanır. Ortak bağlantı yerine kişisel kurulum bağlantılarını paylaş.','Assigned customers can only use their chosen tunnel. Share personal setup links instead of the shared link.','Назначенные клиенты могут использовать только свой туннель. Отправьте им личные ссылки для настройки вместо общей.','Bellenen müşderiler diňe saýlanan tuneli ulanyp biler. Umumy salgynyň ýerine şahsy gurnama salgylaryny paýlaşyň.'],
   tunnelMoveHint: ['Mevcut üyeler işaretli kalır. Çıkarmak için müşterinin menüsünde Müşteri tüneli seç.','Existing members stay selected. To unassign one, choose Customer tunnel in their menu.','Текущие участники останутся в списке. Чтобы отвязать клиента, выберите «Туннель клиента» в его меню.','Häzirki agzalar saýlanan bolup galar. Aýyrmak üçin müşderiniň menýusyndan «Müşderiniň tuneli» saýlaň.'],
   tunnelAll: ['Tüm tüneller','All tunnels','Все туннели','Ähli tuneller'],
@@ -3706,6 +3732,7 @@ function applyLanguage() {
   if (cachedState) renderState(cachedState);
   if (cachedSnapshots) renderSnapshots(cachedSnapshots);
   renderRefreshMenu();
+  labelPresenceButtons();
   renderUpdate();
   renderDiagnostics();
   renderDiagnosticTargets();
@@ -4396,6 +4423,7 @@ function setTheme(theme) {
 setTheme(localStorage.getItem('oc-theme') || 'dark');
 themeButton.onclick = () => setTheme(document.body.dataset.theme === 'dark' ? 'light' : 'dark');
 
+const presenceDialog = $('#presence-dialog');
 const viewTitles = { overview:'overview', customers:'customers', nodes:'nodesTitle', settings:'settings', logs:'activity' };
 function showView(name, updateHash = true) {
   if (!Object.hasOwn(viewTitles, name)) name = 'customers';
@@ -4485,6 +4513,193 @@ for (const dialog of document.querySelectorAll('dialog.modal')) {
   dialog.addEventListener('close', () => { beganOutside = false; });
   dialog.addEventListener('cancel', event => { event.preventDefault(); if (canDismiss()) void closeModal(dialog); });
 }
+
+// The assignment list answers who can use an entry. The live inventory
+// answers where each connection actually arrived, including multiple sessions.
+let presenceView = null;
+const presenceLabels = {active:'activeUsers', online:'onlineNow', keys:'totalKeys'};
+
+function labelPresenceButtons() {
+  for (const button of document.querySelectorAll('[data-presence]')) {
+    button.title = t('presenceTitle') + ' · ' + t(presenceLabels[button.dataset.presence]);
+    button.setAttribute('aria-label', button.title);
+  }
+  for (const [id,label] of [['refresh','refresh'],['close','presenceClose'],['search','presenceSearch']]) {
+    $('#presence-' + id).setAttribute('aria-label',t(label));
+  }
+}
+
+function presenceGroups(view) {
+  const {mode,report} = view;
+  const accounts = new Map((cachedState?.users || []).map(user => [user.username,user]));
+  const live = new Map();
+  const servers = (report?.servers || []).map(server => {
+    const members = [];
+    const title = server.kind === 'unknown' ? t('presenceUnknown')
+      : server.kind === 'local' ? t('presenceLocal') : server.host || server.name;
+    const caption = server.kind === 'node' ? (server.name !== server.host ? server.name : t('presenceNode'))
+      : server.kind === 'local' ? server.host : '';
+    if (server.available) {
+      for (const [username,count] of Object.entries(server.users)) {
+        const account = accounts.get(username);
+        if (!account || !Number.isInteger(count) || count <= 0) continue;
+        members.push({account,count});
+        live.set(username,(live.get(username) || 0) + count);
+      }
+    }
+    return {id:server.id, kind:server.kind, title, caption, available:server.available, members};
+  });
+  if (mode === 'online') return servers;
+  const groups = new Map();
+  for (const gateway of cachedState?.tunnel_policy?.gateways || []) {
+    groups.set(gateway.id,{id:gateway.id, kind:'tunnel', title:gateway.domain, available:true, members:[]});
+  }
+  groups.set('general',{id:'general', kind:'general', title:t('presenceGeneral'), available:true, members:[]});
+  for (const account of accounts.values()) {
+    if (mode === 'active' ? customerAccountStatus(account) !== 'active' : !(account.profile_token || account.profile_url)) continue;
+    const id = account.tunnel || 'general';
+    if (!groups.has(id)) groups.set(id,{id,kind:'tunnel', title:account.tunnel_domain || id, available:true, members:[]});
+    groups.get(id).members.push({account,count:live.get(account.username) || 0});
+  }
+  return [...groups.values()];
+}
+
+function renderPresence(reset = false) {
+  const view = presenceView;
+  if (!view) return;
+  const {mode,report,failed,gateway} = view;
+  const online = mode === 'online';
+  const list = $('#presence-list');
+  const query = $('#presence-search').value.trim().toLowerCase();
+  const note = $('#presence-note');
+  const summary = $('#presence-summary');
+  const clock = $('#presence-time');
+  const e = escapeHtml;
+  for (const tab of presenceDialog.querySelectorAll('[data-presence-tab]')) {
+    tab.setAttribute('aria-pressed',String(tab.dataset.presenceTab === mode));
+  }
+  $('#presence-hint').textContent = t(online ? 'presenceHintOnline' : 'presenceHintAssigned');
+  note.hidden = !failed && report?.coverage_complete !== false;
+  note.textContent = note.hidden ? '' : t(failed ? 'presenceError' : 'presencePartial');
+  clock.textContent = report ? dateText(report.server_time,{timeStyle:'medium'}) : '';
+  if (!report && (online || !cachedState)) {
+    list.replaceChildren();
+    view.markup = null;
+    summary.textContent = failed ? t('presenceNoData') : t('loading');
+    return;
+  }
+  const expanded = new Set([...list.querySelectorAll('details[open]')].map(el => el.dataset.server));
+  const focused = document.activeElement?.closest('#presence-list .presence-group')?.dataset.server;
+  const position = reset ? 0 : list.scrollTop;
+  const names = new Set();
+  let sessions = 0;
+  let available = false;
+  const groups = presenceGroups(view);
+  const order = new Intl.Collator(locale(),{numeric:true,sensitivity:'base'});
+  if (gateway) groups.sort((a,b) => Number(b.id === gateway) - Number(a.id === gateway));
+  const start = reset || !list.querySelector('.presence-group');
+  const rows = [];
+  for (const group of groups) {
+    available ||= group.available;
+    const full = !query || [group.title,group.caption].some(text => text?.toLowerCase().includes(query));
+    const users = group.members.filter(({account}) => full || account.username.toLowerCase().includes(query));
+    if (query && !full && !users.length) continue;
+    users.sort((a,b) => order.compare(a.account.username,b.account.username));
+    const total = users.reduce((sum,row) => sum + row.count,0);
+    sessions += total;
+    const open = query || (start ? gateway ? gateway === group.id : users.length > 0 && users.length <= 20 : expanded.has(group.id));
+    const count = group.available ? users.length : '—';
+    const details = [group.caption, !group.available ? t('presenceNoData')
+      : online ? fill('sessionsCount',{count:total}) : ''].filter(Boolean).join(' · ');
+    const members = users.map(({account,count}) => {
+      const name = account.username;
+      names.add(name);
+      const assigned = online && account.tunnel && account.tunnel !== group.id;
+      const mismatch = assigned ? `<small>${e(t('presenceSelected'))} · ${e(account.tunnel_domain || account.tunnel)}</small>` : '';
+      const state = customerAccountStatus(account);
+      const live = count ? 'true' : report?.coverage_complete ? 'false' : 'unknown';
+      const status = count ? fill('sessionsCount',{count}) : state !== 'active' ? t(state)
+        : live === 'false' ? t('offline') : '—';
+      return `<div class="presence-user" data-username="${e(name)}" data-live="${live}"><b>${e(name)}${mismatch}</b><span>${e(status)}</span></div>`;
+    }).join('');
+    const empty = !group.available ? 'presenceNoData' : online ? 'presenceNoOnline' : 'presenceEmpty';
+    rows.push(`<details class="presence-group" data-server="${e(group.id)}" ${open ? 'open' : ''}>
+      <summary>${customerActionIcon('tunnel')}<b>${e(group.title)}${details ? `<small>${e(details)}</small>` : ''}</b>
+      <span class="presence-count${online && users.length ? ' live' : ''}">${count}</span></summary>
+      ${members || `<p class="presence-empty">${e(t(empty))}</p>`}
+    </details>`);
+  }
+  const prefix = online && !report.coverage_complete ? '≥ ' : '';
+  const count = prefix + names.size;
+  summary.textContent = online && !available ? t('presenceNoData') : fill('tunnelCount',{count})
+    + (online ? ' · ' + fill('sessionsCount',{count:prefix + sessions}) : '');
+  const markup = rows.join('') || `<p class="presence-empty">${e(t('noMatchingCustomers'))}</p>`;
+  if (reset || markup !== view.markup) {
+    list.innerHTML = markup;
+    view.markup = markup;
+    if (focused) [...list.querySelectorAll('details')].find(el => el.dataset.server === focused)
+      ?.querySelector('summary').focus({preventScroll:true});
+  }
+  list.scrollTop = position;
+}
+
+async function refreshPresence() {
+  const view = presenceView;
+  if (!view || view.loading || document.hidden) return;
+  view.loading = true;
+  setBusy($('#presence-refresh'),true);
+  try {
+    let report;
+    // A rename, reassignment or reused username can race two read-only requests.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!cachedState) await load();
+      if (view !== presenceView) return;
+      const [synced, sample] = await Promise.all([syncCustomers({force:true}), api('/api/server-presence')]);
+      if (view !== presenceView) return;
+      if (synced && sample.revision && sample.revision === cachedState?.tunnel_policy?.revision && Array.isArray(sample.servers)) {
+        report = sample;
+        break;
+      }
+    }
+    view.report = report;
+    view.failed = !report;
+  } catch {
+    view.report = null;
+    view.failed = true;
+  } finally {
+    if (view === presenceView) {
+      view.loading = false;
+      setBusy($('#presence-refresh'),false);
+      renderPresence();
+    }
+  }
+}
+
+function openPresence(mode,gateway = '') {
+  if (presenceDialog.open) return;
+  presenceView = {mode,gateway,report:null};
+  $('#presence-search').value = '';
+  renderPresence(true);
+  presenceDialog.showModal();
+  void refreshPresence();
+}
+for (const button of document.querySelectorAll('[data-presence]')) button.onclick = () => openPresence(button.dataset.presence);
+for (const button of presenceDialog.querySelectorAll('[data-presence-tab]')) {
+  button.onclick = () => {
+    presenceView.mode = button.dataset.presenceTab;
+    renderPresence(true);
+  };
+}
+$('#presence-search').oninput = () => renderPresence(true);
+$('#presence-refresh').onclick = refreshPresence;
+$('#presence-close').onclick = () => closeModal(presenceDialog);
+presenceDialog.addEventListener('close', () => {
+  presenceView = null;
+  $('#presence-list').replaceChildren();
+  $('#presence-search').value = '';
+  // The dialog takes over the customer timer while open. Refresh the cards on return.
+  if (customerRefreshSeconds) void refreshTelemetry();
+});
 
 function askAction({ title, message, confirmLabel = 'save', danger = false, field, copy }) {
   const dialog = $('#action-dialog');
@@ -4699,14 +4914,28 @@ function selectedPrivate() {
   return Boolean(cachedState?.tunnel_policy?.gateways?.some(g => g.id === tunnel?.domain && g.managed));
 }
 
+const probeLabels = {dns:'probeDns', public_tcp:'probeTcp', public_tls:'probeTls',
+  hub_cert:'probeCert', hub_install:'probeInstall', wireguard:'probeForward'};
+
 function gatewayHealth(gateway, metric) {
-  if (metric?.phase === 'failed') return ['down', 'tunnelFailed'];
-  if (metric && !metric.connected) {
-    return metric.phase === 'complete' ? ['down', 'tunnelSyncOff'] : ['', 'tunnelAwaiting'];
-  }
-  if (metric?.wireguard === false) return ['down', 'tunnelWgDown'];
-  if (!gateway.ready) return ['', metric ? 'tunnelAwaiting' : 'tunnel_unavailable'];
-  return metric?.wireguard ? ['up', 'tunnelWgOk'] : ['', 'tunnelNoStats'];
+  // A verified handshake does not prove that the public hostname serves TLS.
+  if (!metric) return ['', 'tunnelNoStats'];
+  if (!metric.connected) return ['complete','failed'].includes(metric.phase) ? ['down','tunnelSyncOff'] : ['', 'tunnelAwaiting'];
+  if (metric.wireguard === false || metric.error === 'wireguard') return ['down', 'tunnelWgDown'];
+  if (metric.wireguard === true) return ['up', 'tunnelWgOk'];
+  return ['', !gateway.ready && tunnelStages.includes(metric.phase) ? 'tunnelAwaiting' : 'tunnelNoStats'];
+}
+
+function gatewayIssue(metric) {
+  if (!metric?.connected) return '';
+  const retry = metric.phase === 'failed' && metric.probe_retry;
+  const label = metric.phase === 'failed' ? probeLabels[metric.error] || 'probeNetwork'
+    : metric.phase === 'unconfirmed' ? 'tunnelUnconfirmed'
+    : metric.wireguard && tunnelStages.includes(metric.phase) ? 'tunnelAwaiting' : '';
+  if (!label) return '';
+  const parts = [t(label)];
+  if (retry) parts.push(t('probeRetry'));
+  return `<div class="gateway-probe" data-level="${retry || metric.phase !== 'failed' ? 'retry' : 'error'}">${escapeHtml(parts.join(' · '))}</div>`;
 }
 
 function renderTunnelCards() {
@@ -4715,11 +4944,13 @@ function renderTunnelCards() {
   $('#tunnel-access').hidden = !policy?.gateways?.length;
   $('#access-unavailable').hidden = Boolean(policy?.hook_ready);
   const bytes = value => Number.isFinite(value) ? trafficText(value) : '—';
-  const stat = (title, value) => `<div><dt>${escapeHtml(t(title))}</dt><dd${title === 'tunnelOnlineCount' && value > 0 ? ' class="is-online"' : ''}>${Number.isFinite(value) ? value : '—'}</dd></div>`;
+  const stat = (title, value, gateway = '') => `<div><dt>${escapeHtml(t(title))}</dt><dd${title === 'tunnelOnlineCount' && value > 0 ? ' class="is-online"' : ''}>${gateway
+    ? `<button type="button" class="gateway-online-link" data-presence-gateway="${escapeHtml(gateway)}" aria-label="${escapeHtml(t('onlineNow') + ' · ' + (policy.gateways.find(item => item.id === gateway)?.domain || gateway))}" aria-haspopup="dialog" aria-controls="presence-dialog">${Number.isFinite(value) ? value : '—'}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>`
+    : Number.isFinite(value) ? value : '—'}</dd></div>`;
   const markup = (policy?.gateways || []).map(gateway => {
     const metric = tunnelMetrics.get(gateway.id);
     const [health, label] = gatewayHealth(gateway, metric);
-    const disabled = !policy.hook_ready || (!gateway.managed && (!gateway.ready || health === 'down'));
+    const disabled = !policy.hook_ready || (!gateway.managed && (!gateway.ready || health === 'down' || metric?.phase === 'failed'));
     const id = escapeHtml(gateway.id);
     return `<article class="access-card">
       <header><strong>${escapeHtml(gateway.domain)}</strong>
@@ -4729,9 +4960,10 @@ function renderTunnelCards() {
         </div>
         ${policy.default === gateway.id ? `<span class="gateway-default">${escapeHtml(t('tunnelDefault'))}</span>` : ''}
       </header>
+      ${gatewayIssue(metric)}
       <dl class="gateway-stats">
         ${stat('tunnelAssignedCount',gateway.count)}
-        ${stat('tunnelOnlineCount',metric?.online)}
+        ${stat('tunnelOnlineCount',metric?.online,gateway.id)}
         ${stat('tunnelSessionsCount',metric?.sessions)}
       </dl>
       <div class="gateway-totals">
@@ -4755,7 +4987,7 @@ function renderTunnelCards() {
     const article = button.closest('article');
     if (expanded.has(button.dataset.tunnelId)) article.querySelector('details').open = true;
     if (id === button.dataset.tunnelId) {
-      article.querySelector(focus.matches('summary') ? 'summary' : focus.dataset.accessId ? '[data-access-id]' : '[data-tunnel-id]').focus({preventScroll:true});
+      article.querySelector(focus.matches('summary') ? 'summary' : focus.dataset.presenceGateway ? '[data-presence-gateway]' : focus.dataset.accessId ? '[data-access-id]' : '[data-tunnel-id]').focus({preventScroll:true});
     }
   }
 }
@@ -4773,6 +5005,8 @@ async function loadTunnelMetrics() {
 }
 
 $('#tunnel-access-list').onclick = event => {
+  const online = event.target.closest('button[data-presence-gateway]');
+  if (online) return openPresence('online', online.dataset.presenceGateway);
   const settings = event.target.closest('button[data-tunnel-id]');
   if (settings) return void selectTunnel(settings.dataset.tunnelId);
   const button = event.target.closest('button[data-access-id]');
@@ -5049,12 +5283,16 @@ function renderTunnelFeedback() {
   const failed = phase === 'failed' || phase === 'unconfirmed';
   const route = tunnel?.applied;
   const desired = tunnel?.desired;
-  const title = offline && phase === 'unconfirmed' ? (metric?.wireguard === false ? 'tunnelWgDown' : 'tunnelSyncOff')
+  const retrying = phase === 'failed' && !tunnelError && tunnel?.probe_retry && tunnel.connected;
+  const probe = !tunnelError && phase === 'failed' && tunnel?.mode === 'automatic' && probeLabels[tunnel.error];
+  const title = retrying ? 'probeRetry' : probe ? probe : offline && phase === 'unconfirmed' ? (metric?.wireguard === false ? 'tunnelWgDown' : 'tunnelSyncOff')
     : tunnel?.removing && failed ? 'tunnelRemoveFailed' : tunnel?.removing && pending ? 'tunnelRemoving'
     : { saving:'tunnelSaving', queued:'tunnelQueued', gateway:'tunnelGatewayCheck', public:'tunnelPublicCheck', certificate:'tunnelCertificatePending',
     complete:route?.target ? 'tunnelDone' : 'tunnelOffDone', failed:'tunnelFailed', unconfirmed:'tunnelUnconfirmed',
     idle:!tunnel ? 'loading' : !tunnel.domain ? 'tunnelNotConfigured' : tunnel.connected ? 'tunnelReady' : 'tunnelWaiting' }[phase];
-  const detail = tunnelError || (tunnel?.error && phase === 'failed' ? t(tunnelErrors[tunnel.error] || 'tunnelFailed')
+  const detail = tunnelError || (tunnel?.error && phase === 'failed'
+    ? (retrying ? t(probe || 'probeNetwork') + ' · ' + t('probePaused')
+      : t(tunnel.error === 'dns' && tunnel.mode === 'automatic' ? 'probeDnsDetail' : tunnelErrors[tunnel.error] || 'tunnelFailed'))
     : tunnel?.removing && phase === 'unconfirmed' ? t('tunnelRemoveWait')
     : phase === 'complete' && route?.target ? t(selectedPrivate() ? 'tunnelAccessHint'
       : nodeRouting?.active === `tunnel:${tunnel.domain}` ? 'tunnelDoneDetails'
@@ -5063,7 +5301,7 @@ function renderTunnelFeedback() {
     : phase === 'unconfirmed' ? t(tunnel.connected ? 'tunnelUnconfirmedDetails' : 'tunnelWaiting')
     : '');
   $('#tunnel-feedback').hidden = Boolean(tunnel && !tunnel.domain && phase === 'idle');
-  $('#tunnel-feedback').dataset.phase = phase;
+  $('#tunnel-feedback').dataset.phase = retrying ? 'retry' : phase;
   const heading = $('#tunnel-state');
   const message = $('#tunnel-detail');
   if (heading.textContent !== t(title)) heading.textContent = t(title);
@@ -5071,7 +5309,7 @@ function renderTunnelFeedback() {
   message.hidden = !detail;
   const badge = $('#tunnel-summary-state');
   badge.hidden = !tunnel?.domain;
-  badge.dataset.phase = failed ? phase : pending || tunnelSaving ? 'pending' : route?.target ? 'active' : 'idle';
+  badge.dataset.phase = retrying ? 'retry' : failed ? phase : pending || tunnelSaving ? 'pending' : route?.target ? 'active' : 'idle';
   badge.textContent = t(failed || tunnel?.removing ? title : pending || tunnelSaving ? 'tunnelTesting' : route?.target ? 'active' : 'tunnelDirectNow');
   $('#tunnel-endpoints').hidden = !tunnel?.domain;
   const live = tunnel?.applied?.domain || tunnel?.domain || '';
@@ -5094,12 +5332,12 @@ function renderTunnelFeedback() {
   const gateway = tunnel?.progress?.gateway_applied_at ? 2 : 1;
   for (const [index, item] of [...steps.children].entries()) {
     item.dataset.state = phase === 'complete' || index < gateway ? 'done'
-      : index === gateway ? failed ? 'failed' : 'current' : 'waiting';
+      : index === gateway ? failed && !retrying ? 'failed' : 'current' : 'waiting';
     if (item.dataset.state === 'current') item.setAttribute('aria-current', 'step');
     else item.removeAttribute('aria-current');
   }
   if (!tunnelWatched || tunnelWatched !== desired?.id) return;
-  if (phase === 'complete' || failed) {
+  if (phase === 'complete' || (failed && !retrying)) {
     tunnelWatched = null;
     toast(t(title), failed);
   }
@@ -5424,7 +5662,7 @@ setInterval(() => {
 
 async function loadNodes() {
   if (nodeRequest || nodeMutation) return;
-  if (document.body.dataset.view === 'nodes') void syncCustomers();
+  if (document.body.dataset.view === 'nodes' && !presenceDialog.open) void syncCustomers();
   const button = $('#refresh-nodes');
   setBusy(button, true);
   const metrics = loadTunnelMetrics();
@@ -6116,6 +6354,7 @@ $('#admin-password-form').onsubmit = async (event) => {
 
 $('#refresh').onclick = () => load();
 async function runCustomerRefresh(manual = false) {
+  if (presenceDialog.open) return refreshPresence();
   const button = $('#refresh-customers');
   if (button.disabled || document.hidden || !cachedState || !['customers','overview'].includes(document.body.dataset.view)) return;
   setBusy(button, true);

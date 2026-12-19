@@ -401,16 +401,49 @@ def reconcile_vhosts(helper, domains):
         return True
 
 
-def update_results(helper, results):
+def public_probe_error(helper, domain):
+    try:
+        checks = helper['public_endpoint_checks'](domain, 443, ipv4_only=True)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 'public'
+    if checks.get('endpoint_dns') is False:
+        return 'dns'
+    if checks.get('endpoint_tcp') is False:
+        return 'public_tcp'
+    return None if checks.get('endpoint_tls') else 'public_tls'
+
+
+def forwarding_since(state):
+    seen = state.get('last_seen')
+    if type(seen) is int and 0 <= time.time() - seen < 65:
+        return (state.get('progress') or {}).get('gateway_applied_at')
+    return None
+
+
+def update_results(helper, results, *, observed=None):
     with helper['CUSTOMER_LOCK'].open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         registry = helper['load_tunnels']()
         changed = False
         for domain, (expected, error) in results.items():
             state = registry['gateways'].get(domain)
+            # The gateway may have lost forwarding while we were waiting for DNS/TLS.
             if not state or state.get('removing') or state.get('desired') != expected:
                 continue
-            changed |= state.get('error') != error or (not error and state.get('applied') != expected)
+            since = forwarding_since(state)
+            if (not since or state.get('error') == 'wireguard'
+                    or (observed is not None and observed[domain]['progress']['gateway_applied_at'] != since)):
+                continue
+            # Flag the first miss only for an already verified name. Keep the
+            # underlying error immediately, so no new assignments are admitted.
+            retry = (error in ('dns', 'public_tcp', 'public_tls')
+                     and not state.get('error') and state.get('applied') == expected)
+            changed |= (state.get('error') != error or bool(state.get('probe_retry')) != retry
+                        or (not error and state.get('applied') != expected))
+            if retry:
+                state['probe_retry'] = True
+            else:
+                state.pop('probe_retry', None)
             state['error'] = error
             if not error:
                 state['applied'] = expected
@@ -437,8 +470,7 @@ def synchronize_hub(helper):
 
         gateways = {domain: state for domain, state in registry['gateways'].items()
                     if state.get('hub_key') and not state.get('removing')}
-        ready = {domain: state for domain, state in gateways.items()
-                 if state['progress'].get('gateway_applied_at') and time.time() - state['last_seen'] < 65}
+        ready = {domain: state for domain, state in gateways.items() if forwarding_since(state)}
         retries = json.loads(RETRIES.read_text()) if RETRIES.is_file() else {}
         errors = {}
         attempted = False
@@ -478,27 +510,31 @@ def synchronize_hub(helper):
             if (expected and state.get('desired') == expected and registration not in errors
                     and valid_cert(expected['domain'])):
                 valid.add(expected['domain'])
+        published = {(state.get('applied') or {}).get('domain') for state in current.values()}
         changed = False
         try:
             changed = reconcile_vhosts(helper, valid)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             print(f'Could not apply the ingress certificates to ocserv: {error}', file=sys.stderr)
-            for registration in ready:
+            # A rejected new name must not mark all previously installed
+            # gateways as failed. Each unchanged one still has to pass its own probe.
+            candidates = valid - published
+            for registration, state in ready.items():
+                if candidates and state.get('applied') == state['desired']:
+                    continue
                 errors.setdefault(registration, 'hub_install')
         results = {}
         for registration, state in ready.items():
             domain = state['desired']['domain']
             error = errors.get(registration)
             if domain in valid and not error:
-                checks = helper['public_endpoint_checks'](domain, 443, ipv4_only=True)
-                error = None if checks['endpoint_tls'] else 'public_tls'
+                error = public_probe_error(helper, domain)
             elif not error:
                 continue
             results[registration] = state['desired'], error
         if changed is True:
             # A failed public probe must not leave an unverified extra hostname
             # installed. Keep all previously published names and successful peers.
-            published = {(state.get('applied') or {}).get('domain') for state in current.values()}
             failed = {expected['domain'] for expected, error in results.values() if error} - published
             if failed.intersection(valid):
                 try:
@@ -508,7 +544,7 @@ def synchronize_hub(helper):
                     for name, (expected, _) in list(results.items()):
                         if expected['domain'] in failed:
                             results[name] = expected, 'hub_install'
-        update_results(helper, results)
+        update_results(helper, results, observed=ready)
 
 
 def main():

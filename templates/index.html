@@ -45,16 +45,25 @@
       <article class="dashboard-metric dashboard-metric-primary">
         <span data-i18n="activeUsers">Aktif kullanıcılar</span>
         <strong id="metric-active">—</strong>
+        <button type="button" class="metric-drill" data-presence="active" aria-haspopup="dialog" aria-controls="presence-dialog" aria-label="activeUsers">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-1a6.5 6.5 0 0 1 13 0v1M15 5a3.5 3.5 0 0 1 0 6.5M18 14a5 5 0 0 1 3.5 5v1"/></svg>
+        </button>
         <small data-i18n="activeMetricHint">Süresi geçmemiş açık hesaplar</small>
       </article>
       <article class="dashboard-metric">
         <span data-i18n="onlineNow">Şu an çevrimiçi</span>
         <strong id="metric-online">—</strong>
+        <button type="button" class="metric-drill" data-presence="online" aria-haspopup="dialog" aria-controls="presence-dialog" aria-label="onlineNow">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>
+        </button>
         <small id="metric-sessions">—</small>
       </article>
       <article class="dashboard-metric">
         <span data-i18n="totalKeys">Toplam anahtar</span>
         <strong id="metric-keys">—</strong>
+        <button type="button" class="metric-drill" data-presence="keys" aria-haspopup="dialog" aria-controls="presence-dialog" aria-label="totalKeys">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="16" r="5"/><path d="m11.5 12.5 9-9M16 8l3 3m0-6 3 3"/></svg>
+        </button>
         <div class="metric-key-speed">
           <small data-i18n="totalLiveSpeed">Toplam VPN hızı</small>
           <div id="metric-key-rates" class="metric-key-rates" hidden>
@@ -379,6 +388,37 @@
       </form>
     </dialog>
     <section id="logs" class="panel"><div class="panel-head"><div><p class="eyebrow" data-i18n="adminActions">YÖNETİCİ EYLEMLERİ</p><h2 data-i18n="recentActivity">Son hareketler</h2></div><button id="refresh" class="button ghost" type="button" data-i18n="refresh">Yenile</button></div><div id="activity-list" class="activity-list"><p class="muted" data-i18n="activityLoading">Hareketler yükleniyor…</p></div><details class="server-logs"><summary data-i18n="vpnLogs">VPN servis günlükleri</summary><pre id="logs-output" class="logs">Kayıtlar yükleniyor…</pre></details></section>
+    <dialog id="presence-dialog" class="modal" aria-labelledby="presence-title">
+      <div class="presence-panel">
+        <header class="presence-header">
+          <div class="presence-headline">
+            <h2 id="presence-title" data-i18n="presenceTitle">Sunucu dağılımı</h2>
+            <button type="button" id="presence-refresh" class="presence-icon" aria-label="Yenile">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v5h-5M4 19v-5h5M5 8a8 8 0 0 1 14.5.5L20 10M4 14l.5 1.5A8 8 0 0 0 19 16"/></svg>
+            </button>
+            <button type="button" id="presence-close" class="presence-icon" aria-label="Kapat" autofocus>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <div class="presence-tabs" role="group" aria-labelledby="presence-title">
+            <button type="button" data-presence-tab="active" data-i18n="active">Aktif</button>
+            <button type="button" data-presence-tab="online" data-i18n="online">Çevrimiçi</button>
+            <button type="button" data-presence-tab="keys" data-i18n="presenceKeys">Anahtarlar</button>
+          </div>
+          <div class="presence-search-box">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+            <input id="presence-search" type="search" autocomplete="off" spellcheck="false" data-i18n-placeholder="presenceSearch" aria-label="Müşteri veya sunucu ara">
+          </div>
+          <div class="presence-stamp">
+            <strong id="presence-summary" role="status"></strong>
+            <time id="presence-time"></time>
+          </div>
+          <p id="presence-note" class="muted" hidden></p>
+        </header>
+        <div id="presence-list"></div>
+        <p id="presence-hint" class="muted"></p>
+      </div>
+    </dialog>
     <dialog id="access-dialog" class="modal" aria-labelledby="access-title">
       <form id="access-form">
         <div class="modal-head"><h2 id="access-title"></h2></div>

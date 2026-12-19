@@ -983,6 +983,17 @@ def api_telemetry():
     return api_operation({"op": "telemetry"})
 
 
+@app.get("/api/server-presence")
+@login_required
+def api_server_presence():
+    if not request.is_secure:
+        return jsonify(error="Server presence requires HTTPS."), 403
+    try:
+        return jsonify(helper({"op": "server_presence"}))
+    except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired):
+        return jsonify(error="Server presence is unavailable."), 503
+
+
 def public_backup_status(settings):
     # Older workers may have written verbatim errors into persisted status files.
     for field, safe in (

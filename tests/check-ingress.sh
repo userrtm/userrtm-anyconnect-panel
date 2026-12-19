@@ -52,6 +52,8 @@ for i, domain in enumerate(domains, start=2):
     gateways[domain] = {'domain': domain, 'hub_address': f'10.78.0.{i}', 'hub_key': sys.argv[i],
                         'applied': applied, 'desired': applied, 'last_seen': int(time.time())}
 (root/'tunnel.json').write_text(json.dumps({'gateways': gateways, 'legacy': ''}))
+(root/'vpn-domain').write_text('main.example.test\n')
+(root/'network.json').write_text(json.dumps({'primary_host': 'main.example.test'}))
 (root/'users.json').write_text(json.dumps({
     'users': {'alice': {'tunnel': one}, 'bob': {'tunnel': two, 'profile_token': 'b'*43}, 'unassigned': {}},
     'tunnel_policy': {'managed': domains, 'default': two},
@@ -60,6 +62,8 @@ for i, domain in enumerate(domains, start=2):
 (root/'helper').write_text(Path('helper/ocserv-panel-helper').read_text() + f"""
 CONFIG = Path('{root}/ocserv.conf')
 PASSWD = Path('{root}/ocpasswd')
+VPN_DOMAIN = Path('{root}/vpn-domain')
+NETWORK = Path('{root}/network.json')
 NODES = Path('{root}/nodes.json')
 CUSTOMER_LOCK = Path('{root}/accounts.lock')
 META = Path('{root}/users.json')
@@ -145,7 +149,7 @@ probe() {
         grep -qi 'Established DTLS connection' "$log"
         kill -0 "$client"
         if [[ "$user" == alice ]]; then first="$client"; client=; return; fi
-        if [[ "$index" == 8 ]]; then second="$client"; client=; return; fi
+        if [[ "$index" == 8 || "$index" == 10 ]]; then second="$client"; client=; return; fi
         kill -TERM "$client"
         wait "$client" || true
     else
@@ -156,6 +160,37 @@ probe() {
         if wait "$client"; then exit 1; fi
     fi
     client=
+}
+
+# The transfer changes the assignment before Bob reconnects. A presence
+# report must show his real peer, then no session, then the new peer.
+verify_presence() {
+    python3 - "$lab" "$1" <<'PYPRESENCE'
+from pathlib import Path
+import runpy
+import sys
+import time
+
+h = runpy.run_path(str(Path(sys.argv[1]) / 'helper'))
+bob_peer = sys.argv[2]
+expected = {'one.example.test': {'alice': 1}, 'two.example.test': {}}
+if bob_peer != 'offline':
+    expected[bob_peer]['bob'] = 1
+revision = h['locked_action']({'op': 'tunnel_policy'})['revision']
+for _ in range(10):
+    report = h['locked_action']({'op': 'server_presence'})
+    assert report['revision'] == revision
+    servers = report['servers']
+    peers = {s['id']: s['users'] for s in servers if s['kind'] == 'tunnel' and s['available']}
+    if report['coverage_complete'] and peers == expected:
+        local, = [s for s in servers if s['kind'] != 'tunnel']
+        assert local['kind'] == 'local' and local['host'] == 'main.example.test' and not local['users']
+        print('Live gateway customer lists verified:', peers)
+        break
+    time.sleep(0.1)
+else:
+    raise AssertionError((expected, peers, report['coverage_complete']))
+PYPRESENCE
 }
 
 probe 1 alice one.example.test 192.0.2.2 10.78.0.2 True
@@ -172,6 +207,7 @@ echo 'Both assigned gateways carried DTLS. Wrong peer, wrong SNI, direct and una
 
 # Commit a real account transfer and verify only its previous live worker leaves.
 stage=transfer
+verify_presence two.example.test
 python3 - "$lab" <<'PYMOVE'
 import json
 from pathlib import Path
@@ -216,8 +252,11 @@ PYMOVE
 kill -TERM "$second" 2>/dev/null || true
 wait "$second" || true
 second=
+verify_presence offline
 probe 9 bob two.example.test 198.51.100.6 10.78.0.3 False
 probe 10 bob one.example.test 192.0.2.2 10.78.0.2 True
+verify_presence one.example.test
+kill -0 "$second"
 kill -0 "$first"
 ip link show probe1 >/dev/null
 echo 'Live account moved to the first gateway. Only its old session closed. Old login refused, new DTLS login verified.'
