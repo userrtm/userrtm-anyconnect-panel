@@ -697,3 +697,66 @@ body[data-theme="light"] .button.primary{color:#fff}
   #tunnel-filter-field { grid-column:auto; }
 }
 #access-preview { overflow-wrap:anywhere; } #access-preview summary { cursor:pointer; color:var(--accent); } #access-preview p { max-height:16dvh; overflow:auto; margin:6px 0; }
+
+/* Gateway dashboard */
+#nodes .node-heading{justify-content:space-between;align-items:stretch;gap:12px;margin:0 0 14px}
+#add-tunnel{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;margin:0;line-height:1.2}
+#add-tunnel svg{flex:none}
+#nodes .node-heading .node-refresh-icon{margin:0;min-height:44px;min-width:44px}
+#tunnel-settings,#tunnel-access{scroll-margin-top:12px}
+#tunnel-settings{margin:0 0 18px}
+#tunnel-settings:not([open]) .tunnel-pill{display:none}
+#tunnel-settings[open] .tunnel-pill{white-space:normal;overflow-wrap:anywhere;max-width:48%}
+#tunnel-summary-title{min-width:0;overflow-wrap:anywhere}
+#tunnel-settings .tunnel-body,#tunnel-settings form,#tunnel-settings label,.tunnel-body>*{min-width:0}
+#tunnel-settings .tunnel-body{grid-template-columns:minmax(0,1fr)}
+#tunnel-settings select,#tunnel-settings input{max-width:100%;width:100%;min-width:0}
+#tunnel-enroll .muted,#gateway-install-help,#tunnel-locked{font-size:13px;line-height:1.5;margin:0 0 13px}
+#tunnel-enroll label{display:grid;gap:7px;grid-template-columns:minmax(0,1fr)}
+#tunnel-enroll-actions{align-items:stretch}
+#tunnel-settings .button{margin:0;min-height:42px}
+#tunnel-settings .node-actions>.button{flex:1 1 auto;overflow-wrap:anywhere}
+#tunnel-settings #tunnel-hub-setup{padding:10px 0}
+#tunnel-locked{margin:12px 0 0}
+.tunnel-removal{border-top:1px solid var(--border);margin-top:14px;padding-top:12px}
+.tunnel-removal>summary{cursor:pointer;color:var(--danger);font-size:13px}
+#tunnel-access{margin:0 0 18px}
+#tunnel-access h3{margin-bottom:10px}
+#tunnel-access>p.muted{margin:10px 1px 0}
+#tunnel-access-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,324px),1fr));gap:14px}
+.access-card{grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;background:var(--surface-2);border-radius:16px;padding:16px}
+.access-card header{display:grid;gap:6px;min-width:0}
+.access-card strong{font-size:17px;line-height:1.35;overflow-wrap:anywhere}
+.gateway-scope,.gateway-stats,.gateway-totals,.gateway-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gateway-scope{justify-content:space-between}
+.gateway-health{display:inline-flex;align-items:center;gap:6px;max-width:100%;overflow-wrap:anywhere;font-weight:650;font-size:12px;color:var(--muted)}
+.gateway-health:before{content:'';width:7px;height:7px;flex:none;border-radius:50%;background:currentColor}
+.gateway-health[data-status="up"]{color:var(--good)}
+.gateway-health[data-status="down"]{color:var(--danger)}
+.gateway-default{font-weight:600;color:var(--accent);font-size:12px}
+.gateway-stats{margin:0;padding:11px 0;background:var(--surface);border:1px solid var(--border);border-radius:11px;gap:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;align-items:start}
+.gateway-stats div{padding:0 4px;overflow-wrap:anywhere}
+.gateway-stats div+div{border-left:1px solid var(--border)}
+.gateway-stats dt{color:var(--muted);font-size:12px;line-height:1.3}
+.gateway-stats dd{margin:4px 0 0;line-height:1.2;font-size:19px;font-weight:740;font-variant-numeric:tabular-nums}
+.gateway-stats .is-online{color:var(--good)}
+.gateway-totals{justify-content:space-between;gap:6px 12px;font-size:13px;font-variant-numeric:tabular-nums}
+.gateway-totals summary{cursor:pointer;line-height:1.5;color:var(--muted);font-size:12px}
+.gateway-totals details[open]{flex-basis:100%}
+.gateway-totals p{margin:6px 0;color:var(--muted)}
+.gateway-totals>span{display:inline-flex;gap:10px;flex-wrap:wrap}
+.gateway-totals>span>span{white-space:nowrap}
+.gateway-controls{flex-wrap:nowrap;align-items:stretch}
+.gateway-controls>.button{min-width:0;flex:1 1 50%;line-height:1.3;padding:10px 7px;font-size:13px;overflow-wrap:anywhere}
+#node-route-form{margin:12px 0 0}
+#node-route-form h3{margin:0 0 12px;font-size:16px}
+#node-route-form label{display:grid;gap:6px}
+#node-route-form .muted{line-height:1.45;font-size:13px}
+@media(max-width:520px){
+  #add-tunnel{flex:1}
+  #tunnel-settings,.access-card,#node-route-form{padding:12px}
+  .gateway-stats dt{font-size:11.5px}
+  #tunnel-settings .tunnel-actions>.button{flex-basis:calc(50% - 5px)}
+  #tunnel-settings #tunnel-copy-gateway{flex-basis:100%}
+  #nodes .node-heading{gap:9px}
+}

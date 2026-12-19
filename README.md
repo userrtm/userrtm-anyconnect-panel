@@ -1,8 +1,35 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.34](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.34)**
+**[Kararlı sürüm v1.8.35](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.35)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.35
+
+**v1.8.34’ten geçiş** için önce şifreli panel yedeğinin açıldığını doğrulayın. WireGuard anahtarlarını da içeren ayrı bir VPS yedeğini koruyun. Panel yedeği `/etc/wireguard` dizinini içermez. Düşük trafikli bir zamanda **Ayarlar → Panel güncellemesi → Sürümü kontrol et → Güncellemeyi yükle** yolunu izleyin. Sayfayı yenileyip kurulu sürümü, ilk girişin domainini ve atanan müşteri sayısını kontrol edin. v1.8.34’te çalışan ilk girişin kurulumunu tekrarlamanız gerekmez.
+
+### İkinci WireGuard girişini ekleme
+
+1. **Ayrı bir giriş VPS’i** ve yeni bir domain hazırlayın. Domainin A kaydını doğrudan bu VPS’in genel IPv4 adresine yönlendirin. Bu IPv4 kurulumunda giriş için AAAA kaydı kullanmayın. Girişte TCP 80, TCP 443 ve UDP 443 tünele ayrılır. Ana sunucunun WireGuard çıkışı için UDP 51821 erişilebilir olmalıdır.
+2. **VPN sunucuları → + Yeni tünel ekle** düğmesine basın. **Ana panele otomatik tünel** seçeneğinde yeni domaini ve yeni VPS’in genel IPv4 adresini yazıp **Giriş VPS’ini kaydet** düğmesine basın. Aynı domaini veya kayıtlı giriş IP’sini ikinci kez kullanamazsınız. Formdan **Vazgeç** ile çıkmak kayıt oluşturmaz.
+3. Gösterilen kayıt anahtarını güvenle saklayın. **Giriş kurulum komutunu kopyala** ile aldığınız komutu yalnızca **yeni giriş VPS’inde** çalıştırın. Terminal istediğinde yeni kaydın anahtarını girin. Anahtarı komuta veya bir destek mesajına eklemeyin. Gerekirse yeni domainin kartındaki **Tünel ayarları → Kayıt anahtarı** yolunu kullanın.
+4. **Yenile** ile WireGuard bağlantısını, dış erişimi ve TLS sonucunu kontrol edin. **Müşteri ata** etkinleşince bu girişten yararlanacak hesapları seçin. Onaylayana kadar yeni giriş, tünel atanmamış hesaplara açık olabilir. Önce boş bir listeyle onaylayarak erişimi kapatabilirsiniz. İlk tünele atanmış müşteriler ikinci girişe kendiliğinden taşınmaz.
+5. Daha sonra **hedef** kartta **Müşteri taşı → Şu anki tünel** ile kaynak domaini seçin. İsimleri işaretleyin veya filtreleyip **Görünenleri seç** düğmesine basın. **Taşınacaklar** listesini kontrol edip onaylayın. Örneğin 15 hesaptan 5’ini seçerseniz ilk girişte 10 kişi kalır. Tünel başına kişi sınırı yoktur. Taşınan hesapların eski bağlantıları kesilebilir. Müşteri kendi kurulum bağlantısını yeniden açmalı, kayıtlı XML kullanıyorsa yeni profili içe aktarmalıdır.
+6. Yeni hesap için **Müşteri ekle → Müşteri tüneli** alanından giriş seçin. İsterseniz karttaki **Yeni müşteriler için varsayılan yap** seçeneğini kullanın. **Genel VPN erişimi** yalnız tünel atanmamış müşterilerin ortak bağlantısını yönetir. Özel girişleri burada seçmeniz gerekmez.
+
+### Karttaki sayılar
+
+**Atanan** sayısı çevrimdışı veya durdurulmuş hesapları da içerir. **Çevrimiçi** aynı girişe bağlı farklı kullanıcı adlarını, **Oturum** açık bağlantıları sayar. İki cihazıyla bağlanan tek kişi iki oturum açabilir. **WireGuard sayaçları** giriş VPS’inin aldığı ve gönderdiği veriyi gösterir. Yeniden başlatma bu sayaçları sıfırlayabilir. Ölçüm alınamadığında panel çizgi gösterir. **İletişim yok** uyarısında girişin son durumunu **Tünel ayarları** bölümünden kontrol edin.
+
+### Güncellemeden geri dönüş
+
+Panel açılıyorsa kayıtlı çalışan sürümü geri yükleyin. Panel açılmıyor ve ana sunucuda güncelleme öncesi sağlam bir geri dönüş kopyası varsa SSH üzerinden şu komutu çalıştırın.
+
+```bash
+sudo /usr/local/sbin/userrtm-panel-recover --recover
+```
+
+Ardından HTTPS panelini ve kurulu sürümü kontrol edin. Bir deneme hesabıyla kişisel bağlantıdan giriş yapın. Bu komut panelin yazılım kopyasını kurtarır. Müşteri taşımalarını geri almak için önceki tünelin kartından ilgili hesapları geri taşıyın.
 
 ## Sürüm 1.8.34
 
@@ -21,7 +48,7 @@ Her **otomatik WireGuard girişine** hangi müşterilerin bağlanacağını seç
 
 ### Seçili müşterileri taşıma
 
-Hedef girişin **Yönet** düğmesini açın. **Şu anki tünel** filtresinden kaynak girişi seçin. Arama yapıp isimleri işaretleyin veya **Görünenleri seç** düğmesini kullanın. **Taşınacaklar** bölümündeki isimleri ve toplamı kontrol edip onaylayın. Hedefin mevcut üyeleri korunur. Başka bir yönetici listeyi değiştirirse listeyi yenileyip yeniden seçin.
+Hedef girişin **Yönet** (v1.8.35 ile **Müşteri taşı**) düğmesini açın. **Şu anki tünel** filtresinden kaynak girişi seçin. Arama yapıp isimleri işaretleyin veya **Görünenleri seç** düğmesini kullanın. **Taşınacaklar** bölümündeki isimleri ve toplamı kontrol edip onaylayın. Hedefin mevcut üyeleri korunur. Başka bir yönetici listeyi değiştirirse listeyi yenileyip yeniden seçin.
 
 Her atanmış hesabın tek bir girişi vardır. Taşımada kişisel bağlantı, parola, cihaz sınırı, süre ve geçmiş korunur. Panel eski girişteki seçili oturumların kapatılmasını ister ve sonucu kontrol eder. Kapanış doğrulanamazsa uyarı gösterir. Uzak node’lardaki açık oturumlar eşitleme sırasında kapanır. Telefonda kayıtlı eski profil kendiliğinden güncellenmeyebilir. Aynı kişisel bağlantıdan profili tekrar içe aktarıp yeniden bağlanın. Domain değişince onaylanmış yeni adres aynı müşteri grubuna uygulanır.
 
@@ -271,7 +298,7 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te şu komutu çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.34 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.34/install.sh)
+USERRTM_INSTALL_REF=v1.8.35 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.35/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.

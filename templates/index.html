@@ -244,31 +244,20 @@
     </section>
     <section id="nodes" class="panel" aria-labelledby="view-title">
       <header class="panel-head node-heading">
+        <button type="button" class="button primary" id="add-tunnel" aria-controls="tunnel-settings">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+          <span data-i18n="tunnelAdd">Yeni tünel ekle</span>
+        </button>
         <button id="refresh-nodes" class="button ghost node-refresh-icon" type="button" aria-label="Yenile" title="Yenile">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M20 8a8 8 0 0 0-13.6-2.4L4 8m0 8a8 8 0 0 0 13.6 2.4L20 16M4 3v5h5m11 13v-5h-5"/>
           </svg>
         </button>
       </header>
-      <form id="node-route-form" class="setting-block node-routing">
-        <p id="node-published-endpoint" class="node-published-endpoint" role="status" hidden>
-          <span data-i18n="nodePublished">Kurulum linkindeki VPN adresi</span>
-          <strong id="node-published-address"></strong>
-        </p>
-        <div class="node-fields node-route-fields">
-          <label><span data-i18n="nodeActive">Aktif VPN sunucusu</span><select name="active"></select></label>
-          <label><span data-i18n="nodeStandby">Yedek VPN sunucusu</span><select name="standby"></select></label>
-        </div>
-        <p class="muted" data-i18n="nodeRouteHint">Ana paneli veya hazır bir node’u seç ve kaydet. Müşteri aynı kurulum linkindeki Bağlan düğmesiyle seçilen sunucuya bağlanır.</p>
-        <div class="node-actions">
-          <button type="submit" class="button primary" data-i18n="save">Kaydet</button>
-          <button id="promote-node" type="button" class="button ghost" data-i18n="nodeFailover">Yedeğe geç</button>
-        </div>
-      </form>
       <details class="setting-block tunnel-panel" id="tunnel-settings">
         <summary>
           <span class="tunnel-summary-icon" aria-hidden="true"></span>
-          <span data-i18n="tunnelTitle">VPN tüneli</span>
+          <span id="tunnel-summary-title" data-i18n="tunnelOptions">Tünel ayarları</span>
           <span id="tunnel-summary-state" class="tunnel-pill" hidden></span>
         </summary>
         <div class="tunnel-body">
@@ -297,7 +286,8 @@
             <button type="button" class="button ghost" id="tunnel-certificate-copy" data-i18n="tunnelCertificateCopy">TLS kurulum komutunu kopyala</button>
           </div>
           <form id="tunnel-enroll" hidden>
-            <label><span data-i18n="tunnelDomain">Giriş VPN domaini</span><input name="domain" placeholder="vpn.example.com" maxlength="253" required></label>
+            <p class="muted" id="enroll-guidance" data-i18n="tunnelStartHelp">Yeni bir giriş sunucusu kullan. Alan adının A kaydını bu sunucunun IPv4 adresine yönlendir.</p>
+            <label><span data-i18n="tunnelDomain">Giriş VPN domaini</span><input name="domain" placeholder="vpn.example.com" maxlength="253" required autocapitalize="off" autocomplete="off" spellcheck="false"></label>
             <label><span data-i18n="tunnelSetupMode">Kurulum</span><select name="mode">
               <option value="automatic" data-i18n="tunnelAutomatic">Ana panele otomatik tünel</option>
               <option value="manual" data-i18n="tunnelManual">Elle WireGuard yapılandırması</option>
@@ -308,7 +298,10 @@
               <button id="tunnel-hub-refresh" type="button" class="button ghost" data-i18n="refresh">Yenile</button>
             </div>
             <label id="tunnel-public-ip" hidden><span data-i18n="tunnelPublicIp">Giriş VPS’inin genel IPv4 adresi</span><input name="public_ip" placeholder="203.0.113.10" inputmode="decimal" maxlength="15" autocomplete="off"></label>
-            <button type="submit" class="button primary" data-i18n="tunnelEnroll">Giriş VPS’ini kaydet</button>
+            <div class="node-actions" id="tunnel-enroll-actions">
+              <button type="submit" class="button primary" data-i18n="tunnelEnroll">Giriş VPS’ini kaydet</button>
+              <button type="button" id="cancel-tunnel-enroll" class="button ghost" data-i18n="cancel">Vazgeç</button>
+            </div>
           </form>
           <form id="tunnel-route" hidden>
             <div class="node-fields node-route-fields" id="tunnel-manual-route">
@@ -320,24 +313,47 @@
               <input name="public_key" maxlength="44" autocapitalize="off" autocomplete="off" spellcheck="false" aria-describedby="tunnel-exit-key-hint">
               <small id="tunnel-exit-key-hint" class="muted"></small>
             </label>
+            <p class="muted" id="gateway-install-help" data-i18n="tunnelInstallHelp" hidden></p>
             <div class="node-actions tunnel-actions">
               <button id="tunnel-apply" type="submit" class="button primary" data-i18n="tunnelApply">Çıkışı uygula</button>
               <button id="tunnel-refresh" type="button" class="button ghost" data-i18n="refresh">Yenile</button>
               <button id="tunnel-key-button" type="button" class="button ghost" data-i18n="nodeReveal">Kayıt anahtarı</button>
               <button id="tunnel-copy-gateway" type="button" class="button ghost" data-i18n="tunnelGatewayCopy">Giriş kurulum komutunu kopyala</button>
               <button id="tunnel-change-domain" type="button" class="button ghost" hidden></button>
+            </div>
+            <p id="tunnel-locked" class="muted" hidden data-i18n="tunnel_in_use"></p>
+            <details id="tunnel-removal" class="tunnel-removal">
+              <summary data-i18n="tunnelRemoveTitle">Tüneli kaldır</summary>
+              <div class="node-actions">
               <button id="tunnel-remove" type="button" class="button danger" data-i18n="delete">Sil</button>
               <button id="tunnel-force-remove" type="button" class="button danger" data-i18n="tunnelForceRemove" hidden>Panel kaydını kaldır</button>
-            </div>
+              </div>
+            </details>
           </form>
         </div>
       </details>
-      <section id="tunnel-access" class="setting-block" hidden aria-labelledby="access-heading">
+      <section id="tunnel-access" hidden aria-labelledby="access-heading">
         <h3 id="access-heading" data-i18n="tunnelMembers">Tünel müşterileri</h3>
-        <p class="muted" data-i18n="tunnelAccessHint">Atananlar yalnızca seçtiğin tüneli kullanır. Ortak bağlantı yerine kişisel kurulum bağlantılarını paylaş.</p>
         <p id="access-unavailable" class="notice warning" role="status" data-i18n="tunnel_hook" hidden></p>
         <div id="tunnel-access-list"></div>
+        <p class="muted" data-i18n="tunnelAccessHint">Atananlar yalnızca seçtiğin tüneli kullanır. Ortak bağlantı yerine kişisel kurulum bağlantılarını paylaş.</p>
       </section>
+      <form id="node-route-form" class="setting-block node-routing">
+        <h3 data-i18n="generalRouteHeading">Genel VPN erişimi</h3>
+        <p id="node-published-endpoint" class="node-published-endpoint" role="status" hidden>
+          <span data-i18n="generalProfileAddress">Kurulum linkindeki VPN adresi</span>
+          <strong id="node-published-address"></strong>
+        </p>
+        <div class="node-fields node-route-fields">
+          <label><span data-i18n="nodeActive">Aktif VPN sunucusu</span><select name="active"></select></label>
+          <label><span data-i18n="nodeStandby">Yedek VPN sunucusu</span><select name="standby"></select></label>
+        </div>
+        <p class="muted" data-i18n="generalRouteHelp">Ana paneli veya hazır bir node’u seç ve kaydet. Müşteri aynı kurulum linkindeki Bağlan düğmesiyle seçilen sunucuya bağlanır.</p>
+        <div class="node-actions">
+          <button type="submit" class="button primary" data-i18n="save">Kaydet</button>
+          <button id="promote-node" type="button" class="button ghost" data-i18n="nodeFailover">Yedeğe geç</button>
+        </div>
+      </form>
       <div id="node-list" class="node-list" aria-live="polite"><p class="muted" data-i18n="loading">Yükleniyor</p></div>
       <details class="setting-block node-add">
         <summary data-i18n="nodeAdd">Node ekle</summary>
