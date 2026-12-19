@@ -557,13 +557,28 @@ TUNNEL_ERRORS = {
     "tunnel_invalid": "Invalid VPN tunnel assignment.",
     "tunnel_update_nodes": "Update and synchronize older VPN nodes first.",
     "tunnel_sessions": "Check active VPN sessions and retry.",
+    "tunnel_private": "Choose a gateway open to unassigned customers.",
+    "tunnel_domain_invalid": "Enter a valid public gateway DNS name.",
+    "tunnel_domain_used": "This VPN gateway domain is already registered.",
+    "tunnel_ip_invalid": "Enter the public IPv4 address of the gateway.",
+    "tunnel_ip_used": "This public IPv4 address is already assigned to another gateway.",
+    "tunnel_limit": "The VPN gateway limit was reached.",
+    "tunnel_hub_required": "Set up the WireGuard hub on the main VPN server first.",
 }
 
 
 def operation_error(exc):
     code = str(exc)
+    if request.endpoint == "api_tunnel_admin":
+        # Preserve the helper's existing command-line diagnostics.
+        code = {
+            "This VPN domain is already registered to a managed node.": "tunnel_domain_used",
+            "This VPN gateway domain is already registered.": "tunnel_domain_used",
+            "Gateway changed. Refresh and retry.": "tunnel_changed",
+        }.get(code, code)
     if code in TUNNEL_ERRORS:
-        return jsonify(error=TUNNEL_ERRORS[code], code=code), 400 if code == "tunnel_invalid" else 409
+        malformed = code in {"tunnel_invalid", "tunnel_domain_invalid", "tunnel_ip_invalid"}
+        return jsonify(error=TUNNEL_ERRORS[code], code=code), 400 if malformed else 409
     return jsonify(error=code), 400
 
 
@@ -1531,6 +1546,14 @@ def valid_tunnel_member(username, token):
             and isinstance(token, str) and PROFILE_TOKEN_RE.fullmatch(token))
 
 
+@app.get("/api/tunnel-metrics")
+@login_required
+def api_tunnel_metrics():
+    response = app.make_response(api_operation({"op": "tunnel_metrics"}))
+    response.headers["Cache-Control"] = "no-store, private"
+    return response
+
+
 @app.get("/api/tunnel-policy")
 @login_required
 def api_tunnel_policy():
@@ -1590,7 +1613,19 @@ def api_tunnel_admin(operation):
         body = json_body()
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
-    return api_operation({"op": f"tunnel_{operation}", **{key: body.get(key) for key in operations[operation]}})
+    payload = {"op": f"tunnel_{operation}", **{key: body.get(key) for key in operations[operation]}}
+    if operation == "enroll":
+        if type(body.get("automatic", False)) is not bool:
+            return operation_error(ValueError("tunnel_invalid"))
+        payload["automatic"] = body.get("automatic", False)
+    else:
+        if not body.get("gateway") or not valid_tunnel_id(body["gateway"]):
+            return operation_error(ValueError("tunnel_invalid"))
+        if "registration" in body:
+            if not isinstance(body["registration"], str) or not re.fullmatch(r"[a-f0-9]{64}", body["registration"]):
+                return operation_error(ValueError("tunnel_invalid"))
+            payload["registration"] = body["registration"]
+    return api_operation(payload)
 
 
 @app.post("/api/tunnel/sync")

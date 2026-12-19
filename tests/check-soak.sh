@@ -70,6 +70,21 @@ connect_mobile() {
     mobile_run ip route get 198.18.1.1 | grep -q 'dev soaktun'
     mobile_run ping -n -W 2 -c 2 198.18.1.1
 }
+# ICMP can recover before application traffic. Require a complete TCP
+# exchange on the same route after each disruption as well.
+verify_recovered_data() {
+    mobile_run ip route get 198.18.1.1 | grep -q 'dev soaktun'
+    mobile_run python3 -u - <<'PROBE'
+import os, socket
+payload = os.urandom(16384)
+with socket.create_connection(('198.18.1.1', 9300), timeout=6) as stream:
+    stream.sendall(payload)
+    with stream.makefile('rb') as reply:
+        if reply.read(len(payload)) != payload:
+            raise SystemExit('Incomplete VPN echo after recovery')
+print('Verified 16384 bytes each way after recovery')
+PROBE
+}
 connect_mobile
 echo "Checking traffic on a single VPN session for $seconds seconds"
 mobile_run python3 -u - "$seconds" <<'PY'
@@ -104,6 +119,7 @@ ip netns exec userrtm-test-relay ip link set userrtm up
 ip netns exec userrtm-test-relay ip route replace 10.78.0.1/32 dev userrtm
 mobile_run ping -n -w 25 -c 1 198.18.1.1
 kill -0 "$client"
+verify_recovered_data
 echo "The same VPN client recovered traffic after transport interruption."
 # Cold start the VPN daemon with identical accounts and certificate.
 kill -TERM "$server"
@@ -117,6 +133,7 @@ server=$!
 for _ in {1..50}; do ss -H -ltn 'sport = :443' | grep -q . && break; sleep .1; done
 kill -0 "$server"
 connect_mobile
+verify_recovered_data
 echo "VPN server restart, new login and payload verified."
 kill -TERM "$client"
 wait "$client" || true

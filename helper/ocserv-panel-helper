@@ -65,7 +65,7 @@ TUNNEL_NET = ipaddress.IPv4Network('10.77.0.0/24')
 TUNNEL_TIMEOUT = 60
 TUNNEL_GATEWAY_ERRORS = ('peer', 'peer_config', 'wireguard', 'route', 'tls', 'firewall')
 TUNNEL_OPERATIONS = ('tunnel_domain', 'tunnel_status', 'tunnel_enroll', 'tunnel_key', 'tunnel_route', 'tunnel_remove',
-                     'tunnel_sync', 'tunnel_speed_start', 'tunnel_speed_status', 'tunnel_traffic_sample')
+                     'tunnel_sync', 'tunnel_speed_start', 'tunnel_speed_status', 'tunnel_traffic_sample', 'tunnel_metrics')
 TUNNEL_SPEED_FIELDS = {
     'tcp_up': ('mbps', 'retransmits'), 'tcp_down': ('mbps', 'retransmits'),
     'udp_up': ('mbps', 'loss_pct', 'jitter_ms'), 'udp_down': ('mbps', 'loss_pct', 'jitter_ms'),
@@ -565,15 +565,31 @@ def network_settings():
     return default
 
 
-def profile_endpoints(config=None, *, meta=None, assigned=''):
-    if config is None:
-        config = network_settings()
+def private_tunnel_hosts(managed, gateways):
+    """Reserve known addresses throughout a rename, without doing DNS under the account lock."""
+    hosts = {key.lower() for key in managed}
+    for key in managed:
+        gate = gateways.get(key, {})
+        for value in (gate.get('public_ip'), (gate.get('applied') or {}).get('domain'),
+                      (gate.get('desired') or {}).get('domain')):
+            if isinstance(value, str) and value:
+                hosts.add(value.lower())
+    return hosts
+
+
+def configured_profile_endpoints(config, reserved):
     candidates = {
         'primary': {'name': 'UserrTM Primary', 'host': config['primary_host'], 'port': config['primary_port']},
         'backup': {'name': 'UserrTM Backup', 'host': config['backup_host'], 'port': config['backup_port']},
     }
     order = [config['active_endpoint'], 'backup' if config['active_endpoint'] == 'primary' else 'primary']
-    endpoints = [candidates[key] for key in order if candidates[key]['host']]
+    return [candidates[key] for key in order
+            if candidates[key]['host'] and candidates[key]['host'].lower() not in reserved]
+
+
+def profile_endpoints(config=None, *, meta=None, assigned=''):
+    if config is None:
+        config = network_settings()
     registry = load_tunnels()
     relays = published_tunnels(registry)
     if meta is None:
@@ -584,18 +600,17 @@ def profile_endpoints(config=None, *, meta=None, assigned=''):
                 or not verified_ingress(registry['gateways'], assigned)):
             raise ValueError('tunnel_unavailable')
         return [relays[tunnel_choice(assigned)]]
-    reserved = set(managed) | {(registry['gateways'].get(key, {}).get('applied') or {}).get('domain')
-                               for key in managed}
+    reserved = private_tunnel_hosts(managed, registry['gateways'])
+    endpoints = configured_profile_endpoints(config, reserved)
     routing = load_nodes()
     selection = active_vpn_selection(routing, registry, relays)
     local = local_vpn_endpoint() if 'local' in (selection, routing['standby']) else None
     active = local if selection == 'local' else relays.get(selection) or routing['nodes'].get(selection)
     standby = local if routing['standby'] == 'local' else relays.get(routing['standby']) or routing['nodes'].get(routing['standby'])
-    if active and active['host'] in reserved:
+    if active and active['host'].lower() in reserved:
         active = None
-    if standby and standby['host'] in reserved:
+    if standby and standby['host'].lower() in reserved:
         standby = None
-    endpoints = [entry for entry in endpoints if entry['host'] not in reserved]
     primary = active or next(iter(endpoints), None)
     address = (primary['host'], primary['port']) if primary else None
     fallback = next((item for item in (standby, *endpoints)
@@ -605,7 +620,7 @@ def profile_endpoints(config=None, *, meta=None, assigned=''):
         candidates.extend(endpoints[:1])
     unique = {}
     for item in candidates:
-        if item and item['host'] not in reserved:
+        if item and item['host'].lower() not in reserved:
             address = (item['host'], item['port'])
             unique.setdefault(address, {key: item[key] for key in ('name', 'host', 'port')})
     return list(unique.values())
@@ -795,6 +810,24 @@ def tunnel_membership(meta, gateways, *, strict=False):
     return members, default
 
 
+def gateway_health(gateway, now):
+    """Keep admission and the dashboard consistent, including older agents without diagnostics."""
+    seen = gateway.get('last_seen')
+    connected = type(seen) is int and seen > 0 and 0 <= now - seen <= NODE_HEARTBEAT_MAX_AGE
+    sample = gateway.get('diagnostic_at')
+    checks = gateway.get('diagnostic_checks')
+    if not (connected and gateway.get('hub_key') and isinstance(checks, dict)
+            and type(sample) is int and sample > 0 and 0 <= now - sample <= NODE_HEARTBEAT_MAX_AGE):
+        return connected, None, None, {}
+    handshake = checks.get('wg_handshake_at')
+    wireguard = None
+    if type(handshake) is int and 0 <= handshake <= now:
+        wireguard = bool(handshake and now - handshake <= 180 and checks.get('wg_handshake') is not False)
+    elif handshake is None and type(checks.get('wg_handshake')) is bool:
+        wireguard = checks['wg_handshake']
+    return connected, sample, wireguard, checks
+
+
 def tunnel_policy_view(meta, gateways):
     members, default = tunnel_membership(meta, gateways)
     now = int(time.time())
@@ -805,9 +838,10 @@ def tunnel_policy_view(meta, gateways):
             continue
         applied = gateway.get('applied') or {}
         host = applied.get('domain') or key
+        connected, _, wireguard, _ = gateway_health(gateway, now)
         ready = bool(verified_ingress(gateways, key)
                      and not gateway.get('error') and gateway.get('desired') == applied
-                     and 0 <= now - gateway.get('last_seen', 0) <= NODE_HEARTBEAT_MAX_AGE)
+                     and connected and wireguard is not False)
         rows.append({'id': key, 'domain': host, 'managed': key in members, 'ready': ready,
                      'count': len(members.get(key, ()))})
         identities.append((key, host, gateway.get('key_hash'), gateway.get('hub_address'),
@@ -904,9 +938,9 @@ def tunnel_allows(meta, source, request):
                 and (not expires or expires > int(time.time())))
 
 
-def read_tunnel_sessions():
+def read_tunnel_sessions(*, timeout=5):
     try:
-        result = run(['occtl', '--json', 'show', 'users'], timeout=5)
+        result = run(['occtl', '--json', 'show', 'users'], timeout=timeout)
         rows = json.loads(result.stdout) if result.returncode == 0 else None
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
             raise ValueError
@@ -1203,6 +1237,15 @@ def hub_gateway_sync(state, request, now):
     return result
 
 
+def tunnel_registration(state):
+    # Bind an open administrator form to this enrollment and routing decision.
+    # Heartbeats and diagnostic samples must not invalidate an unchanged form.
+    applied = state.get('applied') or {}
+    identity = [state.get('domain'), state.get('key_hash'), applied.get('domain'),
+                applied.get('id'), (state.get('desired') or {}).get('id'), bool(state.get('removing'))]
+    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
 def tunnel_status(state, now):
     desired, applied = state.get('desired'), state.get('applied')
     progress = state.get('progress') or {}
@@ -1226,6 +1269,7 @@ def tunnel_status(state, now):
         else:
             phase = 'queued'
     return {**{key: state.get(key) for key in ('domain', 'last_seen', 'desired', 'applied', 'error', 'addresses')},
+            **({'registration': tunnel_registration(state)} if state else {}),
             'connected': connected, 'phase': phase, 'progress': progress,
             'removing': bool(state.get('removing')), 'peer_config': state.get('peer_config', False),
             'mode': 'automatic' if state.get('hub_address') else 'manual',
@@ -1234,6 +1278,81 @@ def tunnel_status(state, now):
 
 def set_tunnel_request(state, route, now):
     state.update(desired={**route, 'id': secrets.token_hex(12)}, error=None, progress={'requested_at': now})
+
+
+def gateway_session_ip(row):
+    # IP is the connection peer. Never attribute sessions by the private VPN IP.
+    for field in ('IP', 'Remote IP'):
+        raw = row.get(field)
+        if not isinstance(raw, str) or not raw:
+            continue
+        raw = raw.strip()
+        endpoint = re.fullmatch(r'(?:\[([a-fA-F0-9:.]+)\]|([0-9.]+)):[0-9]+', raw)
+        try:
+            ip = ipaddress.ip_address((endpoint[1] or endpoint[2]) if endpoint else raw)
+        except ValueError:
+            continue
+        return str(getattr(ip, 'ipv4_mapped', None) or ip)
+    return None
+
+
+def gateway_session_totals(gateways):
+    """One local inventory for all verified peers, independent of customer assignments."""
+    peers = {g['hub_address']: key for key, g in gateways.items() if verified_ingress(gateways, key)}
+    if not peers:
+        return {}
+    hosts = {}
+    for key in peers.values():
+        for host in (key, gateways[key]['applied']['domain']):
+            hosts[host] = key if hosts.get(host, key) == key else None
+    try:
+        # A dashboard refresh cannot wait as long as a connect hook's two-second
+        # lock deadline. No traffic history or customer state is modified here.
+        rows = read_tunnel_sessions(timeout=0.8)
+    except ValueError:
+        return {}
+    users = {key: set() for key in peers.values()}
+    sessions = {key: 0 for key in peers.values()}
+    for row in rows:
+        name = row.get('Username')
+        if row.get('State') != 'connected' or not isinstance(name, str) or not USERNAME_RE.fullmatch(name):
+            continue
+        ip = gateway_session_ip(row)
+        host = str(row.get('vhost') or '').lower().rstrip('.')
+        key = peers.get(ip) if ip else hosts.get(host)
+        if not key:
+            continue
+        # A released address can be assigned to a new gateway while an older
+        # worker drains. occtl uses local time with only minute precision.
+        registered = gateways[key].get('registered_at')
+        if type(registered) is int and row.get('Connected at'):
+            try:
+                minute = time.mktime(time.strptime(row['Connected at'], '%Y-%m-%d %H:%M'))
+                if minute + 60 <= registered:
+                    continue
+            except (ValueError, TypeError, OverflowError, OSError):
+                pass
+        users[key].add(name)
+        sessions[key] += 1
+    return {key: (len(names), sessions[key]) for key, names in users.items()}
+
+
+def tunnel_metrics(gateways, now):
+    """Return only public counters and status. WireGuard bytes belong to the gateway peer."""
+    totals = gateway_session_totals(gateways)
+    metrics = []
+    for key, gateway in sorted(gateways.items()):
+        if not gateway.get('hub_address') or gateway.get('removing'):
+            continue
+        connected, sample, wireguard, checks = gateway_health(gateway, now)
+        phase = tunnel_status(gateway if connected else {**gateway, 'last_seen': 0}, now)['phase']
+        online, sessions = totals.get(key, (None, None))
+        rx, tx = checks.get('wg_rx'), checks.get('wg_tx')
+        metrics.append({'id': key, 'connected': connected, 'phase': phase, 'online': online,
+                        'sessions': sessions, 'sample_at': sample, 'wireguard': wireguard,
+                        'rx': rx if type(rx) is int and diagnostic_number(rx) else None,
+                        'tx': tx if type(tx) is int and diagnostic_number(tx) else None})
+    return {'gateways': metrics}
 
 
 def authenticate_gateway(gateways, key):
@@ -1245,9 +1364,12 @@ def authenticate_gateway(gateways, key):
 
 
 def check_gateway_domain(value, gateways, owner=None):
-    domain = validate_endpoint_host(value)
+    try:
+        domain = validate_endpoint_host(value)
+    except ValueError:
+        raise ValueError('tunnel_domain_invalid') from None
     if '.' not in domain or ':' in domain or re.fullmatch(r'[0-9.]+', domain):
-        raise ValueError('Enter the public VPN gateway DNS name.')
+        raise ValueError('tunnel_domain_invalid')
     current = (gateways.get(owner, {}).get('applied') or {}).get('domain')
     if domain != current and any(domain == node.get('host') for node in load_nodes()['nodes'].values()):
         raise ValueError('This VPN domain is already registered to a managed node.')
@@ -1258,30 +1380,48 @@ def check_gateway_domain(value, gateways, owner=None):
     return domain
 
 
+def check_gateway_ip(value, gateways):
+    if not isinstance(value, str):
+        raise ValueError('tunnel_ip_invalid')
+    try:
+        address = ipaddress.IPv4Address(value.strip())
+    except ValueError:
+        raise ValueError('tunnel_ip_invalid') from None
+    if not address.is_global or address.is_multicast or address.is_reserved:
+        raise ValueError('tunnel_ip_invalid')
+    if any(item.get('public_ip') == str(address) for item in gateways.values()):
+        raise ValueError('tunnel_ip_used')
+    return str(address)
+
+
 def tunnel_action(req):
     registry = load_tunnels()
     gateways = registry['gateways']
     op = req['op']
     now = int(time.time())
+    if op == 'tunnel_metrics':
+        return tunnel_metrics(gateways, now)
     if op == 'tunnel_enroll':
+        if type(req.get('automatic', False)) is not bool:
+            raise ValueError('tunnel_invalid')
         domain = check_gateway_domain(req.get('domain'), gateways)
         if len(gateways) >= 16:
-            raise ValueError('The VPN gateway limit was reached.')
+            raise ValueError('tunnel_limit')
+        automatic = req.get('automatic', False)
+        if automatic:
+            if not read_tunnel_hub():
+                raise ValueError('tunnel_hub_required')
+            if VPN_DOMAIN.is_file() and domain == VPN_DOMAIN.read_text().strip().lower():
+                raise ValueError('tunnel_domain_used')
+            public_ip = check_gateway_ip(req.get('public_ip'), gateways)
         key = secrets.token_urlsafe(32)
         gateways[domain] = {'domain': domain, 'key_hash': hashlib.sha256(key.encode()).hexdigest(),
                             'key': setup_cipher(b'tunnel-key').encrypt(key.encode()).decode(), 'addresses': {}}
-        if req.get('automatic') is True:
-            if read_tunnel_hub() is None:
-                raise ValueError('Set up the WireGuard hub on the main VPN server first.')
-            if VPN_DOMAIN.is_file() and domain == VPN_DOMAIN.read_text().strip().lower():
-                raise ValueError('Use a different domain from the main VPN server for the ingress.')
-            public_ip = ipaddress.IPv4Address(req.get('public_ip'))
-            if not public_ip.is_global or public_ip.is_multicast:
-                raise ValueError('Enter the public IPv4 address of the gateway.')
+        if automatic:
             used = {item.get('hub_address') for item in gateways.values()}
             address = next(str(ip) for ip in HUB_NET.hosts() if ip.packed[-1] > 1 and str(ip) not in used)
             state = gateways[domain]
-            state.update(hub_address=address, public_ip=str(public_ip))
+            state.update(hub_address=address, public_ip=public_ip, registered_at=now)
             set_tunnel_request(state, {'domain': domain, 'target': 'local'}, now)
         elif not registry['legacy']:
             registry['legacy'] = domain
@@ -1344,6 +1484,8 @@ def tunnel_action(req):
         return report
     domain = req.get('gateway')
     if domain is None:
+        if op != 'tunnel_status' and len(gateways) != 1:
+            raise ValueError('tunnel_invalid')
         domain = next(iter(gateways), '')
     if not isinstance(domain, str):
         raise ValueError('Choose a VPN gateway.')
@@ -1353,6 +1495,8 @@ def tunnel_action(req):
             {'domain': name, 'removing': bool(item.get('removing')),
              **({'published': item['applied']['domain']} if (item.get('applied') or {}).get('domain') not in (None, name) else {})}
             for name, item in gateways.items()]}
+    if not state or ('registration' in req and req['registration'] != tunnel_registration(state)):
+        raise ValueError('tunnel_changed')
     if op == 'tunnel_traffic_sample':
         if not state.get('hub_address') or state.get('removing'):
             raise ValueError('Choose an enrolled automatic WireGuard gateway.')
@@ -1385,8 +1529,6 @@ def tunnel_action(req):
             set_tunnel_request(state, {'domain': state['domain'], 'target': ''}, now)
             save_tunnels(registry)
         return {'status': tunnel_status(state, now)}
-    if not state:
-        raise ValueError('Choose a registered VPN gateway.')
     if op == 'tunnel_key':
         return {'key': setup_cipher(b'tunnel-key').decrypt(state['key'].encode()).decode()}
     if state.get('removing'):
@@ -1399,7 +1541,7 @@ def tunnel_action(req):
             raise ValueError('Gateway changed. Refresh and retry.')
         host = check_gateway_domain(req.get('domain'), gateways, owner=domain)
         if VPN_DOMAIN.is_file() and host == VPN_DOMAIN.read_text().strip().lower():
-            raise ValueError('Use a different domain from the main VPN server for the ingress.')
+            raise ValueError('tunnel_domain_used')
         if host == applied['domain']:
             # Invalidate any result still in flight, without changing credentials or the peer.
             state.update(desired=applied, error=None)
@@ -2087,6 +2229,44 @@ def report_node_update(node, request, now):
     return None
 
 
+def private_node_routes(tunnels, relays, nodes):
+    """Keep both the registration and its current public hostname out of shared routing."""
+    managed, _ = tunnel_membership(load_meta(), tunnels['gateways'])
+    if not managed:
+        return set(), set()
+    hosts = private_tunnel_hosts(managed, tunnels['gateways'])
+    blocked = {tunnel_choice(host) for host in hosts}
+    # Older inventories could contain a second entry for the same hostname.
+    for key, item in (*relays.items(), *nodes.items()):
+        if item['host'].lower() in hosts:
+            blocked.add(key)
+    local = local_vpn_endpoint()
+    if local and local['host'] in hosts:
+        blocked.add('local')
+    return blocked, hosts
+
+
+def general_node_selection(registry, tunnels, relays, blocked, hosts):
+    """Mirror the shared profile fallback without migrating the stored selection."""
+    active = active_vpn_selection(registry, tunnels, relays)
+    standby = registry['standby']
+    if not blocked:
+        return active, standby
+    if standby in blocked or (standby.startswith('tunnel:') and standby not in relays):
+        standby = ''
+    if not active or active in blocked:
+        endpoints = configured_profile_endpoints(network_settings(), hosts)
+        if endpoints:
+            active = ''  # Shared address from settings, as in profile_endpoints().
+            # A previously configured fallback can be the new primary address.
+            backup = local_vpn_endpoint() if standby == 'local' else relays.get(standby) or registry['nodes'].get(standby)
+            if backup and (backup['host'], backup['port']) == (endpoints[0]['host'], endpoints[0]['port']):
+                standby = ''
+        else:
+            active, standby = standby or next((key for key in relays if key not in blocked), ''), ''
+    return active, standby
+
+
 def node_action(req):
     op = req['op']
     registry = load_nodes()
@@ -2231,11 +2411,15 @@ def node_action(req):
         return {'removed': True}
     _, revision = node_accounts() if nodes else ({}, '')
     tunnels = load_tunnels()
-    relays = published_tunnels(tunnels)
+    published = published_tunnels(tunnels)
+    blocked, hosts = private_node_routes(tunnels, published, nodes)
+    relays = {key: endpoint for key, endpoint in published.items() if key not in blocked}
     if op == 'route_nodes':
         active, standby = req.get('active'), req.get('standby')
         if active == 'tunnel':
             active = tunnel_choice(tunnels['legacy'])
+        if any(isinstance(value, str) and value in blocked for value in (active, standby)):
+            raise ValueError('tunnel_private')
         if isinstance(active, str) and active.startswith('tunnel:') and active not in relays:
             raise ValueError('Verify the VPN tunnel before selecting it.')
         for slot, value in (('active', active), ('standby', standby)):
@@ -2249,11 +2433,15 @@ def node_action(req):
         if 'local' in (active, standby) and local_vpn_endpoint() is None:
             raise ValueError('Configure the main VPN server domain and certificate first.')
         registry.update(active=active, standby=standby, selection_saved=True)
+    active, standby = general_node_selection(registry, tunnels, published, blocked, hosts)
+    if op == 'route_nodes':
         save_nodes(registry)
     fields = ('name', 'host', 'port', 'last_seen', 'certificate_expires', 'version')
-    return {'active': active_vpn_selection(registry, tunnels, relays), 'standby': registry['standby'],
+    return {'active': active, 'standby': standby,
+            **({'local_route_blocked': True} if 'local' in blocked else {}),
             'tunnels': relays, 'nodes': [
         {'id': node_id, **{key: node.get(key) for key in fields}, 'status': node_status(node, revision, now),
+         **({'route_blocked': True} if node_id in blocked else {}),
          'update': {'phase': node_update_phase(node.get('update_job', {}), now),
                     'version': node.get('update_job', {}).get('version')},
          'has_key': bool(node.get('encrypted_token')),
