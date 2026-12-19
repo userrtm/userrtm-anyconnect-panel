@@ -299,3 +299,39 @@ def test_foreign_wireguard_hub_fails_before_service_stop(installed):
     with pytest.raises(ValueError, match='WireGuard hub identity'):
         h.apply_backup_archive(content)
     assert h.read_tunnel_hub()['public_key'] == 'B' * 43 + '='
+
+
+def test_probe_storage_stays_local_during_busy_backup_and_restore(installed):
+    h = installed
+    seed(h, 'alice')
+    base = 'var/lib/ocserv-panel/network-observations.sqlite3'
+    runtime = [base + suffix for suffix in ('', '-journal', '-wal', '-shm')]
+    db = h.PANEL_DATABASE.with_name('network-observations.sqlite3')
+    with closing(sqlite3.connect(db)) as writer:
+        writer.execute('CREATE TABLE observations(hour INTEGER)')
+        writer.execute('INSERT INTO observations VALUES(123)')
+        assert db.with_name(db.name + '-journal').exists()
+        files, links = h.backup_sources()
+        assert h.BACKUP_PANEL_DB in files
+        assert set(runtime).isdisjoint(files)
+        writer.commit()
+        assert writer.execute('PRAGMA journal_mode=WAL').fetchone() == ('wal',)
+        writer.execute('INSERT INTO observations VALUES(456)')
+        writer.commit()
+        path, _ = h.create_backup()
+        with zipfile.ZipFile(path) as archive:
+            assert all('network-observations.sqlite3' not in key for key in archive.namelist())
+    # Archives from an earlier build may contain these files. Never overwrite this host's counters.
+    real_sources = h.backup_sources
+    try:
+        for name in runtime:
+            files[name] = (b'unrelated transient data', 0o600, 0, 0)
+        h.backup_sources = lambda: (files, links)
+        _, content = h.create_backup()
+    finally:
+        h.backup_sources = real_sources
+    h.run = stopped
+    assert h.apply_backup_archive(content)['restored']
+    assert all(not db.with_name(db.name + suffix).exists() for suffix in h.DATABASE_SIDECARS)
+    with closing(sqlite3.connect(db)) as reader:
+        assert reader.execute('SELECT * FROM observations ORDER BY hour').fetchall() == [(123,), (456,)]

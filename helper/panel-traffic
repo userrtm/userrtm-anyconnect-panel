@@ -734,6 +734,9 @@ def usage_report():
             item["connected_at"] = connected_at
         if dtls_session(session):
             item["dtls"] += 1
+        elif not any(isinstance(session.get(k), str) and session[k].strip()
+                     for k in ("DTLS cipher", "TLS ciphersuite", "TLS cipher")):
+            item["transport_known"] = False
         up, down = byte_counter(session.get("RX")), byte_counter(session.get("TX"))
         item["upload"] += up or 0
         item["download"] += down or 0

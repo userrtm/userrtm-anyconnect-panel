@@ -10,6 +10,7 @@ import subprocess
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
+from contextlib import closing
 from functools import lru_cache, wraps
 from hashlib import sha256
 from pathlib import Path
@@ -424,7 +425,7 @@ def protect_posts():
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         expected = session.get("csrf", "")
         supplied = request.headers.get("X-CSRF-Token", "")
-        if request.method == "POST" and not supplied:
+        if request.method == "POST" and not supplied and not request.path.startswith("/api/diagnostics/"):
             supplied = request.form.get("csrf", "")
         if not expected or not supplied.isascii() or not secrets.compare_digest(expected, supplied):
             if request.endpoint == "login_post":
@@ -1118,11 +1119,152 @@ def api_version_rollback():
         return jsonify(error=str(exc)), 400
 
 
+# Keep the short-lived counters out of the account database and its backups.
+# All workers on this host share one small quota, including concurrent tabs.
+PROBE_LIMITS = {"ping": 72, "download": 24, "upload": 24, "client": 6}
+PROBE_BYTES = secrets.token_bytes(512 * 1024)
+
+
+def observation_db():
+    return sqlite3.connect(DB_PATH.with_name("network-observations.sqlite3"), timeout=0.25)
+
+
+def reserve_probe(kind):
+    now = time.time()
+    with closing(observation_db()) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        con.execute("CREATE TABLE IF NOT EXISTS quota(kind TEXT, started REAL, busy INTEGER)")
+        con.execute("DELETE FROM quota WHERE started <= ? OR started > ?", (now - 60, now + 60))
+        count, busy = con.execute("SELECT COUNT(*),MAX(busy) FROM quota WHERE kind=?", (kind,)).fetchone()
+        if count >= PROBE_LIMITS[kind] or busy:
+            return None
+        con.execute("INSERT INTO quota VALUES(?,?,?)", (kind, now, kind == "client"))
+        return now
+
+
+def release_client_probe(started):
+    try:
+        with closing(observation_db()) as con, con:
+            con.execute("UPDATE quota SET busy=0 WHERE kind='client' AND started=?", (started,))
+    except sqlite3.Error:
+        pass  # The lease expires independently even after a worker crash.
+
+
+def hourly_table(con):
+    hour = int(time.time()) // 3600 * 3600
+    con.execute("""CREATE TABLE IF NOT EXISTS observations(
+        hour INTEGER PRIMARY KEY, samples INTEGER, missing INTEGER, loss INTEGER,
+        mtu INTEGER, checks INTEGER, dns INTEGER, tls INTEGER, dtls INTEGER)""")
+    con.execute("DELETE FROM observations WHERE hour < ? OR hour > ?", (hour - 23 * 3600, hour))
+    return hour
+
+
+def observe_quality(samples=(), report=None):
+    # Only manual test outcomes. Never store names, client IPs, endpoints or tokens.
+    report = report or {}
+    missing = sum(not row.get("received") for row in samples)
+    loss = sum(bool(row.get("received")) and (row.get("loss_pct") or 0) > 0 for row in samples)
+    mtu = sum(row.get("mtu_ok") is False for row in samples)
+    dns_failed = (report.get("dns") is False or report.get("whatsapp_dns") is False or
+                  any(item.get("ok") is False for item in report.get("dns_resolvers") or ()))
+    try:
+        with closing(observation_db()) as con, con:
+            hour = hourly_table(con)
+            con.execute("""INSERT INTO observations VALUES(?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(hour) DO UPDATE SET
+                    samples=samples+excluded.samples, missing=missing+excluded.missing,
+                    loss=loss+excluded.loss, mtu=mtu+excluded.mtu, checks=checks+excluded.checks,
+                    dns=dns+excluded.dns, tls=tls+excluded.tls, dtls=dtls+excluded.dtls""",
+                        (hour, len(samples), missing, loss, mtu, bool(report), dns_failed,
+                         report.get("sessions_tls") or 0, report.get("sessions_dtls") or 0))
+    except sqlite3.Error:
+        app.logger.warning("Could not save an aggregate diagnostic sample.")
+
+
+@app.get("/api/diagnostics/history")
+@login_required
+def api_quality_history():
+    if not request.is_secure:
+        return jsonify(error="HTTPS required."), 403
+    try:
+        with closing(observation_db()) as con, con:
+            con.row_factory = sqlite3.Row
+            hourly_table(con)
+            return jsonify(hours=[dict(r) for r in con.execute("SELECT * FROM observations ORDER BY hour DESC")])
+    except sqlite3.Error:
+        return jsonify(error="History unavailable."), 503
+
+
+def probe_throttled():
+    return jsonify(error="Please retry later.", code="probe_busy"), 429, {"Retry-After": "60"}
+
+
+@app.post("/api/diagnostics/device/<mode>")
+@login_required
+def api_device_probe(mode):
+    if not request.is_secure:
+        return jsonify(error="HTTPS required."), 403
+    if mode not in {"ping", "download", "upload"} or request.mimetype != "application/octet-stream":
+        return jsonify(error="Invalid probe."), 400
+    length = 131072 if mode == "upload" else 0
+    if (request.content_length or 0) != length or request.headers.get("Transfer-Encoding"):
+        return jsonify(error="Invalid payload size."), 400
+    if not length and request.stream.read(1):
+        return jsonify(error="Unexpected payload."), 400
+    try:
+        if reserve_probe(mode) is None:
+            return probe_throttled()
+    except sqlite3.Error:
+        return jsonify(error="Measurement unavailable."), 503
+    if mode == "upload":
+        if len(request.stream.read(length + 1)) != length:
+            return jsonify(error="Incomplete upload."), 400
+        return jsonify(received=length)
+    return Response(PROBE_BYTES[:32] if mode == "ping" else PROBE_BYTES, mimetype="application/octet-stream")
+
+
+@app.post("/api/diagnostics/client")
+@login_required
+def api_client_probe():
+    if not request.is_secure:
+        return jsonify(error="HTTPS required."), 403
+    try:
+        data = agent_json(1024)
+        if (set(data) != {"username", "expected_profile", "gateway"} or
+                not all(isinstance(value, str) for value in data.values()) or
+                not USERNAME_RE.fullmatch(data["username"]) or
+                len(data["expected_profile"]) > 128 or not PROFILE_TOKEN_RE.fullmatch(data["expected_profile"]) or
+                not re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9_.-]{0,251}[a-zA-Z0-9])?", data["gateway"])):
+            raise ValueError
+    except (ValueError, RecursionError):
+        return jsonify(error="Invalid session selection."), 400
+    try:
+        started = reserve_probe("client")
+    except sqlite3.Error:
+        return jsonify(error="Measurement unavailable."), 503
+    if started is None:
+        return probe_throttled()
+    try:
+        result = helper({"op": "client_probe", **data})
+        if result.get("status") == "ok" and result.get("samples"):
+            observe_quality(samples=result["samples"])
+        return jsonify(result)
+    except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired):
+        return jsonify(error="Session measurement unavailable."), 503
+    finally:
+        release_client_probe(started)
+
+
 @app.get("/api/diagnostics")
 @login_required
 def api_diagnostics():
     target = request.args.get("target")
-    return api_operation({"op": "diagnostics", "target": target} if target else {"op": "diagnostics"})
+    try:
+        result = helper({"op": "diagnostics", "target": target} if target else {"op": "diagnostics"})
+        observe_quality(report=result)
+        return jsonify(result)
+    except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
+        return operation_error(exc)
 
 
 @app.get("/api/diagnostics/targets")

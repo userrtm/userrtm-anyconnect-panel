@@ -842,3 +842,22 @@ body[data-theme="light"] #tunnel-summary-state[data-phase="retry"]{color:#825000
   .presence-group summary{padding:11px 10px;gap:7px}
 }
 @media(max-height:520px){#presence-dialog[open]{overflow:auto}.presence-panel{max-height:none}#presence-list{overflow:visible}}
+
+/* Diagnostics share the mobile sheet and the existing day/night palette. */
+.quality-sheet{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:20px 20px calc(20px + env(safe-area-inset-bottom))}
+#client-probe-target{color:var(--accent);font-weight:600;margin-top:6px}
+.quality-actions{display:flex;flex-wrap:wrap;gap:8px}
+.quality-actions .button{min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.quality-actions [hidden],#log-summary[hidden],.quality-results:empty{display:none}
+.quality-results{margin-top:12px;line-height:1.45;overflow-wrap:anywhere;font-size:14px;min-width:0}
+.quality-sheet .quality-results{margin:0}
+.quality-results dl{margin:9px 0 0;padding:12px;background:var(--bg);border:1px solid var(--border);border-radius:14px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:9px 12px;font-variant-numeric:tabular-nums}
+.quality-results dt{color:var(--muted)}
+.quality-results dd{margin:0;text-align:right;font-weight:650;max-width:155px}
+.quality-results time{display:block;color:var(--accent);font-weight:650;margin-top:14px}
+.quality-results .check,.presence-user .check{color:var(--warn,var(--danger))}
+.presence-user .quality-open{flex:none;padding:7px 10px;min-height:40px;font-size:13px;border-radius:12px;white-space:normal;overflow-wrap:anywhere;max-width:32%}
+.presence-user:has(.quality-open)>span{max-width:26%}
+.quality-results .muted,#log-summary,#quality-history p{font-size:13px;line-height:1.5}
+#quality-hours{max-height:55vh;overflow-y:auto;overscroll-behavior:contain}
+@media(max-width:520px){.quality-actions .button{flex:auto}.presence-user:has(.quality-open){padding:9px;gap:6px}.quality-sheet{padding-inline:16px}}

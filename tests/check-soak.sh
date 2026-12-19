@@ -92,9 +92,13 @@ import os, socket, sys, time
 duration = int(sys.argv[1])
 start = time.monotonic()
 count = total = 0
+# A high aggregate rate can hide short stalls. Track each application round
+# trip separately from the pacing interval, including the slowest exchange.
+round_trips = []
 with socket.create_connection(('198.18.1.1',9300), timeout=4) as s:
     while time.monotonic()-start < duration:
         data = os.urandom(16384)
+        began = time.monotonic()
         s.sendall(data)
         buf = bytearray()
         while len(buf) < len(data):
@@ -102,12 +106,18 @@ with socket.create_connection(('198.18.1.1',9300), timeout=4) as s:
             assert chunk, "Early EOF from VPN"
             buf.extend(chunk)
         assert buf == data, "Wrong data inside VPN"
+        round_trips.append((time.monotonic() - began) * 1000)
         count += 1
         total += len(data)
         if count % 300 == 0:
             print(f"Echo OK after {time.monotonic()-start:.1f}s, {count} round trips")
         time.sleep(0.20)
 assert count >= duration * 3, 'Unexpected stalls'
+ordered = sorted(round_trips)
+slow = sum(ms >= 1000 for ms in ordered)
+print(f"Application echo 16 KiB, median {ordered[count//2]:.2f} ms, "
+      f"p95 {ordered[(95*count-1)//100]:.2f} ms, max {ordered[-1]:.2f} ms, "
+      f"exchanges taking at least a second: {slow}")
 print(f"Verified continuous TCP payload via OpenConnect over WG: {count} round trips, {total} bytes each way in {time.monotonic()-start:.1f}s")
 PY
 kill -0 "$client"

@@ -14,6 +14,10 @@ from urllib.request import Request, urlopen
 
 CONFIG = Path('/etc/ocserv-panel/dns-routing.json')
 TIMEOUT = 4
+# Try fallbacks before a typical client's retry. DoH needs time for a TLS handshake.
+# Keep the full timeout when a resolver has no configured alternative.
+UDP_FALLBACK_TIMEOUT = 0.75
+DOH_FALLBACK_TIMEOUT = 1.5
 
 
 def load_config():
@@ -56,7 +60,7 @@ def upstreams_for(name, config):
     return list(dict.fromkeys(ordered))
 
 
-def forward(packet, name, upstream):
+def forward(packet, name, upstream, *, has_fallback=False):
     try:
         address = ipaddress.ip_address(upstream)
     except ValueError:
@@ -68,20 +72,23 @@ def forward(packet, name, upstream):
             'Accept': 'application/dns-message',
             'User-Agent': 'UserrTM-DNS-Router/1.8',
         })
-        with urlopen(request, timeout=TIMEOUT, context=ssl.create_default_context()) as response:
+        timeout = DOH_FALLBACK_TIMEOUT if has_fallback else TIMEOUT
+        with urlopen(request, timeout=timeout, context=ssl.create_default_context()) as response:
             result = response.read(4096)
             if response.status != 200 or not result:
                 raise OSError('DoH upstream returned an invalid response')
-            return result
-    family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
-    with socket.socket(family, socket.SOCK_DGRAM) as sock:
-        sock.settimeout(TIMEOUT)
-        target = (str(address), 53, 0, 0) if family == socket.AF_INET6 else (str(address), 53)
-        sock.sendto(packet, target)
-        result, _ = sock.recvfrom(4096)
-        if len(result) < 12:
-            raise OSError('DNS upstream returned a short response')
-        return result
+    else:
+        family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
+        with socket.socket(family, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(UDP_FALLBACK_TIMEOUT if has_fallback else TIMEOUT)
+            sock.connect((str(address), 53))
+            sock.sendall(packet)
+            result = sock.recv(4096)
+    if len(result) < 12 or result[:2] != packet[:2] or not result[2] & 0x80:
+        raise OSError('Unmatched DNS response')
+    if result[4:6] != b'\x00\x00' and query_name(result) != name:
+        raise OSError('Unmatched DNS response question')
+    return result
 
 
 def servfail(packet):
@@ -98,9 +105,10 @@ class UDPServer(socketserver.ThreadingUDPServer):
     def handle_packet(self, packet):
         try:
             name = query_name(packet)
-            for upstream in upstreams_for(name, load_config()):
+            upstreams = upstreams_for(name, load_config())
+            for index, upstream in enumerate(upstreams):
                 try:
-                    return forward(packet, name, upstream)
+                    return forward(packet, name, upstream, has_fallback=index + 1 < len(upstreams))
                 except (OSError, ValueError, http.client.HTTPException):
                     continue
             return servfail(packet)
