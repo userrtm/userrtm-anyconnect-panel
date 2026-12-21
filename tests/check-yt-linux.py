@@ -276,6 +276,9 @@ def source(tmp, al, one, two, wan):
     check(one, 'www.youtube.com', VIDEO, DE)
     # Restart both engines with the source using the ordinary VPN resolver.
     (tmp / 'dns-routing.json').write_text('{"enabled":false}')
+    # Apply the matching panel rules, including removal of the previous
+    # Smart DNS redirect for clients outside the selected group.
+    sp.run(['bash', tmp / 'nat', '--apply'], check=True)
     with exit_gateway(al, tmp), routing(['alpha', 'bravo']) as source_net:
         verify(source_net, 'ready', 2)
         for client in (one, two):
@@ -337,6 +340,7 @@ def source(tmp, al, one, two, wan):
     sp.run(['nft', 'delete', 'table', 'ip', 'pilot_test'], check=True)
     print('Private DNS isolation, failover, recovery and selection changes verified')
     (tmp / 'dns-routing.json').write_text('{"enabled":true,"default_upstreams":["9.77.0.11"]}')
+    sp.run(['bash', tmp / 'nat', '--apply'], check=True)
     check(two, 'video.googlevideo.com', MEDIA, DE)
 
 
