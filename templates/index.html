@@ -25,6 +25,7 @@
               <a class="nav-link active" href="#overview" data-i18n="overview">Genel bakış</a>
               <a class="nav-link" href="#customers" data-i18n="customers">Müşteriler</a>
               <a class="nav-link" href="#nodes" data-i18n="nodesTitle">VPN sunucuları</a>
+              <a class="nav-link" href="#youtube" data-i18n="ytTitle">YouTube yönlendirmesi</a>
               <a class="nav-link" href="#settings" data-i18n="settings">Ayarlar</a>
               <a class="nav-link" href="#logs" data-i18n="activity">Hareketler</a>
             </nav>
@@ -396,6 +397,97 @@
           <button id="copy-node-key" type="button" class="button ghost" data-i18n="nodeCopyKey">Anahtarı kopyala</button>
           <button type="submit" class="button primary" data-i18n="done">Tamam</button>
         </div>
+      </form>
+    </dialog>
+    <section id="youtube" class="panel" aria-labelledby="view-title">
+      <header class="yt-head">
+        <div>
+          <h2 data-i18n="ytExit">WireGuard çıkışı</h2>
+          <p data-i18n="ytIntro"></p>
+        </div>
+        <button id="yt-refresh" type="button" class="button ghost" data-i18n="refresh">Yenile</button>
+      </header>
+      <p class="muted" id="yt-loading" role="status" data-i18n="loading">Yükleniyor</p>
+      <p class="notice error" id="yt-error" role="alert" hidden></p>
+      <div id="yt-content" hidden>
+        <div class="yt-head">
+          <label id="yt-picker"><span data-i18n="ytLocation"></span><select id="yt-select"></select></label>
+          <button type="button" class="button primary" id="yt-add" data-i18n="ytAdd"></button>
+        </div>
+        <div id="yt-detail" hidden>
+          <div class="yt-switch-row">
+            <div><strong id="yt-switch-title"></strong><p id="yt-next" role="status"></p></div>
+            <button type="button" class="button" id="yt-toggle" role="switch" aria-checked="false" aria-labelledby="yt-switch-title" aria-describedby="yt-next" disabled></button>
+          </div>
+          <label class="yt-check" id="yt-test-check" hidden>
+            <input id="yt-tested" type="checkbox" autocomplete="off">
+            <span data-i18n="ytTested"></span>
+          </label>
+          <div id="yt-links"></div>
+          <form id="yt-edit" autocomplete="off">
+            <div class="yt-choices">
+              <fieldset id="yt-sources">
+                <legend data-i18n="ytSourceTitle"></legend>
+                <p data-i18n="ytSourceHelp"></p>
+                <div id="yt-source-list"></div>
+              </fieldset>
+              <fieldset id="yt-users">
+                <legend data-i18n="ytAudience"></legend>
+                <p data-i18n="ytUserHelp"></p>
+                <label for="yt-search" data-i18n="searchCustomers"></label>
+                <input type="search" id="yt-search" maxlength="32" autocomplete="off" spellcheck="false">
+                <div id="yt-user-list"></div>
+                <strong id="yt-count" aria-live="polite"></strong>
+                <div id="yt-chosen"></div>
+              </fieldset>
+            </div>
+            <div class="yt-controls">
+              <button id="yt-save" type="submit" class="button primary" data-i18n="ytSave" disabled></button>
+              <button id="yt-cancel" type="button" class="button ghost" data-i18n="cancel" hidden></button>
+              <p id="yt-editor-hint" role="status"></p>
+            </div>
+          </form>
+          <details id="yt-cleanup">
+            <summary data-i18n="ytManageRemoval"></summary>
+            <p data-i18n="ytUninstall"></p>
+            <code id="yt-uninstall" dir="ltr"></code>
+            <div class="yt-controls">
+              <button id="yt-copy-uninstall" type="button" class="button ghost" data-i18n="ytCopyRemove"></button>
+              <button id="yt-delete" type="button" class="button danger" data-i18n="ytRemove"></button>
+            </div>
+          </details>
+        </div>
+        <p data-i18n="ytLimits"></p>
+      </div>
+    </section>
+    <dialog id="yt-new" class="modal" aria-labelledby="yt-new-title">
+      <form id="yt-create" autocomplete="off">
+        <div class="modal-head"><h2 id="yt-new-title" data-i18n="ytAdd"></h2></div>
+        <label><span data-i18n="nodeName"></span><input id="yt-name" name="name" required maxlength="48" placeholder="Tiran"></label>
+        <label><span data-i18n="ytPublic"></span><input id="yt-endpoint" name="endpoint" required maxlength="15" inputmode="decimal" dir="ltr" spellcheck="false"></label>
+        <label><span data-i18n="ytPort"></span><input id="yt-port" name="port" type="number" min="1024" max="65535" required value="51986" inputmode="numeric" dir="ltr"></label>
+        <p class="muted" data-i18n="ytPortHint"></p>
+        <p id="yt-create-error" class="modal-error" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="button ghost" id="yt-create-cancel" data-i18n="cancel"></button>
+          <button type="submit" class="button primary" data-i18n="ytAdd"></button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="yt-pair" class="modal" aria-labelledby="yt-pair-title">
+      <form method="dialog">
+        <div class="modal-head"><h2 id="yt-pair-title"></h2></div>
+        <label><span data-i18n="ytCommand"></span>
+          <textarea id="yt-command" rows="4" dir="ltr" spellcheck="false" readonly></textarea>
+        </label>
+        <button type="button" id="yt-copy-command" class="button ghost" data-i18n="ytCopyCommand"></button>
+        <label><span data-i18n="ytCode"></span>
+          <input id="yt-code" dir="ltr" autocomplete="off" spellcheck="false" readonly>
+        </label>
+        <button type="button" id="yt-copy-code" class="button ghost" data-i18n="ytCopyCode"></button>
+        <p class="muted" id="yt-expiry"></p>
+        <p id="yt-copy-feedback" role="status"></p>
+        <div class="modal-actions"><button type="submit" class="button primary" data-i18n="closeModal">Kapat</button></div>
       </form>
     </dialog>
     <section id="logs" class="panel"><div class="panel-head"><div><p class="eyebrow" data-i18n="adminActions">YÖNETİCİ EYLEMLERİ</p><h2 data-i18n="recentActivity">Son hareketler</h2></div><button id="refresh" class="button ghost" type="button" data-i18n="refresh">Yenile</button></div><div id="activity-list" class="activity-list"><p class="muted" data-i18n="activityLoading">Hareketler yükleniyor…</p></div>

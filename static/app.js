@@ -3728,8 +3728,121 @@ const tunnelDiagnosticWords = {
   dtlsStatus: ['DTLS 443', 'DTLS 443', 'DTLS 443', 'DTLS 443'],
   ufwNotManaged: ['UFW yönetmiyor', 'UFW not managing', 'UFW не управляет', 'UFW dolandyrmaýar'],
 };
+const youtubeWords = {
+  ytTitle: ['YouTube yönlendirmesi','YouTube routing','Маршрутизация YouTube','YouTube ugrukdyrmasy'],
+  ytExit: ['WireGuard çıkışı','WireGuard exit','Выход WireGuard','WireGuard çykyşy'],
+  ytIntro: [
+    'Seçilen hesapların YouTube, Shorts ve Music bağlantıları bu çıkışı kullanır. Tünel kesilirse yeni bağlantılar normal VPN çıkışına döner.',
+    'YouTube, Shorts and Music connections for selected accounts use this exit. New connections fall back to the usual VPN exit if the tunnel fails.',
+    'YouTube, Shorts и Music для выбранных клиентов идут через этот выход. При сбое туннеля новые подключения используют обычный выход VPN.',
+    'Saýlanan hasaplaryň YouTube, Shorts we Music birikmeleri şu çykyşdan geçýär. Tunel kesilse, täze birikmeler adaty VPN çykyşyna dolanýar.'
+  ],
+  ytLocation: ['Çıkış sunucusu','Exit server','Сервер выхода','Çykyş serweri'],
+  ytAdd: ['Çıkış ekle','Add exit','Добавить выход','Çykyş goş'],
+  ytPublic: ['Genel IPv4 adresi','Public IPv4 address','Внешний IPv4-адрес','Daşarky IPv4 salgysy'],
+  ytPort: ['WireGuard UDP portu','WireGuard UDP port','UDP-порт WireGuard','WireGuard UDP porty'],
+  ytPortHint: [
+    'Boş bir port seçin. Sağlayıcı güvenlik duvarında bu porta yalnız seçtiğiniz VPN sunucularından izin verin.',
+    'Choose a free port. In the provider firewall, allow only the selected VPN servers to reach it.',
+    'Выберите свободный порт. В сетевом экране провайдера разрешите доступ к нему только с выбранных VPN-серверов.',
+    'Boş port saýlaň. Hyzmat üpjün edijiniň gorag diwarynda bu porta diňe saýlanan VPN serwerlerinden rugsat beriň.'
+  ],
+  ytSetup: ['Kurulum komutu','Setup command','Команда установки','Gurnama buýrugy'],
+  ytRePair: ['Yeniden eşleştir','Pair again','Связать заново','Gaýtadan bagla'],
+  ytRePairHelp: [
+    '{server} için yeni bağlantı kurulduğunda eski kurulumun erişimi sona erer.',
+    'The old installation loses access after {server} connects with the new code.',
+    'Старая установка потеряет доступ после подключения {server} с новым кодом.',
+    '{server} täze kod bilen birigenden soň öňki gurnamanyň ygtyýary bes ediler.'
+  ],
+  ytCommand: ['1. Komutu bu sunucuda root olarak çalıştırın.','1. Run this command as root on this server.','1. Выполните команду от имени root на этом сервере.','1. Bu buýrugy şu serwerde root hökmünde işlediň.'],
+  ytCopyCommand: ['Komutu kopyala','Copy command','Скопировать команду','Buýrugy göçür'],
+  ytCode: ['2. Terminal istediğinde tek kullanımlık kodu girin.','2. Enter this single-use code when prompted.','2. Введите одноразовый код по запросу терминала.','2. Terminal soranda bir gezeklik kody giriziň.'],
+  ytCopyCode: ['Kodu kopyala','Copy code','Скопировать код','Kody göçür'],
+  ytExpiry: ['Kod {time} saatine kadar geçerli. Bu pencere kapanınca kod gizlenir.','Valid until {time}. Closing this window hides the code.','Код действует до {time}. После закрытия окна код исчезнет.','Kod {time} çenli güýjünde. Penjire ýapylanda kod gizlener.'],
+  ytCodeExpired: ['Kodun süresi doldu. Yeni bir komut oluşturun.','Code expired. Request a new setup command.','Срок кода истёк. Создайте команду повторно.','Koduň wagty gutardy. Täze buýruk dörediň.'],
+  ytCopied: ['Kopyalandı.','Copied.','Скопировано.','Göçürildi.'],
+  ytDirection: ['YouTube yönlendirmesi · {state}','YouTube routing · {state}','Маршрутизация YouTube · {state}','YouTube ugrukdyrmasy · {state}'],
+  ytStart: ['Yönlendirmeyi aç','Enable routing','Включить маршрутизацию','Ugrukdyrmany aç'],
+  ytStop: ['Yönlendirmeyi kapat','Disable routing','Выключить маршрутизацию','Ugrukdyrmany öçür'],
+  ytStartHelp: ['{name} çıkışını yalnız bu hesaplar için açın.','Enable the {name} exit only for these accounts.','Включить выход {name} только для этих клиентов.','{name} çykyşyny diňe şu hasaplar üçin açyň.'],
+  ytSetupHint: [
+    'Önce çıkışta kurulum komutunu çalıştırın. VPN sunucularını kaydedip her birinde kendi komutunu çalıştırın.',
+    'Run the setup command on the exit first. Save the VPN servers and run each server’s own command there.',
+    'Сначала выполните команду на выходе. Сохраните VPN-серверы и выполните на каждом его команду установки.',
+    'Ilki çykyşda gurnama buýrugyny işlediň. VPN serwerlerini ýatda saklap, hersinde öz buýrugyny işlediň.'
+  ],
+  ytTestHint: ['İlk denemede tek bir hesap seçin ve kaydedin.','Choose and save one account for the first test.','Для первой проверки выберите и сохраните один аккаунт.','Ilkinji synag üçin bir hasap saýlap, ýatda saklaň.'],
+  ytSavedSummary: ['Seçili hesaplar · {users}','Selected accounts · {users}','Выбранные клиенты · {users}','Saýlanan hasaplar · {users}'],
+  ytTested: [
+    'Tek hesapla gerçek cihazda YouTube çıkışını, diğer uygulamaları ve tünel kesintisini test ettim.',
+    'I tested YouTube routing, other apps and tunnel failure with one account on a real device.',
+    'Я проверил YouTube, другие приложения и обрыв туннеля с одним аккаунтом на реальном устройстве.',
+    'Bir hasap bilen hakyky enjamda YouTube çykyşyny, beýleki programmalary we tunel kesilmegini barladym.'
+  ],
+  ytSourceTitle: ['VPN sunucuları','VPN servers','VPN-серверы','VPN serwerleri'],
+  ytMain: ['Ana sunucu','Main server','Основной сервер','Esasy serwer'],
+  ytSourceHelp: [
+    'AnyConnect oturumlarını yöneten sunucunun genel IPv4 adresini girin. Bir VPN sunucusu tek bir YouTube çıkışı kullanabilir.',
+    'Enter the public IPv4 of the server handling AnyConnect sessions. Each VPN server can use one YouTube exit.',
+    'Укажите внешний IPv4 сервера, который обслуживает сеансы AnyConnect. Для каждого VPN-сервера доступен один выход YouTube.',
+    'AnyConnect birikmelerini dolandyrýan serweriň daşarky IPv4 salgysyny giriziň. Her VPN serweri bir YouTube çykyşyny ulanyp biler.'
+  ],
+  ytAssigned: ['{name} çıkışına atanmış','Assigned to {name}','Закреплён за выходом {name}','{name} çykyşyna bellenen'],
+  ytPairLoss: [
+    'Kaldırılan veya adresi değişen sunucuların eşleşmesi silinecek. Bunları tekrar kullanmak için yeniden eşleştirin.',
+    'Removing a server or changing its address revokes its pairing. Pair it again to use it later.',
+    'При удалении сервера или смене его адреса привязка будет удалена. Для повторного использования свяжите сервер заново.',
+    'Serwer aýrylsa ýa-da salgysy üýtgese, onuň baglanyşygy pozular. Gaýtadan ulanmak üçin ony täzeden baglaň.'
+  ],
+  ytPaired: ['Eşleşti · Kapalı','Paired · Off','Связан · Выкл.','Baglandy · Öçük'],
+  ytAudience: ['Test hesapları','Test accounts','Тестовые аккаунты','Synag hasaplary'],
+  ytUserHelp: ['Yalnız seçtiğiniz hesaplar etkilenir. En fazla 32 hesap seçin.','Only selected accounts are affected. Choose up to 32.','Изменения затронут только выбранные аккаунты. Можно выбрать до 32.','Diňe saýlanan hasaplar üýtgär. 32 hasaba çenli saýlaň.'],
+  ytCount: ['Seçilen hesap · {count} / 32','Selected accounts · {count} / 32','Выбрано аккаунтов · {count} / 32','Saýlanan hasaplar · {count} / 32'],
+  ytMore: ['İlk 50 sonuç gösteriliyor. Aramayı daraltın.','Showing the first 50 results. Refine the search.','Показаны первые 50 результатов. Уточните поиск.','Ilkinji 50 netije görkezilýär. Gözlegi daraldyň.'],
+  ytNone: ['Hesap bulunamadı.','No accounts found.','Аккаунты не найдены.','Hasap tapylmady.'],
+  ytSave: ['Seçimi kaydet','Save selection','Сохранить выбор','Saýlawy ýatda sakla'],
+  ytSaved: ['Seçim kaydedildi. Yönlendirme kapalı.','Selection saved. Routing is off.','Выбор сохранён. Маршрутизация выключена.','Saýlaw ýatda saklandy. Ugrukdyrma öçük.'],
+  ytDirty: ['Devam etmek için seçimi kaydedin veya vazgeçin.','Save or cancel your changes to continue.','Для продолжения сохраните или отмените изменения.','Dowam etmek üçin saýlawy ýatda saklaň ýa-da ýatyryň.'],
+  ytLocked: ['Seçimi değiştirmek için önce yönlendirmeyi kapatın.','Disable routing before changing the selection.','Отключите маршрутизацию, чтобы изменить выбор.','Saýlawy üýtgetmek üçin ilki ugrukdyrmany öçüriň.'],
+  ytManageRemoval: ['Kurulumu veya çıkışı kaldır','Remove installation or exit','Удалить установку или выход','Gurnamany ýa-da çykyşy aýyr'],
+  ytUninstall: [
+    'Önce yönlendirmeyi kapatın. Bu komut yalnız çalıştırıldığı sunucudaki YouTube hizmetini ve özel anahtarlarını siler. Panel kaydını ayrıca kaldırın.',
+    'Disable routing first. This command deletes the YouTube service and its private keys on the machine where you run it. Remove the panel entry separately.',
+    'Сначала отключите маршрутизацию. Команда удаляет службу YouTube и её закрытые ключи только с текущего сервера. Удалите запись в панели отдельно.',
+    'Ilki ugrukdyrmany öçüriň. Bu buýruk diňe işledilen serwerdäki YouTube hyzmatyny we onuň şahsy açarlaryny pozýar. Paneldäki ýazgyny aýratyn aýryň.'
+  ],
+  ytCopyRemove: ['Kaldırma komutunu kopyala','Copy uninstall command','Скопировать команду удаления','Aýyrmak buýrugyny göçür'],
+  ytRemove: ['Panelden kaldır','Remove from panel','Удалить из панели','Panelden aýyr'],
+  ytRemoveConfirm: [
+    '{name} çıkışının panel kaydı ve eşleşmeleri silinecek. Sunuculardaki yazılım ayrıca kaldırılır.',
+    'The {name} exit and its pairings will be deleted from the panel. Uninstall the software separately on each server.',
+    'Запись выхода {name} и привязки будут удалены из панели. Программу нужно удалить отдельно на каждом сервере.',
+    '{name} çykyşynyň ýazgysy we baglanyşyklary panelden pozular. Programma her serwerden aýratyn aýrylýar.'
+  ],
+  ytLimits: [
+    'IPv4 hedefleri DNS yanıtlarıyla eşleşir. Özel DNS, önbellek veya IPv6 nedeniyle bazı bağlantılar normal çıkışta kalabilir. Ortak Google adresleri başka hizmetleri de etkileyebilir.',
+    'IPv4 destinations are matched using DNS replies. Private DNS, caching or IPv6 can leave some connections on the usual route. Shared Google addresses can affect other services.',
+    'Адреса IPv4 определяются по ответам DNS. Из-за частного DNS, кеша или IPv6 часть подключений может идти обычным путём. Общие адреса Google могут затронуть другие сервисы.',
+    'IPv4 salgylary DNS jogaplaryna görä saýlanýar. Hususy DNS, keş ýa-da IPv6 sebäpli käbir birikmeler adaty çykyşda galyp biler. Umumy Google salgylary beýleki hyzmatlara hem täsir edip biler.'
+  ],
+  ytToday: ['Bugün (UTC)','Today (UTC)','Сегодня (UTC)','Şu gün (UTC)'],
+  ytMonth: ['Bu ay (UTC)','This month (UTC)','Этот месяц (UTC)','Şu aý (UTC)'],
+  ytSessions: ['Oturum','Sessions','Сеансы','Birikmeler'],
+  ytSeen: ['Son bildirim · {time}','Last report · {time}','Последний отчёт · {time}','Soňky hasabat · {time}'],
+  ytPending: ['Kurulum bekliyor','Setup pending','Ожидает установки','Gurnama garaşýar'],
+  ytReady: ['Çıkış hazır','Exit ready','Выход готов','Çykyş taýýar'],
+  ytWaiting: ['Bağlantı bekleniyor','Waiting for link','Ожидает подключения','Birikmä garaşýar'],
+  ytFallback: ['Normal VPN çıkışında','Using normal VPN exit','Обычный выход VPN','Adaty VPN çykyşynda'],
+  ytFault: ['Bağlantı hatası','Connection error','Ошибка подключения','Birikme ýalňyşlygy'],
+  ytStale: ['Ayarlar değişti. Güncel ayarları almak için Yenile’ye basın.','Settings changed. Refresh to load current settings.','Настройки изменились. Нажмите «Обновить».','Sazlamalar üýtgedi. Täzelerini almak üçin täzeläň.'],
+  ytDiscard: ['Kaydedilmemiş değişiklikler silinecek.','Unsaved changes will be discarded.','Несохранённые изменения будут потеряны.','Ýatda saklanmadyk üýtgeşmeler ýiter.'],
+  ytUnavailable: ['Güncel bağlantı bilgisi alınamadı. Yeniden deneyin.','Current link status is unavailable. Try again.','Не удалось получить состояние подключения. Попробуйте ещё раз.','Täze baglanyşyk maglumatyny alyp bolmady. Täzeden synanyşyň.'],
+};
+
 for (const [index, code] of ['tr', 'en', 'ru', 'tk'].entries()) {
   words[code] ||= {};
+  for (const [key, translations] of Object.entries(youtubeWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(tunnelDiagnosticWords)) words[code][key] = translations[index];
 }
 let nodeRouting = null;
@@ -3782,6 +3895,7 @@ function applyLanguage() {
   renderDiagnosticTargets();
   renderNodes();
   renderTunnel();
+  ytPanel.translate();
 }
 
 const toast = (message, error = false) => {
@@ -3803,6 +3917,7 @@ async function api(path, method = 'GET', body) {
   if (response.status === 400 && data.code === 'invalid_csrf') { location.reload(); throw new Error(t('sessionRefreshed')); }
   if (response.status === 401) { location.href = '/login'; throw new Error(data.error || 'Session expired.'); }
   if (!response.ok && data.code === 'customer_changed') throw new Error(t('deleteRefresh'));
+  if (!response.ok && path === '/api/youtube') throw Object.assign(new Error(data.error || t('ytUnavailable')), {status:response.status});
   const reason = data.code || data.error;
   if (!response.ok && typeof reason === 'string' && reason.startsWith('tunnel_') && Object.hasOwn(tunnelDiagnosticWords, reason)) {
     throw Object.assign(new Error(t(reason)), {code:reason});
@@ -4476,14 +4591,424 @@ setTheme(localStorage.getItem('oc-theme') || 'dark');
 themeButton.onclick = () => setTheme(document.body.dataset.theme === 'dark' ? 'light' : 'dark');
 
 const presenceDialog = $('#presence-dialog');
-const viewTitles = { overview:'overview', customers:'customers', nodes:'nodesTitle', settings:'settings', logs:'activity' };
+// Each exit has its own saved policy. Only telemetry is refreshed during edits.
+const ytPanel = (() => {
+  const panel = $('#youtube'), picker = $('#yt-select'), editor = $('#yt-edit');
+  const create = $('#yt-new'), pair = $('#yt-pair'), tested = $('#yt-tested');
+  const search = $('#yt-search'), controls = $('#yt-source-list');
+  const visible = () => document.body.dataset.view === 'youtube';
+  const byId = (id = picker.value) => model?.exits.find(item => item.id === id);
+  const title = server => server.id === 'main' ? t('ytMain') : server.name;
+  const labels = {ready:'online', waiting:'ytWaiting', error:'ytFault', fallback:'ytFallback', off:'ytPaired', offline:'offline'};
+  const users = new Set();
+  let model, busy = false, dirty = false, stale = false, polling = false;
+  let epoch = 0, expiry, failure = '';
+
+  function warning() {
+    const error = $('#yt-error');
+    error.textContent = stale ? t('ytStale') : failure;
+    error.hidden = !error.textContent;
+  }
+
+  function accountList() {
+    const needle = search.value.toLowerCase(), matches = [];
+    for (const name of model.users) {
+      if (name.toLowerCase().includes(needle)) matches.push(name);
+      if (matches.length > 50) break;
+    }
+    const list = $('#yt-user-list');
+    list.innerHTML = matches.slice(0, 50).map(name => {
+      const safe = escapeHtml(name);
+      return '<label class="yt-check"><input type="checkbox" value="' + safe + '"><span>' + safe + '</span></label>';
+    }).join('');
+    if (!matches.length || matches.length > 50) {
+      const msg = document.createElement('p');
+      msg.textContent = t(matches.length ? 'ytMore' : 'ytNone');
+      list.append(msg);
+    }
+    chosen();
+  }
+
+  function chosen() {
+    for (const box of $('#yt-user-list').querySelectorAll('input')) {
+      box.checked = users.has(box.value);
+      box.disabled = users.size >= 32 && !box.checked;
+    }
+    $('#yt-count').textContent = fill('ytCount', {count:users.size});
+    $('#yt-chosen').replaceChildren(...Array.from(users, name => {
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = name + ' ×';
+      remove.onclick = () => { users.delete(name); chosen(); changed(); };
+      return remove;
+    }));
+  }
+
+  function sourceList(exit, previous) {
+    const available = new Map([...model.servers, ...exit.sources].map(item => [item.id, item]));
+    const other = new Map(model.exits.filter(x => x.id !== exit.id).flatMap(x => x.sources.map(source => [source.id, x.name])));
+    controls.replaceChildren();
+    for (const server of available.values()) {
+      if (other.has(server.id)) {
+        const note = document.createElement('p');
+        note.textContent = title(server) + ' · ' + fill('ytAssigned', {name:other.get(server.id)});
+        controls.append(note);
+        continue;
+      }
+      const saved = exit.sources.find(source => source.id === server.id);
+      const old = previous?.get(server.id);
+      const row = document.createElement('div');
+      row.className = 'yt-source';
+      row.innerHTML = '<label class="yt-check"><input type="checkbox"><span></span></label>' +
+        '<label><span></span><input type="text" inputmode="decimal" dir="ltr" spellcheck="false" maxlength="15" required></label>';
+      const [check, input] = row.querySelectorAll('input');
+      const [name, hint] = row.querySelectorAll('span');
+      name.textContent = title(server);
+      hint.textContent = t('ytPublic');
+      check.value = server.id;
+      check.checked = old?.checked ?? Boolean(saved);
+      input.value = old?.value ?? saved?.endpoint ?? '';
+      input.setAttribute('aria-label', title(server) + ' · ' + t('ytPublic'));
+      input.disabled = input.parentElement.hidden = !check.checked;
+      check.onchange = () => {
+        input.disabled = input.parentElement.hidden = !check.checked;
+        changed();
+      };
+      input.oninput = changed;
+      controls.append(row);
+    }
+  }
+
+  function sources() {
+    return Array.from(controls.querySelectorAll('.yt-source'), row => row.querySelectorAll('input'));
+  }
+
+  function selectedSources() {
+    return sources().filter(([check]) => check.checked).map(([check, input]) => ({
+      id:check.value, endpoint:input.value.trim()
+    }));
+  }
+
+  function changed() {
+    const exit = byId();
+    const selected = selectedSources();
+    dirty = users.size !== exit.users.length || exit.users.some(name => !users.has(name)) ||
+      selected.length !== exit.sources.length ||
+      selected.some(({id, endpoint}) => !exit.sources.some(server => server.id === id && server.endpoint === endpoint));
+    tested.checked = false;
+    updateButtons();
+  }
+
+  function resetEditor() {
+    dirty = false;
+    tested.checked = false;
+    search.value = '';
+    $('#yt-cleanup').open = false;
+    const exit = byId();
+    $('#yt-detail').hidden = !exit;
+    if (!exit) return;
+    users.clear();
+    exit.users.forEach(name => users.add(name));
+    accountList();
+    sourceList(exit);
+    $('#yt-uninstall').textContent = model.remove_command || '';
+  }
+
+  function renderLinks(exit, lost = false) {
+    const list = $('#yt-links');
+    const format = new Intl.NumberFormat(locale(), {maximumFractionDigits:2});
+    const rate = value => Number.isFinite(value) ? speedText(value / 1e6, format) : '—';
+    const bytes = value => Number.isFinite(value) ? trafficText(value) : '—';
+    const links = [exit, ...exit.sources];
+    while (list.children.length > links.length) list.lastChild.remove();
+    links.forEach((machine, i) => {
+      const stats = machine.stats || {};
+      const label = !machine.paired ? 'ytPending' : lost ? 'ytUnavailable' :
+        i === 0 && stats.state === 'ready' ? 'ytReady' : labels[stats.state] || 'ytWaiting';
+      const valid = !lost && machine.paired && stats.state === 'ready';
+      let card = list.children[i];
+      if (!card) {
+        card = document.createElement('article');
+        card.className = 'yt-machine';
+        card.innerHTML = '<div class="yt-machine-heading"><div><h3></h3><span dir="ltr"></span></div>' +
+          '<strong class="yt-status"></strong><button type="button" class="button ghost"></button></div>' +
+          '<dl></dl><p class="yt-seen"></p>';
+        list.append(card);
+      }
+      card.querySelector('h3').textContent = i === 0 ? t('ytLocation') + ' · ' + exit.name : title(machine);
+      card.querySelector('span').textContent = machine.endpoint + (i === 0 ? ' · UDP ' + exit.port : '');
+      const state = card.querySelector('strong');
+      state.textContent = t(label);
+      state.dataset.state = valid ? 'ok' : label === 'ytFallback' || label === 'ytFault' ? 'warn' : '';
+      const button = card.querySelector('button');
+      button.dataset.pair = i === 0 ? 'exit' : machine.id;
+      button.textContent = t(machine.paired ? 'ytRePair' : 'ytSetup');
+      card.querySelector('.yt-seen').textContent = stats.seen > 0
+        ? fill('ytSeen',{time:new Date(stats.seen * 1000).toLocaleString(locale())}) + (stats.version ? ' · v' + stats.version : '') : '';
+      const details = card.querySelector('dl');
+      details.hidden = i === 0;
+      if (i !== 0) {
+        const metrics = [
+          ['Ping', valid && Number.isFinite(stats.ping_ms) ? qualityMs(stats.ping_ms) : '—'],
+          [t('ytSessions'), valid && Number.isInteger(stats.sessions) ? format.format(stats.sessions) : '—'],
+          ['↓ ' + t('speedDownload'), valid ? rate(stats.rx_bps) : '—'],
+          ['↑ ' + t('speedUpload'), valid ? rate(stats.tx_bps) : '—'],
+          [t('ytToday'), stats.seen > 0 ? bytes(stats.day_bytes) : '—'],
+          [t('ytMonth'), stats.seen > 0 ? bytes(stats.month_bytes) : '—']
+        ];
+        details.innerHTML = metrics.map(([key, value]) =>
+          '<div><dt>' + escapeHtml(key) + '</dt><dd>' + escapeHtml(value) + '</dd></div>').join('');
+      }
+    });
+  }
+
+  function updateButtons() {
+    warning();
+    const exit = byId();
+    const locked = stale || busy || Boolean(failure);
+    $('#yt-refresh').disabled = busy || polling;
+    picker.disabled = locked || dirty;
+    $('#yt-add').disabled = locked || dirty || model?.exits.length >= 16;
+    if (!exit) return;
+    const on = exit.enabled, multiple = exit.users.length > 1;
+    const paired = exit.paired && exit.sources.length && exit.sources.every(source => source.paired);
+    const toggle = $('#yt-toggle');
+    $('#yt-switch-title').textContent = fill('ytDirection', {state:t(on ? 'statusOn':'statusOff')});
+    toggle.textContent = t(on ? 'ytStop' : 'ytStart');
+    toggle.className = 'button ' + (on ? 'ghost' : 'primary');
+    toggle.setAttribute('aria-checked', String(on));
+    toggle.disabled = locked || dirty || (!on && (!paired || !exit.users.length || multiple && !tested.checked));
+    $('#yt-test-check').hidden = on || !multiple || dirty;
+    tested.disabled = locked || dirty || on;
+    $('#yt-next').textContent = !paired ? t('ytSetupHint') : !exit.users.length ? t('ytTestHint') :
+      fill('ytSavedSummary', {users:exit.users.join(', ')});
+    for (const button of $('#yt-links').querySelectorAll('[data-pair]')) button.disabled = locked || dirty || on;
+    $('#yt-sources').disabled = $('#yt-users').disabled = locked || on;
+    $('#yt-delete').disabled = locked || on || dirty;
+    $('#yt-copy-uninstall').disabled = locked || on || !model.remove_command;
+    $('#yt-save').disabled = locked || on || !dirty;
+    $('#yt-cancel').hidden = !dirty;
+    $('#yt-cancel').disabled = locked;
+    $('#yt-editor-hint').textContent = on ? t('ytLocked') : dirty ? t('ytDirty') : '';
+    const checked = selectedSources().length;
+    for (const [box] of sources()) box.disabled = !box.checked && checked >= 32;
+  }
+
+  function present(data, selectId = picker.value, reset = false) {
+    if (!data?.revision || ![data.exits, data.servers, data.users].every(Array.isArray)) throw new Error(t('ytUnavailable'));
+    const changed = model?.revision !== data.revision;
+    if (!reset && changed && (dirty || create.open)) {
+      stale = true;
+      if (byId()) renderLinks(byId(), true);
+      return;
+    }
+    const refreshUsers = model && !dirty && model.users.join('\n') !== data.users.join('\n');
+    model = data;
+    stale = false;
+    failure = '';
+    $('#yt-loading').hidden = true;
+    $('#yt-content').hidden = false;
+    if (changed || reset) {
+      picker.replaceChildren(...data.exits.map(exit => new Option(exit.name + ' · ' + exit.endpoint, exit.id)));
+      if (byId(selectId)) picker.value = selectId;
+      $('#yt-picker').hidden = !data.exits.length;
+      resetEditor();
+    } else if (refreshUsers && byId()) accountList();
+    if (byId()) renderLinks(byId());
+  }
+
+  async function load(force = false) {
+    if (!visible() || document.hidden || polling || busy || create.open || (stale && !force)) return;
+    if (force && dirty && !await askAction({title:'refresh',message:t('ytDiscard'),confirmLabel:'refresh'})) return;
+    const serial = epoch;
+    polling = true;
+    updateButtons();
+    try {
+      const data = await api('/api/youtube');
+      if (serial === epoch && visible() && !create.open) present(data, picker.value, force);
+    } catch {
+      if (serial !== epoch || create.open) return;
+      failure = t('ytUnavailable');
+      $('#yt-loading').hidden = true;
+      if (byId()) renderLinks(byId(), true);
+    } finally {
+      polling = false;
+      updateButtons();
+    }
+  }
+
+  function closePair() {
+    clearTimeout(expiry);
+    $('#yt-code').value = $('#yt-command').value = '';
+    $('#yt-pair-title').textContent = $('#yt-expiry').textContent = $('#yt-copy-feedback').textContent = '';
+    if (pair.open) pair.close();
+  }
+
+  function openPair(name, setup) {
+    closePair();
+    $('#yt-pair-title').textContent = name;
+    $('#yt-command').value = setup.command;
+    $('#yt-code').value = setup.token;
+    $('#yt-expiry').textContent = fill('ytExpiry', {time:new Date(setup.expires_at * 1000).toLocaleTimeString(locale())});
+    expiry = setTimeout(() => {
+      closePair();
+      toast(t('ytCodeExpired'), true);
+    }, Math.min(900000, Math.max(0, setup.expires_at * 1000 - Date.now())));
+    pair.showModal();
+  }
+
+  async function copy(input) {
+    const field = $(input), status = $('#yt-copy-feedback');
+    if (!pair.open || !field.value) return;
+    try {
+      await copyText(field.value);
+      status.classList.remove('modal-error');
+      status.textContent = t(input === '#yt-command' ? 'tunnelInstallerCopied':'ytCopied');
+    } catch {
+      field.select();
+      status.classList.add('modal-error');
+      status.textContent = t('clipboardUnavailable');
+    }
+  }
+
+  async function mutate(action, name, revision = model.revision) {
+    if (!visible() || stale || failure || busy) return;
+    const serial = ++epoch;
+    busy = true;
+    updateButtons();
+    const addButton = $('#yt-create [type=submit]');
+    if (create.open) addButton.disabled = $('#yt-create-cancel').disabled = true;
+    try {
+      const response = await api('/api/youtube', 'POST', {...action, revision});
+      const {pairing, ...data} = response;
+      if (serial !== epoch || !visible()) return;
+      const id = action.op === 'add' ? data.exits.find(exit => exit.endpoint === action.endpoint)?.id : action.id;
+      present(data, id, true);
+      if (create.open) create.close();
+      if (pairing) openPair(name || byId()?.name, pairing);
+      if (action.op === 'save' && !action.enabled) toast(t('ytSaved'));
+    } catch (error) {
+      if (serial !== epoch) return;
+      if (error.status === 409) {
+        stale = true;
+        if (create.open) create.close();
+      } else if (create.open) {
+        $('#yt-create-error').textContent = error.message;
+        $('#yt-create-error').hidden = false;
+      } else toast(error.message, true);
+    } finally {
+      busy = false;
+      addButton.disabled = $('#yt-create-cancel').disabled = false;
+      updateButtons();
+    }
+  }
+
+  $('#yt-refresh').onclick = () => load(true);
+  picker.onchange = () => {
+    resetEditor();
+    if (byId()) renderLinks(byId());
+    updateButtons();
+  };
+  $('#yt-add').onclick = () => {
+    $('#yt-create').reset();
+    $('#yt-create-error').hidden = true;
+    create.showModal();
+  };
+  $('#yt-create-cancel').onclick = () => closeModal(create);
+  $('#yt-create').onsubmit = event => {
+    event.preventDefault();
+    void mutate({op:'add', name:$('#yt-name').value.trim(), endpoint:$('#yt-endpoint').value.trim(), port:Number($('#yt-port').value)});
+  };
+  search.oninput = accountList;
+  $('#yt-user-list').onchange = event => {
+    const box = event.target;
+    if (box.checked) users.add(box.value);
+    else users.delete(box.value);
+    chosen();
+    changed();
+  };
+  $('#yt-cancel').onclick = () => { resetEditor(); updateButtons(); };
+  editor.onsubmit = async event => {
+    event.preventDefault();
+    const exit = byId(), revision = model.revision;
+    if (!dirty || !exit || exit.enabled) return;
+    const selection = selectedSources();
+    const revoked = exit.sources.filter(src => src.paired &&
+      !selection.some(row => row.id === src.id && row.endpoint === src.endpoint));
+    if (revoked.length && !await askAction({title:'ytSave', message:t('ytPairLoss') + ' ' + revoked.map(title).join(', '),
+      confirmLabel:'ytSave', danger:true})) return;
+    void mutate({op:'save', id:exit.id, enabled:false, users:[...users], sources:selection}, null, revision);
+  };
+  tested.onchange = updateButtons;
+  $('#yt-toggle').onclick = async () => {
+    const exit = byId(), revision = model.revision, enabled = !exit.enabled;
+    const changes = {op:'save', id:exit.id, enabled, users:exit.users, sources:exit.sources.map(({id,endpoint}) => ({id,endpoint}))};
+    if (enabled) {
+      if (exit.users.length > 1) {
+        if (!tested.checked) return;
+        changes.tested = true;
+      }
+      const hosts = exit.sources.map(title).join(', ');
+      if (!await askAction({title:'ytStart', message:hosts + ' → ' + fill('ytStartHelp',{name:exit.name}) + ' ' +
+          exit.users.join(', '),confirmLabel:'ytStart'})) return;
+    }
+    void mutate(changes, null, revision);
+  };
+  $('#yt-links').onclick = async event => {
+    const button = event.target.closest('button[data-pair]');
+    if (!button || button.disabled) return;
+    const exit = byId(), revision = model.revision, server = button.dataset.pair;
+    const host = server === 'exit' ? exit : exit.sources.find(item => item.id === server);
+    const name = title(host) + ' · ' + host.endpoint;
+    if (host.paired && !await askAction({title:'ytRePair',message:fill('ytRePairHelp',{server:name}),confirmLabel:'ytRePair'})) return;
+    void mutate({op:'pair',id:exit.id,server}, name, revision);
+  };
+  pair.addEventListener('close', closePair);
+  $('#yt-copy-command').onclick = () => copy('#yt-command');
+  $('#yt-copy-code').onclick = () => copy('#yt-code');
+  $('#yt-copy-uninstall').onclick = async () => {
+    try { await copyText(model.remove_command); toast(t('ytCopied')); }
+    catch { await askAction({title:'ytCopyRemove',message:t('ytUninstall'),confirmLabel:'done',copy:model.remove_command}); }
+  };
+  $('#yt-delete').onclick = async () => {
+    const exit = byId(), revision = model.revision;
+    if (!exit.enabled && await askAction({title:'ytRemove',message:fill('ytRemoveConfirm',{name:exit.name}),danger:true,confirmLabel:'ytRemove'})) {
+      void mutate({op:'remove',id:exit.id}, null, revision);
+    }
+  };
+
+  function translate() {
+    if (byId()) {
+      const previous = new Map(sources().map(([box,input]) => [box.value,{checked:box.checked,value:input.value}]));
+      sourceList(byId(),previous);
+      accountList();
+      renderLinks(byId(), Boolean(failure || stale));
+    }
+    updateButtons();
+  }
+  function leave() {
+    epoch++;
+    closePair();
+    if (create.open) create.close();
+    if (byId()) resetEditor();
+    stale = false;
+  }
+  window.addEventListener('pagehide', closePair);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void load(); });
+  setInterval(() => { if (visible()) void load(); }, 6000);
+  return {load, leave, translate};
+})();
+
+const viewTitles = { overview:'overview', customers:'customers', nodes:'nodesTitle', youtube:'ytTitle', settings:'settings', logs:'activity' };
 function showView(name, updateHash = true) {
   if (!Object.hasOwn(viewTitles, name)) name = 'customers';
   if (document.body.dataset.view === 'settings' && name !== 'settings') {
     clearBackupSecrets();
     deviceMeasurement?.abort('stopped');
   }
+  if (document.body.dataset.view === 'youtube' && name !== 'youtube') ytPanel.leave();
   document.body.dataset.view = name;
+  if (name === 'youtube') void ytPanel.load();
   $('#view-title').textContent = t(viewTitles[name]);
   document.querySelectorAll('.nav-link').forEach((link) => link.classList.toggle('active', link.hash === `#${name}`));
   if (['customers','overview'].includes(name) && cachedState && customerRefreshSeconds) void runCustomerRefresh(false);

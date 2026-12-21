@@ -35,4 +35,11 @@ if [[ "$BRANCH" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && [[ "v$(cat "$TMP_DIR/VERSION"
   echo "The downloaded package does not match the requested release." >&2
   exit 1
 fi
+if [[ "${1:-}" == --youtube-source || "${1:-}" == --youtube-exit ]]; then
+  for component in install-youtube.sh youtube-agent.py yt_network.py yt_exit.py; do
+    [[ -s "$TMP_DIR/scripts/$component" ]] || { echo "Missing YouTube component: $component" >&2; exit 1; }
+  done
+  bash -n "$TMP_DIR/scripts/install-youtube.sh"
+  /usr/bin/python3 -I -m py_compile "$TMP_DIR"/scripts/{youtube-agent,yt_network,yt_exit}.py
+fi
 bash "$TMP_DIR/scripts/install-core.sh" "$@"
