@@ -316,6 +316,13 @@ def verify_metrics(second):
     raise AssertionError((expected, counts))
 sessions = live()
 assert {'alice','bob'} == set(sessions), sorted(sessions)
+# The split-routing selector must interpret real occtl rows and kernel TUN addresses.
+selector = runpy.run_path('scripts/yt_network.py')['sessions']
+selector.__globals__['occtl'] = lambda: json.loads(h['run'](['occtl','--json','show','users']).stdout)
+for names in (['alice'], ['bob'], ['alice', 'bob'], ['unassigned']):
+    matches = selector(names)
+    assert {ip for _, ip in matches} == {sessions[n]['IPv4'] for n in names if n in sessions}, (names, matches)
+print('YouTube selection verified with two live OpenConnect sessions on separate gateways.')
 verify_metrics(1)
 view = h['locked_action']({'op':'tunnel_policy'})
 assert view['hook_ready']

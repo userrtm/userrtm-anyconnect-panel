@@ -201,6 +201,8 @@ def source(tmp, al, one, two):
         check(one, 'video.googlevideo.com', MEDIA, AL)
         check(two, 'www.youtube.com', VIDEO, DE)
         check(one, 'api.telegram.org', OTHER, DE)
+        check(one, 'web.whatsapp.com', OTHER, DE)
+        check(one, 'match.game.example', OTHER, DE)
         check(one, 'play.googleapis.com', OTHER, DE)
         check(one, 'youtube.com.other.example', OTHER, DE)
         after = verify(source_net, 'ready', 1)
@@ -216,7 +218,7 @@ def source(tmp, al, one, two):
 
         # Drop the encrypted transport without touching user traffic.
         block = ('table ip yt_outage { chain reject_wg { type filter hook input '
-                 'priority -210; policy accept; udp dport 51986 drop; } }\n')
+                 'priority -210; policy accept; udp dport 51986 drop; }\n}\n')
         sp.run(['ip', 'netns', 'exec', al, 'nft', '-f', '-'], input=block, text=True, check=True)
         verify(source_net, 'fallback')
         check(one, 'www.youtube.com', VIDEO, DE)
@@ -224,6 +226,8 @@ def source(tmp, al, one, two):
         verify(source_net, 'ready', 1)
         check(one, 'www.youtube.com', VIDEO, AL)
     check(one, 'www.youtube.com', VIDEO, DE)
+    # Restart both engines with the source using the ordinary VPN resolver.
+    (tmp / 'dns-routing.json').write_text('{"enabled":false}')
     with exit_gateway(al, tmp), routing(['alpha', 'bravo']) as source_net:
         verify(source_net, 'ready', 2)
         for client in (one, two):
@@ -232,6 +236,7 @@ def source(tmp, al, one, two):
         # The same address appears in an unrelated DNS answer. New traffic
         # for that address must return to the ordinary route.
         check(one, 'shared.example', VIDEO, DE)
+    (tmp / 'dns-routing.json').write_text('{"enabled":true,"default_upstreams":["9.77.0.11"]}')
     check(two, 'video.googlevideo.com', MEDIA, DE)
 
 
