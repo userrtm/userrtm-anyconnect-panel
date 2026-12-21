@@ -608,6 +608,23 @@ def pip_requirements(path):
     return [line for line in path.read_bytes().splitlines() if line.strip() and not line.lstrip().startswith(b'#')]
 
 
+def validate_youtube_bundle(source, version):
+    """The optional agents are installed separately. Validate the panel side
+    without adding any new files to the v1.8.39 updater's fixed allowlist."""
+    if version_number(version) < (1, 8, 40):
+        return
+    required = {
+        "app.py": (b"/api/youtube", b"api_youtube_agent"),
+        "helper/ocserv-panel-helper": (b"youtube_sync", b"youtube_enroll"),
+        "static/app.js": (b"/api/youtube",),
+        "templates/index.html": (b"yt-create",),
+    }
+    for name, markers in required.items():
+        data = (source / name).read_bytes()
+        if not all(marker in data for marker in markers):
+            raise RuntimeError("The YouTube routing panel package is incomplete. No update was installed.")
+
+
 def upgrade(source, *, report=ignore_progress):
     version = (source / "VERSION").read_text().strip()
     installed_version = version_number((APP / "VERSION").read_text().strip())
@@ -615,6 +632,7 @@ def upgrade(source, *, report=ignore_progress):
         raise RuntimeError("This package is older than the installed panel.")
     if pip_requirements(source / "requirements.txt") != pip_requirements(APP / "requirements.txt"):
         raise RuntimeError("This release changes Python dependencies and requires a server-side upgrade.")
+    validate_youtube_bundle(source, version)
     for name in ("app.py", "update_panel.py", "helper/ocserv-panel-helper", "helper/dns-router.py", "helper/panel-traffic", "scripts/tunnel-hub.py"):
         code = (source / name).read_bytes()
         compile(code, name, "exec")

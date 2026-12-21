@@ -27,6 +27,9 @@ if [[ -z "$ROLE" ]]; then
   fi
 fi
 echo "Installation role: ${ROLE#--}"
+if [[ "$ROLE" == --youtube-source || "$ROLE" == --youtube-exit ]]; then
+  exec bash "$APP_SRC/scripts/install-youtube.sh" "$@"
+fi
 if [[ "$ROLE" == --node ]]; then
   exec bash "$APP_SRC/scripts/install-node.sh"
 fi
@@ -35,7 +38,7 @@ if [[ "$ROLE" == --gateway || "$ROLE" == --tunnel-exit || "$ROLE" == --tunnel-se
   exec bash "$APP_SRC/scripts/install-tunnel.sh" "$ROLE" "$@"
 fi
 if [[ "$ROLE" != --panel ]]; then
-  echo "Usage: install.sh [--panel|--node|--gateway [PANEL_URL] [--panel-ip IPV4|--panel-dns]|--tunnel-exit|--tunnel-setup GATEWAY_DOMAIN|--tunnel-hub [MAIN_PUBLIC_ADDRESS]]"
+  echo "Usage: install.sh [--panel|--node|--gateway [PANEL_URL] [--panel-ip IPV4|--panel-dns]|--tunnel-exit|--tunnel-setup GATEWAY_DOMAIN|--tunnel-hub [MAIN_PUBLIC_ADDRESS]|--youtube-source PANEL_URL|--youtube-exit PANEL_URL]"
   exit 1
 fi
 if [[ -f /etc/userrtm-tunnel/gateway.json ]]; then

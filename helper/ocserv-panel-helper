@@ -60,6 +60,9 @@ PANEL_CERTIFICATE = Path('/etc/ocserv-panel/tls/fullchain.pem')
 ACME_EMAIL_FILE = Path('/etc/userrtm-acme-email')
 ACME_EMAIL_DEFAULT = ''
 NODES = Path('/etc/ocserv-panel/nodes.json')
+YT_SETTINGS = Path('/etc/ocserv-panel/youtube.json')
+YT_RUNTIME = Path('/etc/ocserv-panel/youtube-runtime.json')
+YT_OPS = ('youtube_view', 'youtube_admin', 'youtube_enroll', 'youtube_sync')
 TUNNEL = Path('/etc/ocserv-panel/tunnel.json')
 HUB_CONFIG = Path('/etc/ocserv-panel/tunnel-hub.json')
 HUB_PROGRAM = Path('/usr/local/sbin/userrtm-tunnel-hub')
@@ -107,6 +110,7 @@ CUSTOMER_OPERATIONS = {
     'nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key',
 }
 CUSTOMER_OPERATIONS.update(TUNNEL_OPERATIONS)
+CUSTOMER_OPERATIONS.update(YT_OPS)
 CUSTOMER_OPERATIONS.update({'tunnel_policy', 'set_tunnel_policy', 'set_user_tunnel', 'profile', 'server_presence'})
 TUNNEL_POLICY_VERSION = 1
 MAX_EXPIRY = 10 * 365 * 86400
@@ -3385,10 +3389,12 @@ def runtime_backup_path(name):
     # Runtime coordination files and prior update archives are not customer data.
     return (name in ('etc/ocserv-panel/users.lock', 'etc/ocserv-panel/telegram-backup.lock',
                      'etc/ocserv-panel/backup-status.json', 'etc/ocserv-panel/restore-status.json',
-                     'etc/ocserv-panel/update-status.json',
+                     'etc/ocserv-panel/update-status.json', BACKUP_YT_RUNTIME,
                      'etc/ocserv-panel/users.restore.lock', 'etc/ocserv-panel/telegram-backup.json',
                      'etc/ocserv-panel/telegram-backup.send.lock', 'etc/ocserv-panel/telegram-backup.kdf.lock')
             or name.startswith('etc/ocserv-panel/.telegram-backup.json-')
+            or name.startswith(('etc/ocserv-panel/.youtube-runtime.json-', 'etc/ocserv-panel/.youtube.json-',
+                                BACKUP_YT_RUNTIME + '/', BACKUP_YOUTUBE + '/'))
             or name in PROBE_RUNTIME_FILES
             or name.startswith('var/lib/ocserv-panel/backups/')
             or name.startswith('etc/ocserv/userrtm-panel-update-backup-'))
@@ -3505,7 +3511,9 @@ BACKUP_NETWORK = 'var/lib/ocserv-panel/network.json'
 BACKUP_TUNNELS = 'etc/ocserv-panel/tunnel.json'
 BACKUP_HUB = 'etc/ocserv-panel/tunnel-hub.json'
 BACKUP_DNS = 'etc/ocserv-panel/dns-routing.json'
-BACKUP_SETTINGS = (BACKUP_NETWORK, BACKUP_TUNNELS, BACKUP_HUB, BACKUP_DNS)
+BACKUP_YOUTUBE = 'etc/ocserv-panel/youtube.json'
+BACKUP_YT_RUNTIME = 'etc/ocserv-panel/youtube-runtime.json'
+BACKUP_SETTINGS = (BACKUP_NETWORK, BACKUP_TUNNELS, BACKUP_HUB, BACKUP_DNS, BACKUP_YOUTUBE)
 
 
 def backup_json(raw):
@@ -3646,6 +3654,8 @@ def validate_backup_settings(names, read):
     for name, value in settings.items():
         if not isinstance(value, dict):
             raise ValueError(f'Invalid panel settings in backup: {name}')
+    if BACKUP_YOUTUBE in settings:
+        yt_validate(settings[BACKUP_YOUTUBE])
     if BACKUP_DNS in settings:
         routing = settings[BACKUP_DNS]
         enabled, _, _ = validate_dns_routing(routing)
@@ -4289,6 +4299,22 @@ def quarantine_snapshot():
     return path, content
 
 
+def isolate_restored_youtube(staged, incoming_files):
+    """Keep the saved topology, without trusting prior peers or account assignments."""
+    if BACKUP_YOUTUBE not in incoming_files:
+        return
+    path = staged / BACKUP_YOUTUBE
+    settings = backup_json(path.read_bytes())
+    settings['revision'] = secrets.token_hex(16)
+    for route in settings['exits'].values():
+        route.update(enabled=False, users={}, generation=secrets.token_hex(12))
+        for source in route['sources'].values():
+            source['generation'] = secrets.token_hex(12)
+    yt_validate(settings)
+    path.write_text(json.dumps(settings) + '\n', encoding='utf-8')
+    incoming_files[BACKUP_YOUTUBE] = {'mode': 0o600}
+
+
 def apply_backup_archive(content, *, root=Path('/')):
     bundle, manifest = validate_backup_archive(content)
     staged = Path(tempfile.mkdtemp(prefix='userrtm-restore-'))
@@ -4343,6 +4369,7 @@ def apply_backup_archive(content, *, root=Path('/')):
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text(json.dumps(restored_meta) + '\n', encoding='utf-8')
             incoming_files[BACKUP_META] = {'mode': 0o600}
+        isolate_restored_youtube(staged, incoming_files)
         isolate_restored_nodes(staged, restored_meta)
         isolate_staged_history(staged, restored_meta['users'])
         for name, target in incoming_links.items():
@@ -4384,7 +4411,8 @@ def apply_backup_archive(content, *, root=Path('/')):
                 validate_backup_payload(old_bundle, old_manifest)
             old_names = set(old_manifest['files']) | set(old_manifest.get('symlinks', {}))
             # Customer-specific configuration and traffic must represent the restored dataset.
-            stale = {name for name in old_names if (name in (BACKUP_TRAFFIC_DB, BACKUP_NODES, BACKUP_TUNNELS, BACKUP_NETWORK, BACKUP_DNS) or
+            stale = {name for name in old_names if (name in (BACKUP_TRAFFIC_DB, BACKUP_NODES, BACKUP_TUNNELS,
+                                                            BACKUP_NETWORK, BACKUP_DNS, BACKUP_YOUTUBE) or
                      backup_node_usage_id(name) is not None or
                      (name.startswith(BACKUP_LIMIT_PREFIX) and USERNAME_RE.fullmatch(name[len(BACKUP_LIMIT_PREFIX):])))
                      and name not in incoming_files and name not in incoming_links}
@@ -4433,6 +4461,9 @@ def apply_backup_archive(content, *, root=Path('/')):
                 active = restore_service_active(service)
                 if active != service_states[service]:
                     raise RuntimeError(f'{service} has an unexpected state after restore.')
+            # Commit under CUSTOMER_LOCK. Until health checks pass, the original
+            # local credentials stay in place for rollback, never in the archive.
+            (root / BACKUP_YT_RUNTIME).unlink(missing_ok=True)
         except Exception as failure:
             try:
                 if touched:
@@ -5264,8 +5295,338 @@ def customer_edit_meta(req):
     return meta
 
 
+# The 1.8.39 updater transfers the helper but not new Python modules. Keep
+# the control plane here. Only the optional, separately installed agents
+# manipulate routing. No VPN credentials are sent to the exit.
+def yt_check(condition, reason='Geçersiz YouTube yönlendirme ayarı.'):
+    if not condition:
+        raise ValueError(reason)
+
+
+def yt_ipv4(value):
+    try:
+        addr = ipaddress.IPv4Address(value)
+        if isinstance(value, str) and str(addr) == value and addr.is_global and not (
+                addr.is_reserved or addr.is_multicast or value == '168.63.129.16'):
+            return value
+    except (ValueError, TypeError):
+        pass
+    raise ValueError('Sunucunun genel IPv4 adresini girin.')
+
+
+def yt_id(value):
+    return isinstance(value, str) and bool(NODE_ID.fullmatch(value))
+
+
+def yt_validate(settings):
+    """Validate persisted settings, including the topology in an imported backup."""
+    yt_check(isinstance(settings, dict) and set(settings) == {'revision', 'exits'}
+             and isinstance(settings['revision'], str) and re.fullmatch('[a-f0-9]{32}', settings['revision'])
+             and isinstance(settings['exits'], dict) and len(settings['exits']) <= 16)
+    addresses, servers, generations = set(), set(), set()
+    for eid, item in settings['exits'].items():
+        yt_check(yt_id(eid) and isinstance(item, dict) and set(item) ==
+                 {'name', 'endpoint', 'port', 'enabled', 'users', 'sources', 'generation'})
+        yt_check(isinstance(item['name'], str) and item['name'].strip() == item['name']
+                 and item['name'].isprintable() and 1 <= len(item['name']) <= 48,
+                 'Çıkış adı 1–48 karakter olmalı.')
+        yt_check(type(item['port']) is int and 1024 <= item['port'] <= 65535, 'Geçersiz UDP portu.')
+        yt_check(yt_ipv4(item['endpoint']) not in addresses, 'Bu çıkış adresi zaten kayıtlı.')
+        addresses.add(item['endpoint'])
+        yt_check(type(item['enabled']) is bool and isinstance(item['users'], dict)
+                 and isinstance(item['sources'], dict) and len(item['users']) <= 32 and len(item['sources']) <= 32)
+        yt_check(not item['enabled'] or (item['users'] and item['sources']), 'Bir VPN sunucusu ve test hesabı seçin.')
+        for name, fingerprint in item['users'].items():
+            yt_check(isinstance(name, str) and USERNAME_RE.fullmatch(name) and isinstance(fingerprint, str)
+                     and re.fullmatch('[a-f0-9]{64}', fingerprint))
+        for host in [item, *item['sources'].values()]:
+            yt_check(isinstance(host, dict) and yt_id(host.get('generation')) and host['generation'] not in generations)
+            generations.add(host['generation'])
+        used = set()
+        for sid, source in item['sources'].items():
+            yt_check((sid == 'main' or yt_id(sid)) and sid not in servers, 'Sunucu başka bir çıkışa atanmış.')
+            yt_check(set(source) == {'endpoint', 'ip', 'generation'})
+            yt_check(yt_ipv4(source['endpoint']) != item['endpoint'], 'Kaynak ve çıkış aynı VPS olamaz.')
+            yt_check(source['ip'] in [f'10.244.231.{i}' for i in range(2, 255)] and source['ip'] not in used)
+            servers.add(sid)
+            used.add(source['ip'])
+    yt_check(not any(s['endpoint'] in addresses for item in settings['exits'].values()
+                     for s in item['sources'].values()), 'Bir çıkış VPS’i kaynak olarak seçilemez.')
+    return settings
+
+
+def yt_servers():
+    return {'main': 'Ana sunucu', **{sid: node['name'] for sid, node in load_nodes()['nodes'].items()
+                                     if yt_id(sid)}}
+
+
+def yt_customers(now, requested=None):
+    """Pin a selection to a subscription, not a reusable username."""
+    result = {}
+    records = load_meta()['users']
+    active = users_list()
+    for name in (requested if requested is not None else active):
+        record = records.get(name, {})
+        if not isinstance(record, dict) or name not in active or not USERNAME_RE.fullmatch(name):
+            continue
+        password = active[name].rsplit(':', 1)[-1]
+        if not password or password.startswith(('!', '*')):
+            continue
+        token = record.get('profile_token')
+        expiry = record.get('expires_at')
+        if (record.get('status', 'active') != 'active' or (expiry is not None and
+                (type(expiry) is not int or expiry <= now)) or not isinstance(token, str)
+                or not PROFILE_TOKEN_RE.fullmatch(token)):
+            continue
+        result[name] = hashlib.sha256(token.encode()).hexdigest()
+    return result
+
+
+def yt_report(report):
+    numbers = ('sessions', 'rx_bps', 'tx_bps', 'day_bytes', 'month_bytes')
+    yt_check(report.get('state') in ('ready', 'off', 'waiting', 'fallback', 'error')
+             and isinstance(report.get('version'), str) and NODE_VERSION.fullmatch(report['version'])
+             and all(type(report.get(k)) is int and 0 <= report[k] <= 2**53-1 for k in numbers)
+             and (report.get('ping_ms') is None or
+                  (type(report['ping_ms']) is int and 0 <= report['ping_ms'] <= 600000)))
+    return {k: report.get(k) for k in (*numbers, 'state', 'version', 'ping_ms')}
+
+
+def yt_stats(slot, now):
+    stats = {'state': 'waiting', 'sessions': 0, 'ping_ms': None, 'rx_bps': 0, 'tx_bps': 0,
+             'day_bytes': 0, 'month_bytes': 0, 'seen': 0, 'version': ''}
+    stats.update(slot.get('stats', {}))
+    if stats['seen'] and not 0 <= now - stats['seen'] <= 60:
+        stats.update(state='offline', sessions=0, ping_ms=None, rx_bps=0, tx_bps=0)
+        if time.gmtime(stats['seen'])[:3] != time.gmtime(now)[:3]:
+            stats['day_bytes'] = 0
+        if time.gmtime(stats['seen'])[:2] != time.gmtime(now)[:2]:
+            stats['month_bytes'] = 0
+    return stats
+
+
+def yt_view(settings, runtime, now, servers, customers):
+    # Reject stale browser forms if an account name or server has since been reused.
+    version = json.dumps([settings['revision'], servers, customers], sort_keys=True).encode()
+    view = {'revision': hashlib.sha256(version).hexdigest()[:32], 'users': sorted(customers),
+            'servers': [{'id': k, 'name': v} for k, v in servers.items()], 'exits': []}
+
+    def public(host):
+        slot = runtime.get(host['generation'], {})
+        return {'endpoint': host['endpoint'], 'paired': bool(slot.get('active')), 'stats': yt_stats(slot, now)}
+
+    for eid, item in settings['exits'].items():
+        view['exits'].append({'id': eid, 'name': item['name'], 'port': item['port'], **public(item),
+                              'enabled': item['enabled'],
+                              'users': [k for k, v in item['users'].items() if customers.get(k) == v],
+                              'sources': [{'id': sid, 'name': servers.get(sid, 'Kaldırılan sunucu'), **public(src)}
+                                          for sid, src in item['sources'].items()]})
+    return view
+
+
+def yt_store(path, data):
+    write_config_file(path, (json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n').encode(), 0o600)
+
+
+def yt_hosts(settings):
+    for eid, item in settings['exits'].items():
+        yield item['generation'], eid, 'exit', item
+        for sid, src in item['sources'].items():
+            yield src['generation'], eid, sid, src
+
+
+def yt_issue(generation):
+    token = generation + '.' + secrets.token_urlsafe(32)
+    return token, hashlib.sha256(token.encode()).hexdigest()
+
+
+def yt_edit(item, data, runtime, servers, customers):
+    enabled, sources, users = data.get('enabled'), data.get('sources'), data.get('users')
+    yt_check(type(enabled) is bool and type(data.get('tested', False)) is bool and isinstance(sources, list)
+             and len(sources) <= 32 and isinstance(users, list) and len(users) <= 32)
+    # Disabling must always work, even after a user expires or a node is removed.
+    if item['enabled'] and not enabled:
+        item['enabled'] = False
+        return
+    yt_check(all(isinstance(n, str) and n in customers for n in users) and len(set(users)) == len(users),
+             'Geçersiz veya artık etkin olmayan test hesabı.')
+    if enabled and len(users) > 1:
+        yt_check(data.get('tested') is True, 'Önce tek hesapla cihaz testini tamamlayın.')
+    existing = item['sources']
+    assigned = {}
+    for value in sources:
+        yt_check(isinstance(value, dict) and set(value) == {'id', 'endpoint'})
+        sid = value['id']
+        yt_check(isinstance(sid, str) and sid in servers and sid not in assigned, 'VPN sunucusunu kontrol edin.')
+        endpoint = yt_ipv4(value['endpoint'])
+        if sid in existing and existing[sid]['endpoint'] == endpoint:
+            assigned[sid] = existing[sid]
+        else:
+            # Do not silently authorize a replacement server with a previous key.
+            used = {h['ip'] for h in (*existing.values(), *assigned.values())}
+            address = next(f'10.244.231.{i}' for i in range(2, 255) if f'10.244.231.{i}' not in used)
+            assigned[sid] = {'endpoint': endpoint, 'ip': address, 'generation': secrets.token_hex(12)}
+    if enabled:
+        yt_check(assigned == existing, 'Önce kapalı durumda sunucuları kaydedip eşleştirin.')
+        yt_check(assigned and users, 'En az bir sunucu ve bir test hesabı seçin.')
+        slots = [runtime.get(h['generation'], {}) for h in [item, *assigned.values()]]
+        yt_check(all(slot.get('active') for slot in slots), 'Önce çıkışı ve seçili VPN sunucularını eşleştirin.')
+        yt_check(not any(slot.get('pending', {}).get('expires', 0) > time.time() for slot in slots),
+                 'Eşleştirme henüz tamamlanmadı. Birkaç saniye sonra yenileyin.')
+    item.update(enabled=enabled, sources=assigned, users={k: customers[k] for k in users})
+
+
+def yt_admin(settings, runtime, now, data):
+    servers, customers = yt_servers(), yt_customers(now)
+    current = yt_view(settings, runtime, now, servers, customers)
+    if data is None:
+        return current
+    yt_check(isinstance(data, dict))
+    op = data.get('op')
+    allowed = {'add': {'name', 'endpoint', 'port'}, 'save': {'id', 'enabled', 'sources', 'users', 'tested'},
+               'remove': {'id'}, 'pair': {'id', 'server'}}
+    yt_check(isinstance(op, str) and op in allowed and set(data) <= allowed[op] | {'revision', 'op'})
+    yt_check(data.get('revision') == current['revision'], 'youtube_changed')
+    if op == 'add':
+        yt_check(isinstance(data.get('name'), str))
+        settings['exits'][secrets.token_hex(12)] = {
+            'name': data['name'].strip(), 'endpoint': yt_ipv4(data.get('endpoint')), 'port': data.get('port', 51986),
+            'enabled': False, 'sources': {}, 'users': {}, 'generation': secrets.token_hex(12)}
+    else:
+        eid = data.get('id')
+        yt_check(yt_id(eid) and eid in settings['exits'], 'youtube_changed')
+        item = settings['exits'][eid]
+        if op == 'pair':
+            yt_check(not item['enabled'], 'Eşleştirmeden önce yönlendirmeyi kapatın.')
+            sid = data.get('server')
+            yt_check(isinstance(sid, str) and (sid == 'exit' or sid in item['sources'] and sid in servers))
+            host = item if sid == 'exit' else item['sources'][sid]
+            generation = host['generation']
+            slot = runtime.setdefault(generation, {})
+            token, digest = yt_issue(generation)
+            slot.pop('pending', None)
+            slot['invite'] = {'digest': digest, 'expires': now + 900}
+            yt_store(YT_RUNTIME, runtime)
+            current['pairing'] = {'token': token, 'role': 'exit' if sid == 'exit' else 'source',
+                                  'expires_at': now + 900}
+            return current
+        if op == 'remove':
+            yt_check(not item['enabled'], 'Çıkışı önce kapatın.')
+            del settings['exits'][eid]
+        else:
+            yt_edit(item, data, runtime, servers, customers)
+    settings['revision'] = secrets.token_hex(16)
+    yt_store(YT_SETTINGS, yt_validate(settings))
+    # Removed generations immediately cease to authenticate even if their
+    # now-orphaned, hashed credentials have not been pruned on disk yet.
+    return yt_view(settings, runtime, now, servers, customers)
+
+
+def yt_plan(settings, runtime, eid, sid, now):
+    item = settings['exits'][eid]
+    role = 'exit' if sid == 'exit' else 'source'
+    off = {'role': role, 'exit_id': eid, 'enabled': False}
+    if not item['enabled']:
+        return off
+    servers = yt_servers()
+    exit_key = runtime.get(item['generation'], {}).get('active', {}).get('public_key')
+    if not exit_key:
+        return off
+    live = yt_customers(now, item['users'])
+    users = [k for k, identity in item['users'].items() if live.get(k) == identity]
+    if not users:
+        return off
+    enabled = {**off, 'enabled': True, 'port': item['port']}
+    if role == 'exit':
+        peers = []
+        for source_id, src in item['sources'].items():
+            active = runtime.get(src['generation'], {}).get('active')
+            if active and source_id in servers:
+                peers.append({'ip': src['ip'], 'endpoint': src['endpoint'], 'public_key': active['public_key']})
+        return {**enabled, 'ip': '10.244.231.1', 'peers': peers} if peers else off
+    if sid not in servers:
+        return off
+    return {**enabled, 'users': users, 'ip': item['sources'][sid]['ip'],
+            'endpoint': item['endpoint'], 'peer_key': exit_key}
+
+
+def yt_agent_request(settings, runtime, now, req):
+    key, report = req.get('key'), req.get('report')
+    if not isinstance(key, str) or not re.fullmatch(r'[0-9a-f]{24}\.[a-zA-Z0-9_-]{43}', key):
+        return None
+    generation = key[:24]
+    host = next((h for h in yt_hosts(settings) if h[0] == generation), None)
+    if not host or generation not in runtime or not isinstance(report, dict):
+        return None
+    _, eid, sid, _ = host
+    slot = runtime[generation]
+    if report.get('role') != ('exit' if sid == 'exit' else 'source'):
+        return None
+    public_key = report.get('public_key')
+    if not isinstance(public_key, str) or not WIREGUARD_PUBLIC_KEY.fullmatch(public_key):
+        return None
+    raw = base64.b64decode(public_key, validate=True)
+    if len(raw) != 32 or not any(raw) or base64.b64encode(raw).decode() != public_key:
+        return None
+    digest = hashlib.sha256(key.encode()).hexdigest()
+
+    def matches(kind):
+        auth = slot.get(kind, {})
+        return (secrets.compare_digest(auth.get('digest', ''), digest) and
+                (kind == 'active' or now < auth.get('expires', 0)) and
+                (kind == 'invite' or auth.get('public_key') == public_key))
+
+    if req['op'] == 'youtube_enroll':
+        if settings['exits'][eid]['enabled']:
+            return None
+        if not matches('invite') or set(report) != {'role', 'public_key'}:
+            return None
+        if any(other.get(k, {}).get('public_key') == public_key for gen, other in runtime.items()
+               if gen != generation for k in ('pending', 'active')):
+            return None
+        token, token_digest = yt_issue(generation)
+        slot.pop('invite')
+        slot['pending'] = {'digest': token_digest, 'public_key': public_key, 'expires': now + 900}
+        yt_store(YT_RUNTIME, runtime)
+        return {'key': token}
+    pending = matches('pending')
+    if pending and settings['exits'][eid]['enabled']:
+        return None
+    if not pending and not matches('active'):
+        return None
+    stats = yt_report(report)
+    response = yt_plan(settings, runtime, eid, sid, now)
+    if pending:
+        # Keep the existing service authorized while the candidate is starting.
+        # The installed agent acknowledges the disabled plan after its first cycle.
+        if stats['state'] == 'waiting':
+            return {'config': response}
+        if stats['state'] != 'off':
+            return None
+        slot['active'] = slot.pop('pending')
+        slot['active'].pop('expires')
+    slot['stats'] = {**stats, 'seen': now}
+    yt_store(YT_RUNTIME, runtime)
+    return {'config': response}
+
+
+def yt_action(req):
+    settings = yt_validate(json.loads(YT_SETTINGS.read_bytes())) if YT_SETTINGS.exists() else {
+        'revision': '0' * 32, 'exits': {}}
+    raw = json.loads(YT_RUNTIME.read_bytes()) if YT_RUNTIME.exists() else {}
+    runtime = {g: raw[g] for g, *_ in yt_hosts(settings) if g in raw}
+    now = int(time.time())
+    if req['op'] in ('youtube_sync', 'youtube_enroll'):
+        return yt_agent_request(settings, runtime, now, req)
+    data = req.get('data', {}) if req['op'] == 'youtube_admin' else None
+    yt_check(req['op'] != 'youtube_admin' or isinstance(data, dict))
+    return yt_admin(settings, runtime, now, data)
+
+
 def action(req, *, include_service=True):
     op = req.get('op')
+    if op in YT_OPS:
+        return yt_action(req)
     if op == 'server_presence':
         return server_presence()
     if op == 'tunnel_policy':
@@ -5610,7 +5971,7 @@ def locked_action(req):
                     if time.monotonic() >= deadline:
                         return {'allowed': False}
                     time.sleep(0.02)
-        elif req['op'] in ('tunnel_policy', 'tunnel_metrics', 'server_presence', 'tunnel_status'):
+        elif req['op'] in ('youtube_view', 'tunnel_policy', 'tunnel_metrics', 'server_presence', 'tunnel_status'):
             fcntl.flock(lock, fcntl.LOCK_SH)
         else:
             fcntl.flock(lock, fcntl.LOCK_EX)

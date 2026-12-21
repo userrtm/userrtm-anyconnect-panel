@@ -323,6 +323,7 @@ EVENT_LABELS = {
     "restore_panel_backup": "Panel yedeği geri yükleme sırasına alındı",
     "restart": "VPN servisi yeniden başlatıldı",
     "save_network": "Abonelik ve VPN uçları güncellendi",
+    "youtube_admin": "YouTube yönlendirme ayarları değiştirildi",
     "add_node": "VPN sunucusu kaydedildi",
     "remove_node": "VPN sunucusu kaldırıldı",
     "queue_node_update": "VPN sunucusu güncellemesi istendi",
@@ -342,6 +343,9 @@ def record_event(payload):
         return
     username = payload.get("username", "")
     detail = f"Kullanıcı: {username}" if username else ""
+    if op == "youtube_admin":
+        detail = {"pair": "Eşleştirme kodu oluşturuldu", "add": "Çıkış eklendi", "remove": "Çıkış kaldırıldı",
+                  "save": "Sunucu ve müşteri seçimi kaydedildi"}.get(payload["data"].get("op"), "")
     if op == "queue_node_update":
         detail = f"VPN sunucusu {payload['id']} · v{payload['version']}"
     if op == "set_tunnel_policy":
@@ -422,7 +426,7 @@ def expire_admin_session():
 
 @app.before_request
 def protect_posts():
-    if request.path.startswith("/api/v1/") or request.endpoint in {"api_sync_node", "api_node_usage", "api_node_admission", "api_tunnel_sync", "report_setup_device"}:
+    if request.path.startswith("/api/v1/") or request.endpoint in {"api_sync_node", "api_node_usage", "api_node_admission", "api_tunnel_sync", "api_youtube_agent", "report_setup_device"}:
         return None
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         expected = session.get("csrf", "")
@@ -1833,6 +1837,84 @@ def api_tunnel_sync():
         return jsonify(error="Gateway synchronization unavailable."), 503
     if result is None:
         return jsonify(error="Invalid gateway credentials."), 401
+    return jsonify(result)
+
+
+YT_REMOVE = "sudo bash /usr/local/lib/userrtm-youtube/install-youtube.sh --remove"
+
+
+def youtube_installer(role):
+    # The code is typed separately in a non-echoing terminal. Never insert it into
+    # a URL, a process argument or a shell history entry.
+    host = request.host.lower()
+    if (role not in ("exit", "source") or not re.fullmatch(r"[a-z0-9.-]{1,253}(?::[0-9]{1,5})?", host)
+            or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", PANEL_VERSION)):
+        raise ValueError("Panel alan adını kontrol edin.")
+    parsed = urlsplit("https://" + host)
+    if parsed.port == 0 or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                               for label in parsed.hostname.split(".")):
+        raise ValueError("Geçersiz panel adresi.")
+    ref = "v" + PANEL_VERSION
+    url = f"https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/{ref}/install.sh"
+    return ('(set -eu; f=$(mktemp); trap \'rm -f -- "$f"\' EXIT; '
+            f'curl --proto "=https" -fsSL --retry 3 "{url}" -o "$f"; '
+            f'sudo env USERRTM_INSTALL_REF={ref} bash "$f" --youtube-{role} https://{host} --reenroll)')
+
+
+@app.route("/api/youtube", methods=["GET", "POST"])
+@login_required
+def api_youtube():
+    if not request.is_secure:
+        return jsonify(error="YouTube ayarları HTTPS gerektirir."), 403
+    try:
+        payload = {"op": "youtube_view"}
+        if request.method == "POST":
+            data = agent_json(16384)
+            if data.get("op") == "pair":
+                # Validate the origin before creating or replacing an invitation.
+                youtube_installer("source")
+            payload = {"op": "youtube_admin", "data": data}
+        view = helper(payload)
+        view["remove_command"] = YT_REMOVE
+        if "pairing" in view:
+            pairing = view["pairing"]
+            pairing.update(command=youtube_installer(pairing["role"]), remove_command=YT_REMOVE)
+        return jsonify(view)
+    except (ValueError, RecursionError):
+        return jsonify(error="YouTube isteğini ve panel adresini kontrol edin."), 400
+    except RuntimeError as exc:
+        if str(exc) == "youtube_changed":
+            return jsonify(error="Ayarlar veya hesap değişti. Listeyi yenileyin.", code="youtube_changed"), 409
+        # The helper only returns these validation errors for administrative UI.
+        reason = str(exc)
+        if reason and len(reason) <= 120 and not any(c in reason for c in "/\\\r\n"):
+            return jsonify(error=reason), 400
+        return jsonify(error="YouTube ayarları okunamadı."), 503
+    except (OSError, subprocess.SubprocessError):
+        return jsonify(error="YouTube ayarlarına ulaşılamıyor."), 503
+
+
+@app.post("/api/youtube/<operation>")
+def api_youtube_agent(operation):
+    if operation not in ("enroll", "sync"):
+        return "", 404
+    match = re.fullmatch(r"Bearer ([a-f0-9]{24}\.[A-Za-z0-9_-]{43})", request.headers.get("Authorization", ""))
+    if not request.is_secure or not match:
+        return jsonify(error="Invalid agent credentials."), 401
+    try:
+        body = agent_json(2048)
+        fields = {"role", "public_key"}
+        if operation == "sync":
+            fields.update(("state", "sessions", "ping_ms", "rx_bps", "tx_bps", "day_bytes", "month_bytes", "version"))
+        if set(body) != fields:
+            raise ValueError
+        result = helper({"op": "youtube_" + operation, "key": match[1], "report": body})
+    except (ValueError, RecursionError):
+        return jsonify(error="Invalid YouTube report."), 400
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        return jsonify(error="YouTube synchronization unavailable."), 503
+    if not result:
+        return jsonify(error="Invalid agent credentials."), 401
     return jsonify(result)
 
 
