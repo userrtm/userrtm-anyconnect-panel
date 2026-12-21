@@ -2315,7 +2315,7 @@ return qrcode;
 })();
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
 const $ = (selector) => document.querySelector(selector);
-let expiryUser = '';
+let expiryTarget = null;
 
 const words = {
   tr: {
@@ -2759,6 +2759,7 @@ const dashboardWords = {
     nodeUpdateConfirm:"“{name}” node’una v{version} yüklensin mi?",
     nodeUpdateQueued:"Güncelleme sırada",
     nodeUpdateRunning:"Güncelleniyor",
+    nodeUpdateVerifying:"VPN ve hesap eşitlemesi doğrulanıyor",
     nodeUpdateInstalled:"Güncelleme tamamlandı",
     nodeUpdateFailed:"Güncelleme başarısız",
     nodeUpdateExpired:"Node’dan güncelleme yanıtı alınamadı",
@@ -2852,6 +2853,7 @@ const dashboardWords = {
     nodeUpdateConfirm:"Install v{version} on “{name}”?",
     nodeUpdateQueued:"Update queued",
     nodeUpdateRunning:"Updating",
+    nodeUpdateVerifying:"Checking VPN health and account sync",
     nodeUpdateInstalled:"Update installed",
     nodeUpdateFailed:"Update failed",
     nodeUpdateExpired:"No update confirmation from the node",
@@ -2945,6 +2947,7 @@ const dashboardWords = {
     nodeUpdateConfirm:"Установить версию {version} на узел «{name}»?",
     nodeUpdateQueued:"Обновление в очереди",
     nodeUpdateRunning:"Идёт обновление",
+    nodeUpdateVerifying:"Проверка VPN и синхронизации аккаунтов",
     nodeUpdateInstalled:"Обновление установлено",
     nodeUpdateFailed:"Не удалось обновить",
     nodeUpdateExpired:"Узел не подтвердил обновление",
@@ -3329,6 +3332,7 @@ words.tk = {
   nodeUpdateConfirm: "«{name}» serwerinde v{version} gurnalsynmy?",
   nodeUpdateQueued: "Täzelenme nobata goşuldy",
   nodeUpdateRunning: "Täzelenýär",
+  nodeUpdateVerifying: "VPN we hasaplaryň sinhronlaşmagy barlanýar",
   nodeUpdateInstalled: "Täzelenme gurnaldy",
   nodeUpdateFailed: "Täzelenme başa barmady",
   nodeUpdateExpired: "Node täzelenmäni tassyklamady",
@@ -3798,6 +3802,7 @@ async function api(path, method = 'GET', body) {
   const data = await response.json().catch(() => ({ error: 'Unexpected server response.' }));
   if (response.status === 400 && data.code === 'invalid_csrf') { location.reload(); throw new Error(t('sessionRefreshed')); }
   if (response.status === 401) { location.href = '/login'; throw new Error(data.error || 'Session expired.'); }
+  if (!response.ok && data.code === 'customer_changed') throw new Error(t('deleteRefresh'));
   const reason = data.code || data.error;
   if (!response.ok && typeof reason === 'string' && reason.startsWith('tunnel_') && Object.hasOwn(tunnelDiagnosticWords, reason)) {
     throw Object.assign(new Error(t(reason)), {code:reason});
@@ -5501,10 +5506,10 @@ function renderNodes(reset = false) {
     const keyLabel = node.can_recover_key ? 'nodeRecover' : node.has_key ? 'nodeReveal' : 'nodeKeyWaiting';
     const latest = updateInfo?.latest;
     const phase = node.update?.phase;
-    const queued = phase === 'queued' || phase === 'running';
+    const queued = phase === 'queued' || phase === 'running' || phase === 'verifying';
     const available = isNodeUpdateAvailable(node.version, latest);
     const connected = node.status !== 'pending' && node.status !== 'offline';
-    const updateLabel = { queued:'nodeUpdateQueued', running:'nodeUpdateRunning', installed:'nodeUpdateInstalled',
+    const updateLabel = { queued:'nodeUpdateQueued', running:'nodeUpdateRunning', verifying:'nodeUpdateVerifying', installed:'nodeUpdateInstalled',
       failed:'nodeUpdateFailed', expired:'nodeUpdateExpired' }[phase];
     const releaseText = available ? fill('nodeUpdateAvailable', { version:latest })
       : t(latest ? 'nodeUpdateCurrent' : 'nodeUpdateNoRelease');
@@ -5529,7 +5534,7 @@ function renderNodes(reset = false) {
       </dl>` : `<p class="muted node-metrics-note">${e(t(node.status === 'offline' ? 'nodeOffline' : node.status === 'pending' ? 'nodePending' : 'nodeMetricsWait'))}</p>`}
       ${node.version ? `<div class="node-update-row">
         <div><strong>${e(t('nodeVersion'))} v${e(node.version)}</strong>
-          <small class="muted">${e(connected ? releaseText : t('nodeOffline'))}</small>
+          ${!connected || available || !updateLabel || phase === 'installed' ? `<small class="muted">${e(connected ? releaseText : t('nodeOffline'))}</small>` : ''}
           ${updateLabel ? `<span class="node-update-status" data-phase="${e(phase)}" role="status">${e(t(updateLabel))} · v${e(node.update.version)}</span>` : ''}
         </div>
         ${available ? `<button type="button" class="button ghost" data-node-update="${e(node.id)}" ${queued || !connected ? 'disabled' : ''}>${e(t('nodeUpdate'))}</button>` : ''}
@@ -6134,9 +6139,9 @@ $('#add-form').onsubmit = async (event) => {
   finally { setBusy(submit, false); }
 };
 
-function openExpiryDialog(user, expiresAt) {
+function openExpiryDialog(user, expiresAt, expectedProfile) {
   if ($('#expiry-dialog').open) return;
-  expiryUser = user;
+  expiryTarget = {user, expectedProfile};
   $('#expiry-error').hidden = true;
   $('#expiry-title').textContent = fill('expiryTitle', { user });
   $('#expiry-mode').value = expiresAt ? 'date' : 'unlimited';
@@ -6164,7 +6169,8 @@ $('#expiry-form').onsubmit = async (event) => {
   setBusy(submit, true);
   try {
     const payload = expiryPayload($('#expiry-mode').value, $('#expiry-days').value, $('#expiry-date').value);
-    await api(`/api/users/${encodeURIComponent(expiryUser)}/expiry`, 'POST', payload);
+    const {user, expectedProfile} = expiryTarget;
+    await api(`/api/users/${encodeURIComponent(user)}/expiry`, 'POST', {...payload, expected_profile:expectedProfile});
     await closeModal(dialog);
     await load();
     toast(t('expiryUpdated'));
@@ -6253,36 +6259,40 @@ $('#users-body').onclick = async (event) => {
   if (action === 'qr') { openProfileQr(user, button.dataset.url); return; }
   if (action === 'clients') { void openClientHistory(user); return; }
   if (action === 'tunnel') { openTunnelAccess(null, user); return; }
+  // Capture before the first dialog or await. A refresh can replace a
+  // customer with a different account using the same username.
+  const expectedProfile = cachedState?.users?.find(item => item.username === user)?.profile_token;
+  if (typeof expectedProfile !== 'string' || !expectedProfile) return toast(t('deleteRefresh'), true);
   if (action === 'renew-month') {
     if (button.disabled) return;
     button.disabled = true;
     try {
-      await api(`${path}/expiry`, 'POST', {renew_from:Number(button.dataset.expires)});
+      await api(`${path}/expiry`, 'POST', {renew_from:Number(button.dataset.expires), expected_profile:expectedProfile});
       toast(t('expiryUpdated'));
     } catch (error) { toast(error.message, true); }
     finally { button.disabled = false; }
     await load();
     return;
   }
-  if (action === 'expiry') { openExpiryDialog(user, Number(button.dataset.expires) || null); return; }
+  if (action === 'expiry') { openExpiryDialog(user, Number(button.dataset.expires) || null, expectedProfile); return; }
   if (action === 'account-switch') {
     if (button.disabled) return;
     if (button.dataset.status === 'expired') {
       if (menu) menu.hidden = true;
       openMenuButton?.setAttribute('aria-expanded','false');
-      openExpiryDialog(user, Number(button.dataset.expires) || null);
+      openExpiryDialog(user, Number(button.dataset.expires) || null, expectedProfile);
       return;
     }
     const active = button.dataset.status !== 'active';
     button.disabled = true;
     button.setAttribute('aria-busy','true');
     try {
-      await api(`${path}/status`, 'POST', {active});
+      await api(`${path}/status`, 'POST', {active, expected_profile:expectedProfile});
       // Change the switch only after the backend confirms the mutation.
       button.setAttribute('aria-checked',String(active));
       button.dataset.status = active ? 'active' : 'disabled';
       button.querySelector('small').textContent = t(active?'active':'accountPaused');
-      const current = cachedState?.users?.find(item=>item.username===user);
+      const current = cachedState?.users?.find(item=>item.username===user && item.profile_token===expectedProfile);
       if (current) { current.status = active ? 'active' : 'disabled'; renderUsers(cachedState.users); }
       toast(t(active?'enabledToast':'disabledToast'));
       await load();
@@ -6297,12 +6307,9 @@ $('#users-body').onclick = async (event) => {
       if (value === null) return;
       const limit = Number(value);
       if (!Number.isInteger(limit) || limit < 1 || limit > 10) throw new Error(t('limitInvalid'));
-      await api(`${path}/limit`, 'POST', { max_same_clients:limit });
+      await api(`${path}/limit`, 'POST', { max_same_clients:limit, expected_profile:expectedProfile });
       toast(t('limitUpdated'));
     } else if (action === 'delete') {
-      // A replacement account can have the same username while the dialog is open.
-      const expectedProfile = cachedState?.users?.find(item => item.username === user)?.profile_token;
-      if (typeof expectedProfile !== 'string' || !expectedProfile) return toast(t('deleteRefresh'), true);
       const message = `${fill('confirmDelete', { user })} ${t('deleteConsequences')}`;
       if (!await askAction({ title:'deleteAccount', message, confirmLabel:'delete', danger:true })) return;
       await api(path, 'DELETE', { expected_profile:expectedProfile });
@@ -6311,7 +6318,7 @@ $('#users-body').onclick = async (event) => {
       const password = await askAction({ title:'editVpnPassword', message:fill('passwordPrompt', { user }), field:{ type:'password' } });
       if (password === null) return;
       if (!password || password.length > 128) throw new Error(t('passwordInvalid'));
-      await api(`${path}/password`, 'POST', { password });
+      await api(`${path}/password`, 'POST', { password, expected_profile:expectedProfile });
       toast(t('passwordSetupUpdated'));
     }
     await load();

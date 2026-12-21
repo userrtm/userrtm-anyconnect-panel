@@ -560,10 +560,26 @@ def dtls_session(session):
     return bool(cipher and cipher.lower() not in ("none", "(none)", "(no dtls)"))
 
 
+def session_identity(session, now):
+    """Keep legacy minute keys stable. New occtl can report only a Unix start or Last connected at."""
+    worker = byte_counter(session.get("ID"))
+    if not worker or worker > 2**31 - 1:
+        worker = None
+    raw = byte_counter(session.get("raw_connected_at"))
+    if not raw or raw > now:
+        raw = None
+    minute = (live_connected_at(session.get("Connected at"), now)
+              or live_connected_at(session.get("Last connected at"), now))
+    # Do not let an ambiguous clock identify a target for disconnection.
+    connected = minute or raw
+    if minute and raw and not minute <= raw < minute + 60:
+        connected = None
+    return worker, connected, raw or minute
+
+
 def session_key(session):
-    identifier = number(session.get("ID"))
-    connected = live_connected_at(session.get("Connected at"), time.time())
-    if 0 < identifier <= 2**31 - 1 and connected:
+    identifier, connected, _ = session_identity(session, time.time())
+    if identifier and connected:
         return f"{identifier}:{connected}"
     return None
 
@@ -721,15 +737,20 @@ def usage_report():
     live_partial = False
     now = time.time()
     sample_time = time.monotonic()
+    available = rows is not None
     for session in rows or []:
-        if not isinstance(session, dict):
+        if not isinstance(session, dict) or not session.get("State"):
+            available = False  # Cannot attribute a missing worker to a single account.
+            continue
+        if session["State"] != "connected":
             continue
         user = session.get("Username", "")
-        if not isinstance(user, str) or not USER.fullmatch(user) or session.get("State") != "connected":
+        if not isinstance(user, str) or not USER.fullmatch(user):
+            available = False
             continue
         item = users.setdefault(user, blank_usage())
         item["sessions"] += 1
-        connected_at = live_connected_at(session.get("Connected at"), now)
+        worker, connected_at, start = session_identity(session, now)
         if connected_at and connected_at > (item.get("connected_at") or 0):
             item["connected_at"] = connected_at
         if dtls_session(session):
@@ -742,22 +763,19 @@ def usage_report():
         item["download"] += down or 0
         live_upload += up or 0
         live_download += down or 0
-        identifier = str(number(session.get("ID")))
-        key = session_key(session)
-        if key:
-            item.setdefault("session_keys", []).append(key)
+        identifier = str(worker or 0)
+        if worker and connected_at:
+            item.setdefault("session_keys", []).append(f"{worker}:{connected_at}")
+        elif worker:
+            # Bootstrap may reserve this worker, but must never invent a disconnect key.
+            item.setdefault("untimed_workers", []).append(identifier)
         if up is None or down is None:
             item["partial"] = live_partial = True
         elif identifier != "0":
             item.setdefault("live_counters", {})[f"{identifier}:{connected_at or 0}"] = [up, down]
         agent = session.get("User-Agent") or session.get("User Agent")
         started, saved = active.get((user, identifier), (0, {}))
-        # Match the hook only to this worker lifetime. Newer occtl releases
-        # report seconds and rename the display timestamp. Keep these checks
-        # independent of the legacy session keys used for disconnects.
-        raw_start = byte_counter(session.get("raw_connected_at"))
-        start = raw_start if raw_start and raw_start <= now else (
-            connected_at or live_connected_at(session.get("Last connected at"), now))
+        # Match the hook at second precision when occtl provides it.
         if start and started < start:
             saved = {}
         # Prefer an explicit type from the connection hook over a model parsed from a UA.
@@ -769,7 +787,7 @@ def usage_report():
         if len(devices) < 10:
             devices.append(client)
     return {
-        "available": rows is not None, "recording": recording_enabled(), "users": users,
+        "available": available, "recording": recording_enabled(), "users": users,
         "server_time": now, "memory": memory_report(), "cpu": cpu_report(),
         "sample_time": sample_time,
         "live_traffic": {"upload": live_upload, "download": live_download, "partial": live_partial},

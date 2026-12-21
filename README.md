@@ -1,8 +1,30 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.38](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.38)**
+**[Kararlı sürüm v1.8.39](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.39)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.39
+
+### Yeniden bağlantı ve sunucu güncellemesi
+
+- Panel ve yönetilen VPN sunucusu farklı occtl sürümlerinin bildirdiği oturum başlangıç zamanlarını tanır. Kapanış bildirimi kaybolduğunda güncel oturum listesi ve bekleme süresi esas alınır. Bir müşterinin eksik zaman bilgisi diğer müşterilerin boşalan cihaz haklarını engellemez. Belirsiz kayıtlar üzerinden bağlantı kesilmez.
+- Sunucu güncellemesinde panel, aynı işlem için kurulum onayı, geçerli sertifika, çalışan VPN ve güncel hesap eşitlemesi bekler. Bu sırada **VPN ve hesap eşitlemesi doğrulanıyor** yazısını gösterir. Hata bildiren işlem başarılı sayılmaz.
+- Tünel eşitlemesi özel MTU, DNS ve rota ayarlarını alan adına göre korur. İlk eşitlemede genel ayardan farklı değerler özel ayar kabul edilir. Yönetilen VPN sunucusunda `any-node certificate` yeniden çalıştırılırsa ana sertifika ve anahtar yolları değiştirilir. Bu elle yapılan işlem VPN hizmetini yeniden başlatır.
+- Müşteri adı tekrar kullanıldığında eski sekmeden gönderilen süre, cihaz sınırı, parola ve hesap durumu değişiklikleri reddedilir. Otomasyon için kullanılan `/api/v1` sözleşmesi korunur.
+
+### Akıllı DNS ve yedekten dönüş
+
+Akıllı DNS ayarları değiştirilirken önceki DNS adresleri saklanır. Hata olursa önceki ayarlar, yönlendirme kuralları ve hizmet durumu geri yüklenir. Yedekten dönüşte Akıllı DNS durumu da uygulanır. Etkinse TCP ve UDP dinleyicileri ile yönlendirme denetlenir.
+
+v1.8.39 çalışırken mevcut müşteri dosyası, cihaz sınırı veya veritabanı bozulursa doğrulanmış yedekten dönüş için önce eski verinin yerel kopyası alınır. Kopya doğrulanamazsa işlem durur. `/var/lib/ocserv-panel/backups/` içindeki `.quarantine` dosyası sunucuda korunan şifresiz ve hassas bir kurtarma kopyasıdır. Telegram'a gönderilmez ve normal yedek olarak yüklenemez. Paylaşmayın. Panel açılamıyorsa veya eski sürümdeki bozuk veriler yükseltmeyi engelliyorsa sunucuda ayrıca kurtarma gerekebilir.
+
+### v1.8.38’den geçiş
+
+1. Şifreli panel yedeğinin açıldığını doğrulayın. WireGuard anahtarları ve ayarları için ayrıca VPS yedeğini saklayın.
+2. **Ayarlar → Panel güncellemesi → Sürümü kontrol et → Güncellemeyi yükle** yolunu izleyin. Açık panel sekmelerini yenileyin.
+3. Ayrı yönetilen VPN sunucuları kullanıyorsanız **VPN sunucuları** ekranında bunları sırayla güncelleyin ve eşitlemeyi kontrol edin. Yalnız WireGuard girişi olarak çalışan VPS’leri yeniden kurmanız gerekmez.
+4. Bir test hesabında cihaz sınırını, bağlantıyı kapatıp yeniden açmayı ve VPN üzerinden alan adı çözümlemeyi kontrol edin. Gerekirse **Ayarlar → Panel sürümleri ve geri alma** bölümünde önceki yazılıma dönün.
 
 ## Sürüm 1.8.38
 
@@ -348,7 +370,7 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te şu komutu çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.38 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.38/install.sh)
+USERRTM_INSTALL_REF=v1.8.39 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.39/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.

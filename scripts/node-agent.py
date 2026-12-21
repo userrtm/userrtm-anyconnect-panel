@@ -453,6 +453,9 @@ def synchronize():
             workers = {}
             for name, row in inventory.get('users', {}).items():
                 ids = {key.partition(':')[0] for key in row.get('session_keys', [])}
+                # A complete PID inventory is sufficient to reserve existing slots,
+                # just as on the panel. Never use these bare IDs to close sessions.
+                ids.update(row.get('untimed_workers', []))
                 if len(ids) != row.get('sessions', 0):
                     report['checks']['admission'] = False
                     break
@@ -483,7 +486,9 @@ def synchronize():
             validate_accounts(accounts, revision)
         if reconcile_usage(reply, accounts, started + LEASE_SECONDS):
             sample = {}  # Collected before this reset. Wait for the next clean sample.
-        if reply.get('admission') is True and not config.get('admission'):
+        # A panel can still remember an earlier enrollment after local recovery.
+        # Only enable the gate after sending a complete bootstrap inventory.
+        if reply.get('admission') is True and report['checks']['admission'] and not config.get('admission'):
             config['admission'] = True
             write_json(CONFIG, config)
         elif 'admission' not in reply and config.get('admission'):
@@ -515,21 +520,7 @@ def synchronize():
             print(f'Node update service could not be started: {error}', file=sys.stderr)
 
 
-def certificate(config, files):
-    host, port = config['host'], config['port']
-    if files is None:
-        # Run in the terminal so a first-time email prompt can read stdin.
-        email = subprocess.check_output((CONNECTIVITY, '--acme-email'), text=True).strip()
-        command('certbot', 'certonly', '--standalone', '--non-interactive', '--agree-tos', '--keep-until-expiring',
-                '--email', email, '--cert-name', host, '-d', host, timeout=180)
-        lineage = Path('/etc/letsencrypt/live') / host
-        files = [lineage / 'fullchain.pem', lineage / 'privkey.pem']
-    cert, key = map(lambda path: str(Path(path).absolute()), files)
-    if any(not re.fullmatch(r'/[A-Za-z0-9_./-]+', path) for path in (cert, key)):
-        raise ValueError('Use certificate and key paths without spaces or special characters.')
-    validator = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    validator.load_cert_chain(cert, key, password=lambda: '')
-    command('openssl', 'verify', '-purpose', 'sslserver', '-verify_hostname', host, '-untrusted', cert, cert)
+def initial_certificate_config(cert, key, port):
     text = f"""auth = "plain[passwd={PASSWD}]"
 tcp-port = {port}
 udp-port = {port}
@@ -553,15 +544,54 @@ use-occtl = true
 connect-script = {TRAFFIC}
 disconnect-script = {TRAFFIC}
 """
-    text = runpy.run_path(TRAFFIC)['recovery_config'](text)
+    return runpy.run_path(TRAFFIC)['recovery_config'](text)
+
+
+def certificate_config(original, cert, key, port, active):
+    # The Ubuntu package supplies an inactive sample ocserv.conf on first install.
+    # An enrolled node already using our accounts or hooks must keep its settings.
+    section = re.search(r'(?m)^[ \t]*\[', original)
+    end = section.start() if section else len(original)
+    header = original[:end]
+    managed = any(marker in line for line in header.splitlines()
+                  if not line.lstrip().startswith(('#', ';'))
+                  for marker in (f'passwd={PASSWD}', str(LIMITS), str(TRAFFIC)))
+    if not managed:
+        if active:
+            raise ValueError('Refusing to overwrite an active unmanaged ocserv configuration.')
+        return initial_certificate_config(cert, key, port), False
+    for name, path in (('server-cert', cert), ('server-key', key)):
+        header, count = re.subn(rf'(?mi)^[ \t]*{name}[ \t]*=[^\n]*', f'{name} = {path}', header)
+        if count != 1:
+            raise ValueError('This VPN configuration needs a single global certificate and key.')
+    return header + original[end:], True
+
+
+def certificate(config, files):
+    host, port = config['host'], config['port']
+    if files is None:
+        # Run in the terminal so a first-time email prompt can read stdin.
+        email = subprocess.check_output((CONNECTIVITY, '--acme-email'), text=True).strip()
+        command('certbot', 'certonly', '--standalone', '--non-interactive', '--agree-tos', '--keep-until-expiring',
+                '--email', email, '--cert-name', host, '-d', host, timeout=180)
+        lineage = Path('/etc/letsencrypt/live') / host
+        files = [lineage / 'fullchain.pem', lineage / 'privkey.pem']
+    cert, key = map(lambda path: str(Path(path).absolute()), files)
+    if any(not re.fullmatch(r'/[A-Za-z0-9_./-]+', path) for path in (cert, key)):
+        raise ValueError('Use certificate and key paths without spaces or special characters.')
+    validator = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    validator.load_cert_chain(cert, key, password=lambda: '')
+    command('openssl', 'verify', '-purpose', 'sslserver', '-verify_hostname', host, '-untrusted', cert, cert)
+    original = OCSERV.read_bytes() if OCSERV.exists() else None
+    active = command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode == 0
+    text, managed = certificate_config((original or b'').decode(), cert, key, port, active)
+    original_mode = OCSERV.stat().st_mode & 0o777 if original is not None else 0o600
     prepare_runtime()
     with tempfile.NamedTemporaryFile(dir=OCSERV.parent) as stream:
         stream.write(text.encode())
         stream.flush()
         command('ocserv', '-t', '-c', stream.name)
-    original = OCSERV.read_bytes() if OCSERV.exists() else b''
-    active = command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode == 0
-    atomic_write(OCSERV, text.encode())
+    atomic_write(OCSERV, text.encode(), original_mode if managed else 0o600)
     try:
         command('systemctl', 'enable', 'ocserv.service')
         command('systemctl', 'restart', 'ocserv.service', timeout=35)
@@ -570,8 +600,11 @@ disconnect-script = {TRAFFIC}
             if time.monotonic() >= deadline:
                 raise RuntimeError('VPN health check failed after applying the certificate. Check DNS, ports and ocserv logs.')
             time.sleep(1)
-    except (OSError, RuntimeError, subprocess.SubprocessError):
-        atomic_write(OCSERV, original)
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        if original is None:
+            OCSERV.unlink(missing_ok=True)
+        else:
+            atomic_write(OCSERV, original, original_mode)
         if active:
             command('systemctl', 'restart', 'ocserv.service', check=False)
         else:

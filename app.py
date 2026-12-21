@@ -377,7 +377,9 @@ def recent_events(limit=50):
 def helper(payload):
     p = subprocess.run(
         ["sudo", "-n", HELPER], input=json.dumps(payload, ensure_ascii=False), text=True, encoding="utf-8",
-        capture_output=True, timeout=240 if payload.get("op") == "restore_panel_backup" else 45,
+        capture_output=True, timeout=240 if payload.get("op") in {
+            "restore_panel_backup", "save_dns_routing", "save_dns", "default_dns",
+        } else 45,
     )
     try:
         data = json.loads(p.stdout)
@@ -570,6 +572,8 @@ TUNNEL_ERRORS = {
 
 def operation_error(exc):
     code = str(exc)
+    if code == "Customer changed. Refresh the customer list.":
+        return jsonify(error=code, code="customer_changed"), 409
     if request.endpoint == "api_tunnel_admin":
         # Preserve the helper's existing command-line diagnostics.
         code = {
@@ -1576,6 +1580,15 @@ def api_delete_user(username):
     return api_operation(payload)
 
 
+def panel_customer_edit(body, username, op, **changes):
+    # A tab opened before the upgrade must refresh before editing. The
+    # separate token-authenticated /api/v1 API keeps its username contract.
+    token = body.get("expected_profile")
+    if not isinstance(token, str) or not PROFILE_TOKEN_RE.fullmatch(token):
+        return jsonify(error="Refresh the panel and select the customer again.", code="customer_changed"), 400
+    return api_operation({"op": op, "username": username, "expected_profile": token, **changes})
+
+
 @app.post("/api/users/<username>/status")
 @login_required
 def api_user_status(username):
@@ -1583,7 +1596,7 @@ def api_user_status(username):
         body = json_body()
         if not isinstance(body.get("active"), bool):
             raise ValueError("active alanı true veya false olmalı.")
-        return api_operation({"op": "enable_user" if body["active"] else "disable_user", "username": username})
+        return panel_customer_edit(body, username, "enable_user" if body["active"] else "disable_user")
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
 
@@ -1591,7 +1604,12 @@ def api_user_status(username):
 @app.post("/api/users/<username>/disconnect")
 @login_required
 def api_user_disconnect(username):
-    return api_operation({"op": "disconnect_user_sessions", "username": username})
+    if not request.get_data():
+        return api_operation({"op": "disconnect_user_sessions", "username": username})
+    try:
+        return panel_customer_edit(json_body(), username, "disconnect_user_sessions")
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
 
 
 @app.post("/api/users/<username>/limit")
@@ -1602,7 +1620,7 @@ def api_user_limit(username):
         limit = body.get("max_same_clients")
         if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 10:
             raise ValueError("Eşzamanlı cihaz sınırı 1–10 arasında olmalı.")
-        return api_operation({"op": "set_limit", "username": username, "max_same_clients": limit})
+        return panel_customer_edit(body, username, "set_limit", max_same_clients=limit)
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
 
@@ -1616,16 +1634,16 @@ def api_user_expiry(username):
             expiry = body["renew_from"]
             if type(expiry) is not int or expiry <= 0:
                 raise ValueError("Geçerli bir abonelik bitiş tarihi gerekli.")
-            return api_operation({"op": "set_expiry", "username": username, "renew_from": expiry})
+            return panel_customer_edit(body, username, "set_expiry", renew_from=expiry)
         if "expires_at" in body:
             expires_at = body.get("expires_at")
             if expires_at is not None and (not isinstance(expires_at, int) or isinstance(expires_at, bool)):
                 raise ValueError("Bitiş tarihi geçerli değil.")
-            return api_operation({"op": "set_expiry", "username": username, "expires_at": expires_at})
+            return panel_customer_edit(body, username, "set_expiry", expires_at=expires_at)
         days = body.get("days")
         if days is not None and days != "" and (not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= 3650):
             raise ValueError("Süre 1–3650 gün arasında veya sınırsız olmalı.")
-        return api_operation({"op": "set_expiry", "username": username, "days": days})
+        return panel_customer_edit(body, username, "set_expiry", days=days)
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
 
@@ -1638,7 +1656,7 @@ def api_user_password(username):
         password = body.get("password", "")
         if not isinstance(password, str) or not password or len(password) > 128 or '\n' in password or '\r' in password:
             raise ValueError("VPN şifresi boş olamaz; en fazla 128 karakter olabilir.")
-        return api_operation({"op": "reset_password", "username": username, "password": password})
+        return panel_customer_edit(body, username, "reset_password", password=password)
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
 

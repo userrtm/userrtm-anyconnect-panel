@@ -435,6 +435,37 @@ class HelperTests(unittest.TestCase):
         details = helper.locked_action({"op": "customer_setup", "token": new["setup_token"]})
         self.assertEqual(details["password"], "new-password")
 
+    def test_delayed_edits_reject_replacement_before_any_side_effect(self):
+        # A legacy ocpasswd account gets a persistent identity on its first listing.
+        helper.PASSWD.write_text("same:legacy-hash\n")
+        old = helper.locked_action({"op": "customers"})["users"][0]
+        ref = {"username": "same", "expected_profile": old["profile_token"]}
+        helper.locked_action({"op": "set_limit", "max_same_clients": 3, **ref})
+        helper.locked_action({"op": "delete_user", **ref})
+        new = helper.locked_action({"op": "add_user", "username": "same", "password": "new-password",
+                                    "max_same_clients": 8, "days": 7})
+        files = (helper.PASSWD, helper.META, helper.USER_CONFIG_DIR / "same")
+        before = [p.read_bytes() for p in files]
+        expires = helper.load_meta()["users"]["same"]["expires_at"]
+        with patch.object(helper, "disconnect_user_sessions") as disconnect, patch.object(helper, "run") as run:
+            for request in (
+                {"op": "set_limit", "max_same_clients": 2},
+                {"op": "set_expiry", "days": 1},
+                {"op": "set_expiry", "expires_at": None},
+                {"op": "set_expiry", "renew_from": expires},
+                {"op": "disable_user"}, {"op": "enable_user"},
+                {"op": "reset_password", "password": "old-password"},
+                {"op": "disconnect_user_sessions"},
+            ):
+                with self.subTest(request=request), self.assertRaisesRegex(ValueError, "Customer changed"):
+                    helper.locked_action({**ref, **request})
+            disconnect.assert_not_called()
+            run.assert_not_called()
+        self.assertEqual([p.read_bytes() for p in files], before)
+        helper.locked_action({"op": "set_limit", "username": "same", "max_same_clients": 5,
+                              "expected_profile": new["profile_token"]})
+        self.assertEqual(helper.load_meta()["users"]["same"]["max_same_clients"], 5)
+
     def test_deleted_account_revocation_is_retried_and_blocks_early_reuse(self):
         helper.action({"op": "add_user", "username": "old", "password": "long-password"})
         calls = []

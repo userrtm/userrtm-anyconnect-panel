@@ -288,3 +288,121 @@ def test_invalid_or_expired_account_is_rejected_at_admission_even_between_syncs(
     meta['users']['alice'] = {'status': 'disabled'}
     h.save_meta(meta)
     assert not hook(second.traffic, 21)
+
+
+@pytest.mark.parametrize('clock,started', [
+    ({'Connected at': '2025-01-01 10:11'}, 1735726260),
+    ({'Last connected at': '2025-01-01 10:11', 'raw_connected_at': '1735726275'}, 1735726260),
+    ({'Last connected at': '2025-01-01 10:11'}, 1735726260),
+    ({'raw_connected_at': 1735726275}, 1735726275),
+    ({'raw_connected_at': '1735726275'}, 1735726275),
+    ({}, None),
+    ({'raw_connected_at': 10**12}, None),
+    ({'Connected at': '2025-01-01 10:11', 'raw_connected_at': '1735726975'}, None),
+])
+def test_upgrade_seeds_complete_pid_inventory_without_inventing_session_times(gated, clock, started):
+    h, local, (first, second), _ = gated
+    registry = h.load_nodes()
+    registry.pop('admission')
+    h.save_nodes(registry)
+    config = first.agent.read_json(first.agent.CONFIG, {})
+    config.pop('admission')
+    first.agent.write_json(first.agent.CONFIG, config)
+    row = {'Username': 'alice', 'ID': 91, 'State': 'connected', **clock}
+    first.traffic.live_sessions = lambda: [row]
+    first.agent.synchronize()
+    assert first.agent.read_json(first.agent.CONFIG, {})['admission'] is True
+    assert '91' in h.load_nodes()['admission']['slots'][first.id]['alice']
+    assert not hook(second.traffic, 92)
+    assert not hook(local, 93)
+    usage = h.read_node_usage(first.id)['users']['alice']
+    if started is None:
+        assert first.traffic.session_key(row) is None
+        assert first.traffic.disconnect_sessions({'alice': None}) == 0
+        assert 'session_keys' not in usage
+    else:
+        assert first.traffic.session_key(row) == f'91:{started}'
+        assert usage['session_keys'] == [f'91:{started}']
+        assert usage['connected_at'] == started
+        row.update({'Connected at': '2025-01-01 10:12', 'raw_connected_at': '1735726325'})
+        assert first.traffic.disconnect_sessions({'alice': usage['session_keys']}) == 0
+
+
+@pytest.mark.parametrize('rows', [
+    [{'Username': 'alice', 'State': 'connected', 'ID': 0}],
+    [{'Username': 'alice', 'State': 'connected', 'ID': 77}] * 2,
+    [{'ID': 77, 'State': 'connected'}],
+    [None],
+    None,
+])
+def test_upgrade_waits_for_complete_worker_inventory(gated, rows):
+    h, _, (first, second), _ = gated
+    # The panel may still remember a positive reply from before the local reset.
+    assert h.load_nodes()['nodes'][first.id]['admission']
+    config = first.agent.read_json(first.agent.CONFIG, {})
+    config.pop('admission')
+    first.agent.write_json(first.agent.CONFIG, config)
+    first.traffic.live_sessions = lambda: rows
+    first.agent.synchronize()
+    assert not first.agent.read_json(first.agent.CONFIG, {}).get('admission')
+    first.traffic.live_sessions = lambda: [{'ID': 77, 'State': 'connected', 'Username': 'alice'}]
+    first.agent.synchronize()
+    assert first.agent.read_json(first.agent.CONFIG, {})['admission']
+    assert not hook(second.traffic, 92)
+
+
+def test_lost_release_not_blocked_by_another_customers_missing_start(gated):
+    h, local, (first, second), _ = gated
+    assert hook(first.traffic, 55)
+    assert hook(first.traffic, 56, name='bob')
+    registry = h.load_nodes()
+    slots = registry['admission']['slots'][first.id]
+    slots['alice']['55']['at'] -= 120
+    slots['bob']['56']['at'] -= 120
+    h.save_nodes(registry)
+    # An unidentifiable worker makes the whole list unsafe.
+    first.traffic.live_sessions = lambda: [{'ID': 57, 'State': 'connected'}]
+    first.agent.synchronize()
+    assert not hook(local, 65)
+    # With Bob identified, only his grants remain frozen until a full sample.
+    first.traffic.live_sessions = lambda: [{'ID': 57, 'State': 'connected', 'Username': 'bob'}]
+    first.agent.synchronize()
+    assert not hook(second.traffic, 66, name='bob')
+    assert hook(second.traffic, 67)
+    assert not hook(local, 68)
+    first.traffic.live_sessions = lambda: []
+    first.agent.synchronize()
+    assert hook(local, 69, name='bob')
+
+
+@pytest.mark.parametrize('row', [None, {}, {'sessions': -1}, {'sessions': True}, {'sessions': 1025}])
+def test_invalid_usage_count_cannot_release_an_occupied_slot(gated, row):
+    h, local, (first, second), _ = gated
+    assert hook(first.traffic, 55)
+    registry = h.load_nodes()
+    registry['admission']['slots'][first.id]['alice']['55']['at'] -= 120
+    h.save_nodes(registry)
+    ticket = panel(h, 'sync_node', key=first.key)['usage_ticket']
+    report = {'usage_ticket': ticket, 'sample_time': 1, 'sampled_at': int(time.time()),
+              'available': True, 'session_control': True, 'users': {'alice': row}}
+    assert panel(h, 'node_usage', key=first.key, usage=report)['received']
+    assert not hook(local, 66)
+
+
+def test_partial_local_worker_never_seeds_or_frees_that_account(gated):
+    h, local, (first, second), _ = gated
+    assert hook(local, 55)
+    assert hook(local, 56, name='bob')
+    registry = h.load_nodes()
+    slots = registry['admission']['slots']['local']
+    slots['alice']['55']['at'] -= 120
+    slots['bob']['56']['at'] -= 120
+    h.save_nodes(registry)
+    h.runpy = SimpleNamespace(run_path=lambda _: {'live_sessions': lambda: [
+        {'Username': 'bob', 'ID': 0, 'State': 'connected'}]})
+    empty = {}
+    h.reconcile_local_admissions(empty, bootstrap=True)
+    assert not empty
+    h.enforce_shared_limits()
+    assert not hook(first.traffic, 62, name='bob')
+    assert hook(second.traffic, 63)

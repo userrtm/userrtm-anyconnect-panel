@@ -60,14 +60,52 @@ class PanelRouteTests(unittest.TestCase):
     def test_customer_device_limit_accepts_ten_and_rejects_out_of_range(self):
         csrf = self.sign_in()
         path = "/api/users/customer/limit"
+        reference = {"expected_profile": "P" * 43}
         with patch.object(panel, "helper", return_value={"max_same_clients": 10}) as helper:
-            response = self.client.post(path, base_url=self.base, json={"max_same_clients": 10}, headers={"X-CSRF-Token": csrf})
+            response = self.client.post(path, base_url=self.base, json={**reference, "max_same_clients": 10}, headers={"X-CSRF-Token": csrf})
             self.assertEqual(response.status_code, 200)
-            helper.assert_called_once_with({"op": "set_limit", "username": "customer", "max_same_clients": 10})
+            helper.assert_called_once_with({**reference, "op": "set_limit", "username": "customer", "max_same_clients": 10})
             for value in (0, 11, True, 2.5):
-                response = self.client.post(path, base_url=self.base, json={"max_same_clients": value}, headers={"X-CSRF-Token": csrf})
+                response = self.client.post(path, base_url=self.base, json={**reference, "max_same_clients": value}, headers={"X-CSRF-Token": csrf})
                 self.assertEqual(response.status_code, 400)
             self.assertEqual(helper.call_count, 1)
+
+    def test_panel_edits_pin_original_customer_even_after_refresh(self):
+        headers = {"X-CSRF-Token": self.sign_in()}
+        reference = {"expected_profile": "Q" * 43}
+        for path, op, data in (
+            ("limit", "set_limit", {"max_same_clients": 2}),
+            ("password", "reset_password", {"password": "test"}),
+            ("expiry", "set_expiry", {"days": 7}),
+            ("expiry", "set_expiry", {"expires_at": None}),
+            ("expiry", "set_expiry", {"renew_from": 123}),
+            ("status", "enable_user", {"active": True}),
+            ("status", "disable_user", {"active": False}),
+            ("disconnect", "disconnect_user_sessions", {}),
+        ):
+            url = "/api/users/alice/" + path
+            with self.subTest(path=path, op=op), patch.object(panel, "helper", return_value={}) as helper:
+                for invalid in ({}, {"expected_profile": None}, {"expected_profile": []}, {"expected_profile": "short"}):
+                    response = self.client.post(url, base_url=self.base, headers=headers, json={**data, **invalid})
+                    self.assertEqual(response.status_code, 400)
+                helper.assert_not_called()
+                body = {**data, **reference}
+                self.assertEqual(self.client.post(url, base_url=self.base, headers=headers, json=body).status_code, 200)
+                helper.assert_called_once_with({"op": op, "username": "alice", **reference,
+                                                **(data if path != "status" else {})})
+                helper.side_effect = RuntimeError("Customer changed. Refresh the customer list.")
+                stale = self.client.post(url, base_url=self.base, headers=headers, json=body)
+                self.assertEqual(stale.status_code, 409)
+                self.assertEqual(stale.get_json()["code"], "customer_changed")
+                self.assertNotIn(reference["expected_profile"], stale.get_data(as_text=True))
+
+    def test_token_api_keeps_username_based_edits(self):
+        token_file = SimpleNamespace(read_text=lambda **kwargs: "test-token")
+        with patch.object(panel, "helper", return_value={}) as helper, patch.object(panel, "API_TOKEN_FILE", token_file):
+            result = self.client.post("/api/v1/customers/alice/limit", base_url=self.base,
+                                      headers={"Authorization": "Bearer test-token"}, json={"max_same_clients": 10})
+            self.assertEqual(result.status_code, 200)
+            helper.assert_called_once_with({"op": "set_limit", "username": "alice", "max_same_clients": 10})
 
     def test_login_and_authentication_required(self):
         response = self.client.get("/api/state", base_url=self.base)
