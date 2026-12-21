@@ -39,7 +39,8 @@ def test_missing_password_and_orphan_limit_are_quarantined_only_on_restore(insta
         with pytest.raises(ValueError, match='no VPN password'):
             h.validate_backup_payload(archive, manifest)
     h.run = stopped
-    assert h.apply_backup_archive(content)['restored']
+    result = h.apply_backup_archive(content)
+    assert result['restored'] and not result['quarantined']
     assert h.load_meta()['users'] == {
         'alice': {'status': 'active', 'max_same_clients': 10},
         'bob': {'status': 'disabled', 'max_same_clients': 4},
@@ -335,3 +336,179 @@ def test_probe_storage_stays_local_during_busy_backup_and_restore(installed):
     assert all(not db.with_name(db.name + suffix).exists() for suffix in h.DATABASE_SIDECARS)
     with closing(sqlite3.connect(db)) as reader:
         assert reader.execute('SELECT * FROM observations ORDER BY hour').fetchall() == [(123,), (456,)]
+
+
+@pytest.mark.parametrize('which', ['metadata', 'traffic', 'panel', 'limit'])
+def test_valid_upload_recovers_over_damaged_data_with_private_quarantine(installed, which):
+    h = installed
+    seed(h, 'alice')
+    good, payload = h.create_backup()
+    name = {'metadata': h.BACKUP_META, 'traffic': h.BACKUP_TRAFFIC_DB,
+            'panel': h.BACKUP_PANEL_DB, 'limit': h.BACKUP_LIMIT_PREFIX + 'alice'}[which]
+    damaged = b'' if which == 'limit' else b'corrupt bytes'
+    target = h.Path('/' + name)
+    target.write_bytes(damaged)
+    h.run = stopped
+    # Regular backup policy is unchanged. Corruption may not travel as a normal upload.
+    with pytest.raises((ValueError, RuntimeError)):
+        h.create_backup()
+    result = h.apply_backup_archive(payload)
+    assert result['restored'] and result['quarantined']
+    assert good.read_bytes() == payload
+    assert h.load_meta()['users']['alice']['max_same_clients'] == 10
+    assert (h.USER_CONFIG_DIR / 'alice').read_bytes() == b'max-same-clients = 10\n'
+    assert not h.META.with_name('traffic.db').exists()
+    h.validate_backup_database(h.PANEL_DATABASE, panel=True)
+    copy = h.BACKUP_DIR / result['safety_backup']
+    assert copy.suffix == '.quarantine' and copy.stat().st_mode & 0o777 == 0o600
+    with zipfile.ZipFile(copy) as bundle:
+        assert bundle.read('root/' + name) == damaged
+    with pytest.raises(ValueError, match='invalid backup format'):
+        h.apply_backup_archive(copy.read_bytes())
+
+
+def test_quarantine_rollback_replays_journals_and_last_pre_shutdown_changes(installed):
+    h = installed
+    seed(h, 'alice')
+    _, payload = h.create_backup()
+    h.META.write_bytes(b'bad metadata')
+    state = {PANEL, VPN}
+    old_files = {h.META: b'bad metadata', h.PASSWD: b'alice:*:latest\n'}
+    for suffix in ('', *h.DATABASE_SIDECARS):
+        path = h.META.with_name('traffic.db' + suffix)
+        old_files[path] = b'damaged' + suffix.encode()
+        path.write_bytes(old_files[path])
+
+    def host(args, **kw):
+        if args[0] == 'ocserv':
+            # Fail only after the incoming data is installed, not at staging.
+            return SimpleNamespace(returncode=int(args[-1] == str(h.CONFIG)))
+        _, op, service = args
+        if op == 'is-active':
+            return SimpleNamespace(returncode=0 if service in state else 3)
+        if op == 'stop':
+            state.remove(service)
+            if service == VPN:
+                h.PASSWD.write_bytes(old_files[h.PASSWD])
+        else:
+            assert op == 'start'
+            state.add(service)
+        return SimpleNamespace(returncode=0)
+
+    h.run = host
+    h.verify_restored_panel = lambda: None
+    with pytest.raises(RuntimeError, match='previous files and service states restored'):
+        h.apply_backup_archive(payload)
+    assert state == {PANEL, VPN}
+    [copy] = h.BACKUP_DIR.glob('*.quarantine')
+    with zipfile.ZipFile(copy) as bundle:
+        for path, previous in old_files.items():
+            assert path.read_bytes() == previous
+            assert bundle.read('root/' + path.relative_to('/').as_posix()) == previous
+
+
+def test_quarantine_short_write_prevents_replacement(installed):
+    h = installed
+    seed(h, 'alice')
+    _, payload = h.create_backup()
+    h.META.write_bytes(b'corrupt data')
+    h.run = stopped
+
+    def short_write(path, data, mode):
+        assert path.suffix == '.quarantine'
+        path.write_bytes(data[:30])
+
+    h.write_config_file = short_write
+    with pytest.raises(RuntimeError, match='read-back verification'):
+        h.apply_backup_archive(payload)
+    assert h.META.read_bytes() == b'corrupt data'
+
+
+def test_recovery_rejects_journal_link_before_stopping_services(installed):
+    h = installed
+    seed(h, 'alice')
+    _, payload = h.create_backup()
+    h.META.write_bytes(b'corrupt data')
+    h.META.with_name('traffic.db-wal').symlink_to(h.SECRET_KEY)
+
+    def staged_only(args, **kw):
+        assert args[0] == 'ocserv'
+        return SimpleNamespace(returncode=0)
+
+    h.run = staged_only
+    with pytest.raises(RuntimeError, match='journal link'):
+        h.apply_backup_archive(payload)
+    assert h.META.read_bytes() == b'corrupt data'
+    assert h.SECRET_KEY.read_text() == 'integration-secret'
+
+
+def test_restore_preflight_includes_current_wal_and_rechecks_after_shutdown(installed):
+    h = installed
+    seed(h, 'alice')
+    _, payload = h.create_backup()
+    state = {PANEL}
+    with closing(sqlite3.connect(h.PANEL_DATABASE)) as con:
+        con.execute('PRAGMA journal_mode=WAL')
+        con.execute('PRAGMA wal_autocheckpoint=0')
+        con.execute('DELETE FROM admins')
+        con.commit()
+        con.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+        con.execute("INSERT INTO admins VALUES ('wal-only', 'hash')")
+        con.commit()
+        assert not h.restore_requires_quarantine(h.Path('/'), preview=True)
+    original = h.META.read_bytes()
+    h.META.write_bytes(b'transient preflight issue')
+
+    def host(args, **kw):
+        if args[0] == 'ocserv':
+            return SimpleNamespace(returncode=0)
+        _, op, service = args
+        if op == 'is-active':
+            return SimpleNamespace(returncode=0 if service in state else 3)
+        if op == 'stop':
+            state.remove(service)
+            h.META.write_bytes(original)
+        else:
+            assert op == 'start'
+            state.add(service)
+        return SimpleNamespace(returncode=0)
+
+    h.run = host
+    h.verify_restored_panel = lambda: None
+    result = h.apply_backup_archive(payload)
+    assert result['restored'] and not result['quarantined']
+    assert result['safety_backup'].endswith('.zip')
+    assert not list(h.BACKUP_DIR.glob('*.quarantine'))
+
+
+def test_authenticated_restore_worker_still_reachable_with_unreadable_customers(installed, monkeypatch):
+    import time
+    h = installed
+    seed(h, 'alice')
+    _, payload = h.create_backup()
+    h.META.write_bytes(b'{broken')
+    monkeypatch.setenv('PANEL_DB', str(h.PANEL_DATABASE))
+    monkeypatch.setenv('PANEL_SECRET_KEY', 'integration-secret')
+    panel = load_module('corrupt_restore_panel', 'app.py')
+    panel.helper = h.locked_action
+    jobs = []
+
+    def host(args, **kw):
+        if args[0] == 'systemd-run':
+            jobs.append(args[-3:])
+            return SimpleNamespace(returncode=0)
+        return stopped(args, **kw)
+
+    h.run = host
+    client = panel.app.test_client()
+    origin = 'https://panel.example.test'
+    with client.session_transaction(base_url=origin) as session:
+        session.update(admin='alice', csrf='test', login_at=time.time())
+    response = client.post('/api/backups/restore', base_url=origin, headers={'X-CSRF-Token': 'test'},
+                           data={'backup': (io.BytesIO(payload), 'valid.zip')})
+    assert response.status_code == 200 and response.get_json()['started']
+    [h.sys.argv] = jobs
+    h.main()
+    status = json.loads(h.RESTORE_STATUS.read_text())
+    assert status['phase'] == 'restored' and status['quarantined']
+    assert 'alice' in h.load_meta()['users']

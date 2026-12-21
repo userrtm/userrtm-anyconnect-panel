@@ -27,6 +27,9 @@ FIREWALL_LOCK = Path('/run/userrtm-hub-firewall.lock')
 LE = Path('/etc/letsencrypt/live')
 BEGIN = '# BEGIN UserrTM ingress vhosts'
 END = '# END UserrTM ingress vhosts'
+NETWORK_DEFAULTS = '# UserrTM ingress network defaults '
+# Never copy authentication, certificate, listener or security policy from an old vhost.
+NETWORK_OVERRIDES = {'mtu', 'dns', 'ipv4-dns', 'ipv6-dns', 'split-dns', 'default-domain', 'route', 'no-route'}
 RETIRED_BEGIN = '# BEGIN UserrTM retired ingress vhosts'
 RETIRED_END = '# END UserrTM retired ingress vhosts'
 LOCK = Path('/run/userrtm-hub.lock')
@@ -266,6 +269,58 @@ def primary_certificate_lines(text):
             if line.partition('=')[0].strip() in ('server-cert', 'server-key')]
 
 
+def network_lines(lines):
+    grouped = {}
+    for line in lines:
+        name, sep, _ = line.partition('=')
+        if sep and name.strip() in NETWORK_OVERRIDES:
+            grouped.setdefault(name.strip(), []).append(line)
+    return grouped
+
+
+def network_digest(lines):
+    return hashlib.sha256('\n'.join(lines).encode()).hexdigest()[:20]
+
+
+def ingress_network_settings(section, settings):
+    """Distinguish a local edit from a copy of the previous global defaults."""
+    defaults = network_lines(settings)
+    current = {name: network_digest(lines) for name, lines in defaults.items()}
+    blocks = re.split(r'(?im)^[ \t]*\[vhost:([^\]\n]+)\][^\n]*$', section)
+    previous = {}
+    for line in blocks[0].splitlines():
+        if line.startswith(NETWORK_DEFAULTS):
+            previous = dict(re.findall(r'([a-z0-9-]+):([a-f0-9]{20})', line))
+    overrides = {}
+    for domain, body in zip(blocks[1::2], blocks[2::2]):
+        # A legacy block has no baseline. Keep explicit values differing from
+        # today's defaults. Removing an override restores inheritance.
+        local = network_lines(body.splitlines())
+        overrides[domain] = {name: lines for name, lines in local.items()
+                             if lines != defaults.get(name) and network_digest(lines) != previous.get(name)}
+    marker = NETWORK_DEFAULTS + ' '.join(f'{name}:{current[name]}' for name in sorted(current))
+    return marker.rstrip(), overrides
+
+
+def vhost_settings(settings, overrides):
+    if not overrides:
+        return settings
+    result = []
+    remaining = overrides.copy()
+    for line in settings:
+        name = line.partition('=')[0].strip()
+        if name in overrides:
+            result.extend(remaining.pop(name, []))
+        else:
+            result.append(line)
+    # A domain can also supply a setting that has no global counterpart.
+    for lines in remaining.values():
+        result.extend(lines)
+    # Keep recovery directives immediately before server-cert, as panel-traffic does.
+    result.sort(key=lambda line: line.partition('=')[0].strip() in RECOVERY_OPTIONS)
+    return result
+
+
 def vhost_config(original, domains, *, copy_legacy_udp=False, retired=frozenset()):
     managed = re.compile(r'^' + re.escape(BEGIN) + r'\n.*?^' + re.escape(END) + r'\n?', re.M | re.S)
     stripped = managed.sub('', original).rstrip()
@@ -293,10 +348,13 @@ def vhost_config(original, domains, *, copy_legacy_udp=False, retired=frozenset(
     defined = {line.partition('=')[0].strip() for line in settings}
     settings.extend(f'{name} = {value}' for name, value in recovery_defaults.items() if name not in defined)
     settings.sort(key=lambda line: line.partition('=')[0].strip() in RECOVERY_OPTIONS)
+    block = managed.search(original)
+    marker, overrides = ingress_network_settings(block[0] if block else '', settings)
+
     def section(domain):
         cert = lineage(domain)
         return '\n'.join([
-            f'[vhost:{domain}]', *settings,
+            f'[vhost:{domain}]', *vhost_settings(settings, overrides.get(domain)),
             f'server-cert = {cert}/fullchain.pem', f'server-key = {cert}/privkey.pem',
         ])
 
@@ -308,7 +366,7 @@ def vhost_config(original, domains, *, copy_legacy_udp=False, retired=frozenset(
         # the matching pair for live clients, and prune only at normal startup.
         placeholders = [section(domain) for domain in sorted(retired)]
         sections.append(RETIRED_BEGIN + '\n' + '\n\n'.join(placeholders) + '\n' + RETIRED_END)
-    return stripped + '\n\n' + BEGIN + '\n' + '\n\n'.join(sections) + '\n' + END + '\n'
+    return stripped + '\n\n' + BEGIN + '\n' + marker + '\n' + '\n\n'.join(sections) + '\n' + END + '\n'
 
 
 def reloadable_vhost_change(original, updated):
@@ -371,8 +429,10 @@ def reconcile_vhosts(helper, domains):
                 helper['config_check'](Path(staged.name))
         # Reclassifying already-loaded names changes comments and ordering
         # only. There is no runtime configuration change to signal in this case.
-        signal_required = bool(domains - installed) or original != vhost_config(
-            original, active, copy_legacy_udp=compatible, retired=retired)
+        normalized = vhost_config(original, active, copy_legacy_udp=compatible, retired=retired)
+        # Installing or refreshing inheritance metadata alone never needs HUP.
+        baseline = re.compile(r'(?m)^' + re.escape(NETWORK_DEFAULTS.rstrip()) + r'[^\n]*\n')
+        signal_required = bool(domains - installed) or baseline.sub('', original) != baseline.sub('', normalized)
         owner = config.stat()
         write_config = helper['write_config_file']
         write_config(config.with_name(config.name + '.userrtm-previous'), original.encode(), 0o600)
@@ -380,7 +440,7 @@ def reconcile_vhosts(helper, domains):
         try:
             if signal_required:
                 reload_vhosts()
-            if not reloadable_vhost_change(original, updated):
+            if not reloadable_vhost_change(baseline.sub('', original), baseline.sub('', updated)):
                 port = vpn_ports(helper)[0]
                 for domain in sorted(domains - active):
                     wait_for_ingress(HUB, port, domain, lineage(domain) / 'fullchain.pem')

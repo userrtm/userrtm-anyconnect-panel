@@ -105,9 +105,44 @@ class NodeTests(unittest.TestCase):
         reply = self.node_sync(selected['key'], version=current, update_status={'id': job['id'], 'phase': 'running'})
         self.assertEqual(reply['node_update'], job)
         self.assertEqual(self.panel('nodes')['nodes'][0]['update']['phase'], 'running')
-        reply = self.node_sync(selected['key'], version=target, update_status={'id': job['id'], 'phase': 'installed'})
+        reply = self.node_sync(selected['key'], version=target, revision=reply['revision'], **self.vpn_health,
+                               update_status={'id': job['id'], 'phase': 'installed'})
         self.assertIsNone(reply['node_update'])
         self.assertEqual(self.panel('nodes')['nodes'][0]['update'], {'phase': 'installed', 'version': target})
+
+    def test_activation_waits_for_matching_job_certificate_vpn_and_accounts_without_redispatch(self):
+        selected = self.register('Primary', 'primary.example.test')
+        key = selected['key']
+        revision = self.node_sync(key, version='1.7.4')['revision']
+        self.panel('queue_node_update', id=selected['id'], version='1.7.5')
+        job = self.node_sync(key, version='1.7.4')['node_update']
+        healthy = {**self.vpn_health, 'version': job['version'], 'revision': revision,
+                   'update_status': {'id': job['id'], 'phase': 'installed'}}
+        for change in ({'update_status': {'id': 'old', 'phase': 'failed'}},
+                       {'update_status': {'id': 'old', 'phase': 'installed'}},
+                       {'update_status': {'id': job['id'], 'phase': 'running'}},
+                       {'certificate_expires': self.now - 5}, {'vpn_ready': False}, {'revision': 'stale'}):
+            with self.subTest(change=change):
+                reply = self.node_sync(key, **{**healthy, **change})
+                self.assertIsNone(reply['node_update'])
+                self.assertEqual(self.panel('nodes')['nodes'][0]['update']['phase'], 'verifying')
+        with patch.object(helper.time, 'time', return_value=self.now + helper.NODE_UPDATE_TIMEOUT + 10):
+            self.node_sync(key, **{**healthy, 'vpn_ready': False})
+            self.assertEqual(self.panel('nodes')['nodes'][0]['update']['phase'], 'expired')
+            self.node_sync(key, **healthy)
+            self.assertEqual(self.panel('nodes')['nodes'][0]['update']['phase'], 'installed')
+
+    def test_update_failure_wins_even_with_target_version_and_is_not_retried(self):
+        selected = self.register('Primary', 'primary.example.test')
+        key = selected['key']
+        revision = self.node_sync(key, version='1.7.4')['revision']
+        self.panel('queue_node_update', id=selected['id'], version='1.7.5')
+        job = self.node_sync(key, version='1.7.4')['node_update']
+        for phase in ('failed', 'installed'):
+            reply = self.node_sync(key, version=job['version'], revision=revision, **self.vpn_health,
+                                   update_status={'id': job['id'], 'phase': phase})
+            self.assertIsNone(reply['node_update'])
+            self.assertEqual(self.panel('nodes')['nodes'][0]['update']['phase'], 'failed')
 
     def test_agent_starts_only_the_fixed_update_service_and_does_not_repeat_a_failed_job(self):
         job = {'id': 'a' * 24, 'version': '1.7.5'}

@@ -50,6 +50,7 @@ BACKUP_DIR = Path('/var/lib/ocserv-panel/backups')
 RESTORE_STATUS = Path('/etc/ocserv-panel/restore-status.json')
 BACKUP_STATUS = Path('/etc/ocserv-panel/backup-status.json')
 PANEL_DATABASE = Path('/var/lib/ocserv-panel/panel.db')
+DNS_SERVICE = 'userrtm-dns-router.service'
 DNS_ROUTER = Path('/usr/local/sbin/userrtm-dns-router')
 DNS_ROUTER_UNIT = Path('/etc/systemd/system/userrtm-dns-router.service')
 TELEGRAM_BACKUP_UNIT = Path('/etc/systemd/system/userrtm-panel-backup.service')
@@ -83,7 +84,7 @@ SESSION_RESET_WINDOW = 45
 SESSION_KEY = re.compile(r'[1-9][0-9]{0,9}:[1-9][0-9]{0,14}')
 NODE_ID = re.compile(r'[a-f0-9]{24}')
 NODE_VERSION = re.compile(r'(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})')
-NODE_UPDATE_PENDING = ('queued', 'running')
+NODE_UPDATE_PENDING = ('queued', 'running', 'verifying')
 NODE_UPDATE_TIMEOUT = 300
 NODE_KEY = re.compile(r'[A-Za-z0-9_-]{43}')
 WEB_PAM_SERVICE = 'ocserv-panel-web-login'
@@ -1878,10 +1879,14 @@ def normalize_usage(report, now):
     if sample_time is None:
         raise ValueError('Invalid node sample time.')
     users = {}
+    session_control = report.get('session_control') is True
     for name, row in report['users'].items():
-        if not USERNAME_RE.fullmatch(name) or not isinstance(row, dict):
+        if not isinstance(name, str) or not USERNAME_RE.fullmatch(name) or not isinstance(row, dict):
+            session_control = False
             continue
         sessions = usage_integer(row.get('sessions'), 1024)
+        if type(row.get('sessions')) is not int or row['sessions'] != sessions:
+            session_control = False  # A fallback count of zero cannot release existing slots.
         counters = row.get('live_counters')
         counters = {ident: pair for ident, pair in counters.items()
                     if re.fullmatch(r'[0-9]{1,20}:[0-9]{1,15}', ident) and isinstance(pair, list)
@@ -1914,7 +1919,7 @@ def normalize_usage(report, now):
     return {'available': report.get('available') is True, 'recording': report.get('recording') is True,
             'sample_time': sample_time, 'received_at': now, 'users': users,
             'sampled_at': usage_integer(report.get('sampled_at'), now + 5),
-            'session_control': report.get('session_control') is True,
+            'session_control': session_control,
             'live_traffic': {'upload': usage_integer(live.get('upload')), 'download': usage_integer(live.get('download')),
                              'partial': live.get('partial') is True}}
 
@@ -2087,10 +2092,10 @@ def reconcile_admissions(state, source, workers, now):
     """Use only a complete live inventory. Silence is never proof a session ended."""
     slots = state['slots'].setdefault(source, {})
     for name in set(slots) | set(workers):
-        current = slots.setdefault(name, {})
         observed = workers.get(name, set())
         if observed is None:
             continue
+        current = slots.setdefault(name, {})
         for worker, entry in list(current.items()):
             # A report can have been sampled just before an admission or release.
             # Keep recent reservations and release markers across this race.
@@ -2128,14 +2133,22 @@ def reconcile_local_admissions(registry, *, bootstrap=False):
         return
     workers = {}
     for row in rows:
-        if not isinstance(row, dict):
+        if not isinstance(row, dict) or not row.get('State'):
             return
         if row.get('State') != 'connected':
             continue
         name, worker = row.get('Username'), str(row.get('ID'))
-        if not isinstance(name, str) or not USERNAME_RE.fullmatch(name) or not re.fullmatch(r'[1-9][0-9]{0,9}', worker):
+        if not isinstance(name, str) or not USERNAME_RE.fullmatch(name):
             return
-        workers.setdefault(name, set()).add(worker)
+        observed = workers.setdefault(name, set())
+        if observed is None:
+            continue
+        if (not re.fullmatch(r'[1-9][0-9]{0,9}', worker) or int(worker) > 2**31 - 1 or worker in observed):
+            if state is None:
+                return  # Bootstrap requires all existing workers to be accounted for.
+            workers[name] = None
+        else:
+            observed.add(worker)
     if state is None:
         state = registry['admission'] = {'epoch': registry.get('usage_epoch', ''), 'slots': {}}
     reconcile_admissions(state, 'local', workers, int(time.time()))
@@ -2150,8 +2163,10 @@ def reconcile_node_admissions(registry, source, usage, now):
     for name, row in usage['users'].items():
         ids = {key.partition(':')[0] for key in row.get('session_keys', [])}
         if len(ids) != row.get('sessions', 0):
-            return  # Do not free slots or finish migration on partial data.
-        if ids:
+            # A missing start time or duplicate ID only makes this account
+            # ambiguous. Preserve its grants, but don't block unrelated users.
+            workers[name] = None
+        elif ids:
             workers[name] = ids
     reconcile_admissions(state, source, workers, now)
 
@@ -2354,24 +2369,32 @@ def node_update_phase(job, now):
     return 'expired' if phase in NODE_UPDATE_PENDING and now >= job['deadline'] else phase
 
 
-def report_node_update(node, request, now):
+def report_node_update(node, request, now, revision):
     version = request.get('version')
     node['version'] = version if valid_node_version(version) else None
     job = node.get('update_job', {})
     if not job:
         return None
     job['phase'] = node_update_phase(job, now)
-    if not node['version']:
-        return None
-    if job['phase'] in (*NODE_UPDATE_PENDING, 'expired') and node_version_number(version) >= node_version_number(job['version']):
-        job['phase'] = 'installed'
     status = request.get('update_status')
-    if (job['phase'] in NODE_UPDATE_PENDING and isinstance(status, dict) and status.get('id') == job['id']
-            and status.get('phase') in ('running', 'failed')):
-        job['phase'] = status['phase']
-    if job['phase'] in NODE_UPDATE_PENDING:
-        return {key: job[key] for key in ('id', 'version')}
-    return None
+    phase = status.get('phase') if isinstance(status, dict) and status.get('id') == job['id'] else None
+    # The release symlink can change before the updater writes its final status.
+    # Never infer success from VERSION alone or redispatch an activated package.
+    if phase == 'failed':
+        job['phase'] = 'failed'
+    if job['phase'] in ('failed', 'installed') or not node['version']:
+        return None
+    if node_version_number(version) >= node_version_number(job['version']):
+        if phase == 'installed' and node_status(node, revision, now) == 'ready':
+            job['phase'] = 'installed'
+        elif job['phase'] in NODE_UPDATE_PENDING:
+            job['phase'] = 'verifying'
+        return None
+    if job['phase'] not in NODE_UPDATE_PENDING or job['phase'] == 'verifying':
+        return None
+    if phase == 'running':
+        job['phase'] = 'running'
+    return {key: job[key] for key in ('id', 'version')}
 
 
 def private_node_routes(tunnels, relays, nodes):
@@ -2510,7 +2533,7 @@ def node_action(req):
                     continue
                 job['sent'] = True
             commands[name] = job['keys']
-        update = report_node_update(node, req, now)
+        update = report_node_update(node, req, now, revision)
         save_nodes(registry)
         return {'host': node['host'], 'port': node['port'], 'revision': revision, 'customer_usage': True,
                 'accounts': None if reported == revision else accounts,
@@ -3094,13 +3117,15 @@ def save_dns(values, mode='manual'):
                 raise RuntimeError('Smart DNS was enabled during the checks. DNS settings were kept.')
             routing['default_upstreams'] = addresses
             routing['fallback_dns'] = addresses
-            write_config_file(DNS_ROUTING, (json.dumps(routing, ensure_ascii=False, indent=2) + '\n').encode(), 0o600)
             addresses = [routing.get('client_dns') or dns_router_client_address(original)]
         global_lines, additional_hosts = global_config_lines(original)
         global_config = replace_config_values(''.join(global_lines), 'dns', addresses)
         updated = global_config + ''.join(additional_hosts)
         updated = mirror_ingress_values(updated, 'dns', addresses)
-        changed = updated != original and apply_reloaded_config(original, enforce_mtu(updated))
+        if routing.get('enabled'):
+            changed = apply_dns_change(original, updated, routing)
+        else:
+            changed = updated != original and apply_reloaded_config(original, dns_config_mtu(updated))
         return {'dns': addresses, 'changed': changed}
 
 
@@ -3194,7 +3219,7 @@ def dns_router_client_address(content):
     settings = ''.join(global_lines)
     network = config_values(settings, 'ipv4-network')
     masks = config_values(settings, 'ipv4-netmask')
-    if not network:
+    if not network or ('/' not in network[-1] and not masks):
         raise RuntimeError('The VPN IPv4 address pool is not configured.')
     pool = ipaddress.ip_network(network[-1] if '/' in network[-1] else f'{network[-1]}/{masks[-1]}', strict=False)
     return str(pool.network_address + 1)
@@ -3213,11 +3238,85 @@ def write_dns_router_unit():
         raise RuntimeError('DNS router service is not installed. Update the panel first.')
 
 
-def save_dns_routing(payload):
+def dns_config_mtu(content):
+    # Supply the default only when missing. A DNS change must not rewrite a
+    # custom MTU in the global section or any virtual host.
+    main, hosts = global_config_lines(content)
+    main = ''.join(main)
+    return (main if config_values(main, 'mtu') else enforce_mtu(main)) + ''.join(hosts)
+
+
+def verify_dns_listeners():
+    # The firewall intentionally drops localhost traffic to :5353. Verify
+    # both sockets belong to the unit, not an unrelated mDNS responder.
+    pid = run(['systemctl', 'show', DNS_SERVICE, '--property=MainPID', '--value'], timeout=3).stdout.strip()
+    if pid.isdecimal() and int(pid) > 0:
+        deadline = time.monotonic() + 3
+        while True:
+            result = run(['ss', '-H', '-lnutp', 'sport = :5353'], timeout=3)
+            if result.returncode:
+                break
+            sockets = {line.split()[0] for line in result.stdout.splitlines() if f'pid={pid},' in line}
+            if {'tcp', 'udp'} <= sockets:
+                return
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(.1)
+    raise RuntimeError('Smart DNS did not open its TCP and UDP listeners.')
+
+
+def sync_dns_runtime(active):
+    # Install the public-port guard before binding the wildcard sockets.
+    # In the opposite direction close the listeners before dropping the guard.
+    if active:
+        write_dns_router_unit()
+    elif restore_service_active(DNS_SERVICE, quiescing=True):
+        restore_service(DNS_SERVICE, 'stop')
+    for operation in ('--apply', '--check'):
+        if run([NAT, operation], timeout=20).returncode:
+            raise RuntimeError('Could not apply or verify VPN DNS forwarding.')
+    if active:
+        restore_service(DNS_SERVICE, 'start')
+        verify_dns_listeners()
+
+
+def apply_dns_change(original, updated, routing):
+    previous = DNS_ROUTING.read_bytes() if DNS_ROUTING.exists() else None
+    was_active = restore_service_active(DNS_SERVICE)
+    enabled = routing['enabled']
+    updated = dns_config_mtu(updated)
+    if enabled:
+        write_dns_router_unit()
+    # Do not advertise a new address until its resolver works. On disable,
+    # withdraw the address before stopping the service.
+    changed = False
+    if not enabled:
+        changed = apply_reloaded_config(original, updated)
+    try:
+        write_config_file(DNS_ROUTING, (json.dumps(routing, ensure_ascii=False, indent=2) + '\n').encode(), 0o600)
+        sync_dns_runtime(enabled)
+        return apply_reloaded_config(original, updated) if enabled else changed
+    except Exception:
+        try:
+            if previous is None:
+                DNS_ROUTING.unlink(missing_ok=True)
+            else:
+                write_config_file(DNS_ROUTING, previous, 0o600)
+            try:
+                sync_dns_runtime(was_active)
+            finally:
+                if changed:
+                    apply_reloaded_config(updated, original)
+        except Exception as rollback:
+            raise RuntimeError('Smart DNS rollback needs VPS intervention.') from rollback
+        raise
+
+
+def validate_dns_routing(payload):
     enabled = payload.get('enabled', True)
     if type(enabled) is not bool:
         raise ValueError('DNS routing enabled must be true or false.')
-    defaults = payload.get('default_upstreams', DEFAULT_DNS)
+    defaults = payload.get('default_upstreams', list(DEFAULT_DNS))
     rules = payload.get('rules', [])
     if not isinstance(defaults, list) or not 1 <= len(defaults) <= 4:
         raise ValueError('Choose between one and four default DNS upstreams.')
@@ -3247,44 +3346,37 @@ def save_dns_routing(payload):
             seen.add(domain)
             clean_domains.append(domain)
         clean_rules.append({'domains': clean_domains, 'upstream': validate_upstream(rule.get('upstream'))})
+    return enabled, defaults, clean_rules
+
+
+def dns_fallback_addresses(routing, client):
+    # Older rule edits could copy the upstream list, including DoH URLs,
+    # into fallback_dns. Only literal IPs are usable by VPN clients.
+    fallback = routing.get('fallback_dns') or []
+    if not isinstance(fallback, list):
+        raise ValueError('Invalid Smart DNS fallback.')
+    addresses = [validate_upstream(value) for value in fallback]
+    return [address for address in addresses if address != client and not address.lower().startswith('https://')]
+
+
+def save_dns_routing(payload):
+    enabled, defaults, clean_rules = validate_dns_routing(payload)
     original = CONFIG.read_text(encoding='utf-8')
     vpn_dns = dns_router_client_address(original)
+    previous = dns_routing_config()
+    restore_dns = configured_dns(original)
+    if previous.get('enabled') or restore_dns == [vpn_dns]:
+        restore_dns = dns_fallback_addresses(previous, vpn_dns)
+    if not restore_dns or restore_dns == [vpn_dns]:
+        restore_dns = list(DEFAULT_DNS)
+    data = {'schema': 1, 'enabled': enabled}
     if enabled:
-        fallback_dns = configured_dns(original)
-        if fallback_dns == [vpn_dns]:
-            fallback_dns = dns_routing_config().get('default_upstreams', list(DEFAULT_DNS))
-        if not fallback_dns:
-            fallback_dns = list(DEFAULT_DNS)
-        data = {'schema': 1, 'enabled': True, 'client_dns': vpn_dns,
-                'default_upstreams': defaults, 'fallback_dns': fallback_dns, 'rules': clean_rules}
-        write_config_file(DNS_ROUTING, (json.dumps(data, ensure_ascii=False, indent=2) + '\n').encode(), 0o600)
-        try:
-            write_dns_router_unit()
-            service = run(['systemctl', 'start', 'userrtm-dns-router.service'], timeout=20)
-            if service.returncode:
-                raise RuntimeError((service.stderr or service.stdout or 'Could not start the DNS router.').strip()[:300])
-            nat = run([NAT, '--apply'], timeout=25)
-            if nat.returncode:
-                raise RuntimeError((nat.stderr or nat.stdout or 'Could not apply VPN DNS forwarding.').strip())
-            updated = replace_config_values(''.join(global_config_lines(original)[0]), 'dns', [vpn_dns])
-            updated += ''.join(global_config_lines(original)[1])
-            updated = mirror_ingress_values(updated, 'dns', [vpn_dns])
-            changed = apply_reloaded_config(original, enforce_mtu(updated))
-        except Exception:
-            write_config_file(DNS_ROUTING, b'{"schema":1,"enabled":false}\n', 0o600)
-            run(['systemctl', 'stop', 'userrtm-dns-router.service'], timeout=20)
-            run([NAT, '--apply'], timeout=25)
-            raise
-    else:
-        previous = dns_routing_config()
-        restore_dns = previous.get('fallback_dns') or previous.get('default_upstreams') or list(DEFAULT_DNS)
-        updated = replace_config_values(''.join(global_config_lines(original)[0]), 'dns', restore_dns)
-        updated += ''.join(global_config_lines(original)[1])
-        updated = mirror_ingress_values(updated, 'dns', restore_dns)
-        changed = apply_reloaded_config(original, enforce_mtu(updated))
-        write_config_file(DNS_ROUTING, b'{"schema":1,"enabled":false}\n', 0o600)
-        run(['systemctl', 'stop', 'userrtm-dns-router.service'], timeout=20)
-        run([NAT, '--apply'], timeout=25)
+        data.update(client_dns=vpn_dns, default_upstreams=defaults, fallback_dns=restore_dns, rules=clean_rules)
+    addresses = [vpn_dns] if enabled else restore_dns
+    main, hosts = global_config_lines(original)
+    updated = replace_config_values(''.join(main), 'dns', addresses) + ''.join(hosts)
+    updated = mirror_ingress_values(updated, 'dns', addresses)
+    changed = apply_dns_change(original, updated, data)
     return {'enabled': enabled, 'rules': clean_rules, 'default_upstreams': defaults,
             'client_dns': vpn_dns if enabled else restore_dns, 'changed': changed}
 
@@ -3319,16 +3411,21 @@ def backup_database_bytes(path):
         return target.read_bytes()
 
 
-def backup_sources():
+def backup_sources(*, raw_databases=False):
     roots = (CONFIG, PASSWD, USER_CONFIG_DIR, META, SECRET_KEY, NETWORK, VPN_DOMAIN, NODES,
              TUNNEL, HUB_CONFIG, PANEL_DATABASE, Path('/etc/ocserv-panel'), Path('/var/lib/ocserv-panel'),
              Path('/etc/ocserv'), Path('/etc/letsencrypt'), Path('/etc/sysctl.d/90-userrtm-speed.conf'))
     required = {CONFIG, PASSWD, SECRET_KEY, PANEL_DATABASE}
     # A fresh installation with no customers may not yet have metadata.
-    if users_list() or META.exists():
+    if META.exists() or (not raw_databases and users_list()):
         required.add(META)
     databases = {PANEL_DATABASE, META.with_name('traffic.db')}
     sidecars = {db.with_name(db.name + suffix) for db in databases for suffix in DATABASE_SIDECARS}
+    if raw_databases:
+        # Only used under the restore lock. Preserve even unusable database bytes,
+        # including pending journal frames, without opening them with SQLite.
+        roots += tuple(sidecars)
+        sidecars = set()
     files, links, visited = {}, {}, set()
 
     def walk_error(exc):
@@ -3375,7 +3472,7 @@ def backup_sources():
                     links[rel] = target
                 elif path.is_file():
                     stat = path.stat()
-                    if path in databases:
+                    if path in databases and not raw_databases:
                         content = backup_database_bytes(path)
                     else:
                         content = path.read_bytes()
@@ -3407,7 +3504,8 @@ BACKUP_SIDECARS = {db + suffix for db in BACKUP_DATABASES for suffix in DATABASE
 BACKUP_NETWORK = 'var/lib/ocserv-panel/network.json'
 BACKUP_TUNNELS = 'etc/ocserv-panel/tunnel.json'
 BACKUP_HUB = 'etc/ocserv-panel/tunnel-hub.json'
-BACKUP_SETTINGS = (BACKUP_NETWORK, BACKUP_TUNNELS, BACKUP_HUB, 'etc/ocserv-panel/dns-routing.json')
+BACKUP_DNS = 'etc/ocserv-panel/dns-routing.json'
+BACKUP_SETTINGS = (BACKUP_NETWORK, BACKUP_TUNNELS, BACKUP_HUB, BACKUP_DNS)
 
 
 def backup_json(raw):
@@ -3548,6 +3646,17 @@ def validate_backup_settings(names, read):
     for name, value in settings.items():
         if not isinstance(value, dict):
             raise ValueError(f'Invalid panel settings in backup: {name}')
+    if BACKUP_DNS in settings:
+        routing = settings[BACKUP_DNS]
+        enabled, _, _ = validate_dns_routing(routing)
+        if 'enabled' not in routing:
+            raise ValueError('Missing Smart DNS state in backup.')
+        if enabled:
+            content = read(BACKUP_CONFIG).decode('utf-8')
+            client = dns_router_client_address(content)
+            if routing.get('client_dns', client) != client or configured_dns(content) != [client]:
+                raise ValueError('Smart DNS address does not match the VPN configuration.')
+            dns_fallback_addresses(routing, client)
     network = settings.get(BACKUP_NETWORK, {})
     for prefix in ('primary', 'backup'):
         validate_endpoint_host(network.get(prefix + '_host', ''), optional=True)
@@ -3684,8 +3793,23 @@ def validate_backup_payload(bundle, manifest):
                                 missing_passwords=manifest.get('missing_passwords', []))
 
 
-def validate_live_backup_data(root):
+def missing_backup_passwords(names, read):
+    # A missing password is recorded explicitly for safe deactivation on restore.
+    if BACKUP_META in names and BACKUP_PASSWORDS in names:
+        try:
+            meta = backup_json(read(BACKUP_META))
+            accounts = {line.partition(':')[0] for line in read(BACKUP_PASSWORDS).decode('utf-8').splitlines()}
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError('Invalid customer data in backup: users.json or ocpasswd.') from exc
+        if isinstance(meta, dict) and isinstance(meta.get('users'), dict):
+            return sorted(set(meta['users']) - accounts)
+    return []
+
+
+def validate_live_backup_data(root, *, preflight=False):
     paths = {BACKUP_CONFIG, BACKUP_PASSWORDS, BACKUP_META, BACKUP_SECRET, *BACKUP_DATABASES, BACKUP_NODES, *BACKUP_SETTINGS}
+    if preflight:
+        paths.update(BACKUP_SIDECARS)
     directory = root / BACKUP_LIMIT_PREFIX
     if directory.is_dir():
         paths.update(BACKUP_LIMIT_PREFIX + path.name for path in directory.iterdir() if path.is_file())
@@ -3693,12 +3817,18 @@ def validate_live_backup_data(root):
     if usage_dir.is_dir():
         paths.update(BACKUP_NODE_USAGE_PREFIX + path.name for path in usage_dir.iterdir()
                      if path.is_file() and backup_node_usage_id(BACKUP_NODE_USAGE_PREFIX + path.name))
+    if any((root / name).is_symlink() for name in paths):
+        raise RuntimeError('Cannot validate live panel data via a file link.')
     names = {name for name in paths if (root / name).is_file()}
-    return validate_backup_data(names, lambda name: (root / name).read_bytes())
+
+    def read(name):
+        return (root / name).read_bytes()
+
+    missing = missing_backup_passwords(names, read) if preflight else ()
+    return validate_backup_data(names, read, missing_passwords=missing)
 
 
-def create_backup(destination=None, *, telegram_encryption=None):
-    files, links = backup_sources()
+def pack_backup(files, links, *, quarantine=False):
     if len(files) + 1 > 5000 or len(links) > 5000:
         raise ValueError('Backup contains too many files or certificate links.')
     if any(len(entry[0]) > 64 * 1024 * 1024 for entry in files.values()):
@@ -3706,19 +3836,11 @@ def create_backup(destination=None, *, telegram_encryption=None):
     if sum(len(entry[0]) for entry in files.values()) > 160 * 1024 * 1024:
         raise ValueError('Backup exceeds the 160 MiB expanded restore limit.')
     version_path = Path('/opt/ocserv-panel/VERSION')
-    manifest = {'schema': 1, 'created_at': int(time.time()),
+    manifest = {'schema': -1 if quarantine else 1, 'created_at': int(time.time()),
                 'panel_version': version_path.read_text(encoding='ascii').strip() if version_path.is_file() else 'unknown',
                 'files': {}, 'symlinks': links}
-    if BACKUP_META in files and BACKUP_PASSWORDS in files:
-        # Preserve raw metadata for rollback. Explicitly record missing credentials so a
-        # partial password file in an unmarked archive still fails validation.
-        try:
-            meta = backup_json(files[BACKUP_META][0])
-            accounts = {line.partition(':')[0] for line in files[BACKUP_PASSWORDS][0].decode('utf-8').splitlines()}
-        except (UnicodeError, json.JSONDecodeError) as exc:
-            raise ValueError('Invalid customer data in backup: users.json or ocpasswd.') from exc
-        if isinstance(meta, dict) and isinstance(meta.get('users'), dict):
-            manifest['missing_passwords'] = sorted(set(meta['users']) - accounts)
+    if not quarantine and BACKUP_META in files and BACKUP_PASSWORDS in files:
+        manifest['missing_passwords'] = missing_backup_passwords(files, lambda name: files[name][0])
     archive = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)
     with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as bundle:
         for name, (contents, mode, uid, gid) in sorted(files.items()):
@@ -3729,9 +3851,15 @@ def create_backup(destination=None, *, telegram_encryption=None):
     archive.seek(0)
     content = archive.read()
     archive.close()
-    checked, checked_manifest = validate_backup_archive(content)
+    checked, checked_manifest = validate_backup_archive(content, quarantine=quarantine)
     with checked:
-        validate_backup_payload(checked, checked_manifest)
+        if not quarantine:
+            validate_backup_payload(checked, checked_manifest)
+    return content
+
+
+def create_backup(destination=None, *, telegram_encryption=None):
+    content = pack_backup(*backup_sources())
     extension = '.zip'
     if telegram_encryption is not None:
         # Telegram jobs only persist encrypted output. Local update/rollback snapshots remain ZIPs.
@@ -3998,7 +4126,7 @@ def queue_panel_backup():
     return {'started': True, 'backup_id': backup_id}
 
 
-def validate_backup_archive(content):
+def validate_backup_archive(content, *, quarantine=False):
     if not isinstance(content, bytes) or len(content) > 48 * 1024 * 1024:
         raise ValueError('Backup upload must be a ZIP file smaller than 48 MB.')
     bundle = None
@@ -4011,7 +4139,7 @@ def validate_backup_archive(content):
             raise ValueError('Backup manifest is too large.')
         manifest = backup_json(bundle.read('manifest.json'))
         if (not isinstance(manifest, dict) or type(manifest.get('schema')) is not int
-                or manifest.get('schema') != 1 or not isinstance(manifest.get('files'), dict)):
+                or manifest.get('schema') != (-1 if quarantine else 1) or not isinstance(manifest.get('files'), dict)):
             raise ValueError('Unsupported or invalid backup format.')
         if set(names) != {'manifest.json', *('root/' + name for name in manifest['files'])}:
             raise ValueError('ZIP contents do not match the backup manifest.')
@@ -4128,6 +4256,39 @@ def clear_database_sidecars(root, databases):
             (root / (db + suffix)).unlink(missing_ok=True)
 
 
+def restore_requires_quarantine(root, *, preview):
+    # Preflight on copies. Never open the live database with SQLite to decide
+    # whether an exact snapshot of its journal and damaged bytes is required.
+    if BACKUP_DIR.is_symlink():
+        raise RuntimeError('Cannot write a safety snapshot via a backup directory link.')
+    for name in {*BACKUP_DATABASES, *BACKUP_SIDECARS}:
+        target = root / name
+        if target.is_symlink() or (target.exists() and not target.is_file()):
+            raise RuntimeError('Cannot safely snapshot a database or journal link.')
+    try:
+        validate_live_backup_data(root, preflight=True)
+    except ValueError:
+        if preview:
+            # Check readability, archive limits, paths and hashes before downtime.
+            # This preliminary copy cannot be used after disconnect hooks have run.
+            pack_backup(*backup_sources(raw_databases=True), quarantine=True)
+        return True
+    return False
+
+
+def quarantine_snapshot():
+    # This is local rollback material only. Schema -1 is rejected by all upload
+    # paths. Never publish it, send it to Telegram or rotate out a good backup.
+    content = pack_backup(*backup_sources(raw_databases=True), quarantine=True)
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(BACKUP_DIR, 0o700)
+    path = BACKUP_DIR / f'pre-restore-{int(time.time())}-{secrets.token_hex(8)}.quarantine'
+    write_config_file(path, content, 0o600)
+    if path.read_bytes() != content:
+        raise RuntimeError('Quarantine file failed read-back verification.')
+    return path, content
+
+
 def apply_backup_archive(content, *, root=Path('/')):
     bundle, manifest = validate_backup_archive(content)
     staged = Path(tempfile.mkdtemp(prefix='userrtm-restore-'))
@@ -4199,6 +4360,12 @@ def apply_backup_archive(content, *, root=Path('/')):
             check = run(['ocserv', '-t', '-c', str(candidate)], timeout=15)
             if check.returncode:
                 raise ValueError('The backup ocserv configuration is invalid; live files were left unchanged.')
+        restore_requires_quarantine(root, preview=True)
+        manage_dns = BACKUP_DNS in incoming_files or (root / BACKUP_DNS).exists()
+        dns_active = restore_service_active(DNS_SERVICE) if manage_dns else False
+        enable_dns = BACKUP_DNS in incoming_files and backup_json(read(BACKUP_DNS))['enabled']
+        if enable_dns:
+            write_dns_router_unit()
         for service in services:
             service_states[service] = restore_service_active(service)
         try:
@@ -4208,12 +4375,16 @@ def apply_backup_archive(content, *, root=Path('/')):
                     restore_service(service, 'stop')
             customer_lock = locks.enter_context(CUSTOMER_LOCK.open('a', encoding='utf-8'))
             fcntl.flock(customer_lock, fcntl.LOCK_EX)
-            old_path, old_content = create_backup()
-            old_bundle, old_manifest = validate_backup_archive(old_content)
-            validate_backup_payload(old_bundle, old_manifest)
+            # Recheck under lock. A transaction or disconnect during live preflight
+            # must not turn a healthy installation into a quarantine snapshot.
+            quarantine = restore_requires_quarantine(root, preview=False)
+            old_path, old_content = quarantine_snapshot() if quarantine else create_backup()
+            old_bundle, old_manifest = validate_backup_archive(old_content, quarantine=quarantine)
+            if not quarantine:
+                validate_backup_payload(old_bundle, old_manifest)
             old_names = set(old_manifest['files']) | set(old_manifest.get('symlinks', {}))
             # Customer-specific configuration and traffic must represent the restored dataset.
-            stale = {name for name in old_names if (name in (BACKUP_TRAFFIC_DB, BACKUP_NODES, BACKUP_TUNNELS, BACKUP_NETWORK) or
+            stale = {name for name in old_names if (name in (BACKUP_TRAFFIC_DB, BACKUP_NODES, BACKUP_TUNNELS, BACKUP_NETWORK, BACKUP_DNS) or
                      backup_node_usage_id(name) is not None or
                      (name.startswith(BACKUP_LIMIT_PREFIX) and USERNAME_RE.fullmatch(name[len(BACKUP_LIMIT_PREFIX):])))
                      and name not in incoming_files and name not in incoming_links}
@@ -4224,6 +4395,12 @@ def apply_backup_archive(content, *, root=Path('/')):
                 if (target.exists() or target.is_symlink()) and name not in old_names:
                     raise RuntimeError('Safety backup is incomplete; live files were left unchanged.')
             # A failed startup can create a previously absent traffic.db and new sidecars.
+            if quarantine:
+                for name in BACKUP_SIDECARS:
+                    target = root / name
+                    if target.is_symlink() or target.exists() != (name in old_names):
+                        raise RuntimeError('Database journals changed during the safety snapshot.')
+                touched.update(old_names & BACKUP_SIDECARS)
             touched.update(BACKUP_DATABASES)
             clear_database_sidecars(root, BACKUP_DATABASES)
             for name, metadata in incoming_files.items():
@@ -4245,6 +4422,8 @@ def apply_backup_archive(content, *, root=Path('/')):
             check = run(['ocserv', '-t', '-c', str(CONFIG)], timeout=15)
             if check.returncode:
                 raise RuntimeError('Restored configuration failed validation.')
+            if manage_dns:
+                sync_dns_runtime(enable_dns)
             if service_states['ocserv-panel.service']:
                 restore_service('ocserv-panel.service', 'start')
                 verify_restored_panel()
@@ -4274,6 +4453,13 @@ def apply_backup_archive(content, *, root=Path('/')):
                             target.symlink_to(old_manifest['symlinks'][name])
                         else:
                             target.unlink(missing_ok=True)
+                dns_error = None
+                if touched and manage_dns:
+                    try:
+                        sync_dns_runtime(dns_active)
+                    except Exception as error:
+                        # Keep recovering the panel even if host networking is broken.
+                        dns_error = error
                 for service in services:
                     active = restore_service_active(service)
                     if service_states[service] and not active:
@@ -4282,11 +4468,13 @@ def apply_backup_archive(content, *, root=Path('/')):
                         restore_service(service, 'stop')
                 if service_states.get('ocserv-panel.service'):
                     verify_restored_panel()
+                if dns_error:
+                    raise dns_error
             except Exception as rollback:
                 raise RuntimeError(f'Restore failed and automatic rollback needs VPS intervention; safety backup: {old_path.name if old_path else "not created"}.') from rollback
             raise RuntimeError(f'Restore failed; previous files and service states restored. {failure}') from failure
         return {'restored': True, 'panel_version': manifest.get('panel_version', 'unknown'),
-                'safety_backup': old_path.name}
+                'safety_backup': old_path.name, 'quarantined': quarantine}
     finally:
         locks.close()
         bundle.close()
@@ -5063,6 +5251,19 @@ def add_service_state(result):
     return result
 
 
+def customer_edit_meta(req):
+    # All callers hold CUSTOMER_LOCK through the write. Older automation uses
+    # usernames, while panel forms pin the customer they were opened for.
+    meta = load_meta()
+    if 'expected_profile' in req:
+        expected = req['expected_profile']
+        record = meta['users'].get(req['username'])
+        if (not isinstance(expected, str) or not PROFILE_TOKEN_RE.fullmatch(expected)
+                or not isinstance(record, dict) or record.get('profile_token') != expected):
+            raise ValueError('Customer changed. Refresh the customer list.')
+    return meta
+
+
 def action(req, *, include_service=True):
     op = req.get('op')
     if op == 'server_presence':
@@ -5244,13 +5445,7 @@ def action(req, *, include_service=True):
         validate_username(username)
         if set(req) - {'op', 'username', 'expected_profile'}:
             raise ValueError('Invalid deletion options.')
-        meta = load_meta()
-        if 'expected_profile' in req:
-            expected = req['expected_profile']
-            record = meta['users'].get(username)
-            if (not isinstance(expected, str) or not PROFILE_TOKEN_RE.fullmatch(expected)
-                    or not isinstance(record, dict) or record.get('profile_token') != expected):
-                raise ValueError('Customer changed. Refresh the list before deleting.')
+        meta = customer_edit_meta(req)
         limit = USER_CONFIG_DIR / username
         registry = load_nodes()
         # The same lock protects node sync and account recreation. Keep all
@@ -5276,6 +5471,9 @@ def action(req, *, include_service=True):
                 print('Will retry clearing the session marker on expiry check.', file=sys.stderr)
         return {'message': 'Customer permanently removed.'}
     if op == 'disconnect_user_sessions':
+        if 'expected_profile' in req:
+            validate_username(req.get('username', ''))
+            customer_edit_meta(req)
         return disconnect_user_sessions(req.get('username', ''))
     if op == 'set_limit':
         username = req.get('username', '')
@@ -5283,7 +5481,7 @@ def action(req, *, include_service=True):
         if username not in users_list():
             raise ValueError('Customer not found.')
         value = validate_connection_limit(req.get('max_same_clients'))
-        meta = load_meta()
+        meta = customer_edit_meta(req)
         record = meta['users'].setdefault(username, {'status': 'active', 'created_at': int(time.time())})
         with customer_file_change(USER_CONFIG_DIR / username):
             set_connection_limit(username, value, preserve_settings=True)
@@ -5294,7 +5492,7 @@ def action(req, *, include_service=True):
     if op in ('disable_user', 'enable_user', 'set_expiry', 'reset_password'):
         username = req.get('username', '')
         validate_username(username)
-        meta = load_meta()
+        meta = customer_edit_meta(req)
         exists = username in users_list()
         if not exists and (op != 'reset_password' or username not in meta['users']):
             raise ValueError('Customer not found.')

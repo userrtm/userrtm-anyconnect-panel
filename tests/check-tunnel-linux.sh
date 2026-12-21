@@ -258,7 +258,7 @@ python3 - "$tmp_dir" <<'PYFIX'
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
-(root / 'dns-routing.json').write_text('{"enabled":true}')
+(root / 'dns-routing.json').write_text('{"enabled":true,"default_upstreams":["127.0.0.1"]}')
 script = Path('scripts/ocserv-nat').read_text()
 for path in ('/etc/ocserv/ocserv.conf', '/etc/ocserv-panel/dns-routing.json'):
     assert script.count(path) == 1
@@ -275,26 +275,36 @@ done
 ip netns exec "$hub_namespace" python3 - "$tmp_dir/dns-ready" <<'PY' &
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import runpy
 import socket
 import sys
+import threading
 
-def echo(listener):
-    listener.settimeout(10)
-    if listener.type == socket.SOCK_STREAM:
-        connection, _ = listener.accept()
-        with connection:
-            connection.sendall(connection.recv(32))
-    else:
-        data, peer = listener.recvfrom(32)
-        listener.sendto(data, peer)
+# Run the actual router with an isolated upstream. No public DNS is used.
+ready = Path(sys.argv[1])
+router = runpy.run_path('helper/dns-router.py')
+router['load_config'].__globals__['CONFIG'] = ready.with_name('dns-routing.json')
 
-with socket.socket(type=socket.SOCK_STREAM) as tcp, socket.socket(type=socket.SOCK_DGRAM) as udp:
-    for listener in (tcp, udp):
-        listener.bind(('0.0.0.0', 5353))
-    tcp.listen()
-    Path(sys.argv[1]).touch()
-    with ThreadPoolExecutor() as pool:
-        list(pool.map(echo, (tcp, udp)))
+def upstream():
+    for _ in range(2):
+        data, peer = local.recvfrom(1024)
+        assert router['query_name'](data) == 'check.test'
+        local.sendto(data[:2] + bytes.fromhex('818000010001') + data[8:]
+                     + bytes.fromhex('c00c000100010000003c0004c0000201'), peer)
+
+with socket.socket(type=socket.SOCK_DGRAM) as local, \
+        router['TCPServer'](('0.0.0.0', 5353), router['TCPHandler']) as tcp, \
+        router['UDPServer'](('0.0.0.0', 5353), router['UDPHandler']) as udp:
+    local.bind(('127.0.0.1', 53))
+    threading.Thread(target=upstream, daemon=True).start()
+    def once(server):
+        server.timeout = 15
+        # Finish each reply in this worker before closing the UDP socket.
+        server.process_request = server.process_request_thread
+        server.handle_request()
+    ready.touch()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(once, (tcp, udp)))
 PY
 transport=$!
 for _ in {1..20}; do [[ -f "$tmp_dir/dns-ready" ]] && break; sleep .1; done
@@ -311,8 +321,16 @@ for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
         client.settimeout(1)
         try:
             client.connect((sys.argv[2], int(sys.argv[3])))
-            client.sendall(b'dns-guard')
-            reached = client.recv(32) == b'dns-guard'
+            packet = bytes.fromhex('12340100000100000000000005636865636b04746573740000010001')
+            if kind == socket.SOCK_STREAM:
+                client.sendall(len(packet).to_bytes(2, 'big') + packet)
+                size = int.from_bytes(client.recv(2, socket.MSG_WAITALL), 'big')
+                reply = client.recv(size, socket.MSG_WAITALL)
+            else:
+                client.sendall(packet)
+                reply = client.recv(1024)
+            reached = (reply[:8] == bytes.fromhex('1234818000010001') and
+                       reply.endswith(bytes.fromhex('0004c0000201')))
         except (TimeoutError, ConnectionRefusedError):
             reached = False
         assert reached == expected, (kind, reached, expected)
@@ -323,4 +341,11 @@ dns_probe blocked 192.0.2.1 53
 dns_probe ok 198.51.100.1 53
 wait "$transport"
 transport=
+# A disabled or missing DNS file must also remove the previous redirect.
+rm "$tmp_dir/dns-routing.json"
+hub bash "$tmp_dir/nat" --apply
+hub bash "$tmp_dir/nat" --check
+for protocol in udp tcp; do
+  hub iptables -t nat -S PREROUTING | awk -v p="$protocol" '/-i vpns\+/ && $0 ~ "-p "p" " && /--to-ports 5353/ {n++} END {exit n != 0}'
+done
 hub bash "$tmp_dir/nat" --remove

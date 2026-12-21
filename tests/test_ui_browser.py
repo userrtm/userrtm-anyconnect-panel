@@ -177,6 +177,24 @@ def test_languages_themes_and_layout(panel):
             fits(page)
 
 
+def test_node_update_status_does_not_claim_success_on_version_alone(panel):
+    page, _ = panel
+    version = "1.8.31"
+    nodes = [{"id": f"n{i}", "host": f"node{i}.example.test", "port": 443, "name": f"Node {i}",
+              "status": "vpn", "version": version, "update": {"version": version, "phase": phase}}
+             for i, phase in enumerate(("verifying", "failed"))]
+    page.route("**/api/nodes", lambda route: route.fulfill(json={"nodes": nodes, "active": "local"}))
+    dashboard(page)
+    page.evaluate("showView('nodes')")
+    for phase, label in (("verifying", "nodeUpdateVerifying"), ("failed", "nodeUpdateFailed")):
+        status = page.locator(f'.node-update-status[data-phase="{phase}"]')
+        pw.expect(status).to_contain_text(page.evaluate("key => t(key)", label))
+    cards = page.locator(".node-update-row")
+    current = page.evaluate("t('nodeUpdateCurrent')")
+    pw.expect(cards.get_by_text(current, exact=True)).to_have_count(0)
+    fits(page)
+
+
 def test_customer_controls(panel):
     page, calls = panel
     dashboard(page)
@@ -284,6 +302,42 @@ def test_openconnect_summary_keeps_browser_and_vpn_models_separate(panel):
     assert sample['multiple']['details'][-1]['rest'] == page.evaluate("t('deviceModelFromSetup')")
     for key in ('direct', 'otherOS', 'otherApp', 'noModel'):
         assert 'SM-S948B' not in str(sample[key])
+
+
+def test_customer_forms_keep_original_profile_when_name_is_reused(panel):
+    page, _ = panel
+    dashboard(page)
+    row = page.locator("details[data-user=member00]")
+    row.locator("summary").click()
+    edits = []
+
+    def reject_stale(route):
+        edits.append((route.request.url.rsplit("/", 1)[1], route.request.post_data_json))
+        route.fulfill(status=409, json={"code": "customer_changed"})
+
+    page.route("**/api/users/member00/*", reject_stale)
+    for action, field, value in (("limit", "max_same_clients", 2), ("password", "password", "test-new"), ("expiry", "days", 7)):
+        old = page.evaluate("cachedState.users.find(u => u.username === 'member00').profile_token")
+        if action != "expiry":
+            row.locator("[data-menu-toggle]").click()
+        row.locator(f"[data-action={action}]").click()
+        # A background refresh must not retarget an open dialog.
+        page.evaluate("""token => {
+            cachedState.users.find(u => u.username === 'member00').profile_token = token;
+            renderUsers(cachedState.users);
+        }""", action[0] * 43)
+        if action == "expiry":
+            page.select_option("#expiry-mode", "days")
+            page.fill("#expiry-days", str(value))
+            submit, feedback = '#expiry-form [type="submit"]', '#expiry-error'
+        else:
+            page.fill("#action-input", str(value))
+            submit, feedback = '#submit-action', '#toast'
+        with page.expect_response(BASE + "/api/users/member00/" + action):
+            page.click(submit)
+        pw.expect(page.locator(feedback)).to_have_text(page.evaluate("t('deleteRefresh')"))
+        assert edits[-1] == (action, {"expected_profile": old, field: value})
+    assert len(edits) == 3
 
 
 def test_delete_without_profile_requests_refresh(panel):
