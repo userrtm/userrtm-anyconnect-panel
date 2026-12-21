@@ -15,6 +15,7 @@ import re
 import secrets
 import socket
 import stat
+import struct
 import subprocess
 import tempfile
 import time
@@ -22,6 +23,9 @@ import time
 CONFIG = Path('/etc/ocserv/ocserv.conf')
 SMART = Path('/etc/ocserv-panel/dns-routing.json')
 STATE = Path('/run/userrtm-yt-source.json')
+PILOT = Path('/etc/userrtm-tiran-dns/pilot.json')
+PILOT_STATUS = Path('/run/userrtm-tiran-dns.json')
+ADGUARD_PORT = 30553
 IPV4 = Path('/proc/sys/net/ipv4')
 IPV6 = Path('/proc/sys/net/ipv6')
 WG = 'uyt-source'
@@ -144,13 +148,52 @@ def validate(cfg):
             and len(set(users)) == len(users), 'Select individual accounts')
 
 
-def rules(ip, endpoint, servers, owner):
+def pilot_user(cfg):
+    """A local, private opt-in cannot be enabled just by changing the panel selection."""
+    try:
+        fd = os.open(PILOT, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as f:
+            meta = os.fstat(f.fileno())
+            if (not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.geteuid()
+                    or meta.st_mode & 0o077 or meta.st_size > 4096):
+                return None
+            settings = json.loads(f.read(4097))
+        if isinstance(settings, dict):
+            user = settings.get('user')
+            if (isinstance(user, str) and re.fullmatch('[a-zA-Z0-9_-]{1,32}', user)
+                    and settings == {'user': user, 'exit_id': cfg['exit_id'], 'peer_key': cfg['peer_key']}):
+                return user
+    except (OSError, ValueError, RecursionError):
+        pass
+    return None
+
+
+def rules(ip, endpoint, servers, owner, *, pilot=False):
     # The DNS NAT hook precedes the existing Smart DNS redirect. Leases cover
     # standard DNS as well as HTTPS, so loss of the agent expires new redirects.
     dns = []
+    extra, guard = '', ''
+    if pilot:
+        # Only the ordinary VPN DNS targets can match. The listener is never
+        # used for Smart DNS, arbitrary port 53 destinations, or unleased users.
+        require(all(port == 53 for _, port in servers), 'Pilot requires ordinary VPN DNS')
+        local = PORT + len(servers)
+        extra = f''' set filtered4 {{ typeof meta iif . ip saddr; flags timeout; timeout 30s; }}
+ chain guard_dns_output {{
+  type filter hook output priority -10; policy accept;
+  oifname != "{WG}" ip daddr {EXIT} meta l4proto {{ tcp, udp }} th dport {ADGUARD_PORT} drop
+ }}
+'''
+        # Existing DNAT connections must not extend a revoked or expired lease.
+        guard = f'''  ip daddr {ip} meta l4proto {{ tcp, udp }} th dport {local} ct mark {DNS_MARK} meta iif . ip saddr @filtered4 accept
+  ip daddr {ip} meta l4proto {{ tcp, udp }} th dport {local} drop
+'''
     for index, (host, port) in enumerate(servers):
         target = '' if port == 5353 else f'ip daddr {host} '
         for proto in ('tcp', 'udp'):
+            if pilot:
+                dns.append(f'  meta iif . ip saddr @filtered4 {target}{proto} dport 53 '
+                           f'ct mark 0 ct mark set {DNS_MARK} dnat to {ip}:{local}')
             dns.append(f'  meta iif . ip saddr @clients {target}{proto} dport 53 '
                        f'ct mark 0 ct mark set {DNS_MARK} dnat to {ip}:{PORT+index}')
     redirects = '\n'.join(dns)
@@ -160,7 +203,7 @@ def rules(ip, endpoint, servers, owner):
  set other4 {{ type ipv4_addr; flags timeout; timeout 10m; size 65536; }}
  set clients {{ typeof meta iif . ip saddr; flags timeout; timeout 30s; }}
  set online4 {{ typeof meta iif . ip saddr; flags timeout; timeout 30s; }}
- chain dns_nat {{
+{extra} chain dns_nat {{
   type nat hook prerouting priority -110; policy accept;
 {redirects}
  }}
@@ -169,7 +212,7 @@ def rules(ip, endpoint, servers, owner):
   iifname "{WG}" ip daddr {ip} ct direction reply ct state established,related accept
   iifname "{WG}" drop
   iifname "lo" ip daddr {ip} accept
-  ip daddr {ip} ct mark {DNS_MARK} meta iif . ip saddr @clients accept
+{guard}  ip daddr {ip} ct mark {DNS_MARK} meta iif . ip saddr @clients accept
   ip daddr {ip} drop
  }}
  chain select_yt {{
@@ -207,11 +250,14 @@ def rules(ip, endpoint, servers, owner):
 """
 
 
-def lease(members, ready):
+def lease(members, ready, *, filtered=None):
     commands = []
-    for name in ('clients', 'online4'):
+    sets = {'clients': True, 'online4': ready}
+    if filtered is not None:
+        sets['filtered4'] = ready and filtered
+    for name, enabled in sets.items():
         commands.append(f'flush set ip {TABLE} {name}')
-        if members and (name == 'clients' or ready):
+        if members and enabled:
             elements = ', '.join(f'{index} . {ipaddress.IPv4Address(ip)}' for index, ip in members)
             commands.append(f'add element ip {TABLE} {name} {{ {elements} }}')
     run('nft', '-f', '-', data='\n'.join(commands)+'\n')
@@ -233,6 +279,89 @@ def dns_args(ip, port, upstream):
             '--port='+str(port), '--cache-size=0', '--server='+upstream[0]+'#'+str(upstream[1]),
             '--nftset=/'+'/'.join(YOUTUBE)+'/4#ip#'+TABLE+'#yt4',
             '--nftset=/#/4#ip#'+TABLE+'#other4']
+
+
+def pilot_args(ip, port):
+    # @interface uses the dedicated oif policy. No secondary upstream here:
+    # fallback switches listeners, preserving the client's original DNS choice.
+    return dns_args(ip, port, (EXIT, f'{ADGUARD_PORT}@{WG}'))
+
+
+def probe_answers(reply, query):
+    """Read IPv4 answers for the fixed, single-question probes; never follow pointers."""
+    _, flags, questions, count = struct.unpack_from('!HHHH', reply)
+    if (reply[:2] != query[:2] or flags & 0xfa0f != 0x8000 or questions != 1
+            or reply[12:len(query)].lower() != query[12:]):
+        return set()
+    offset = len(query)
+    result = set()
+    for _ in range(count):
+        while reply[offset]:
+            size = reply[offset]
+            if size >= 192:
+                offset += 1
+                break
+            if size > 63:
+                return set()
+            offset += size + 1
+        kind, cls, _, length = struct.unpack_from('!HHIH', reply, offset + 1)
+        offset += 11
+        if offset + length > len(reply):
+            return set()
+        if kind == cls == 1 and length == 4:
+            result.add(ipaddress.IPv4Address(reply[offset:offset+4]))
+        offset += length
+    return result
+
+
+def pilot_query(ip, port, name, kind):
+    question = b''.join(bytes([len(label)]) + label.encode('ascii') for label in name.split('.'))
+    query = os.urandom(2) + bytes.fromhex('01000001000000000000') + question + bytes.fromhex('0000010001')
+    with socket.socket(socket.AF_INET, kind) as sock:
+        sock.settimeout(1.7)
+        sock.connect((ip, port))
+        if kind == socket.SOCK_DGRAM:
+            sock.sendall(query)
+            data = sock.recv(4096)
+        else:
+            sock.sendall(struct.pack('!H', len(query)) + query)
+            with sock.makefile('rb') as stream:
+                size, = struct.unpack('!H', stream.read(2))
+                if size > 4096:
+                    return set()
+                data = stream.read(size)
+                if len(data) != size:
+                    return set()
+    return probe_answers(data, query)
+
+
+def pilot_health(ip, port):
+    try:
+        sentinel = pilot_query(ip, port, 'check.tiran.test', socket.SOCK_DGRAM)
+        if sentinel != {ipaddress.IPv4Address('192.0.2.89')}:
+            return False
+        answers = pilot_query(ip, port, 'www.youtube.com', socket.SOCK_STREAM)
+        return bool(answers) and all(a.is_global and not a.is_multicast and not a.is_reserved for a in answers)
+    except (OSError, struct.error, ValueError, IndexError):
+        return False
+
+
+def report_pilot(owner, port, active, count):
+    """Boot-scoped diagnostics, with neither names nor queries."""
+    state = {'owner': owner, 'port': port, 'active': active, 'sessions': count}
+    try:
+        with tempfile.NamedTemporaryFile(dir=PILOT_STATUS.parent, delete=False) as out:
+            path = Path(out.name)
+            try:
+                out.write(json.dumps(state).encode())
+                out.flush()
+                os.replace(path, PILOT_STATUS)
+            finally:
+                path.unlink(missing_ok=True)
+    except OSError:
+        # Diagnostics must never take down customer DNS.
+        return False
+    return True
 
 
 def verify_dns(ip, count):
@@ -286,9 +415,10 @@ def health():
 def permits(info):
     """Allow only packets already checked by the source-specific nft input/forward guards."""
     ip = info['ip']
+    last = PORT + info['count'] - 1 + int(info.get('pilot', False))
     for proto in ('tcp', 'udp'):
         yield ('filter', 'INPUT', '-i', 'vpns+', '-d', ip, '-p', proto, '--dport',
-               f"{PORT}:{PORT+info['count']-1}", '-m', 'connmark', '--mark', DNS_MARK, '-j', 'ACCEPT')
+               f'{PORT}:{last}', '-m', 'connmark', '--mark', DNS_MARK, '-j', 'ACCEPT')
         if info['smart']:
             # The panel blocks 5353 from non-vpns interfaces. Permit only local forwarding.
             yield ('filter', 'INPUT', '-i', 'lo', '-s', '127.0.0.1', '-d', '127.0.0.1',
@@ -367,6 +497,7 @@ def cleanup():
     owner = info['owner']
     ip = source_ip(info['ip'])
     require(re.fullmatch(r'[0-9a-f]{24}', owner) and type(info['count']) is int
+            and type(info.get('pilot', False)) is bool
             and 1 <= info['count'] <= 16 and type(info['smart']) is bool, 'Invalid source journal')
     links = {item['ifname']: item for item in json.loads(run('ip', '-j', '-d', 'link', 'show').stdout)}
     temp = 'uyt'+owner[:12]
@@ -378,7 +509,7 @@ def cleanup():
     require(not link or owned_link, 'Interface owner changed')
     table = run('nft', 'list', 'chain', 'ip', TABLE, 'owner_'+owner, check=False).returncode == 0
     if table:
-        lease([], False)
+        lease([], False, filtered=False if info.get('pilot') else None)
     if owned_link:
         run('ip', 'link', 'set', 'dev', WG, 'down')
     iptables(info, '-D')
@@ -392,6 +523,11 @@ def cleanup():
         run('nft', 'delete', 'table', 'ip', TABLE)
     forget(ip)
     forget(ip, dns=True)
+    if info.get('pilot'):
+        try:
+            PILOT_STATUS.unlink(missing_ok=True)
+        except OSError:
+            pass
     STATE.unlink(missing_ok=True)
 
 
@@ -406,6 +542,39 @@ class Network:
         self.processes = []
         self.ready = False
         self.owned = False
+        self.filter_port = None
+        self.filter_process = None
+        self.filter_active = False
+        self.filter_report = None
+
+    def prepare_pilot(self, info):
+        if info['smart'] or not pilot_user(self.cfg):
+            return
+        port = PORT + info['count']
+        try:
+            if run('ss', '-H', '-lntu', f'sport = :{port}').stdout.strip():
+                return
+            run(*pilot_args(self.ip, port), '--test')
+            run('nft', '-c', '-f', '-', data=rules(self.ip, self.cfg['endpoint'], self.servers,
+                                                  info['owner'], pilot=True))
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            return
+        self.filter_port = port
+        info['pilot'] = True
+
+    def check_pilot(self):
+        if self.cfg['users'] != [pilot_user(self.cfg)]:
+            return False
+        if self.filter_process is None or self.filter_process.poll() is not None:
+            try:
+                self.filter_process = subprocess.Popen(pilot_args(self.ip, self.filter_port),
+                                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                                       stderr=subprocess.DEVNULL)
+                time.sleep(0.2)
+            except OSError:
+                return False
+        return (self.filter_process.poll() is None and pilot_health(self.ip, self.filter_port)
+                and self.filter_process.poll() is None)
 
     def start(self):
         require(not self.owned, 'Network already active')
@@ -414,10 +583,12 @@ class Network:
                 'Insecure private key permissions')
         endpoint = self.cfg['endpoint']
         owner = secrets.token_hex(12)
+        self.owner = owner
         self.servers = resolvers()
         preflight(self.ip, endpoint, self.servers, owner)
         info = {'owner': owner, 'ip': self.ip, 'count': len(self.servers),
                 'smart': self.servers[0][1] == 5353}
+        self.prepare_pilot(info)
         # /run is boot-scoped, matching the lifetime of the kernel resources.
         with tempfile.NamedTemporaryFile(dir=STATE.parent) as out:
             out.write(json.dumps(info).encode())
@@ -440,7 +611,8 @@ class Network:
             ipv6 = IPV6 / 'conf' / WG / 'disable_ipv6'
             if ipv6.exists():
                 ipv6.write_text('1\n')
-            run('nft', '-f', '-', data=rules(self.ip, endpoint, self.servers, owner))
+            run('nft', '-f', '-', data=rules(self.ip, endpoint, self.servers, owner,
+                                            pilot=self.filter_port is not None))
             run('ip', 'link', 'set', 'dev', WG, 'up')
             run('ip', '-4', 'route', 'add', 'default', 'dev', WG, 'src', self.ip, 'table', ROUTE)
             for spec in policy_rules():
@@ -472,25 +644,36 @@ class Network:
             require(resolvers() == self.servers, 'DNS settings changed')
             delay = health()
             ready = delay is not None
+            filtering = self.filter_port is not None and ready and self.check_pilot()
             members = set(sessions(self.users))
             if not admit:
                 # During a panel outage a recycled username must not authorize
                 # a new tunnel, even within the short grace period.
                 members.intersection_update(self.members)
-            lease(sorted(members), ready)
+            if self.filter_port is None:
+                lease(sorted(members), ready)
+            else:
+                lease(sorted(members), ready, filtered=filtering)
             # A stale SNAT mapping must not trap a new UDP/QUIC flow after
             # a failure. Do not sweep the kernel table per account on mass logout.
             left = {client for _, client in self.members - members}
             lost_exit = self.ready and not ready
             if lost_exit or left and not members:
                 forget(self.ip)
-            if left and not members:
+            dns_switch = self.filter_active != filtering
+            if dns_switch or left and not members:
                 forget(self.ip, dns=True)
-            else:
+            if members:
                 for client in sorted(left):
                     if not lost_exit:
                         forget(self.ip, client=client)
-                    forget(self.ip, dns=True, client=client)
+                    if not dns_switch:
+                        forget(self.ip, dns=True, client=client)
+            self.filter_active = filtering
+            if self.filter_port is not None:
+                report = (filtering, len(members) if filtering else 0)
+                if report != self.filter_report and report_pilot(self.owner, self.filter_port, *report):
+                    self.filter_report = report
             self.members, self.ready = members, ready
             rx, tx = counters()
             state = 'fallback' if not ready else ('ready' if members else 'waiting')
@@ -504,6 +687,16 @@ class Network:
         if not self.owned:
             return
         try:
+            # Stop the optional forwarder while its egress guard is still active.
+            if self.filter_process is not None and self.filter_process.poll() is None:
+                self.filter_process.terminate()
+                try:
+                    self.filter_process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    self.filter_process.kill()
+                    self.filter_process.wait()
+            self.filter_process = self.filter_port = self.filter_report = None
+            self.filter_active = False
             cleanup()
             self.owned = False
         finally:

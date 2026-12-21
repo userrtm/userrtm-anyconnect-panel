@@ -40,6 +40,7 @@ for ns in "$de" "$al"; do
     ip -n "$ns" route add default via "9.77.0.$n"
 done
 ip netns exec "$web" sysctl -qw net.ipv4.ip_forward=1
+ip -n "$web" route add 10.244.231.1/32 via 9.77.0.6
 for n in 9 10 11 12 13; do ip -n "$web" addr add "9.77.0.$n/32" dev lo; done
 ip netns exec "$al" sysctl -qw net.ipv4.ip_forward=0
 ip netns exec "$al" iptables -P FORWARD DROP
@@ -101,7 +102,7 @@ for _ in {1..50}; do
 done
 kill -0 "$resolver" "$smart"
 test -f "$tmp/web.ready"
-timeout 110 ip netns exec "$de" python3 -u tests/check-yt-linux.py source "$tmp" "$al" "$one" "$two"
+timeout 150 ip netns exec "$de" python3 -u tests/check-yt-linux.py source "$tmp" "$al" "$one" "$two" "$web"
 ip netns exec "$de" bash "$tmp/nat" --check
 test "$(ip netns exec "$al" sysctl -n net.ipv4.conf.wan.forwarding)" = 0
 test "$(ip netns exec "$al" sysctl -n net.ipv4.ip_forward)" = 0

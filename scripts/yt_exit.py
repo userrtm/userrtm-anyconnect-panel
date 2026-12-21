@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import stat
 import subprocess
 import tempfile
 import time
@@ -20,6 +21,8 @@ WG = 'userrtm-yt-al'
 HUB = '10.244.231.1'
 POOL = ipaddress.IPv4Network('10.244.231.0/24')
 RUNTIME = Path('/run/userrtm-yt-exit.json')
+PILOT = Path('/etc/userrtm-tiran-dns/pilot.json')
+DNS_PORT = 30553
 IPV4 = Path('/proc/sys/net/ipv4/conf')
 IPV6 = Path('/proc/sys/net/ipv6/conf')
 MARK = '0x41ca5199'
@@ -52,6 +55,32 @@ def valid_device(name):
 
 def valid_port(value):
     return type(value) is int and 1024 <= value <= 65535
+
+
+def tunnel_ip(value):
+    ip = ipaddress.IPv4Address(value)
+    return str(ip) == value and POOL[2] <= ip < POOL.broadcast_address
+
+
+def dns_pilot(exit_id):
+    """A broken or stale opt-in keeps the private listener guarded, with no remote access."""
+    try:
+        info = PILOT.lstat()
+    except FileNotFoundError:
+        return None
+    try:
+        check(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+              and not info.st_mode & 0o077 and info.st_size < 1024)
+        value = json.loads(PILOT.read_bytes())
+        check(isinstance(value, dict) and set(value) == {'ip', 'peer_key', 'exit_id'}
+              and value['exit_id'] == exit_id and tunnel_ip(value['ip']))
+        key = value['peer_key']
+        check(isinstance(key, str) and re.fullmatch(r'[a-zA-Z0-9+/]{43}=', key))
+        raw = base64.b64decode(key, validate=True)
+        check(len(raw) == 32 and any(raw) and base64.b64encode(raw).decode() == key)
+        return key, value['ip']
+    except (ValueError, OSError, TypeError, RecursionError):
+        return None, None
 
 
 def settings(config):
@@ -127,32 +156,46 @@ def valid_journal(state):
     check(isinstance(state, dict) and valid_device(state.get('wan')) and valid_port(state.get('port'))
           and type(state.get('ifindex')) is int and state['ifindex'] > 0
           and isinstance(state.get('table'), str) and re.fullmatch('userrtm_yt_al_[a-f0-9]{16}', state['table'])
-          and type(state.get('guard')) is bool, 'Invalid exit recovery record')
+          and type(state.get('guard')) is bool
+          and (state.get('dns_ip') is None or tunnel_ip(state['dns_ip'])), 'Invalid exit recovery record')
 
 
-def elements(table, peers):
+def elements(table, peers, pilot=None):
     lines = []
     for name, pos in (('sources4', 1), ('tunnels4', 0)):
         values = sorted({entry[pos] for entry in peers.values()})
         lines.append(f'flush set inet {table} {name}')
         if values:
             lines.append(f'add element inet {table} {name} {{ {", ".join(values)} }}')
+    if pilot is not None:
+        key, ip = pilot
+        lines.append(f'flush set inet {table} dns4')
+        if key in peers and peers[key][0] == ip:
+            lines.append(f'add element inet {table} dns4 {{ {ip} }}')
     return '\n'.join(lines) + '\n'
 
 
-def firewall(state, peers):
+def firewall(state, peers, pilot=None):
     valid_journal(state)
     table, wan, port = state['table'], state['wan'], state['port']
+    dns_set = dns_rules = ''
+    if pilot is not None:
+        check(state['dns_ip'] == pilot[1])
+        dns_set = ' set dns4 { type ipv4_addr; }\n'
+        for proto in ('udp', 'tcp'):
+            match = f'ip daddr {HUB} {proto} dport {DNS_PORT}'
+            dns_rules += (f'  iifname "{WG}" ip saddr @dns4 {match} meta mark set {MARK} accept\n'
+                          f'  iifname != "lo" {match} drop\n')
     # Preserve the old forwarding policy on every path other than this tunnel.
     guard = f'meta nfproto ipv4 iifname "{wan}" oifname != "{WG}" drop' if state['guard'] else ''
     return f'''table inet {table} {{
  set sources4 {{ type ipv4_addr; }}
  set tunnels4 {{ type ipv4_addr; }}
- counter from_de {{ }}
+{dns_set} counter from_de {{ }}
  counter to_de {{ }}
  chain restrict_input {{
   type filter hook input priority -10; policy accept;
-  iifname "{WG}" ip saddr @tunnels4 ip daddr {HUB} icmp type echo-request limit rate 50/second meta mark set {MARK} accept
+{dns_rules}  iifname "{WG}" ip saddr @tunnels4 ip daddr {HUB} icmp type echo-request limit rate 50/second meta mark set {MARK} accept
   iifname "{WG}" drop
   iifname "{wan}" ip saddr @sources4 udp dport {port} meta mark set {MARK} accept
   udp dport {port} drop
@@ -174,7 +217,7 @@ def firewall(state, peers):
   oifname "{wan}" ip saddr @tunnels4 meta mark {MARK} masquerade
  }}
 }}
-''' + elements(table, peers)
+''' + elements(table, peers, pilot)
 
 
 def nft(batch):
@@ -186,12 +229,17 @@ def access(state, action):
     # An nft 'accept' cannot override FORWARD=DROP. Permit only packets that
     # have already passed our allowlist, including on hosts using UFW.
     wan = state['wan']
-    for chain, *rule in [
+    permits = [
         ('INPUT', '-i', wan, '-p', 'udp', '--dport', str(state['port'])),
         ('INPUT', '-i', WG, '-p', 'icmp', '--icmp-type', 'echo-request', '-d', HUB),
         ('FORWARD', '-i', WG, '-o', wan, '-s', str(POOL)),
         ('FORWARD', '-i', wan, '-o', WG, '-d', str(POOL), '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED'),
-    ]:
+    ]
+    if state.get('dns_ip'):
+        for proto in ('udp', 'tcp'):
+            permits.append(('INPUT', '-i', WG, '-s', state['dns_ip'], '-d', HUB,
+                            '-p', proto, '--dport', str(DNS_PORT)))
+    for chain, *rule in permits:
         args = (chain, *rule, '-m', 'mark', '--mark', MARK, '-m', 'comment',
                 '--comment', state['table'], '-j', 'ACCEPT')
         if action == '-D' and run('iptables', '-w', '3', '-C', *args, missing=True) is None:
@@ -275,7 +323,10 @@ class Network:
               and self.key_path.stat().st_uid == os.geteuid() and not self.key_path.stat().st_mode & 0o077,
               'Protected local key required')
         state = preflight(self.identity[1], self.peers)
-        rules = firewall(state, self.peers)
+        self.pilot = dns_pilot(self.identity[0])
+        if self.pilot is not None:
+            state['dns_ip'] = self.pilot[1]
+        rules = firewall(state, self.peers, self.pilot)
         check(f'table inet {state["table"]}' not in run('nft', 'list', 'tables').splitlines(),
               'Exit table already exists')
         journal(state)
@@ -288,13 +339,15 @@ class Network:
             check(owned(links().get(WG, {}), state), 'Missing exit owner marker')
             run('ip', 'link', 'set', 'dev', WG, 'mtu', '1380')
             run('wg', 'set', WG, 'private-key', str(self.key_path), 'listen-port', str(state['port']))
-            run('ip', '-4', 'addr', 'add', HUB + '/24', 'dev', WG)
             v6 = IPV6 / WG / 'disable_ipv6'
             if v6.exists():
                 v6.write_text('1\n')
             (IPV4 / WG / 'send_redirects').write_text('0\n')
             (IPV4 / WG / 'accept_redirects').write_text('0\n')
             nft(rules)
+            # A long-lived DNS process may already be bound when the agent restarts.
+            # Guard the listener before its address becomes local.
+            run('ip', '-4', 'addr', 'add', HUB + '/24', 'dev', WG)
             access(state, '-I')
             if state['guard']:
                 (IPV4 / state['wan'] / 'forwarding').write_text('1\n')
@@ -312,15 +365,20 @@ class Network:
             return
         verify_routes(self.state['wan'], peers)
         check(owned(links().get(WG, {}), self.state), 'Exit interface changed')
+        table = self.state['table']
+        # Never let a newly assigned key reuse an old peer's DNS access, even
+        # in the interval between the WireGuard update and the nft transaction.
+        if self.pilot is not None:
+            nft(f'flush set inet {table} dns4\n')
         try:
             sync_peers(peers)
-            # Update both ACLs in one kernel transaction; unaffected WireGuard
+            # Update all ACLs in one kernel transaction; unaffected WireGuard
             # peers retain their endpoints, sessions and byte counters.
-            nft(elements(self.state['table'], peers))
+            nft(elements(table, peers, self.pilot))
         except BaseException:
             try:
                 sync_peers(self.peers)
-                nft(elements(self.state['table'], self.peers))
+                nft(elements(table, self.peers, self.pilot))
             except BaseException:
                 self.close()
                 raise
