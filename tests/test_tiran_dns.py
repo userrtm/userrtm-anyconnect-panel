@@ -139,3 +139,96 @@ def test_status_matches_current_owner_and_reports_client_packets(mod, capsys):
     mod['run'] = Mock(return_value='{"nftables":[{"counter":{"packets":123}}]}')
     mod['status']('source')
     assert 'DNS paketi 123' in capsys.readouterr().out
+
+
+def test_original_unit_stays_compatible():
+    m = runpy.run_path(str(ROOT/'scripts/tiran-dns.py'))
+    assert m['digest'](m['unit']().encode()) == '9f8fe68e8ec16043b0f8222f40eb3208367c3b86b72623f75157d692520b895b'
+    persistent = m['persistent_unit']()
+    assert 'StateDirectoryMode=0700' in persistent and 'StateDirectory=userrtm-tiran-agh' in persistent
+    assert 'test -e AdGuardHome.yaml ||' in persistent
+    assert 'test -e data/filters/1.txt ||' in persistent
+    assert persistent.count('--web-addr 127.0.0.1:37777') == 2
+    assert '0.0.0.0' not in persistent
+
+
+@pytest.fixture
+def installed(mod, tmp_path):
+    mod.update(STATE_ROOT=tmp_path/'state', run=Mock(), status=Mock(), login_required=Mock(return_value=True),
+               prompt_hash=Mock(return_value='hashed'))
+    mod['PRIVATE'].mkdir()
+    mod['FILES'].mkdir()
+    cfg = mod['settings']('10.244.231.2')
+    mod['OLD_CONTROL'] = mod['digest'](b'old control')
+    mod['write'](mod['PRIVATE']/'initial.yaml', json.dumps(cfg).encode())
+    mod['write'](mod['PRIVATE']/'pilot.json', json.dumps(dict(ip='10.244.231.2', exit_id='a'*24)).encode())
+    mod['write'](mod['FILES']/'control', b'old control')
+    mod['write'](mod['UNIT'], mod['unit']().encode())
+    return mod
+
+
+def test_access_is_opt_in_and_repeat_safe(installed):
+    m = installed
+    before = m['private_json'](m['PRIVATE']/'initial.yaml')
+    m['enable_panel'](ident('exit'))
+    cfg = m['private_json'](m['PRIVATE']/'panel.json')
+    assert cfg == dict(before, users=[{'name':'local', 'password':'hashed'}])
+    assert m['UNIT'].read_text() == m['persistent_unit']()
+    assert m['private_json'](m['PRIVATE']/'initial.yaml') == before
+    assert [c.args for c in m['run'].call_args_list] == [
+        ('systemctl','daemon-reload'), ('systemctl','restart',m['UNIT'].name)]
+    m['run'].reset_mock()
+    m['enable_panel'](ident('exit'))
+    m['run'].assert_not_called()
+    m['prompt_hash'].assert_called_once()
+
+
+@pytest.mark.parametrize('bad', ['source', 'state', 'unit', 'admin', 'offline', 'credential'])
+def test_guard_before_password_or_service_change(installed, bad):
+    m = installed
+    if bad == 'state':
+        (m['STATE_ROOT']/'private'/m['STATE_NAME']).mkdir(parents=True)
+    if bad == 'unit':
+        m['UNIT'].write_text('custom')
+    if bad == 'admin':
+        cfg = m['private_json'](m['PRIVATE']/'initial.yaml')
+        cfg['http']['address'] = '0.0.0.0:37777'
+        m['write'](m['PRIVATE']/'initial.yaml', json.dumps(cfg).encode())
+    if bad == 'offline':
+        m['active'].return_value = False
+    if bad == 'credential':
+        (m['PRIVATE']/'panel.json').write_text('existing')
+    with pytest.raises(RuntimeError):
+        m['enable_panel'](ident('source' if bad == 'source' else 'exit'))
+    m['prompt_hash'].assert_not_called()
+    m['run'].assert_not_called()
+    assert (m['FILES']/'control').read_bytes() == b'old control'
+
+
+@pytest.mark.parametrize('bad', ['auth', 'dns'])
+def test_downgrade_on_panel_failure(installed, bad):
+    m = installed
+    m['login_required'].return_value = bad != 'auth'
+    if bad == 'dns':
+        m['status'].side_effect = [None, RuntimeError('DNS')]
+    with pytest.raises(RuntimeError):
+        m['enable_panel'](ident('exit'))
+    assert not (m['PRIVATE']/'panel.json').exists()
+    assert m['UNIT'].read_text() == m['unit']()
+    assert (m['FILES']/'control').read_bytes() == b'old control'
+    m['run'].assert_called_with('systemctl','start',m['UNIT'].name)
+
+
+@pytest.mark.parametrize('value', ['short','x'*73, 'x'*15+'\0', 'x'*14+' ', 'é'*37])
+def test_invalid_password(mod, value):
+    with pytest.raises(RuntimeError):
+        mod['password_hash'](value)
+
+
+def test_password_prompts_no_echo(mod, monkeypatch):
+    test = Mock(side_effect=['first','other',mod['getpass'].GetPassWarning()])
+    monkeypatch.setattr(mod['getpass'], 'getpass', test)
+    with pytest.raises(RuntimeError, match='eşleşmedi'):
+        mod['prompt_hash']()
+    with pytest.raises(RuntimeError, match='SSH terminali'):
+        mod['prompt_hash']()

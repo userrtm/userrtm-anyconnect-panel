@@ -4,7 +4,9 @@ import argparse
 import base64
 import ctypes
 import fcntl
+import getpass
 import hashlib
+import http.client
 import io
 import ipaddress
 import json
@@ -22,6 +24,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import warnings
 
 BASE = Path('/usr/local/lib/userrtm-youtube')
 CONF = Path('/etc/userrtm-youtube/agent.json')
@@ -30,6 +33,9 @@ FILES = Path('/usr/local/lib/userrtm-tiran-dns')
 AGENT = 'userrtm-youtube.service'
 UNIT = Path('/etc/systemd/system/userrtm-tiran-dns.service')
 STATUS = Path('/run/userrtm-tiran-dns.json')
+STATE_ROOT = Path('/var/lib')
+STATE_NAME = 'userrtm-tiran-agh'
+OLD_CONTROL = 'fc05e6f58db3d9e23cdf66307cbcb4794fc25ad62c53184ad2e0e8912ad66dc8'
 SOURCE = Path('/run/userrtm-yt-source.json')
 WG = {'source': 'uyt-source', 'exit': 'userrtm-yt-al'}
 MODULE = {'source': 'yt_network.py', 'exit': 'yt_exit.py'}
@@ -90,11 +96,17 @@ def seed():
 def locked_password():
     # AGH treats an empty users list as anonymous administrator access.
     # Discard a fresh random password. There is no shared or published credential.
+    return password_hash(secrets.token_hex(32))
+
+
+def password_hash(password):
+    require(isinstance(password, str) and len(password) >= 12 and len(password.encode()) <= 72
+            and password == password.strip() and password.isprintable(), 'En az 12 karakter, en çok 72 bayt kullanın.')
     crypt = ctypes.CDLL('libcrypt.so.1').crypt
     crypt.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
     crypt.restype = ctypes.c_char_p
     salt = b'$2b$12$' + secrets.token_hex(11)[:21].encode() + b'.'
-    value = crypt(secrets.token_hex(32).encode(), salt)
+    value = crypt(password.encode(), salt)
     require(value and len(value) == 60 and value.startswith(salt), 'Sistem bcrypt desteği eksik.')
     return value.decode('ascii')
 
@@ -180,9 +192,21 @@ ENGINES = {
 }
 
 
-def unit():
-    # RuntimeDirectory gives even a dynamically allocated UID a private work
-    # directory. The executable, filter seed and master config are read-only.
+def persistent_unit():
+    return unit(persistent=True)
+
+
+def unit(*, persistent=False):
+    # Keep the original pilot unit byte-for-byte compatible. Only the explicit
+    # panel action provisions writable persistent state for the service UID.
+    kind = 'State' if persistent else 'Runtime'
+    work = (STATE_ROOT if persistent else Path('/run')) / STATE_NAME
+    credential = PRIVATE / ('panel.json' if persistent else 'initial.yaml')
+    initial = '/usr/bin/cp %d/initial AdGuardHome.yaml'
+    seed_list = f'/usr/bin/cp --preserve=timestamps {FILES}/1.txt data/filters/1.txt'
+    if persistent:
+        initial = f"/bin/sh -ec 'test -e AdGuardHome.yaml || {initial}'"
+        seed_list = f"/bin/sh -ec 'test -e data/filters/1.txt || {seed_list}'"
     return f"""[Unit]
 Description=UserrTM private Tiran AdGuard Home
 After=network-online.target {AGENT}
@@ -192,10 +216,10 @@ StartLimitIntervalSec=0
 
 [Service]
 DynamicUser=yes
-RuntimeDirectory=userrtm-tiran-agh
-RuntimeDirectoryMode=0700
-WorkingDirectory=/run/userrtm-tiran-agh
-LoadCredential=initial:{PRIVATE}/initial.yaml
+{kind}Directory={STATE_NAME}
+{kind}DirectoryMode=0700
+WorkingDirectory={work}
+LoadCredential=initial:{credential}
 UMask=0077
 NoNewPrivileges=yes
 ProtectHome=yes
@@ -207,12 +231,12 @@ PrivateDevices=yes
 PrivateTmp=yes
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
-ExecStartPre=/usr/bin/cp %d/initial AdGuardHome.yaml
+ExecStartPre={initial}
 ExecStartPre=/usr/bin/mkdir -p -m 0700 data/filters
-ExecStartPre=/usr/bin/cp --preserve=timestamps {FILES}/1.txt data/filters/1.txt
+ExecStartPre={seed_list}
 ExecStartPre=/usr/bin/test -s AdGuardHome.yaml
-ExecStartPre={FILES}/AdGuardHome --no-check-update --web-addr 127.0.0.1:{WEB_PORT} -c /run/userrtm-tiran-agh/AdGuardHome.yaml -w /run/userrtm-tiran-agh --check-config
-ExecStart=/bin/sh -ec 'until /usr/sbin/ip -4 -o addr show dev userrtm-yt-al 2>/dev/null | /usr/bin/grep -Fq "inet {HUB}/24 "; do sleep 5; done; exec {FILES}/AdGuardHome --no-check-update --web-addr 127.0.0.1:{WEB_PORT} -c /run/userrtm-tiran-agh/AdGuardHome.yaml -w /run/userrtm-tiran-agh'
+ExecStartPre={FILES}/AdGuardHome --no-check-update --web-addr 127.0.0.1:{WEB_PORT} -c {work}/AdGuardHome.yaml -w {work} --check-config
+ExecStart=/bin/sh -ec 'until /usr/sbin/ip -4 -o addr show dev userrtm-yt-al 2>/dev/null | /usr/bin/grep -Fq "inet {HUB}/24 "; do sleep 5; done; exec {FILES}/AdGuardHome --no-check-update --web-addr 127.0.0.1:{WEB_PORT} -c {work}/AdGuardHome.yaml -w {work}'
 Restart=on-failure
 RestartSec=8
 TimeoutStopSec=15
@@ -301,6 +325,86 @@ def status(role, wait=0):
         time.sleep(2)
 
 
+def prompt_hash():
+    # No password on the command line, in a log, or in a pipe.
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', getpass.GetPassWarning)
+        try:
+            first = getpass.getpass('Yeni AdGuard parolası (en az 12 karakter): ')
+            require(first == getpass.getpass('Aynı parolayı tekrar yazın: '), 'Parolalar eşleşmedi.')
+        except (getpass.GetPassWarning, EOFError) as error:
+            raise RuntimeError('Parola için etkileşimli bir SSH terminali kullanın.') from error
+    return password_hash(first)
+
+
+def login_required():
+    # Never submit the user's password in an automatic readiness check.
+    conn = http.client.HTTPConnection('127.0.0.1', WEB_PORT, timeout=3)
+    try:
+        conn.request('GET', '/control/profile')
+        response = conn.getresponse()
+        return (response.status in (401, 403) or
+                response.status in (301, 302, 303, 307, 308)
+                and response.getheader('Location', '').split('?')[0].endswith('/login.html'))
+    finally:
+        conn.close()
+
+
+def enable_panel(identity):
+    require(identity['role'] == 'exit', 'Bu komutu sadece Tiran çıkışında çalıştırın.')
+    ctl = FILES / 'control'
+    credential = PRIVATE / 'panel.json'
+    require(not any(p.is_symlink() for p in (PRIVATE, FILES, UNIT, ctl, credential))
+            and ctl.is_file() and UNIT.is_file() and active(UNIT.name), 'Önce Tiran DNS kurulumunu kontrol edin.')
+    before = UNIT.read_text()
+    if before == persistent_unit():
+        require(credential.is_file() and login_required(), 'AdGuard panelini kontrol edin.')
+        print('PANEL HAZIR • Kullanıcı local • Mevcut parola ve kurallar korundu.')
+        return
+    require(before == unit(), 'Hizmet özelleştirilmiş, işlem yapılmadı.')
+    require(not credential.exists() and not any(os.path.lexists(d/STATE_NAME) for d in
+            (STATE_ROOT, STATE_ROOT/'private')), 'Önceki panel verileri bulundu. Üzerine yazılmadı.')
+    old_code = ctl.read_bytes()
+    code = Path(__file__).read_bytes()
+    require(digest(old_code) == OLD_CONTROL or old_code == code, 'Yönetim betiği farklı, işlem yapılmadı.')
+    cfg = private_json(PRIVATE / 'initial.yaml')
+    pilot_info = private_json(PRIVATE / 'pilot.json')
+    require(identity.get('exit_id') == pilot_info['exit_id']
+            and cfg['http']['address'] == f'127.0.0.1:{WEB_PORT}'
+            and cfg['dns']['bind_hosts'] == [HUB] and cfg['dns']['port'] == DNS_PORT
+            and cfg['dns']['allowed_clients'] == [pilot_info['ip'], HUB]
+            and [u['name'] for u in cfg['users']] == ['local'], 'Beklenmeyen DNS veya kullanıcı ayarı.')
+    status('exit', wait=5)
+    cfg['users'][0]['password'] = prompt_hash()
+    switched = False
+    try:
+        write(credential, json.dumps(cfg).encode())
+        write(ctl, code, 0o700)
+        switched = True
+        write(UNIT, persistent_unit().encode(), 0o644)
+        run('systemctl', 'daemon-reload')
+        run('systemctl', 'restart', UNIT.name)
+        status('exit', wait=32)
+        require(login_required(), 'Panelin parola denetimi doğrulanamadı.')
+    except BaseException:
+        for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+            signal.signal(signum, signal.SIG_IGN)
+        print('Panel açılamadı. Önceki AdGuard ayarları geri yükleniyor.', file=sys.stderr)
+        if switched:
+            try:
+                run('systemctl', 'stop', UNIT.name)
+                if UNIT.read_text() == persistent_unit():
+                    subprocess.run(['systemctl', 'clean', '--what=state', UNIT.name], check=False, timeout=20)
+            finally:
+                write(UNIT, before.encode(), 0o644)
+                run('systemctl', 'daemon-reload')
+                run('systemctl', 'start', UNIT.name)
+        write(ctl, old_code, 0o700)
+        credential.unlink(missing_ok=True)
+        raise
+    print('PANEL HAZIR • Kullanıcı local • SSH üzerinden http://127.0.0.1:37777')
+
+
 def restore(role):
     # Replace only our own version. Never downgrade a later agent update.
     target = BASE / MODULE[role]
@@ -308,8 +412,11 @@ def restore(role):
     require(digest(before) == ORIGINAL[role], 'Yedek doğrulanamadı.')
     require(target.is_file() and not target.is_symlink(), 'Ajan dosyası değişmiş.')
     if role == 'exit' and UNIT.exists():
-        require(not UNIT.is_symlink() and UNIT.read_text() == unit(), 'Hizmet dosyası değişmiş.')
+        require(not UNIT.is_symlink() and UNIT.read_text() in (unit(), persistent_unit()),
+                'Hizmet dosyası değişmiş.')
         run('systemctl', 'stop', UNIT.name)
+        if UNIT.read_text() == persistent_unit():
+            run('systemctl', 'clean', '--what=state', UNIT.name)
         run('systemctl', 'disable', UNIT.name)
         UNIT.unlink()
         run('systemctl', 'daemon-reload')
@@ -388,7 +495,7 @@ def cancel(*_):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('install', 'status', 'remove'))
+    parser.add_argument('action', choices=('install', 'status', 'remove', 'panel'))
     parser.add_argument('user', nargs='?', default='')
     args = parser.parse_args()
     os.environ.update(PATH='/usr/sbin:/usr/bin:/sbin:/bin', LC_ALL='C')
@@ -399,7 +506,12 @@ def main():
         identity = private_json(CONF)
         role = identity['role']
         require(role in MODULE, 'YouTube ajan rolü tanınmadı.')
-        if args.action == 'install' and not (PRIVATE/'pilot.json').exists():
+        if args.action == 'panel':
+            require(not args.user, 'Parolayı komut satırına yazmayın.')
+            for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+                signal.signal(signum, cancel)
+            enable_panel(identity)
+        elif args.action == 'install' and not (PRIVATE/'pilot.json').exists():
             for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
                 signal.signal(signum, cancel)
             install(identity, args.user)
@@ -417,5 +529,5 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError, tarfile.TarError) as error:
+    except (OSError, RuntimeError, ValueError, KeyError, http.client.HTTPException, subprocess.SubprocessError, tarfile.TarError) as error:
         sys.exit(f'HATA • {error}')

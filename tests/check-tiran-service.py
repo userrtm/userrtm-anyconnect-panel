@@ -19,7 +19,7 @@ def cleanup(*argv):
     sp.run(argv, check=False, timeout=30)
 
 
-def probe(module):
+def probe(module, mode):
     if not run('ip', 'netns', 'identify').startswith('tiran-ci-') or run('ip', 'route', 'show', 'default'):
         raise SystemExit('Expected an isolated DNS namespace')
     host, port = module['HUB'], module['DNS_PORT']
@@ -28,7 +28,26 @@ def probe(module):
         if time.monotonic() >= deadline:
             raise RuntimeError('Service failed the production DNS probes')
         time.sleep(.2)
+    if mode != 'runtime':
+        assert module['login_required']()
+        helpers = runpy.run_path('tests/check-tiran-binary.py')
+        api = helpers['admin'](f"127.0.0.1:{module['WEB_PORT']}", sys.stdin.read())
+        domain = helpers['CUSTOM']
+        rule = f'||{domain}^'
+        rules = api('filtering/status')['user_rules']
+        if mode == 'start':
+            assert rule not in rules
+            assert module['answers'](host, port, domain) == {'9.77.0.9'}
+            api('filtering/set_rules', {'rules': [*rules, rule]})
+        assert rule in api('filtering/status')['user_rules']
+        deadline = time.monotonic() + 5
+        while module['answers'](host, port, domain) != {'0.0.0.0'}:
+            if time.monotonic() >= deadline:
+                raise RuntimeError('Custom DNS rule did not become active')
+            time.sleep(.1)
     for tcp in (False, True):
+        if mode != 'runtime':
+            assert module['answers'](host, port, domain, tcp) == {'0.0.0.0'}
         assert module['answers'](host, port, 'seed.tiran.test', tcp) == {'0.0.0.0'}
         assert module['answers'](host, port, 'www.youtube.com', tcp) == {'9.77.0.9'}
 
@@ -50,6 +69,9 @@ def smoke(module):
         cfg['dns'].update(upstream_dns=['127.0.0.1:50553'], bootstrap_dns=['127.0.0.1:50553'], fallback_dns=[])
         cfg['filtering']['filters_update_interval'] = 0
         write(private/'initial.yaml', json.dumps(cfg).encode())
+        password = secrets.token_urlsafe(24)
+        cfg['users'] = [{'name': 'local', 'password': module['password_hash'](password)}]
+        write(private/'panel.json', json.dumps(cfg).encode())
         write(private/'pilot.json', b'{}')
         work.chmod(0o755)
 
@@ -65,28 +87,38 @@ def smoke(module):
             '--listen-address=127.0.0.1', '--port=50553', '--address=/#/9.77.0.9']))
         stack.callback(upstream.terminate)
 
-        service = module['unit']().replace('userrtm-tiran-agh', name)
-        assert service.count('[Service]') == 1 and f'RuntimeDirectory={name}' in service
-        service = service.replace('[Service]', f'[Service]\nNetworkNamespacePath=/run/netns/{name}')
-        with unit.open('x') as out:
-            stack.callback(run, 'systemctl', 'daemon-reload')
-            stack.callback(unit.unlink)
-            out.write(service)
-        unit.chmod(0o644)
-        run('systemctl', 'daemon-reload')
-        stack.callback(cleanup, 'systemctl', 'stop', unit.name)
-        try:
-            for action in ('start', 'restart'):
-                run('systemctl', action, unit.name)
-                run(*ns, sys.executable, '-I', __file__, 'probe')
-                pid = int(run('systemctl', 'show', '--value', '-p', 'MainPID', unit.name))
-                assert pid > 1 and Path(f'/proc/{pid}').stat().st_uid != 0
-                assert Path(f'/proc/{pid}/ns/net').samefile('/run/netns/' + name)
-                assert upstream.poll() is None
-                print(f'Private systemd DNS passed {action}, sandbox, filter, UDP and TCP checks')
-        except BaseException:
-            cleanup('journalctl', '--no-pager', '-n', '35', '-u', unit.name)
-            raise
+        for factory, directory in (('unit', 'Runtime'), ('persistent_unit', 'State')):
+            service = module[factory]().replace('userrtm-tiran-agh', name)
+            assert service.count('[Service]') == 1 and f'{directory}Directory={name}' in service
+            if directory == 'State':
+                assert f'WorkingDirectory=/var/lib/{name}\n' in service
+                assert not any(os.path.lexists(Path(root)/name) for root in ('/var/lib', '/var/lib/private'))
+            service = service.replace('[Service]', f'[Service]\nNetworkNamespacePath=/run/netns/{name}')
+            with ExitStack() as unit_stack:
+                with unit.open('x') as out:
+                    unit_stack.callback(run, 'systemctl', 'daemon-reload')
+                    unit_stack.callback(unit.unlink)
+                    out.write(service)
+                unit.chmod(0o644)
+                run('systemctl', 'daemon-reload')
+                if directory == 'State':
+                    unit_stack.callback(run, 'systemctl', 'clean', '--what=state', unit.name)
+                unit_stack.callback(cleanup, 'systemctl', 'stop', unit.name)
+                try:
+                    for action in ('start', 'restart'):
+                        run('systemctl', action, unit.name)
+                        mode = action if directory == 'State' else 'runtime'
+                        sp.run([*ns, sys.executable, '-I', __file__, 'probe', mode],
+                               input=password if directory == 'State' else '', text=True,
+                               check=True, timeout=45)
+                        pid = int(run('systemctl', 'show', '--value', '-p', 'MainPID', unit.name))
+                        assert pid > 1 and Path(f'/proc/{pid}').stat().st_uid != 0
+                        assert Path(f'/proc/{pid}/ns/net').samefile('/run/netns/' + name)
+                        assert upstream.poll() is None
+                        print(f'{directory} DNS passed {action}, sandbox, filter, UDP and TCP checks')
+                except BaseException:
+                    cleanup('journalctl', '--no-pager', '-n', '35', '-u', unit.name)
+                    raise
 
 
 if __name__ == '__main__':
@@ -95,8 +127,8 @@ if __name__ == '__main__':
         raise SystemExit('Only run as root in a disposable GitHub-hosted runner')
     os.umask(0o077)
     mod = runpy.run_path('scripts/tiran-dns.py')['unit'].__globals__
-    if sys.argv[1:] == ['probe']:
-        probe(mod)
+    if len(sys.argv) == 3 and sys.argv[1] == 'probe' and sys.argv[2] in ('runtime', 'start', 'restart'):
+        probe(mod, sys.argv[2])
     elif len(sys.argv) == 1:
         smoke(mod)
     else:
