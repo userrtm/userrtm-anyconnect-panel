@@ -52,6 +52,8 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends iptables nftables wireguard-tools dnsmasq-base conntrack iputils-ping
           sudo bash tests/check-youtube-key.sh
           sudo bash tests/check-youtube-linux.sh
+      - name: Check private AdGuard Home startup and recovery without a WAN route
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT /usr/bin/python3 -I tests/check-tiran-service.py
   multi-server:
     runs-on: ubuntu-24.04
     timeout-minutes: 7
