@@ -210,6 +210,7 @@ def test_panel_lease_failed_probe_and_automatic_recovery(agent, monkeypatch):
     clock.return_value += 6
     service.cycle()
     assert service.report['state'] == 'fallback'
+    net.tick.assert_called_with(admit=False)
     net.close.assert_not_called()
     clock.return_value += 40
     service.cycle()

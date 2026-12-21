@@ -465,7 +465,7 @@ class Network:
         self.users = frozenset(config['users'])
         self.cfg = dict(config)
 
-    def tick(self):
+    def tick(self, *, admit=True):
         require(self.owned, 'Network not started')
         try:
             require(all(p.poll() is None for p in self.processes), 'DNS listener unavailable')
@@ -473,6 +473,10 @@ class Network:
             delay = health()
             ready = delay is not None
             members = set(sessions(self.users))
+            if not admit:
+                # During a panel outage a recycled username must not authorize
+                # a new tunnel, even within the short grace period.
+                members.intersection_update(self.members)
             lease(sorted(members), ready)
             # A stale SNAT mapping must not trap a new UDP/QUIC flow after
             # a failure. Do not sweep the kernel table per account on mass logout.

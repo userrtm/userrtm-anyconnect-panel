@@ -319,11 +319,14 @@ class Service:
             self.net.start()
         self.current = config
 
-    def observe(self):
+    def observe(self, *, grace=False):
         if self.net is None:
             self.report = {**empty_report('off'), **self.meter.sample(0, 0)}
             return
-        sample = self.net.tick()
+        if grace and self.current['role'] == 'source':
+            sample = self.net.tick(admit=False)
+        else:
+            sample = self.net.tick()
         require(sample['state'] in ('ready', 'waiting', 'fallback', 'error', 'off'))
         ping, sessions = sample['ping_ms'], sample['sessions']
         require((ping is None or type(ping) is int and 0 <= ping <= 60000) and
@@ -357,7 +360,7 @@ class Service:
                 self.fail('registration rejected' if revoked else 'panel lease expired')
                 return
             self.log('panel unreachable, temporary lease')
-            self.observe()
+            self.observe(grace=True)
             return
         config = validate(reply.get('config'), cfg)
         self.negotiating = False

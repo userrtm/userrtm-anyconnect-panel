@@ -260,6 +260,20 @@ def test_one_session_removed_other_session_remains(yt):
                                            call(engine.ip, dns=True, client=first[1])]
 
 
+def test_offline_panel_cannot_admit_reused_name_or_new_session(yt):
+    first, second = (61, '10.20.30.11'), (62, '10.20.30.11')
+    engine = yt['Network'](valid(), '/private')
+    engine.owned = True
+    engine.servers = yt['resolvers']()
+    yt.update(lease=Mock(), forget=Mock(), health=lambda: 7,
+              sessions=Mock(side_effect=[[first], [first], [second], [second]]), counters=lambda: (31, 92))
+    assert engine.tick()['sessions'] == 1
+    assert engine.tick(admit=False)['sessions'] == 1
+    assert engine.tick(admit=False)['sessions'] == 0
+    yt['lease'].assert_called_with([], True)
+    assert engine.tick()['sessions'] == 1
+
+
 def test_empty_conntrack_and_permission_failure(yt):
     yt['run'] = Mock(return_value=SimpleNamespace(returncode=1, stderr='0 flow entries have been deleted.'))
     yt['forget']('10.244.231.2', client='10.20.30.5')

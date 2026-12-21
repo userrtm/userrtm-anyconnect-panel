@@ -5369,6 +5369,9 @@ def yt_customers(now, requested=None):
         record = records.get(name, {})
         if not isinstance(record, dict) or name not in active or not USERNAME_RE.fullmatch(name):
             continue
+        password = active[name].rsplit(':', 1)[-1]
+        if not password or password.startswith(('!', '*')):
+            continue
         token = record.get('profile_token')
         expiry = record.get('expires_at')
         if (record.get('status', 'active') != 'active' or (expiry is not None and
@@ -5529,6 +5532,10 @@ def yt_plan(settings, runtime, eid, sid, now):
     exit_key = runtime.get(item['generation'], {}).get('active', {}).get('public_key')
     if not exit_key:
         return off
+    live = yt_customers(now, item['users'])
+    users = [k for k, identity in item['users'].items() if live.get(k) == identity]
+    if not users:
+        return off
     enabled = {**off, 'enabled': True, 'port': item['port']}
     if role == 'exit':
         peers = []
@@ -5538,10 +5545,6 @@ def yt_plan(settings, runtime, eid, sid, now):
                 peers.append({'ip': src['ip'], 'endpoint': src['endpoint'], 'public_key': active['public_key']})
         return {**enabled, 'ip': '10.244.231.1', 'peers': peers} if peers else off
     if sid not in servers:
-        return off
-    live = yt_customers(now, item['users'])
-    users = [k for k, identity in item['users'].items() if live.get(k) == identity]
-    if not users:
         return off
     return {**enabled, 'users': users, 'ip': item['sources'][sid]['ip'],
             'endpoint': item['endpoint'], 'peer_key': exit_key}

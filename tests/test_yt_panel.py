@@ -174,6 +174,16 @@ def test_pilot_only_and_credential_lifecycle(env):
     assert not new()['enabled']
 
 
+@pytest.mark.parametrize('password', ['', '!locked', '*'])
+def test_last_pilot_locked_disables_both_ends(env, password):
+    eid, host, de, de2 = configured(env)
+    env.post('save', id=eid, sources=SOURCES, users=['alice'], enabled=True)
+    assert host()['enabled'] and de()['enabled']
+    env.h.PASSWD.write_text(f'alice::{password}\nbob::test-two\n')
+    assert env.status()['users'] == ['bob']
+    assert not any(sync()['enabled'] for sync in (de, de2, host))
+
+
 def test_stale_forms_invitations_and_duplicates(env, monkeypatch):
     revision=env.status()['revision']
     eid=create(env)

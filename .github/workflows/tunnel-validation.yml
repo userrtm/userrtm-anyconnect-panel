@@ -39,6 +39,17 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iptables nftables wireguard-tools dnsmasq-base conntrack iperf3 iputils-ping ocserv openconnect
           USERRTM_REAL_OCPASSWD=1 python3 -m pytest -q tests/test_devices_customers.py -k real_ocpasswd
           sudo bash tests/check-tunnel-linux.sh
+  youtube-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify split routing, fallback and recovery in isolated networks
+        run: |
+          sudo apt-get -q update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends iptables nftables wireguard-tools dnsmasq-base conntrack iputils-ping
           sudo bash tests/check-youtube-linux.sh
   multi-server:
     runs-on: ubuntu-24.04
@@ -59,7 +70,7 @@ jobs:
   release-1840:
     name: Publish v1.8.40 after main checks
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'userrtm/userrtm-anyconnect-panel'
-    needs: [ubuntu, multi-server]
+    needs: [ubuntu, multi-server, youtube-linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:
