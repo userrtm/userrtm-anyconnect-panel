@@ -152,6 +152,11 @@ ProtectHome=true
 PrivateTmp=true
 ProtectSystem=strict
 ReadWritePaths=/etc/userrtm-youtube /run
+# The Ubuntu wg profile reads keys under /etc/wireguard. Show only this
+# service's key in a private, read-only view. No host tunnel files are changed.
+TemporaryFileSystem=/etc/wireguard:ro,mode=0700
+BindReadOnlyPaths=/etc/userrtm-youtube/private:/etc/wireguard/userrtm-youtube.key
+Environment=USERRTM_WG_KEY_BIND=1
 
 [Install]
 WantedBy=multi-user.target

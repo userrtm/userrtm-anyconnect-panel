@@ -41,6 +41,49 @@ def identity(role='source'):
     return {'panel': EXAMPLE, 'key': CREDENTIAL, 'role': role, 'public_key': PUBLIC}
 
 
+@pytest.mark.parametrize('cfg', [SOURCE, EXIT])
+def test_service_passes_only_its_own_mounted_identity_to_wg(agent, tmp_path, monkeypatch, cfg):
+    monkeypatch.delenv('USERRTM_WG_KEY_BIND', raising=False)
+    agent.WG_BIND = tmp_path / 'service-only.key'
+    agent.write(agent.WG_KEY, b'fixture')
+    assert agent.network_key() == agent.WG_KEY
+    monkeypatch.setenv('USERRTM_WG_KEY_BIND', '1')
+    # A missing mount, even an identical copy or a symlink, must fail closed.
+    with pytest.raises(ValueError):
+        agent.network_key()
+    agent.write(agent.WG_BIND, b'fixture')
+    with pytest.raises(ValueError):
+        agent.network_key()
+    agent.WG_BIND.unlink()
+    agent.WG_BIND.symlink_to(agent.WG_KEY)
+    with pytest.raises(ValueError):
+        agent.network_key()
+    agent.WG_BIND.unlink()
+    os.link(agent.WG_KEY, agent.WG_BIND)
+    svc, module, _ = simulation(agent, monkeypatch, cfg)
+    module['Network'].assert_called_once_with(cfg, agent.WG_BIND)
+    agent.WG_KEY.chmod(0o644)
+    with pytest.raises(ValueError):
+        agent.network_key()
+    agent.write(agent.WG_KEY, b'rotated')
+    with pytest.raises(ValueError):
+        agent.network_key()
+
+
+def test_agent_upgrade_reuses_existing_registration_without_invitation(agent, tmp_path, monkeypatch):
+    old = {**identity(), 'exit_id': EXIT_ID}
+    agent.save(agent.CONFIG, old)
+    agent.write(agent.WG_KEY, b'fixture')
+    staged = tmp_path / 'stage'
+    staged.mkdir()
+    monkeypatch.setattr(agent, 'local_key', lambda path: PUBLIC)
+    monkeypatch.setattr(agent.getpass, 'getpass', lambda *_: pytest.fail('must not re-enroll'))
+    monkeypatch.setattr(agent, 'request', lambda *_: pytest.fail('must not contact the enrollment API'))
+    agent.stage('source', EXAMPLE, staged)
+    assert agent.read(staged / 'agent.json') == old
+    assert agent.WG_KEY.read_bytes() == (staged / 'private').read_bytes()
+
+
 @pytest.mark.parametrize('bad', [
     'http://example.org', 'https://example.org@evil.site', 'https://example.org?token',
     'https://example.org#fragment', 'https://example.org/other', 'https://example.org:',
