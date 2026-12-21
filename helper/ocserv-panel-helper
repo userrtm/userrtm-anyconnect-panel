@@ -61,6 +61,10 @@ ACME_EMAIL_DEFAULT = ''
 NODES = Path('/etc/ocserv-panel/nodes.json')
 TUNNEL = Path('/etc/ocserv-panel/tunnel.json')
 HUB_CONFIG = Path('/etc/ocserv-panel/tunnel-hub.json')
+HUB_PROGRAM = Path('/usr/local/sbin/userrtm-tunnel-hub')
+PUBLIC_PROBE_ERRORS = ('dns', 'public_tcp', 'public_tls', 'public_timeout', 'public_handshake',
+                       'public_expired', 'public_name', 'public_banned', 'public')
+TUNNEL_STATUS_ERRORS = ('hub_cert', 'hub_install', *PUBLIC_PROBE_ERRORS)
 HUB_NET = ipaddress.IPv4Network('10.78.0.0/24')
 TUNNEL_NET = ipaddress.IPv4Network('10.77.0.0/24')
 TUNNEL_TIMEOUT = 60
@@ -372,7 +376,9 @@ def revoke_local_sessions(usernames, *, cursor=None):
     if not usernames:
         return set()
     try:
-        result = run(['occtl', '--json', 'show', 'users'], timeout=5)
+        # A periodic inventory can coincide with a connect hook. It is
+        # retried on the next sweep, never interpreted as an empty list.
+        result = run(['occtl', '--json', 'show', 'users'], timeout=0.8 if cursor is not None else 5)
         if result.returncode:
             raise RuntimeError('Could not read the local VPN session list.')
         rows = json.loads(result.stdout)
@@ -436,7 +442,7 @@ def expire_users(meta=None, *, retry_inactive=False):
     if retry_inactive:
         if meta.get('tunnel_policy'):
             try:
-                close_tunnel_sessions(incompatible_tunnel_sessions(meta, load_tunnels()['gateways']))
+                close_tunnel_sessions(incompatible_tunnel_sessions(meta, load_tunnels()['gateways'], timeout=0.8))
             except (OSError, ValueError, KeyError):
                 print('Cannot check tunnel session assignments. Will retry.', file=sys.stderr)
         revoked.update(name for name, record in meta['users'].items()
@@ -473,13 +479,21 @@ def get_settings():
     configured_domain = VPN_DOMAIN.read_text(encoding='utf-8').strip() if VPN_DOMAIN.is_file() else ''
     if not re.fullmatch(r'[A-Za-z0-9.-]+', configured_domain):
         configured_domain = ''
-    cert_names = []
+    cert_names = set()
     if cert_path and Path(cert_path).is_file():
-        cert = run(['openssl', 'x509', '-in', cert_path, '-noout', '-ext', 'subjectAltName'])
-        cert_names = sorted(set(re.findall(r'DNS:([A-Za-z0-9.-]+)', cert.stdout))) if cert.returncode == 0 else []
+        # This is local hostname discovery, not the public TLS check. Avoid
+        # starting an openssl process for every lookup under CUSTOMER_LOCK.
+        from cryptography import x509
+        try:
+            leaf = x509.load_pem_x509_certificate(Path(cert_path).read_bytes())
+            san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+            cert_names = {name for name in san.get_values_for_type(x509.DNSName)
+                          if re.fullmatch(r'[A-Za-z0-9.-]+', name)}
+        except (OSError, ValueError, x509.ExtensionNotFound, x509.DuplicateExtension):
+            pass
     domain = next((candidate for candidate in (path_domain, configured_domain) if candidate and (not cert_names or candidate in cert_names)), '')
     if not domain and len(cert_names) == 1:
-        domain = cert_names[0]
+        domain = next(iter(cert_names))
     auth_file = get_auth_passwd_path(content)
     return {
         'domain': domain,
@@ -840,11 +854,18 @@ def tunnel_policy_view(meta, gateways):
         applied = gateway.get('applied') or {}
         host = applied.get('domain') or key
         connected, _, wireguard, _ = gateway_health(gateway, now)
-        ready = bool(verified_ingress(gateways, key)
-                     and not gateway.get('error') and gateway.get('desired') == applied
-                     and connected and wireguard is not False)
+        current = bool(verified_ingress(gateways, key) and gateway.get('desired') == applied
+                       and connected and wireguard is not False)
+        error = gateway.get('error')
+        ready = current and not error
+        issue = {}
+        if error in (*TUNNEL_GATEWAY_ERRORS, *TUNNEL_STATUS_ERRORS):
+            issue['error'] = error
+            if (current and key in members and error in PUBLIC_PROBE_ERRORS
+                    and (gateway.get('progress') or {}).get('gateway_applied_at')):
+                issue['recheck'] = True
         rows.append({'id': key, 'domain': host, 'managed': key in members, 'ready': ready,
-                     'count': len(members.get(key, ()))})
+                     'count': len(members.get(key, ())), **issue})
         identities.append((key, host, gateway.get('key_hash'), gateway.get('hub_address'),
                            gateway.get('hub_key'), (gateway.get('desired') or {}).get('id')))
     # Heartbeats and byte counters must not invalidate an open editing dialog.
@@ -950,13 +971,15 @@ def read_tunnel_sessions(*, timeout=5):
     return rows
 
 
-def incompatible_tunnel_sessions(meta, gateways, *, moved=None):
+def incompatible_tunnel_sessions(meta, gateways, *, moved=None, timeout=5):
     """Preserve every worker already using the selected gateway."""
     if moved is None:
         moved = {name for name, row in meta['users'].items() if isinstance(row, dict) and row.get('tunnel')}
     if not moved:
         return []
-    rows = read_tunnel_sessions()
+    # Keep the periodic read below the login lock deadline. Explicit moves
+    # still require a complete inventory before any assignments change.
+    rows = read_tunnel_sessions(timeout=timeout)
     keep = set()
     blocked = []
     for row in rows:
@@ -967,14 +990,13 @@ def incompatible_tunnel_sessions(meta, gateways, *, moved=None):
         gateway = gateways.get(target, {})
         host = (gateway.get('applied') or {}).get('domain')
         # Existing sessions can outlive a domain rename on the same WG peer.
-        try:
-            address = ipaddress.ip_address(row.get('IP') or row.get('Remote IP') or '')
-            ip = str(getattr(address, 'ipv4_mapped', None) or address)
-        except ValueError:
-            ip = None
+        ip = gateway_session_ip(row)
         vhost = str(row.get('vhost') or '').lower().rstrip('.')
+        # A reported peer takes priority over SNI, including an unparseable
+        # address. Only legacy records without either peer field use vhost.
+        has_peer = bool(row.get('IP') or row.get('Remote IP'))
         if target and gateway.get('hub_address') and (
-                ip == gateway['hub_address'] if ip else vhost in (target, host)):
+                ip == gateway['hub_address'] if has_peer else vhost in (target, host)):
             keep.add(name)
             continue
         identifier = str(row.get('ID', ''))
@@ -1223,11 +1245,15 @@ def hub_gateway_sync(state, request, now):
     state['hub_key'] = key
     state['last_seen'] = now
     if request.get('forwarding_ready') is True:
-        state['progress'].setdefault('gateway_applied_at', now)
-        state['error'] = None if state.get('error') == 'wireguard' else state.get('error')
+        if not state['progress'].get('gateway_applied_at'):
+            state['progress'].update(gateway_applied_at=now, forwarding_id=secrets.token_hex(8))
+        if state.get('error') == 'wireguard':
+            state['error'] = state['progress'].pop('prior_error', None)
     elif request.get('forwarding_ready') is False or not state['progress'].get('gateway_applied_at'):
         state['progress'].pop('gateway_applied_at', None)
         if request.get('forwarding_ready') is False:
+            if state.get('error') in TUNNEL_STATUS_ERRORS:
+                state['progress']['prior_error'] = state['error']
             state.pop('probe_retry', None)
             state['error'] = 'wireguard'
     if isinstance(request.get('speed_result'), dict):
@@ -1249,7 +1275,7 @@ def tunnel_registration(state):
 
 
 def retrying_public_probe(state):
-    return bool(state.get('probe_retry') is True and state.get('error') in ('dns', 'public_tcp', 'public_tls')
+    return bool(state.get('probe_retry') is True and state.get('error') in PUBLIC_PROBE_ERRORS
                 and state.get('applied') and state.get('applied') == state.get('desired'))
 
 
@@ -1448,8 +1474,7 @@ def tunnel_metrics(gateways, now):
         rx, tx = checks.get('wg_rx'), checks.get('wg_tx')
         reason = gateway.get('error')
         issue = {}
-        if phase == 'failed' and reason in (*TUNNEL_GATEWAY_ERRORS, 'hub_cert', 'hub_install', 'dns',
-                                            'public_tcp', 'public_tls', 'public'):
+        if phase == 'failed' and reason in (*TUNNEL_GATEWAY_ERRORS, *TUNNEL_STATUS_ERRORS):
             issue['error'] = reason
             if retrying_public_probe(gateway):
                 issue['probe_retry'] = True
@@ -1648,9 +1673,18 @@ def tunnel_action(req):
         if VPN_DOMAIN.is_file() and host == VPN_DOMAIN.read_text().strip().lower():
             raise ValueError('tunnel_domain_used')
         if host == applied['domain']:
-            # Invalidate any result still in flight, without changing credentials or the peer.
+            if state.get('desired') == applied:
+                # Saving the same domain is not evidence that TLS recovered.
+                return {'status': tunnel_status(state, now)}
+            # On cancellation retain the old identity and wait for its own fresh result.
             state.pop('probe_retry', None)
-            state.update(desired=applied, error=None)
+            state['desired'] = applied
+            state['progress']['forwarding_id'] = secrets.token_hex(8)
+            if not state['progress'].get('gateway_applied_at'):
+                state.update(error='wireguard')
+                state['progress']['prior_error'] = 'public'
+            else:
+                state['error'] = 'public'
         else:
             ready = (state.get('progress') or {}).get('gateway_applied_at')
             set_tunnel_request(state, {'domain': host, 'target': 'local'}, now)
@@ -4622,10 +4656,44 @@ def diagnostic_targets():
     return targets
 
 
-def public_endpoint_checks(host, port, *, ipv4_only=False):
+def gateway_tls_check(host, port, address):
+    """The hub has already checked all DNS answers. Connect only to that registered public IPv4."""
+    address = check_gateway_ip(address, {})
+    context = ssl.create_default_context()
+    deadline = time.monotonic() + 7
+    result = {'endpoint_dns': True, 'endpoint_tcp': False, 'endpoint_tls': False}
+    for attempt in range(2):
+        if attempt:
+            time.sleep(0.2)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        tcp = False
+        try:
+            with socket.create_connection((address, port), timeout=min(remaining, 1.5)) as connection:
+                tcp = result['endpoint_tcp'] = True
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError
+                connection.settimeout(min(remaining, 3.5))
+                with context.wrap_socket(connection, server_hostname=host):
+                    return {'endpoint_dns': True, 'endpoint_tcp': True, 'endpoint_tls': True}
+        except ssl.SSLCertVerificationError as exc:
+            # A rejected certificate is definitive. Never try to turn it into a pass on retry.
+            reason = {10: 'public_expired', 62: 'public_name', 64: 'public_name'}
+            return {**result, 'endpoint_error': reason.get(getattr(exc, 'verify_code', None), 'public_tls')}
+        except OSError as exc:
+            if tcp:
+                result['endpoint_error'] = 'public_timeout' if isinstance(exc, TimeoutError) else 'public_handshake'
+    return result
+
+
+def public_endpoint_checks(host, port, *, ipv4_only=False, verified_ipv4=None):
     results = {'endpoint_dns': None, 'endpoint_tcp': None, 'endpoint_tls': None}
     if not host:
         return results
+    if verified_ipv4 is not None:
+        return gateway_tls_check(host, port, verified_ipv4)
     try:
         literal = ipaddress.ip_address(host)
     except ValueError:
@@ -4987,12 +5055,29 @@ def service_logs():
     return {'logs': '\n'.join(reversed(lines)), 'log_summary': summary}
 
 
-def action(req, *, include_logs=True):
+def add_service_state(result):
+    """Service and firewall checks are independent of the customer snapshot."""
+    result['settings'].update(maintenance_state())
+    result['service'] = service_status()
+    result.update(service_logs())
+    return result
+
+
+def action(req, *, include_service=True):
     op = req.get('op')
     if op == 'server_presence':
         return server_presence()
     if op == 'tunnel_policy':
         return tunnel_policy_view(load_meta(), load_tunnels()['gateways'])
+    if op == 'tunnel_recheck':
+        # The hub owns serialization with its timer. Do not hold the admission lock during I/O.
+        try:
+            recheck = runpy.run_path(str(HUB_PROGRAM)).get('recheck_gateway')
+        except OSError:
+            recheck = None
+        if not recheck:
+            raise ValueError('tunnel_hub_required')
+        return recheck(globals(), req)
     if op in ('set_tunnel_policy', 'set_user_tunnel'):
         return set_tunnel_membership(req)
     if op in TUNNEL_OPERATIONS:
@@ -5100,14 +5185,12 @@ def action(req, *, include_logs=True):
         meta = load_meta()
         expire_users(meta)
         meta = load_meta()
-        return {
+        result = {
             'users': snapshot(meta),
             'tunnel_policy': tunnel_policy_view(meta, load_tunnels()['gateways']),
-            'settings': {**get_settings(), **network_settings(), 'endpoints': profile_endpoints(meta=meta),
-                         **maintenance_state()},
-            'service': service_status(),
-            **(service_logs() if include_logs else {}),
+            'settings': {**get_settings(), **network_settings(), 'endpoints': profile_endpoints(meta=meta)},
         }
+        return add_service_state(result) if include_service else result
     if op == 'customers':
         meta = load_meta()
         expire_users(meta)
@@ -5310,20 +5393,34 @@ def locked_action(req):
             # A disconnect hook can run while an operator holds this same lock
             # waiting for occtl. Never wait indefinitely for that operation.
             deadline = time.monotonic() + 2
+            mode = fcntl.LOCK_SH if req['op'] == 'session_admission' else fcntl.LOCK_EX
             while True:
                 try:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    fcntl.flock(lock, mode | fcntl.LOCK_NB)
+                    if mode == fcntl.LOCK_SH:
+                        # Without external nodes ocserv enforces its own device
+                        # limit. The hook only reads the selected gateway policy.
+                        registry = load_nodes()
+                        if not registry['nodes']:
+                            return session_admission(registry, 'local', req.get('admission'))
+                        # Shared slots require a fresh read under the writer lock.
+                        fcntl.flock(lock, fcntl.LOCK_UN)
+                        mode = fcntl.LOCK_EX
+                        continue
                     break
                 except BlockingIOError:
                     if time.monotonic() >= deadline:
                         return {'allowed': False}
                     time.sleep(0.02)
+        elif req['op'] in ('tunnel_policy', 'tunnel_metrics', 'server_presence', 'tunnel_status'):
+            fcntl.flock(lock, fcntl.LOCK_SH)
         else:
             fcntl.flock(lock, fcntl.LOCK_EX)
-        result = action(req, include_logs=False)
+        result = action(req, include_service=False)
     if req.get('op') == 'state':
-        # A slow journal must not block new VPN logins on the account lock.
-        result.update(service_logs())
+        # UFW, NAT, socket, systemd and journal checks can each take longer
+        # than a VPN hook's two-second admission deadline.
+        return add_service_state(result)
     if req.get('op') in ('set_tunnel_policy', 'set_user_tunnel'):
         # Never wait for disconnect hooks while holding the lock they need.
         old = result.pop('_check_closed', None)

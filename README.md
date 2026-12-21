@@ -1,8 +1,22 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.37](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.37)**
+**[Kararlı sürüm v1.8.38](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.38)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.38
+
+### Bağlantı bekliyorsa veya yeni anahtar oluşturulamıyorsa
+
+**Müşteriler → Müşteri ekle** ekranında seçtiğiniz otomatik WireGuard girişinin son kontrol sonucuna bakın. Daha önce doğrulanmış bir girişte dış erişim hatası varsa **Yeniden kontrol et** düğmesini kullanın. Panel yalnız seçtiğiniz girişi sınar. Tünel hazır olduğunda formdaki bilgileri kontrol edip kaydedin. Otomatik yenileme açıksa düzelme açık forma da yansır. Başka bir yönetici atamaları değiştirmişse formu tekrar açıp hedefi doğrulayın.
+
+- **TLS zaman aşımı veya bağlantı kesintisi** durumunda panel aynı giriş IP’sini ve alan adını kullanarak bir kez daha dener. VPN sunucuları ekranındaki tünel ayrıntılarını ve ana sunucunun VPN servis günlüklerini kontrol edin.
+- **Sertifika süresi, alan adı veya güven zinciri hatası** devam ettiği sürece yeni atama yapılamaz. Ana VPS’teki sertifika yenileme sonucunu ve girişin DNS kaydını kontrol edin. Ana VPN hizmeti eski, geçersiz bir sertifika sunuyorsa otomatik denetim yerel hatayı, diskteki sertifikayı, özel anahtar eşleşmesini ve yapılandırmayı doğrular. Gerekirse yalnız ana ocserv sürecine yeniden okuma sinyali gönderir. Yeniden kullanıma açmak için dış TLS doğrulamasının da geçmesi gerekir.
+- **Ortak giriş IP’si geçici olarak engellendi** uyarısı, VPN hizmetinin engel listesinde ilgili WireGuard adresi görüldüğünde çıkar. Başarısız girişleri inceleyin. Panel engeli kaldırmaz veya cihaz sınırlarını değiştirmez.
+
+Yavaş panel kontrolleri sırasında giriş beklemesini azaltmak için servis kontrolleri müşteri kilidinin dışında çalışır. Periyodik oturum denetimi port içeren IPv4 ve eşlenmiş IPv6 adreslerini de tanır. Tüneller arasında otomatik müşteri taşıma yapılmaz.
+
+**v1.8.37’den geçiş** için şifreli panel yedeğinizi doğrulayın ve WireGuard yapılandırmasını içeren VPS yedeğini saklayın. Ana panelde **Ayarlar → Panel güncellemesi → Sürümü kontrol et → Güncellemeyi yükle** yolunu izleyin. Sayfayı yenileyip sürümü, müşteri sayılarını ve girişleri kontrol edin. Giriş VPS’lerini yeniden kurmanız gerekmez. Bir test hesabıyla bağlantıyı kapatıp tekrar açın. Gerekirse **Ayarlar → Panel sürümleri ve geri alma** bölümündeki önceki yazılım kopyasına dönebilirsiniz.
 
 ## Sürüm 1.8.37
 
@@ -334,7 +348,7 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te şu komutu çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.37 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.37/install.sh)
+USERRTM_INSTALL_REF=v1.8.38 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.38/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.

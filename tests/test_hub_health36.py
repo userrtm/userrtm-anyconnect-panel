@@ -84,7 +84,7 @@ def test_candidate_failure_does_not_invalidate_other_verified_ingress(verified):
     hub['wait_for_ingress'].side_effect = RuntimeError('candidate rejected')
     checks.reset_mock()
     states = sync()
-    checks.assert_called_once_with(OLD, 443, ipv4_only=True)
+    checks.assert_called_once_with(OLD, 443, ipv4_only=True, verified_ipv4='8.8.8.8')
     assert states[OLD]['applied'] == active and not states[OLD]['error']
     assert states[NAME]['error'] == 'hub_install' and 'applied' not in states[NAME]
     assert 'probe_retry' not in states[NAME]
