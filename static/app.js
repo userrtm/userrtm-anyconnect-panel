@@ -3493,6 +3493,17 @@ const tunnelDiagnosticWords = {
   probeDns: ['DNS kaydı doğrulanamadı','DNS record unverified','Не удалось проверить DNS','DNS ýazgysy tassyklanmady'],
   probeTcp: ['TCP 443 yanıt vermedi','No response on TCP 443','Нет ответа на TCP 443','TCP 443 jogap bermedi'],
   probeTls: ['TLS sertifikası doğrulanamadı','TLS certificate unverified','Сертификат TLS не подтверждён','TLS şahadatnamasy tassyklanmady'],
+  probeAgain: ['Yeniden kontrol et','Check again','Проверить ещё раз','Täzeden barla'],
+  probeReady: ['Tünel yeni müşteri için hazır.','The tunnel is ready for a new customer.','Туннель готов для нового клиента.','Tunel täze müşderi üçin taýýar.'],
+  probeHandshake: ['TLS bağlantısı doğrulama tamamlanmadan kesildi','TLS connection interrupted before verification finished','Соединение TLS прервано до завершения проверки','Barlag tamamlanmanka TLS birikmesi kesildi'],
+  probeTimeout: ['TLS bağlantısı zaman aşımına uğradı','TLS handshake timed out','Время ожидания соединения TLS истекло','TLS birikmesine garaşmak wagty gutardy'],
+  probeExpired: ['TLS sertifikasının süresi doldu','TLS certificate expired','Срок действия сертификата TLS истёк','TLS şahadatnamasynyň möhleti gutardy'],
+  probeName: ['TLS sertifikası giriş domainiyle eşleşmiyor','TLS certificate does not match the gateway domain','Сертификат TLS не соответствует домену шлюза','TLS şahadatnamasy giriş domenine gabat gelmeýär'],
+  probeBanned: ['VPN servisi ortak giriş IP adresini geçici olarak engelledi','VPN service temporarily blocked the shared gateway IP','Служба VPN временно заблокировала общий IP-адрес шлюза','VPN hyzmaty umumy giriş IP salgysyny wagtlaýyn petikledi'],
+  probeConnectionDetail: ['Tekrar dene. Sorun sürerse ana sunucunun VPN servis günlüklerini kontrol et.','Try again. If this continues, check the VPN service logs on the main server.','Повторите попытку. Если сбой повторится, проверьте журнал службы VPN на основном сервере.','Gaýtadan synanyşyň. Mesele dowam etse, esasy serwerdäki VPN hyzmatynyň žurnalyny barlaň.'],
+  probeExpiredDetail: ['Ana sunucuda sertifika yenileme sonucunu ve sunucu saatini kontrol et.','Check certificate renewal and the clock on the main server.','Проверьте продление сертификата и время на основном сервере.','Esasy serwerde şahadatnamanyň täzelenendigini we serweriň wagtyny barlaň.'],
+  probeNameDetail: ['DNS kaydını ve bu domain için sunulan sertifikayı kontrol et.','Check the DNS record and the certificate served for this domain.','Проверьте запись DNS и сертификат, выдаваемый для этого домена.','DNS ýazgysyny we bu domen üçin hödürlenýän şahadatnamany barlaň.'],
+  probeBannedDetail: ['Ana sunucuda başarısız girişleri kontrol et. Engel kalkınca tekrar dene.','Check failed logins on the main server. Try again when the block expires.','Проверьте неудачные попытки входа на основном сервере. Повторите после снятия блокировки.','Esasy serwerde şowsuz girişleri barlaň. Petikleme aýrylanda gaýtadan synanyşyň.'],
   probeCert: ['Sertifika alınamadı','Could not issue certificate','Сертификат не получен','Şahadatnama alynmady'],
   probeInstall: ['Sertifika yüklenemedi','Certificate install failed','Сертификат не установлен','Şahadatnama gurulmady'],
   probeForward: ['Yönlendirme hazır değil','Forwarding is not ready','Маршрутизация не готова','Ýönlendiriş taýýar däl'],
@@ -3788,7 +3799,9 @@ async function api(path, method = 'GET', body) {
   if (response.status === 400 && data.code === 'invalid_csrf') { location.reload(); throw new Error(t('sessionRefreshed')); }
   if (response.status === 401) { location.href = '/login'; throw new Error(data.error || 'Session expired.'); }
   const reason = data.code || data.error;
-  if (!response.ok && typeof reason === 'string' && reason.startsWith('tunnel_') && Object.hasOwn(tunnelDiagnosticWords, reason)) throw new Error(t(reason));
+  if (!response.ok && typeof reason === 'string' && reason.startsWith('tunnel_') && Object.hasOwn(tunnelDiagnosticWords, reason)) {
+    throw Object.assign(new Error(t(reason)), {code:reason});
+  }
   if (!response.ok) throw new Error(data.code === 'subscription_not_configured' ? t('subscriptionRequired') : data.error || 'Request failed.');
   return data;
 }
@@ -5102,7 +5115,9 @@ function tunnelTargetOptions(select, policy, selected, general, creating = false
     const count = gateway.managed ? fill('tunnelCount', {count:gateway.count}) : t('tunnelNotManaged');
     const label = gateway.domain + ' · ' + count + (gateway.managed && !ready ? ' · ' + t('tunnel_unavailable') : '');
     const option = new Option(label, gateway.id);
-    option.disabled = !ready;
+    // During creation, a previously verified gateway can be selected to run a
+    // fresh check. The form remains invalid until the server confirms readiness.
+    option.disabled = !ready && !(creating && gateway.managed && gateway.recheck && policy.hook_ready);
     choices.push(option);
   }
   if (!choices.some(option => option.value === selected)) {
@@ -5118,16 +5133,56 @@ let newTunnelPolicy;
 function renderNewTunnel(reset = false) {
   const select = $('#new-tunnel');
   const open = !$('#add-form-wrap').classList.contains('hidden');
-  if (!open || reset) newTunnelPolicy = cachedState?.tunnel_policy;
+  const latest = cachedState?.tunnel_policy;
+  if (!open || reset || (latest?.revision && latest.revision === newTunnelPolicy?.revision)) newTunnelPolicy = latest;
   const policy = newTunnelPolicy;
   const enabled = Boolean(policy?.gateways?.length);
   $('#new-tunnel-field').hidden = select.disabled = !enabled;
-  if (!enabled) return select.replaceChildren();
+  if (!enabled) {
+    select.setCustomValidity('');
+    return select.replaceChildren();
+  }
   const initial = managedTunnels(policy).length ? policy.default : '*';
   const selected = open && !reset && select.options.length ? select.value : initial;
   select.required = true;
   tunnelTargetOptions(select, policy, selected, !policy.default, true);
+  renderNewTunnelIssue();
 }
+function renderNewTunnelIssue() {
+  const select = $('#new-tunnel');
+  const policy = newTunnelPolicy;
+  const gateway = policy?.gateways?.find(row => row.id === select.value);
+  const stale = policy?.revision !== cachedState?.tunnel_policy?.revision;
+  const reason = stale ? 'tunnel_changed' : gateway && !policy.hook_ready ? 'tunnel_hook'
+    : gateway && (!gateway.ready || !gateway.managed) ? probeLabels[gateway.error] || tunnelErrors[gateway.error] || 'tunnel_unavailable' : '';
+  const issue = $('#new-tunnel-issue');
+  issue.hidden = !reason;
+  issue.textContent = reason ? t(reason) : '';
+  select.setCustomValidity(issue.textContent);
+  $('#new-tunnel-recheck').hidden = stale || !policy?.hook_ready || !gateway?.managed || gateway.ready || !gateway.recheck;
+}
+$('#new-tunnel').onchange = renderNewTunnelIssue;
+$('#new-tunnel-recheck').onclick = async event => {
+  const button = event.currentTarget;
+  const gateway = $('#new-tunnel').value;
+  const revision = newTunnelPolicy?.revision;
+  if (button.disabled || button.hidden || !revision || revision !== cachedState?.tunnel_policy?.revision) return;
+  setBusy(button, true);
+  try {
+    const policy = await api('/api/tunnel-recheck', 'POST', {gateway, revision});
+    if (revision !== cachedState?.tunnel_policy?.revision || revision !== policy.revision) {
+      throw new Error(t('tunnel_changed'));
+    }
+    // Invalidate any customer poll started before the check. Never resubmit the form.
+    cachedState = {...cachedState, tunnel_policy:policy};
+    renderTunnelAccess();
+    if ($('#new-tunnel').value === gateway && !$('#add-form-wrap').classList.contains('hidden')) {
+      const issue = $('#new-tunnel-issue').textContent;
+      toast(issue || t('probeReady'), Boolean(issue));
+    }
+  } catch (error) { toast(error.message, true); }
+  finally { setBusy(button, false); }
+};
 $('#manage-tunnels').onclick = event => {
   event.preventDefault();
   $('#add-form-wrap').classList.add('hidden');
@@ -5150,7 +5205,9 @@ function selectedPrivate() {
   return Boolean(cachedState?.tunnel_policy?.gateways?.some(g => g.id === tunnel?.domain && g.managed));
 }
 
-const probeLabels = {dns:'probeDns', public_tcp:'probeTcp', public_tls:'probeTls',
+const probeLabels = {dns:'probeDns', public_tcp:'probeTcp', public_tls:'probeTls', public:'probeNetwork',
+  public_handshake:'probeHandshake', public_timeout:'probeTimeout', public_expired:'probeExpired',
+  public_name:'probeName', public_banned:'probeBanned',
   hub_cert:'probeCert', hub_install:'probeInstall', wireguard:'probeForward'};
 
 function gatewayHealth(gateway, metric) {
@@ -5502,6 +5559,8 @@ let tunnelRequest = null;
 let tunnelError = '';
 
 const tunnelErrors = { peer:'tunnelPeer', peer_config:'tunnelPeerConfig', wireguard:'tunnelHandshake', route:'tunnelRouteDetails', tls:'tunnelTls',
+  public_handshake:'probeConnectionDetail', public_timeout:'probeConnectionDetail', public_expired:'probeExpiredDetail',
+  public_name:'probeNameDetail', public_banned:'probeBannedDetail',
   firewall:'tunnelFirewall', hub_cert:'tunnelHubCertificateError', hub_install:'tunnelHubCertificateInstallError',
   dns:'tunnelDns', public_tcp:'tunnelPublicTcp', public_tls:'tunnelPublicTls', public:'tunnelPublic' };
 const tunnelStages = ['queued', 'gateway', 'public', 'certificate'];
@@ -6046,6 +6105,7 @@ $('#add-form').onsubmit = async (event) => {
       throw new Error(t('tunnel_changed'));
     }
     const target = formData.get('tunnel');
+    if (!$('#new-tunnel').disabled && $('#new-tunnel').validity.customError) throw new Error($('#new-tunnel').validationMessage);
     if ((managedTunnels(policy).length || policy?.default) && !target) throw new Error(t('tunnel_required'));
     const assignment = target === null ? {} : { tunnel:target === '*' ? '' : target, tunnel_revision:policy.revision };
     const result = await api('/api/users', 'POST', { username, password, ...expiry, max_same_clients, ...assignment });
@@ -6067,7 +6127,10 @@ $('#add-form').onsubmit = async (event) => {
     if (row) { row.classList.add('row-new'); row.scrollIntoView({ behavior:'smooth', block:'nearest' }); }
     toast(t(copied ? 'createdCopied' : 'customerAdded'));
     if (!copied) await askAction({ title:'credentialsTitle', message:t('clipboardUnavailable'), confirmLabel:'closeModal', copy:credentials });
-  } catch (error) { toast(error.message, true); }
+  } catch (error) {
+    toast(error.message, true);
+    if (error.code === 'tunnel_unavailable') await syncCustomers({force:true});
+  }
   finally { setBusy(submit, false); }
 };
 

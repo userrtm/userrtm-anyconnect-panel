@@ -135,7 +135,9 @@
         <label><span data-i18n="deviceLimit">Eşzamanlı cihaz sınırı</span><select name="max_same_clients"><option value="1" selected data-i18n="device1">1 cihaz</option><option value="2" data-i18n="device2">2 cihaz</option><option value="3" data-i18n="device3">3 cihaz</option><option value="4" data-i18n="device4">4 cihaz</option><option value="5" data-i18n="device5">5 cihaz</option><option value="6" data-i18n="device6">6 cihaz</option><option value="7" data-i18n="device7">7 cihaz</option><option value="8" data-i18n="device8">8 cihaz</option><option value="9" data-i18n="device9">9 cihaz</option><option value="10" data-i18n="device10">10 cihaz</option></select></label>
         <div id="new-tunnel-field" hidden>
           <div><label for="new-tunnel" data-i18n="customerTunnel">Müşteri tüneli</label><a id="manage-tunnels" href="#nodes" data-i18n="nodesTitle">VPN sunucuları</a></div>
-          <select id="new-tunnel" name="tunnel" disabled></select>
+          <select id="new-tunnel" name="tunnel" aria-describedby="new-tunnel-issue" disabled></select>
+          <small id="new-tunnel-issue" class="gateway-probe" role="status" hidden></small>
+          <button type="button" class="button ghost" id="new-tunnel-recheck" data-i18n="probeAgain" hidden>Yeniden kontrol et</button>
         </div>
         <label><span data-i18n="subscriptionTerm">Abonelik süresi</span><select id="new-expiry-mode"><option value="days" selected data-i18n="byDays">Gün sayısı</option><option value="date" data-i18n="specificDate">Bitiş tarihi</option><option value="unlimited" data-i18n="unlimited">Sınırsız</option></select></label>
         <label id="new-days-wrap"><span data-i18n="days">Gün</span><input name="days" type="number" min="1" max="3650" value="30" inputmode="numeric" required></label>

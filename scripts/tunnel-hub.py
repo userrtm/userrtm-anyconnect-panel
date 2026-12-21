@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
 """Provision the main VPN exit and reconcile authenticated WireGuard ingress peers."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import hashlib
 import ipaddress
@@ -401,16 +402,42 @@ def reconcile_vhosts(helper, domains):
         return True
 
 
-def public_probe_error(helper, domain):
+def gateway_banned(address):
+    """Only a positive match in the active ban list can explain a failed handshake."""
     try:
-        checks = helper['public_endpoint_checks'](domain, 443, ipv4_only=True)
+        peer = ipaddress.IPv4Address(address)
+        result = command('occtl', 'show', 'ip', 'bans', timeout=1, check=False)
+        if result.returncode:
+            return False
+        for line in result.stdout.splitlines():
+            fields = line.split()
+            if fields and fields[0] in (str(peer), '::ffff:' + str(peer)):
+                return True
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return False
+
+
+def public_probe_error(helper, state):
+    domain = state['desired']['domain']
+    try:
+        # dns_matches established an exact match. A second resolver call here
+        # could select a different endpoint during a DNS change.
+        # A standalone --tunnel-hub upgrade can precede the panel update.
+        options = {'verified_ipv4': state['public_ip']} if 'gateway_tls_check' in helper else {}
+        checks = helper['public_endpoint_checks'](domain, 443, ipv4_only=True, **options)
     except (OSError, ValueError, subprocess.SubprocessError):
         return 'public'
     if checks.get('endpoint_dns') is False:
         return 'dns'
     if checks.get('endpoint_tcp') is False:
         return 'public_tcp'
-    return None if checks.get('endpoint_tls') else 'public_tls'
+    if checks.get('endpoint_tls'):
+        return None
+    error = checks.get('endpoint_error', 'public_tls')
+    if error in ('public_timeout', 'public_handshake') and gateway_banned(state['hub_address']):
+        return 'public_banned'
+    return error
 
 
 def forwarding_since(state):
@@ -418,6 +445,55 @@ def forwarding_since(state):
     if type(seen) is int and 0 <= time.time() - seen < 65:
         return (state.get('progress') or {}).get('gateway_applied_at')
     return None
+
+
+def same_forwarding(before, current):
+    return bool(current and not current.get('removing') and current.get('error') != 'wireguard'
+                and forwarding_since(current) and before.get('desired') == current.get('desired')
+                and all(before['progress'].get(k) == current['progress'].get(k)
+                        for k in ('gateway_applied_at', 'forwarding_id'))
+                and all(before.get(k) == current.get(k)
+                        for k in ('key_hash', 'public_ip', 'hub_address', 'hub_key')))
+
+
+def refresh_renewed_certificate(helper, state, port, retries):
+    """Recover a missed renewal hook only when ocserv itself serves an invalid identity."""
+    domain = state['desired']['domain']
+    cert = lineage(domain) / 'fullchain.pem'
+    if (state.get('applied') != state['desired'] or not cert.is_file()
+            or time.time() < retries.get('@reload', 0)):
+        return False
+    try:
+        with helper['CONFIG_LOCK'].open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            text = helper['CONFIG'].read_text()
+            if domain not in managed_names(text)[0] or not valid_cert(domain):
+                return False
+            section = text.split(f'[vhost:{domain}]', 1)[-1].split('\n[', 1)[0].splitlines()
+            if f'server-cert = {cert}' not in section or f'server-key = {cert.parent / "privkey.pem"}' not in section:
+                return False
+            context = ssl.create_default_context()
+            try:
+                with socket.create_connection((HUB, port), timeout=1.5) as conn:
+                    with context.wrap_socket(conn, server_hostname=domain):
+                        return False
+            except ssl.SSLCertVerificationError as exc:
+                if getattr(exc, 'verify_code', None) not in (10, 62):
+                    return False
+            ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(
+                str(cert), str(cert.parent / 'privkey.pem'), password=b'')
+            helper['config_check']()
+            current = helper['load_tunnels']()['gateways'].get(state['domain'])
+            if not same_forwarding(state, current):
+                return False
+            retries['@reload'] = int(time.time()) + 600
+            helper['write_config_file'](RETRIES, json.dumps(retries).encode(), 0o600)
+            reload_vhosts()
+            wait_for_ingress(HUB, port, domain, cert, timeout=4)
+            return True
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        print(f'Could not verify the renewed ingress certificate for {domain}.', file=sys.stderr)
+        return False
 
 
 def update_results(helper, results, *, observed=None):
@@ -431,12 +507,13 @@ def update_results(helper, results, *, observed=None):
             if not state or state.get('removing') or state.get('desired') != expected:
                 continue
             since = forwarding_since(state)
-            if (not since or state.get('error') == 'wireguard'
-                    or (observed is not None and observed[domain]['progress']['gateway_applied_at'] != since)):
+            if not since or state.get('error') == 'wireguard':
+                continue
+            if observed is not None and not same_forwarding(observed[domain], state):
                 continue
             # Flag the first miss only for an already verified name. Keep the
             # underlying error immediately, so no new assignments are admitted.
-            retry = (error in ('dns', 'public_tcp', 'public_tls')
+            retry = (error in ('dns', 'public_tcp', 'public_tls', 'public_timeout', 'public_handshake')
                      and not state.get('error') and state.get('applied') == expected)
             changed |= (state.get('error') != error or bool(state.get('probe_retry')) != retry
                         or (not error and state.get('applied') != expected))
@@ -451,15 +528,62 @@ def update_results(helper, results, *, observed=None):
             helper['save_tunnels'](registry)
 
 
+def recheck_gateway(helper, req):
+    """Revalidate only the selected, previously published entry. No routes, keys or service changes."""
+    key = req.get('gateway')
+    if not isinstance(key, str) or not key or set(req) != {'op', 'gateway', 'revision'}:
+        raise ValueError('tunnel_invalid')
+    with LOCK.open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return helper['locked_action']({'op': 'tunnel_policy'})
+        with helper['CUSTOMER_LOCK'].open('a') as customers:
+            fcntl.flock(customers, fcntl.LOCK_EX)
+            registry = helper['load_tunnels']()
+            policy = helper['tunnel_policy_view'](helper['load_meta'](), registry['gateways'])
+            if req['revision'] != policy['revision']:
+                raise ValueError('tunnel_changed')
+            item = next((row for row in policy['gateways'] if row['id'] == key and row['managed']), None)
+            if not item:
+                raise ValueError('tunnel_invalid')
+            if not item.get('recheck'):
+                return policy
+            state = registry['gateways'][key]
+            now = int(time.time())
+            if not forwarding_since(state) or 0 <= now - state['progress'].get('manual_check_at', 0) < 5:
+                return policy
+            state['progress']['manual_check_at'] = now
+            helper['save_tunnels'](registry)
+        domain = state['applied']['domain']
+        try:
+            if not dns_matches(domain, state['public_ip']):
+                error = 'dns'
+            elif not valid_cert(domain):
+                error = 'hub_cert'
+            else:
+                error = public_probe_error(helper, state)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            error = 'public'
+        update_results(helper, {key: (state['desired'], error)}, observed={key: state})
+        return helper['locked_action']({'op': 'tunnel_policy'})
+
+
 def synchronize_hub(helper):
     with LOCK.open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            # A manual verification can briefly own the hub lock.
+            return
         hub = helper['read_tunnel_hub']()
         if not hub:
             return
         tcp, udp = vpn_ports(helper)
         with helper['CUSTOMER_LOCK'].open('a') as customers:
-            fcntl.flock(customers, fcntl.LOCK_EX)
+            # Freeze peer registrations while applying them. Local read-only
+            # admissions can continue even if nft or wg responds slowly.
+            fcntl.flock(customers, fcntl.LOCK_SH)
             registry = helper['load_tunnels']()
             expected = peers(registry)
             reconcile_firewall(tcp, udp, expected.values())
@@ -523,15 +647,19 @@ def synchronize_hub(helper):
                 if candidates and state.get('applied') == state['desired']:
                     continue
                 errors.setdefault(registration, 'hub_install')
-        results = {}
-        for registration, state in ready.items():
-            domain = state['desired']['domain']
-            error = errors.get(registration)
-            if domain in valid and not error:
-                error = public_probe_error(helper, domain)
-            elif not error:
-                continue
-            results[registration] = state['desired'], error
+        results = {key: (ready[key]['desired'], error) for key, error in errors.items()}
+        # Independent slow gateways should not cumulatively age out other
+        # heartbeats. Keep the pool small and all I/O outside CUSTOMER_LOCK.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            probes = {key: pool.submit(public_probe_error, helper, state)
+                      for key, state in ready.items() if key not in errors and state['desired']['domain'] in valid}
+            for key, probe in probes.items():
+                results[key] = ready[key]['desired'], probe.result()
+        for key, (desired, error) in list(results.items()):
+            if (error in ('public_expired', 'public_name')
+                    and refresh_renewed_certificate(helper, ready[key], tcp, retries)):
+                # Local verification alone never makes a public gateway available.
+                results[key] = desired, public_probe_error(helper, ready[key])
         if changed is True:
             # A failed public probe must not leave an unverified extra hostname
             # installed. Keep all previously published names and successful peers.

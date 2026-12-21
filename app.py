@@ -1713,6 +1713,21 @@ def api_tunnel_policy():
     return api_operation({"op": "tunnel_policy"})
 
 
+@app.post("/api/tunnel-recheck")
+@login_required
+def api_tunnel_recheck():
+    if not request.is_secure:
+        return jsonify(error="Tunnel administration requires HTTPS."), 403
+    try:
+        body = json_body()
+        if (set(body) != {"gateway", "revision"} or not body["gateway"]
+                or not valid_tunnel_id(body["gateway"]) or not valid_tunnel_revision(body["revision"])):
+            raise ValueError("tunnel_invalid")
+        return api_operation({"op": "tunnel_recheck", **body})
+    except ValueError as exc:
+        return operation_error(exc)
+
+
 @app.post("/api/tunnel-policy")
 @login_required
 def api_set_tunnel_policy():
