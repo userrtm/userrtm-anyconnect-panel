@@ -304,7 +304,14 @@ def source(tmp, al, one, two, wan):
         with private_resolver(al):
             verify(source_net, 'ready', 1, filtered=True)
             check(one, 'blocked.test', '0.0.0.0', 'dns')
+            def filtered_packets():
+                rows = json.loads(sp.check_output(['nft', '-j', 'list', 'counter', 'ip', 'uyt_source', 'filtered_dns']))
+                return next(r['counter']['packets'] for r in rows['nftables'] if 'counter' in r)
+
+            total = filtered_packets()
+            assert total > 0
             check(two, 'blocked.test', OTHER, 'dns')
+            assert filtered_packets() == total
             check(one, 'video.googlevideo.com', MEDIA, AL)
             check(one, 'api.telegram.org', OTHER, DE)
             check(two, 'video.googlevideo.com', MEDIA, DE)

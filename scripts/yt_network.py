@@ -179,13 +179,14 @@ def rules(ip, endpoint, servers, owner, *, pilot=False):
         require(all(port == 53 for _, port in servers), 'Pilot requires ordinary VPN DNS')
         local = PORT + len(servers)
         extra = f''' set filtered4 {{ typeof meta iif . ip saddr; flags timeout; timeout 30s; }}
+ counter filtered_dns {{ }}
  chain guard_dns_output {{
   type filter hook output priority -10; policy accept;
   oifname != "{WG}" ip daddr {EXIT} meta l4proto {{ tcp, udp }} th dport {ADGUARD_PORT} drop
  }}
 '''
         # Existing DNAT connections must not extend a revoked or expired lease.
-        guard = f'''  ip daddr {ip} meta l4proto {{ tcp, udp }} th dport {local} ct mark {DNS_MARK} meta iif . ip saddr @filtered4 accept
+        guard = f'''  ip daddr {ip} meta l4proto {{ tcp, udp }} th dport {local} ct mark {DNS_MARK} meta iif . ip saddr @filtered4 counter name "filtered_dns" accept
   ip daddr {ip} meta l4proto {{ tcp, udp }} th dport {local} drop
 '''
     for index, (host, port) in enumerate(servers):
