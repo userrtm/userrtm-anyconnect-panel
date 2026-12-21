@@ -62,3 +62,54 @@ jobs:
             -kernel "$LAB/kernel" -initrd "$LAB/initrd" \
             -append "root=/dev/vda rw console=ttyS0 quiet noresume fsck.mode=skip systemd.show_status=false userrtm.lab=1" | tee "$LAB/boot.log"
           grep -q 'USERRTM_REBOOT_AND_RECOVERY_OK' "$LAB/boot.log"
+  youtube-resolute:
+    name: Ubuntu 26.04 WireGuard key access
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Boot Ubuntu 26.04 userspace with AppArmor in an isolated VM
+        run: |
+          set -euo pipefail
+          sudo apt-get -q update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends mmdebstrap qemu-system-x86 initramfs-tools ubuntu-keyring
+          lab=$(mktemp -d)
+          root="$lab/root"
+          sudo mmdebstrap --variant=minbase --components=main,universe \
+            --include=systemd-sysv,dbus,wireguard-tools,iproute2,python3,kmod,apparmor \
+            --keyring=/usr/share/keyrings/ubuntu-archive-keyring.gpg --aptopt='Acquire::Retries "3"' \
+            resolute "$root" https://archive.ubuntu.com/ubuntu/
+          sudo mkdir -p "$root/usr/lib/modules" "$root/lab/scripts" "$root/lab/tests"
+          sudo cp -a "/lib/modules/$(uname -r)" "$root/usr/lib/modules/"
+          sudo mkinitramfs -o "$lab/initrd" "$(uname -r)"
+          sudo cp "/boot/vmlinuz-$(uname -r)" "$lab/kernel"
+          sudo chmod 644 "$lab/kernel" "$lab/initrd"
+          sudo cp scripts/{youtube-agent.py,install-youtube.sh} "$root/lab/scripts/"
+          sudo cp tests/check-youtube-key.sh "$root/lab/tests/"
+          sudo tee "$root/etc/systemd/system/key-test.service" >/dev/null <<'UNIT'
+          [Unit]
+          Description=Local WireGuard service key access check
+          After=apparmor.service dbus.service
+          ConditionKernelCommandLine=userrtm.keytest=1
+          [Service]
+          Type=oneshot
+          ExecStart=/bin/bash -ec 'grep -F "wg (enforce)" /sys/kernel/security/apparmor/profiles || echo "No enforced distribution wg profile"; bash /lab/tests/check-youtube-key.sh'
+          ExecStopPost=/usr/bin/systemctl --no-block poweroff
+          StandardOutput=journal+console
+          StandardError=journal+console
+          TimeoutStartSec=120
+          [Install]
+          WantedBy=multi-user.target
+          UNIT
+          sudo systemctl --root="$root" enable key-test.service
+          truncate -s 4G "$lab/key.img"
+          sudo mkfs.ext4 -q -F -d "$root" "$lab/key.img"
+          accel=(-accel tcg -cpu max)
+          if [[ -w /dev/kvm ]]; then accel=(-accel kvm -cpu host); fi
+          timeout 300 qemu-system-x86_64 "${accel[@]}" -m 1800 -smp 2 -display none -nic none \
+            -serial stdio -monitor none -drive "file=$lab/key.img,if=virtio,format=raw" \
+            -kernel "$lab/kernel" -initrd "$lab/initrd" \
+            -append "root=/dev/vda rw console=ttyS0 quiet noresume fsck.mode=skip apparmor=1 security=apparmor userrtm.keytest=1" | tee "$lab/key.log"
+          grep -q 'WireGuard loaded the original key from the read-only systemd mount' "$lab/key.log"

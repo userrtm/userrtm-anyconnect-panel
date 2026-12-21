@@ -25,6 +25,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 ROOT = Path('/etc/userrtm-youtube')
 CONFIG = ROOT / 'agent.json'
 WG_KEY = ROOT / 'private'
+WG_BIND = Path('/etc/wireguard/userrtm-youtube.key')
 HERE = Path(__file__).resolve().parent
 RUNTIME = Path('/run/userrtm-youtube')
 INSTALLING = Path('/run/userrtm-youtube-installing')
@@ -80,6 +81,18 @@ def public_key(value):
     decoded = base64.b64decode(value, validate=True)
     require(len(decoded) == 32 and any(decoded) and base64.b64encode(decoded).decode() == value)
     return value
+
+
+def network_key():
+    """Keep enrollment and rotation on the original file. Only wg set needs the alias."""
+    if 'USERRTM_WG_KEY_BIND' not in os.environ:
+        return WG_KEY
+    require(os.environ['USERRTM_WG_KEY_BIND'] == '1')
+    for path in (WG_KEY, WG_BIND):
+        require(not path.is_symlink() and path.is_file() and path.stat().st_uid == os.geteuid()
+                and not path.stat().st_mode & 0o077)
+    require(WG_KEY.samefile(WG_BIND))
+    return WG_BIND
 
 
 def local_key(path):
@@ -315,7 +328,7 @@ class Service:
             self.net.reconfigure(config)
         else:
             self.stop()
-            self.net = self.module['Network'](config, WG_KEY)
+            self.net = self.module['Network'](config, network_key())
             self.net.start()
         self.current = config
 
@@ -443,6 +456,9 @@ def main():
             module['cleanup']()
             return
         require(WG_KEY.is_file() and local_key(WG_KEY) == info['public_key'])
+        # Check the service mount even on a disabled pilot so a bad unit
+        # fails before READY and the installer rolls back the previous files.
+        network_key()
         require(TOKEN.fullmatch(info['key']) and origin(info['panel']) == info['panel'])
         run_service(info, module)
 
