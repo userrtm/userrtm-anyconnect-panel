@@ -698,6 +698,27 @@ body[data-theme="light"] .button.primary{color:#fff}
 #backup-migration .button{white-space:normal}
 #telegram-backups .button-row .button{white-space:normal;overflow-wrap:anywhere}
 #telegram-backups p{line-height:1.45;overflow-wrap:anywhere}
+#backup-summary{container-type:inline-size;border-radius:12px;background:var(--surface);border:1px solid var(--border);padding:12px;margin:12px 0}
+#backup-summary header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+#backup-summary .button{margin:0;padding:7px 12px;min-height:38px;font-size:13px}
+#backup-summary dl{display:grid;grid-template-columns:minmax(0,1fr);margin:8px 0 0}
+#backup-summary dl>div{border-top:1px solid var(--border);padding-block:11px;min-width:0;overflow-wrap:anywhere}
+#backup-summary dt{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--muted)}
+#backup-summary svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#backup-summary dd{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:5px 0 0 24px;font-variant-numeric:tabular-nums}
+#backup-summary .backup-value{font-size:14px;font-weight:650}
+#backup-summary small,#backup-summary p{font-size:12px;line-height:1.5;color:var(--muted)}
+#backup-summary small:empty{display:none}
+#backup-summary p{margin:0;border-top:1px solid var(--border);padding-top:10px}
+#backup-summary p[role=status]{padding-bottom:10px}
+#backup-summary [data-tone=success] svg{color:var(--good)}
+#backup-summary [data-tone=scheduled] svg{color:var(--accent)}
+#backup-summary [data-tone=late] :is(svg,small){color:var(--customer-expired)}
+#backup-summary [data-tone=failure] :is(svg,small),#backup-summary #backup-summary-error{color:var(--danger)}
+@container(min-width:420px){
+  #backup-summary dl{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px}
+  #backup-last-failure{grid-column:1/-1}
+}
 
 #tunnel-filter-field { grid-column:1/-1; }
 #access-members small { display:block; font-size:12px; color:var(--muted); }

@@ -594,6 +594,9 @@ def operation_error(exc):
     code = str(exc)
     if code == "Customer changed. Refresh the customer list.":
         return jsonify(error=code, code="customer_changed"), 409
+    if (request.endpoint == "api_remove_node" and
+            code == "Cannot verify saved node traffic. Check the usage file and retry."):
+        return jsonify(error=code, code="node_usage_unreadable"), 409
     if request.endpoint == "api_tunnel_admin":
         # Preserve the helper's existing command-line diagnostics.
         code = {
@@ -1052,6 +1055,24 @@ def api_server_presence():
         return jsonify(error="Server presence is unavailable."), 503
 
 
+TELEGRAM_FAILURES = ("encryption_required", "worker_start_failed", "delivery_failed")
+
+
+def public_telegram_summary(value):
+    """Only numeric dates and known labels may cross the privileged worker boundary."""
+    value = value if isinstance(value, dict) else {}
+    summary = {}
+    for key in ("last_success_at", "last_failure_at", "next_run_at"):
+        stamp = value.get(key)
+        summary[key] = stamp if type(stamp) is int and 0 < stamp <= 253402300799 else None
+    for key in ("last_success_kind", "last_failure_kind"):
+        kind = value.get(key)
+        summary[key] = kind if kind in ("manual", "automatic") else None
+    code = value.get("error_code")
+    summary["error_code"] = code if code in TELEGRAM_FAILURES else None
+    return summary
+
+
 def public_backup_status(settings):
     # Older workers may have written verbatim errors into persisted status files.
     for field, safe in (
@@ -1062,6 +1083,10 @@ def public_backup_status(settings):
         if field in settings:
             record = settings[field] if isinstance(settings[field], dict) else {}
             settings[field] = {key: record[key] for key in safe if key in record}
+            if field == "telegram_backup" and "summary" in record:
+                settings[field]["summary"] = public_telegram_summary(record["summary"])
+            if field == "backup_status" and record.get("error_code") not in TELEGRAM_FAILURES:
+                settings[field].pop("error_code", None)
 
 
 @app.get("/api/maintenance")
@@ -1100,7 +1125,10 @@ def backup_operation(payload, *public_fields):
     """Only acknowledge public results. A failed worker may include sensitive input in stderr."""
     try:
         result = helper(payload)
-        return jsonify({key: result[key] for key in public_fields if key in result})
+        response = {key: result[key] for key in public_fields if key in result}
+        if "summary" in response:
+            response["summary"] = public_telegram_summary(response["summary"])
+        return jsonify(response)
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired):
         return jsonify(error="Backup operation rejected. Check settings, file and passphrase."), 400
 
@@ -1128,7 +1156,7 @@ def api_configure_backup():
                "chat_id": body.get("chat_id", ""), "passphrase": passphrase}
     if "interval" in body:
         payload["interval"] = body["interval"]
-    return backup_operation(payload, "configured", "interval_hours", "encryption_ready")
+    return backup_operation(payload, "configured", "interval_hours", "encryption_ready", "summary")
 
 
 @app.post("/api/backups/send")
@@ -1381,6 +1409,11 @@ def api_update_progress():
     return jsonify(current=PANEL_VERSION, status=read_status())
 
 
+# Three API requests per lookup, two gunicorn workers. Keep quota for
+# manual refreshes and the updater's independent pre-install verification.
+RELEASE_CACHE_SECONDS = 900
+
+
 @lru_cache(maxsize=2)
 def available_release(interval):
     try:
@@ -1395,7 +1428,7 @@ def available_release(interval):
 def api_update_status():
     if request.args.get("refresh") == "1":
         available_release.cache_clear()
-    latest, checked_at = available_release(int(time.time() // 300))
+    latest, checked_at = available_release(int(time.time() // RELEASE_CACHE_SECONDS))
     return jsonify(
         current=PANEL_VERSION,
         latest=latest,
@@ -1963,7 +1996,7 @@ def api_queue_node_update(node_id):
         target = json_body().get("version")
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
-    version, _ = available_release(int(time.time() // 300))
+    version, _ = available_release(int(time.time() // RELEASE_CACHE_SECONDS))
     if not version:
         return jsonify(error="The published node release could not be checked. Try again from Panel update."), 503
     if target != version:

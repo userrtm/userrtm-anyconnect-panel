@@ -10,6 +10,9 @@ permissions:
 
 jobs:
   ubuntu:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -21,6 +24,44 @@ jobs:
         with:
           python-version: '3.12'
       - run: python3 -m pip install Flask==3.1.3 cryptography pytest playwright
+      - name: Check the updater against the published stable release
+        if: github.event_name == 'pull_request' && github.repository == 'userrtm/userrtm-anyconnect-panel'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet "$BASE_SHA" HEAD -- update_panel.py; then exit 0; fi
+          # Hosted runners share the anonymous API quota. Fetch public records
+          # with read-only CI access, then exercise the resolver without credentials.
+          repo="repos/$GITHUB_REPOSITORY"
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          gh api "$repo/releases/latest" > "$dir/release"
+          tag=$(jq -er .tag_name "$dir/release")
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh api "$repo/git/ref/tags/$tag" > "$dir/ref"
+          sha=$(jq -er .object.sha "$dir/ref")
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          gh api "$repo/actions/workflows/tunnel-validation.yml/runs?branch=main&event=push&head_sha=$sha&per_page=1" > "$dir/run"
+          unset GH_TOKEN
+          python3 - "$dir" "$tag" "$sha" <<'PY'
+          from pathlib import Path
+          import sys
+          import update_panel as updater
+          root, tag, sha = sys.argv[1:]
+          prefix = f"https://api.github.com/repos/{updater.REPO}/"
+          inputs = {prefix + "releases/latest": "release", prefix + f"git/ref/tags/{tag}": "ref",
+                    prefix + f"actions/workflows/tunnel-validation.yml/runs?branch=main&event=push&head_sha={sha}&per_page=1": "run"}
+          read = updater.github_read
+          def from_ci(url, limit):
+              if url.startswith(prefix):
+                  return (Path(root) / inputs[url]).read_bytes()
+              return read(url, limit)
+          updater.github_read = from_ci
+          assert updater.update_candidate() == (tag[1:], sha)
+          print("Verified published stable release", tag, sha)
+          PY
       - name: Test database recovery, upgrades and browser interactions
         run: |
           export USERRTM_PRIOR_RELEASE="$RUNNER_TEMP/previous-panel"
@@ -70,8 +111,8 @@ jobs:
           sudo ip -n userrtm-fleet-test link set lo up
           sudo ip netns exec userrtm-fleet-test /usr/bin/python3 tests/check-fleet.py
 
-  release-1842:
-    name: Publish v1.8.42 after main checks
+  release-1843:
+    name: Publish v1.8.43 after main checks
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'userrtm/userrtm-anyconnect-panel'
     needs: [ubuntu, multi-server, youtube-linux]
     runs-on: ubuntu-24.04
@@ -86,10 +127,10 @@ jobs:
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
           value=$(gh api "$repo/contents/VERSION?ref=$GITHUB_SHA" --jq .content | base64 -d)
-          [[ "$value" == 1.8.42 ]] || exit 0
+          [[ "$value" == 1.8.43 ]] || exit 0
           [[ "$(gh api "$repo/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
-          if gh release view v1.8.42 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
-          gh api "$repo/contents/RELEASE-1.8.42.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
+          if gh release view v1.8.43 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh api "$repo/contents/RELEASE-1.8.43.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
           test -s "$RUNNER_TEMP/notes.md"
-          gh release create v1.8.42 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "UserrTM AnyConnect Panel v1.8.42 · DNS ayarları" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create v1.8.43 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "UserrTM AnyConnect Panel v1.8.43 · Trafik geçmişi, Telegram yedekleri ve kararlı güncellemeler" --notes-file "$RUNNER_TEMP/notes.md"
