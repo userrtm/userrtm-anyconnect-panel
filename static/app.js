@@ -3443,6 +3443,24 @@ const tunnelDiagnosticWords = {
   tunnel_domain_used: ['Bu domain zaten kullanımda. Yeni giriş için farklı bir domain yaz.','This domain is already in use. Enter a different domain.','Этот домен уже используется. Укажите другой домен.','Bu domen ulanylýar. Başga domen ýazyň.'],
   tunnel_ip_invalid: ['Yeni VPS’in genel IPv4 adresini kontrol et.','Check the new VPS public IPv4 address.','Проверьте публичный IPv4 нового VPS.','Täze VPS-iň daşarky IPv4 salgysyny barlaň.'],
   tunnel_ip_used: ['Bu IPv4 zaten bir tünele kayıtlı. Yeni giriş VPS’inin adresini yaz.','This address is registered to another tunnel. Enter the new gateway IPv4.','Этот IPv4 уже закреплён за туннелем. Введите адрес нового шлюза.','Bu IPv4 başga tunele degişli. Täze VPS-iň salgysyny ýazyň.'],
+  tunnel_ip_dns: ['Alan adının A kaydı henüz yeni IPv4 adresiyle eşleşmiyor. DNS kayıtlarını kontrol edip tekrar dene.','The A record does not yet match the new IPv4 address. Check DNS and retry.','A-запись ещё не совпадает с новым IPv4. Проверьте DNS и повторите попытку.','Domeniň A ýazgysy täze IPv4 salgysyna gabat gelenok. DNS ýazgylaryny barlap gaýtadan synanyşyň.'],
+  tunnel_ip_same: ['Bu IP zaten kayıtlı. VPS’i yeniden kurduysan yeni VPS seçeneğini kullan.','This IP is already registered. For a rebuilt VPS, select the new VPS option.','Этот IP уже зарегистрирован. После переустановки выберите новый VPS.','Bu IP eýýäm bellige alnan. VPS-i täzeden gurnan bolsaňyz, täze VPS-i saýlaň.'],
+  gatewayCurrentIp: ['Kayıtlı giriş IPv4 adresi','Registered gateway IPv4','Текущий IPv4 шлюза','Hasaba alnan giriş IPv4 salgysy'],
+  gatewayChangeIp: ['Giriş IP’sini değiştir','Change gateway IP','Изменить IP шлюза','Giriş IP salgysyny üýtget'],
+  gatewayNewIp: ['Yeni giriş IPv4 adresi','New gateway IPv4','Новый IPv4 шлюза','Täze giriş IPv4 salgysy'],
+  gatewaySameVps: ['Aynı VPS, sadece IP değişti','Same VPS, IP only','Тот же VPS, смена IP','Şol VPS, diňe IP üýtgedi'],
+  gatewayNewVps: ['Yeni VPS, tüneli yeniden kur','New VPS, set up tunnel again','Новый VPS, настроить туннель','Täze VPS, tuneli täzeden gur'],
+  gatewayIpHint: ['Önce {name} için DNS A kaydını yeni IP’ye yönlendir. Müşteri atamaları ve erişim kuralları korunur.','Point the DNS A record for {name} to the new IP first. Customer assignments and access rules stay in place.','Сначала укажите новый IP в A-записи {name}. Назначения клиентов и правила доступа сохранятся.','Ilki {name} domeniniň DNS A ýazgysyny täze IP salgysyna gönükdiriň. Müşderiler we giriş düzgünleri saklanar.'],
+  gatewayIpConfirm: ['Mevcut WireGuard anahtarı korunur. Yeniden kurulum gerekmez.','The WireGuard key stays the same. No installation is needed.','Ключ WireGuard сохранится. Повторная установка не нужна.','WireGuard açary saklanar. Täzeden gurnamak gerek däl.'],
+  gatewayStageVps: ['Yeni kayıt anahtarı oluştur','Create new enrollment key','Создать ключ регистрации','Täze bellige alyş açaryny döret'],
+  gatewayStageConfirm: ['Müşteri atamaları korunur. Yeni VPS bu anahtarla ilk kez bağlandığında eski VPS’in yetkisi kaldırılır. Bu tüneldeki oturumlar kesilebilir.','Customers stay assigned. When the new VPS first checks in with this key, the old VPS loses access. Sessions on this tunnel may disconnect.','Клиенты останутся в туннеле. При первом подключении нового VPS с этим ключом старый VPS потеряет доступ. Сеансы этого туннеля могут прерваться.','Müşderiler şol tunelde galar. Täze VPS şu açar bilen ilkinji gezek birikende köne VPS-iň ygtyýary aýrylar. Şu tuneldäki birikmeler kesilip biler.'],
+  gatewayWaitingVps: ['Yeni VPS bekleniyor · {ip}','Waiting for the new VPS · {ip}','Ожидание нового VPS · {ip}','Täze VPS-e garaşylýar · {ip}'],
+  gatewayVpsPorts: ['Yeni VPS’te 80/TCP ve 443/TCP+UDP portları boş ve erişilebilir olmalı.','On the new VPS, ports 80/TCP and 443/TCP+UDP must be free and reachable.','На новом VPS порты 80/TCP и 443/TCP+UDP должны быть свободны и доступны.','Täze VPS-de 80/TCP we 443/TCP+UDP portlary boş we elýeterli bolmaly.'],
+  gatewaySetupHelp: ['Aşağıdaki giriş kurulum komutunu yeni VPS’te çalıştır. İstendiğinde Kayıt anahtarı düğmesinden alacağın yeni anahtarı gir. Son geçiş zamanı {time}.','Run the gateway install command below on the new VPS. When prompted, use the new key from the enrollment key button. Switch by {time}.','Выполните команду установки шлюза ниже на новом VPS. По запросу введите новый ключ регистрации с помощью кнопки ниже. Срок перехода до {time}.','Aşakdaky giriş gurnama buýrugyny täze VPS-de işlediň. Soralsa bellige alyş düwmesinden täze açary alyp giriziň. Geçiş möhleti {time}.'],
+  gatewaySettingsEvent: ['Tünel giriş ayarları güncellendi','Tunnel gateway settings updated','Настройки шлюза туннеля обновлены','Tuneliň giriş sazlamalary täzelendi'],
+  gatewayCancelVps: ['Geçişi iptal et','Cancel VPS change','Отменить смену VPS','VPS çalşygyny ýatyr'],
+  gatewayCancelConfirm: ['Yeni kayıt anahtarı iptal edilir. Mevcut VPS kaydı ve müşteri atamaları korunur.','This revokes the new key and keeps the existing VPS and customer assignments.','Новый ключ будет отозван. Текущий VPS и назначения клиентов сохранятся.','Täze açar ýatyrylar. Häzirki VPS we müşderileriň sazlamalary saklanar.'],
+  gatewayRemovalLocked: ['Tüneli silmek için önce müşterileri taşı ve tünel kısıtlamasını kaldır.','To delete this tunnel, move its customers and remove the restriction first.','Чтобы удалить туннель, сначала перенесите клиентов и снимите ограничение.','Tuneli aýyrmak üçin ilki müşderileri geçiriň we çäklendirmäni aýryň.'],
   tunnel_limit: ['16 tünel kaydına ulaştın.','All 16 gateway slots are in use.','Достигнут предел в 16 шлюзов.','16 tunel çägine ýetildi.'],
   tunnel_hub_required: ['Ana panelde WireGuard çıkışını kur ve yenile.','Set up the WireGuard hub on the main server and refresh.','Настройте WireGuard на основном сервере и обновите страницу.','Esasy serwerde WireGuard çykyşyny gurup, sahypany täzeläň.'],
   tunnelMembers: ['Tünel müşterileri','Tunnel customers','Клиенты туннелей','Tunel müşderileri'],
@@ -4017,6 +4035,7 @@ function dateText(value, options = { dateStyle: 'medium' }) {
 }
 
 const eventLabels = {
+  'Tünel giriş ayarları güncellendi':'gatewaySettingsEvent',
   'Tünel müşteri listesi güncellendi':'tunnelListSaved', 'Müşterinin VPN tüneli değiştirildi':'tunnelMoved',
   'Müşteri oluşturuldu':'eventAdd','Müşteri silindi':'eventDelete','Müşteri durduruldu':'eventDisable',
   'Müşteri etkinleştirildi':'eventEnable','Abonelik süresi güncellendi':'eventExpiry',
@@ -6238,7 +6257,7 @@ function renderTunnelFeedback() {
   const domainPending = tunnel?.mode === 'automatic' && live && desired?.domain && desired.domain !== live;
   $('#tunnel-domain').textContent = domainPending ? `${live} → ${desired.domain}` : live;
   const change = $('#tunnel-change-domain');
-  change.hidden = tunnel?.mode !== 'automatic' || !tunnel?.applied?.target || Boolean(tunnel?.removing);
+  change.hidden = tunnel?.mode !== 'automatic' || !tunnel?.applied?.target || Boolean(tunnel?.removing || tunnel?.replacement_ip);
   change.disabled = tunnelSaving || keyBusy;
   change.textContent = t(domainPending ? 'gatewayUndo' : 'gatewayRename');
   $('#tunnel-current-exit').textContent = tunnelName(route?.target);
@@ -6265,9 +6284,47 @@ function renderTunnelFeedback() {
   }
 }
 
+function canReplaceGateway() {
+  return tunnel?.mode === 'automatic' && tunnel.public_ip && tunnel.registration && !tunnel.removing
+    && tunnel.applied?.target === 'local' && tunnel.applied.domain === tunnel.desired?.domain;
+}
+
+function renderGatewayReplacement(busy) {
+  const form = $('#tunnel-replace-form');
+  const edit = $('#tunnel-replace');
+  const pending = tunnel?.replacement_ip;
+  const registered = tunnel?.mode === 'automatic' && tunnel.public_ip;
+  $('#tunnel-ip-row').hidden = !registered;
+  $('#tunnel-current-ip').textContent = registered || '';
+  edit.hidden = !canReplaceGateway() || Boolean(pending);
+  $('#tunnel-replacement').hidden = !pending;
+  // Keep the draft across heartbeats, but never carry it to another enrollment.
+  const identity = JSON.stringify([tunnel?.domain, tunnel?.registration, pending]);
+  if (form.dataset.identity !== identity) {
+    form.dataset.identity = identity;
+    form.reset();
+    edit.open = false;
+    $('#tunnel-replace-error').hidden = true;
+  }
+  if (pending) {
+    $('#tunnel-replacement-state').textContent = fill('gatewayWaitingVps', {ip:pending});
+    $('#tunnel-replacement-help').textContent = fill('gatewaySetupHelp', {
+      time:dateText(tunnel.replacement_expires_at, {dateStyle:'short', timeStyle:'short'})
+    });
+    $('#tunnel-replace-cancel').disabled = busy;
+  }
+  if (edit.hidden) return;
+  const reinstall = form.elements.mode.value === 'vps';
+  $('#tunnel-replace-hint').textContent = fill('gatewayIpHint', {name:tunnel.applied.domain});
+  $('#tunnel-replace-mode').textContent = t(reinstall ? 'gatewayVpsPorts' : 'gatewayIpConfirm');
+  $('#tunnel-replace-submit').textContent = t(reinstall ? 'gatewayStageVps' : 'gatewayChangeIp');
+  for (const field of form.elements) field.disabled = busy;
+}
+
 function renderTunnel() {
   renderTunnelFeedback();
   const busy = tunnelSaving || keyBusy;
+  renderGatewayReplacement(busy);
   $('#add-tunnel').disabled = busy;
   $('#cancel-tunnel-enroll').disabled = busy;
   for (const button of document.querySelectorAll('[data-tunnel-id]')) button.disabled = busy;
@@ -6299,8 +6356,8 @@ function renderTunnel() {
   const managed = selectedPrivate();
   $('#gateway-install-help').hidden = Boolean(tunnel.applied || tunnel.removing);
   $('#tunnel-locked').hidden = !managed;
-  $('#tunnel-removal').hidden = managed;
-  if (managed) $('#tunnel-removal').open = false;
+  $('#tunnel-removal').hidden = managed || Boolean(tunnel.replacement_ip);
+  if ($('#tunnel-removal').hidden) $('#tunnel-removal').open = false;
   const target = form.elements.target;
   const initial = form.dataset.gateway !== tunnel.domain;
   form.dataset.gateway = tunnel.domain;
@@ -6356,6 +6413,8 @@ async function loadTunnel(manual = false) {
       if (gateway !== null && result.domain && result.domain !== gateway) throw new Error(t('tunnel_changed'));
       const previous = tunnel;
       tunnel = result;
+      if (previous?.replacement_ip && !result.replacement_ip && previous.domain === result.domain
+          && previous.desired?.id !== result.desired?.id) tunnelWatched = result.desired?.id;
       tunnelGateways = result.gateways || [];
       tunnelGateway = result.domain || '';
       tunnelError = '';
@@ -6486,6 +6545,49 @@ function stillSelected(identity) {
     && identity.registration === tunnel.registration;
 }
 
+async function replaceGateway(mode) {
+  if (tunnelSaving || keyBusy || !canReplaceGateway()) return;
+  const cancel = mode === 'cancel';
+  if (cancel !== Boolean(tunnel.replacement_ip)) return;
+  const identity = tunnelIdentity();
+  const ip = cancel ? tunnel.replacement_ip : $('#tunnel-replace-form').elements.public_ip.value.trim();
+  const errorBox = $('#tunnel-replace-error');
+  errorBox.hidden = true;
+  const title = {ip:'gatewayChangeIp', vps:'gatewayStageVps', cancel:'gatewayCancelVps'}[mode];
+  const hint = {ip:'gatewayIpConfirm', vps:'gatewayStageConfirm', cancel:'gatewayCancelConfirm'}[mode];
+  const address = cancel ? ip : tunnel.public_ip + ' → ' + ip;
+  const message = tunnel.applied.domain + ' · ' + address + '\n' + t(hint);
+  if (!await askAction({title, message, confirmLabel:title, danger:cancel})) return;
+  if (!stillSelected(identity) || !canReplaceGateway() || tunnelSaving || keyBusy) return toast(t('tunnel_changed'), true);
+  tunnelSaving = true;
+  tunnelError = '';
+  renderTunnel();
+  let result;
+  try {
+    if (tunnelRequest) await tunnelRequest.catch(() => {});
+    result = await api('/api/tunnel/replace', 'POST', {...identity, mode, public_ip:ip});
+    tunnel = result.status;
+    tunnelWatched = mode === 'ip' ? tunnel.desired.id : null;
+    if (!result.key) toast(t('gatewaySettingsEvent'));
+  } catch (error) {
+    errorBox.textContent = error.message;
+    errorBox.hidden = false;
+    toast(error.message, true);
+  } finally { tunnelSaving = false; renderTunnel(); }
+  // The key stays out of the installation command and the saved form.
+  if (result?.key) await askAction({title:'nodeReveal', message:t('tunnelKeyHint'), confirmLabel:'done', copy:result.key});
+  await loadTunnel(true);
+  if (result) void loadNodes();
+}
+
+$('#tunnel-replace-form').oninput = () => { $('#tunnel-replace-error').hidden = true; };
+$('#tunnel-replace-form').elements.mode.onchange = () => renderGatewayReplacement(tunnelSaving || keyBusy);
+$('#tunnel-replace-form').onsubmit = event => {
+  event.preventDefault();
+  return replaceGateway(event.currentTarget.elements.mode.value);
+};
+$('#tunnel-replace-cancel').onclick = () => replaceGateway('cancel');
+
 $('#tunnel-key-button').onclick = async () => {
   if (!tunnel?.domain || tunnelSaving || keyBusy || tunnel.removing) return;
   const identity = tunnelIdentity();
@@ -6504,7 +6606,7 @@ $('#tunnel-certificate-copy').onclick = async () => {
   await copyTunnelInstaller(`--tunnel-setup ${domain}`, 'tunnelCertificateCopy');
 };
 async function removeTunnel(force) {
-  if (tunnelSaving || keyBusy || selectedPrivate() || !tunnel?.domain || (force ? !tunnel.can_force_remove : tunnel.removing)) return;
+  if (tunnelSaving || keyBusy || selectedPrivate() || !tunnel?.domain || tunnel.replacement_ip || (force ? !tunnel.can_force_remove : tunnel.removing)) return;
   const identity = tunnelIdentity();
   const gateway = identity.gateway;
   const title = force ? 'tunnelForceRemove' : 'tunnelRemoveTitle';
@@ -6534,7 +6636,7 @@ async function removeTunnel(force) {
   }
 }
 $('#tunnel-change-domain').onclick = async () => {
-  if (tunnelSaving || keyBusy || tunnel?.mode !== 'automatic' || !tunnel?.applied?.target || tunnel.removing) return;
+  if (tunnelSaving || keyBusy || tunnel?.mode !== 'automatic' || !tunnel?.applied?.target || tunnel.removing || tunnel.replacement_ip) return;
   const identity = tunnelIdentity();
   const expected = tunnel.desired.id;
   const live = tunnel.applied.domain;
@@ -6634,7 +6736,7 @@ function pollNodeView() {
   if (tunnelWatched || tunnelWatchedRemovals.size) return loadTunnel();
   if (!$('#tunnel-settings').open) return;
   const setup = !tunnel?.domain && !tunnel?.hub_ready && $('#tunnel-enroll').elements.mode.value === 'automatic';
-  if (setup || (tunnel?.domain && (!tunnel.applied || tunnel.removing || tunnel.probe_retry || tunnelStages.includes(tunnel.phase)))) {
+  if (setup || (tunnel?.domain && (!tunnel.applied || tunnel.removing || tunnel.replacement_ip || tunnel.probe_retry || tunnelStages.includes(tunnel.phase)))) {
     return loadTunnel();
   }
 }

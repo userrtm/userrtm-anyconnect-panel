@@ -350,6 +350,7 @@ EVENT_LABELS = {
     "remove_node": "VPN sunucusu kaldırıldı",
     "queue_node_update": "VPN sunucusu güncellemesi istendi",
     "tunnel_domain": "Gateway adresi değişikliği istendi",
+    "tunnel_replace": "Tünel giriş ayarları güncellendi",
     "tunnel_enroll": "VPN tünel girişi kaydedildi",
     "tunnel_route": "VPN tünel çıkışı değiştirildi",
     "set_tunnel_policy": "Tünel müşteri listesi güncellendi",
@@ -371,6 +372,9 @@ def record_event(payload):
         detail = f"VPN sunucusu {payload['id']} · v{payload['version']}"
     if op == "tunnel_recover":
         detail = payload["gateway"]
+    if op == "tunnel_replace":
+        mode = {"ip": "IPv4 değişti", "vps": "Yeni VPS kaydı hazırlandı", "cancel": "Yeni VPS kaydı iptal edildi"}
+        detail = f"{payload['gateway']} · {mode[payload['mode']]}"
     if op == "set_tunnel_policy":
         detail = f"{payload['gateway']} · {len(payload['members'])} müşteri · Varsayılan: {payload['default'] or '—'}"
     if op == "set_user_tunnel":
@@ -592,6 +596,8 @@ TUNNEL_ERRORS = {
     "tunnel_domain_used": "This VPN gateway domain is already registered.",
     "tunnel_ip_invalid": "Enter the public IPv4 address of the gateway.",
     "tunnel_ip_used": "This public IPv4 address is already assigned to another gateway.",
+    "tunnel_ip_dns": "Point the gateway domain only to this IPv4 address and wait for DNS to update.",
+    "tunnel_ip_same": "The gateway already uses this IPv4 address.",
     "tunnel_limit": "The VPN gateway limit was reached.",
     "tunnel_hub_required": "Set up the WireGuard hub on the main VPN server first.",
 }
@@ -1962,6 +1968,7 @@ def api_tunnel_admin(operation):
     if not request.is_secure:
         return jsonify(error="Tunnel administration requires HTTPS."), 403
     operations = {"domain": ("gateway", "domain", "expected"), "enroll": ("domain", "automatic", "public_ip"), "key": ("gateway",),
+                  "replace": ("gateway", "mode", "public_ip"),
                   "route": ("gateway", "target", "address", "public_key"), "remove": ("gateway", "force")}
     if operation not in operations:
         return "", 404
@@ -1976,6 +1983,8 @@ def api_tunnel_admin(operation):
         payload["automatic"] = body.get("automatic", False)
     else:
         if not body.get("gateway") or not valid_tunnel_id(body["gateway"]):
+            return operation_error(ValueError("tunnel_invalid"))
+        if operation == "replace" and ("registration" not in body or body.get("mode") not in ("ip", "vps", "cancel")):
             return operation_error(ValueError("tunnel_invalid"))
         if "registration" in body:
             if not isinstance(body["registration"], str) or not re.fullmatch(r"[a-f0-9]{64}", body["registration"]):
