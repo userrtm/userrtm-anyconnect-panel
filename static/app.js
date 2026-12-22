@@ -3948,12 +3948,101 @@ const adguardWords = {
 const monitorWords = {
   monitorTitle:['VPN sağlık takibi','VPN health','Состояние VPN','VPN ýagdaýy'],
   monitorWindow:['Son 24 saat','Last 24 hours','Последние 24 часа','Soňky 24 sagat'],
+  monitorWeek:['Son 7 gün','Last 7 days','Последние 7 дней','Soňky 7 gün'],
   monitorHint:[
-    'Ana sunucu tünel girişlerini otomatik kontrol eder. Sorunlu giriş ancak doğrulama başarılı olduğunda yeniden müşteri atamasına açılır. VPN servisi yeniden başlatılmaz.',
-    'The main server checks gateways automatically. A failed gateway accepts new assignments again only after a successful check. The VPN service is never restarted by this monitor.',
-    'Основной сервер автоматически проверяет шлюзы. После сбоя шлюз снова доступен для назначения только после успешной проверки. Мониторинг не перезапускает VPN.',
-    'Esasy serwer girişleri awtomatik barlaýar. Näsaz giriş diňe üstünlikli barlagdan soň täze müşderileri kabul edýär. Gözegçilik VPN hyzmatyny täzeden başlatmaýar.'
+    'Ana sunucu tünel girişlerini otomatik kontrol eder. Sorunlu giriş ancak kontrol başarılı olunca yeniden müşteri atamasına açılır.',
+    'The main server checks gateways automatically. A failed gateway accepts new assignments again only after a successful check.',
+    'Основной сервер автоматически проверяет шлюзы. После сбоя шлюз снова доступен для назначения только после успешной проверки.',
+    'Esasy serwer girişleri awtomatik barlaýar. Näsaz giriş diňe üstünlikli barlagdan soň täze müşderileri kabul edýär.'
   ],
+  monitorTrafficHint:[
+    'Hızlar tüneldeki toplam trafiği gösterir. ICMP kaybı ana sunucu ile giriş arasındadır. Telefonun hızını ve paket kaybını ayrıca ölç.',
+    'Rates show total traffic through each tunnel. ICMP loss covers the link between the main server and the gateway. Measure phone speed and loss separately.',
+    'Скорость отражает суммарный трафик туннеля. Потери ICMP измеряются между основным сервером и шлюзом. Скорость и потери на телефоне измеряйте отдельно.',
+    'Tizlik tuneliň umumy trafigini görkezýär. ICMP ýitgisi esasy serwer bilen girişiň arasynda ölçelýär. Telefonyň tizligini we paket ýitgisini aýratyn ölçäň.'
+  ],
+  monitorPerformance:['Saatlik performans','Hourly performance','Показатели по часам','Sagatlyk görkezijiler'],
+  monitorMetric:['Ölçüm','Metric','Показатель','Ölçeg'],
+  monitorTLS:['TCP/TLS süresi','TCP/TLS time','Время TCP/TLS','TCP/TLS wagty'],
+  monitorPeak:['En yüksek','Peak','Максимум','Iň ýokary'],
+  monitorHour:['Saati seç','Select hour','Выберите час','Sagady saýla'],
+  monitorGap:['Ölçüm yok','No sample','Нет замера','Ölçeg ýok'],
+  monitorChartHint:[
+    'Saatler cihazına göredir. Süre, hız ve kayıp saatlik ortalamadır. Boş saatlerde ölçüm yoktur.',
+    'Times are local to this device. Duration, traffic rates and loss are hourly averages. Gaps indicate missing samples.',
+    'Время местное для устройства. Длительность, скорость и потери усреднены за час. Пробелы означают отсутствие замеров.',
+    'Wagt enjamyň ýerli wagtydyr. Dowamlylyk, tizlik we ýitgi sagatlyk ortaça bahalardyr. Boş ýerlerde ölçeg ýok.'
+  ],
+  monitorTest:['Test mesajı gönder','Send test message','Отправить тест','Synag habaryny iber'],
+  monitorTestConfirm:[
+    'Telegram yedekleri için kayıtlı sohbete bir test mesajı gönderilsin mi? Müşteri bilgisi veya yedek dosyası gönderilmez.',
+    'Send a test message to the Telegram backup chat? No customer details or backup files will be sent.',
+    'Отправить тестовое сообщение в чат резервных копий Telegram? Данные клиентов и файлы копий не отправляются.',
+    'Telegram ätiýaçlyk nusgalarynyň söhbetdeşligine synag habaryny iberelimi? Müşderi maglumaty we ätiýaçlyk faýly iberilmez.'
+  ],
+  monitorTestOk:['Telegram test mesajını kabul etti','Telegram accepted the test message','Telegram принял тестовое сообщение','Telegram synag habaryny kabul etdi'],
+  monitorTestFailed:['Test mesajı gönderilemedi','Test message failed','Не удалось отправить тестовое сообщение','Synag habary iberilmedi'],
+  health_cooldown:['Tekrar denemeden önce 60 saniye bekle.','Wait 60 seconds before retrying.','Подождите 60 секунд перед повтором.','Gaýtadan synanyşmazdan öň 60 sekunt garaşyň.'],
+  monitorRecovery:['Otomatik kurtarma','Automatic recovery','Автовосстановление','Awtomatik dikeltmek'],
+  monitorRecoveryOn:['Kurtarmayı aç','Enable recovery','Включить восстановление','Dikeltmegi aç'],
+  monitorRecoveryOff:['Kurtarmayı kapat','Disable recovery','Отключить восстановление','Dikeltmegi öçür'],
+  monitorRecoveryHint:[
+    'En az iki yönetilen giriş gerekir. Tüm girişlerde hem dış hem yerel TLS kontrolü art arda üç kez zaman aşımına uğrarsa ve açık oturum olmadığı doğrulanırsa ana VPN servisi yeniden başlatılabilir.',
+    'Requires at least two managed gateways. The main VPN service can restart if external and local TLS checks time out three times in a row on every gateway and zero open sessions are confirmed.',
+    'Нужно минимум два управляемых шлюза. Служба VPN может перезапуститься, если на всех шлюзах трижды подряд истекло время внешней и локальной проверки TLS и подтверждено отсутствие открытых сеансов.',
+    'Azyndan iki dolandyrylýan giriş gerek. Ähli girişlerde daşarky we ýerli TLS barlaglary yzly-yzyna üç gezek wagt çäginden geçse we açyk sessiýanyň ýokdugy tassyklansa, esasy VPN hyzmaty täzeden başlap biler.'
+  ],
+  monitorRecoveryLimit:[
+    'Her arızada bir kez, saatte en fazla bir kez denenir. Yeniden başlatma sırasında tüm tünellerde yeni bağlantılar kısa süre bekleyebilir.',
+    'One attempt per incident, at most once an hour. New connections across all tunnels may be delayed briefly during restart.',
+    'Одна попытка на сбой, не чаще раза в час. Перезапуск может ненадолго задержать новые подключения во всех туннелях.',
+    'Her näsazlyk üçin bir synanyşyk, sagatda iň köp bir gezek. Täzeden başlanda ähli tunellerdäki täze birikmeler gysga wagtlap gijigip biler.'
+  ],
+  monitorRecoveryStop:[
+    'Otomatik yeniden başlatma kapatılsın mı? Sağlık takibi ve bildirim ayarları korunur.',
+    'Disable automatic restarts? Monitoring and alert settings stay unchanged.',
+    'Отключить автоматический перезапуск? Мониторинг и настройки оповещений сохранятся.',
+    'Awtomatik täzeden başlatmak öçürilsinmi? Gözegçilik we habarnama sazlamalary saklanar.'
+  ],
+  monitorRestarted:['Servis yeniden başlatıldı','Service restarted','Служба перезапущена','Hyzmat täzeden başlady'],
+  monitorRecoverPending:['Kurtarma bekliyor','Recovery pending','Ожидает восстановления','Dikeltmäge garaşylýar'],
+  monitorRecoverFailed:['Kurtarma başarısız','Recovery failed','Сбой восстановления','Dikeltmek başa barmady'],
+  monitorBlocked:['Kurtarma koşulları sağlanmadı','Recovery conditions not met','Условия восстановления не выполнены','Dikeltmek şertleri ýerine ýetmedi'],
+  monitorStandby:['Yedek ana sunucu hazırlığı','Standby server preparation','Подготовка резервного сервера','Ätiýaçlyk serwer taýýarlygy'],
+  monitorVerify:['Son yerel yedeği doğrula','Verify latest local backup','Проверить последнюю локальную копию','Soňky ýerli nusgany barla'],
+  monitorVerifyConfirm:[
+    'Bu sunucudaki son şifreli yedek doğrulanırsa yerel kurtarma kopyası olarak hazırlanır. Geri yükleme başlamaz, VPN ayarları değişmez ve dosya başka sunucuya gönderilmez.',
+    'If verification succeeds, the latest encrypted backup on this server will be staged locally for recovery. No restore, VPN changes or transfer to another server will occur.',
+    'После успешной проверки последняя зашифрованная копия на этом сервере будет подготовлена для локального восстановления. Файл не отправляется на другой сервер, восстановление не запускается, настройки VPN не меняются.',
+    'Barlag üstünlikli bolsa, bu serwerdäki soňky şifrlenen nusga ýerli dikeldiş üçin taýýarlanar. Dikeltmek başlamaz, VPN sazlamalary üýtgemez we faýl başga serwere iberilmez.'
+  ],
+  monitorVerifyOk:['Yedek doğrulandı','Backup verified','Копия проверена','Nusga barlandy'],
+  monitorVerifyFailed:[
+    'Yerel yedek bulunamadı veya doğrulanamadı.',
+    'Local backup missing or verification failed.',
+    'Локальная копия не найдена или не прошла проверку.',
+    'Ýerli nusga tapylmady ýa-da barlagdan geçmedi.'
+  ],
+  monitorCreated:['Kurtarma kopyasının tarihi','Recovery copy created','Дата копии для восстановления','Dikeldiş nusgasynyň senesi'],
+  monitorArmed:[
+    'Bu sunucuda doğrulanmış şifreli kopya hazır. Devreye alınmadı.',
+    'A verified encrypted copy is staged on this server. It has not been activated.',
+    'На этом сервере подготовлена проверенная зашифрованная копия. Она не активирована.',
+    'Bu serwerde barlanan şifrlenen nusga taýýar. Ol heniz işjeňleşdirilmedi.'
+  ],
+  monitorUnarmed:[
+    'Bu sunucuda geçiş için hazırlanmış kopya yok.',
+    'No copy staged for failover on this server.',
+    'На этом сервере нет подготовленной копии для переключения.',
+    'Bu serwerde geçiş üçin taýýarlanan nusga ýok.'
+  ],
+  monitorStandbyHint:[
+    'Şifreli yedeği ve parolasını sunucudan ayrı sakla. Yedek sunucuya geçiş için ayrı bir VPS ve yönetici müdahalesi gerekir.',
+    'Keep the encrypted backup and its passphrase off this server. Failover requires a separate VPS and manual action by an administrator.',
+    'Храните зашифрованную копию и её пароль вне сервера. Для переключения нужны отдельный VPS и действия администратора.',
+    'Şifrlenen nusgany we parolyny serwerden aýratyn saklaň. Geçiş üçin aýratyn VPS we dolandyryjynyň gatnaşmagy gerek.'
+  ],
+  monitorGuide:['Geçiş kılavuzu ↗','Failover guide ↗','Как перейти на резерв ↗','Geçiş gollanmasy ↗'],
   monitorLatest:['Son ölçüm','Last sample','Последний замер','Soňky ölçeg'],
   monitorWaiting:['Henüz ölçüm yok','No samples yet','Замеров пока нет','Entek ölçeg ýok'],
   monitorStale:['Ölçüm güncel değil','Sample out of date','Замер устарел','Ölçeg köneldi'],
@@ -3986,10 +4075,10 @@ const monitorWords = {
   monitorPending:['Gönderim bekliyor','Delivery pending','Ожидает отправки','Iberilmegine garaşylýar'],
   monitorFailed:['Son bildirim gönderilemedi','Last notification failed','Последнее уведомление не отправлено','Soňky habarnama iberilmedi'],
   monitorConfirm:[
-    'Uyarılar ve düzelme bildirimleri Telegram yedekleri için kayıtlı sohbete gönderilir. Mesajlar etkilenen alan adını ve uyarı türünü içerir. Müşteri bilgisi paylaşılmaz. VPN servisi yeniden başlatılmaz.',
-    'Alerts and recovery notices go to the chat configured for Telegram backups. Messages include the affected domain and alert type. No customer data is shared. The VPN service is not restarted.',
-    'Оповещения о сбоях и восстановлении будут отправлены в чат резервных копий Telegram. В сообщении указываются домен и тип оповещения. Данные клиентов не передаются. Перезапуска VPN не будет.',
-    'Duýduryşlar we düzelme habarlary Telegram ätiýaçlyk nusgalary üçin saýlanan söhbetdeşlige iberiler. Habarda degişli domen we duýduryşyň görnüşi görkeziler. Müşderi maglumaty paýlaşylmaz. VPN täzeden açylmaz.'
+    'Uyarılar ve düzelme bildirimleri Telegram yedekleri için kayıtlı sohbete gönderilir. Mesajlar etkilenen alan adını ve uyarı türünü içerir. Müşteri bilgisi paylaşılmaz. Bu işlem VPN’i yeniden başlatmaz.',
+    'Alerts and recovery notices go to the chat configured for Telegram backups. Messages include the affected domain and alert type. No customer data is shared. Turning on alerts does not restart the VPN.',
+    'Оповещения о сбоях и восстановлении будут отправлены в чат резервных копий Telegram. В сообщении указываются домен и тип оповещения. Данные клиентов не передаются. Включение оповещений не перезапускает VPN.',
+    'Duýduryşlar we düzelme habarlary Telegram ätiýaçlyk nusgalary üçin saýlanan söhbetdeşlige iberiler. Habarda degişli domen we duýduryşyň görnüşi görkeziler. Müşderi maglumaty paýlaşylmaz. Habarnamalary açmak VPN-i täzeden başlatmaýar.'
   ],
   monitorStop:[
     'VPN takibi ve yedekleme devam eder. Telegram’a yeni VPN uyarıları ve düzelme bildirimleri gönderilmez.',
@@ -8134,6 +8223,9 @@ function clearDiagnostics() {
 const healthPanel = $('#vpn-health');
 const healthRefresh = $('#monitor-refresh');
 const healthToggle = $('#monitor-toggle');
+const healthTest = $('#monitor-test');
+const healthRecovery = $('#monitor-recovery-toggle');
+const healthVerify = $('#monitor-verify');
 let healthReport = null;
 let healthError = '';
 let healthPageSize = 6;
@@ -8145,6 +8237,8 @@ const healthKinds = {gateway:'monitorGateway', latency:'monitorLatency', certifi
 const healthStates = {observed:'monitorObserved', open:'monitorOpen', resolved:'monitorResolved'};
 const healthReasons = {...probeLabels, public_timeout:'probeTimeoutBadge', stale:'monitorStale'};
 const healthDelivery = {pending:'monitorPending', ok:'monitorSent', failed:'monitorFailed'};
+const healthRecoveryLabels = {pending:'monitorRecoverPending', restarted:'monitorRestarted',
+  failed:'monitorRecoverFailed', blocked:'monitorBlocked'};
 const healthStamp = epoch => Number.isSafeInteger(epoch) && epoch > 0 && epoch <= 253402300799;
 const healthDate = epoch => healthStamp(epoch) ? dateText(epoch, {dateStyle:'short',timeStyle:'medium'}) : '—';
 const healthValue = (x, unit = '') => Number.isFinite(x) && x >= 0 ? x.toLocaleString(locale(), {maximumFractionDigits:1}) + unit : '—';
@@ -8184,12 +8278,139 @@ function healthIncident(entry, warning = false) {
   }
   return row;
 }
+
+function renderHealthActions(data) {
+  const busy = healthRefresh.disabled;
+  const recovery = data?.recovery;
+  healthToggle.disabled = busy || !data || (!data.enabled && !data.configured);
+  healthTest.disabled = busy || !data?.enabled || !data?.configured;
+  healthRecovery.disabled = busy || typeof recovery?.enabled !== 'boolean';
+  healthVerify.disabled = busy || data?.standby?.encrypted !== true;
+  $('#monitor-recovery').hidden = typeof recovery?.enabled !== 'boolean';
+  if (!data) return;
+  const note = [t(data.enabled ? 'monitorOn' : 'monitorOff')];
+  if (!data.configured) note.push(t('health_telegram_required'));
+  else if (data.enabled && Object.hasOwn(healthDelivery, data.delivery)) note.push(t(healthDelivery[data.delivery]));
+  healthText($('#monitor-delivery'), note.join(' · '), data.enabled && data.delivery === 'failed' ? 'bad' : '');
+  healthToggle.textContent = t(data.enabled ? 'monitorDisable' : 'monitorEnable');
+  const test = $('#monitor-test-status');
+  test.hidden = !healthStamp(data.test?.at) || typeof data.test.ok !== 'boolean';
+  if (!test.hidden) {
+    healthText(test, t(data.test.ok ? 'monitorTestOk' : 'monitorTestFailed') + ' · ' + healthDate(data.test.at),
+      data.test.ok ? 'good' : 'bad');
+  }
+  if (typeof recovery?.enabled === 'boolean') {
+    const state = [t(recovery.enabled ? 'monitorOn' : 'monitorOff')];
+    if (Object.hasOwn(healthRecoveryLabels, recovery.status)) {
+      state.push(t(healthRecoveryLabels[recovery.status]), healthDate(recovery.at));
+    }
+    healthText($('#monitor-recovery-status'), state.join(' · '), recovery.status === 'failed' ? 'bad' : '');
+    healthRecovery.textContent = t(recovery.enabled ? 'monitorRecoveryOff' : 'monitorRecoveryOn');
+  }
+  const standby = data.standby;
+  $('#monitor-standby').hidden = typeof standby?.armed !== 'boolean';
+  if (typeof standby?.armed !== 'boolean') return;
+  healthText($('#monitor-standby-status'), t(standby.armed ? 'monitorArmed' : 'monitorUnarmed'));
+  const last = healthStamp(standby.last_backup_at) ? healthDate(standby.last_backup_at) : t('backupNoneSent');
+  const schedule = [5,10,24].includes(standby.interval_hours) ? t('backup' + standby.interval_hours + 'h') : t('backupOff');
+  const ready = standby.encrypted === true && data.configured;
+  const backup = ready ? [t('backupLastSuccess'), last, t('backupIntervalLabel'), schedule].join(' · ')
+    : t(data.configured ? 'backupKeyNeeded' : 'health_telegram_required');
+  healthText($('#monitor-standby-backup'), backup, ready && healthStamp(standby.last_backup_at) ? '' : 'warn');
+  const result = $('#monitor-verify-status');
+  const verify = standby.verify;
+  result.hidden = !healthStamp(verify?.at) || typeof verify.ok !== 'boolean';
+  if (!result.hidden) {
+    const text = [t(verify.ok ? 'monitorVerifyOk' : 'monitorVerifyFailed'), healthDate(verify.at)];
+    if (standby.armed && healthStamp(verify.created_at)) text.push(t('monitorCreated') + ' ' + healthDate(verify.created_at));
+    healthText(result, text.join(' · '), verify.ok ? 'good' : 'bad');
+  }
+}
+
+function validHealthNumber(value, metric) {
+  return Number.isFinite(value) && value >= 0 && (metric !== 'loss_pct' || value <= 100);
+}
+function healthNumber(value, metric) {
+  if (!validHealthNumber(value, metric)) return '—';
+  if (metric === 'rx_mbps' || metric === 'tx_mbps') {
+    return speedText(value, new Intl.NumberFormat(locale(), {maximumFractionDigits:2}));
+  }
+  return healthValue(value, metric === 'loss_pct' ? '%' : metric === 'ms' ? ' ms' : '');
+}
+function renderHealthTraffic(row, gateway, stale) {
+  if (!('rate_at' in gateway || 'loss_at' in gateway)) return;
+  const traffic = healthRow(row, 'div', '');
+  traffic.className = 'monitor-traffic';
+  const rates = ['rx_mbps','tx_mbps'].map(key => stale(gateway.rate_at) ? '—' : healthNumber(gateway[key], key));
+  const speed = healthRow(traffic, 'b', '↓ ' + rates[0] + ' · ↑ ' + rates[1]);
+  speed.setAttribute('aria-label', t('speedDownload') + ' ' + rates[0] + ', ' + t('speedUpload') + ' ' + rates[1]);
+  const loss = stale(gateway.loss_at) ? null : gateway.loss_pct;
+  healthRow(traffic, 'small', t('qualityLoss') + ' ' + healthNumber(loss, 'loss_pct'),
+    validHealthNumber(loss, 'loss_pct') && loss > 0 ? 'warn' : '');
+  const stamps = [gateway.rate_at,gateway.loss_at].filter(healthStamp);
+  if (stamps.some(stale)) healthRow(traffic, 'small', t('monitorStale'), 'warn');
+}
+
+// Missing hours stay empty. A measured zero has its own small tick on the baseline.
+const monitorDomain = $('#monitor-domain');
+const monitorMetric = $('#monitor-metric');
+const monitorHour = $('#monitor-hour');
+const monitorGraph = $('#monitor-graph');
+function renderHealthChart(data) {
+  const gateways = data.gateways.filter(g => typeof g.domain === 'string' && Array.isArray(g.history));
+  $('#monitor-chart').hidden = !gateways.length;
+  if (!gateways.length) return;
+  const selected = monitorDomain.value;
+  monitorDomain.replaceChildren(...gateways.map(g => new Option(g.domain, g.domain)));
+  if (gateways.some(g => g.domain === selected)) monitorDomain.value = selected;
+  const key = monitorMetric.value;
+  const start = (Math.floor(data.now / 3600) - 167) * 3600;
+  const samples = Array(168).fill(null);
+  for (const point of gateways[monitorDomain.selectedIndex].history) {
+    if (!healthStamp(point?.at) || !validHealthNumber(point[key], key)) continue;
+    // WireGuard samples can exist before the first TCP/TLS check of the hour.
+    if (key === 'failures' && !(point.checks > 0)) continue;
+    const index = (point.at - start) / 3600;
+    if (Number.isInteger(index) && index >= 0 && index < samples.length) samples[index] = point[key];
+  }
+  const empty = samples.every(value => value === null);
+  $('#monitor-plot').hidden = empty;
+  $('#monitor-empty').hidden = !empty;
+  if (empty) return;
+  const peak = Math.max(...samples);
+  const scale = peak || 1;
+  const bars = samples.map((value, i) => value === null ? '' :
+    'M' + (i*5 + 2.5) + ' 110v-' + Math.max(2, value/scale * 108).toFixed(2));
+  $('#monitor-bars').setAttribute('d', bars.join(''));
+  healthText($('#monitor-peak'), t('monitorPeak') + ' · ' + healthNumber(peak, key));
+  const dates = $('#monitor-dates');
+  dates.replaceChildren();
+  for (const index of [0, 84, 167]) {
+    healthRow(dates, 'small', dateText(start + index*3600, {day:'numeric', month:'short'}));
+  }
+  monitorHour.oninput = () => {
+    const i = monitorHour.valueAsNumber;
+    const stamp = dateText(start + i*3600, {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+    const value = samples[i] === null ? t('monitorGap') : healthNumber(samples[i], key);
+    healthText($('#monitor-value'), stamp + ' · ' + value);
+    monitorHour.setAttribute('aria-valuetext', stamp + ' · ' + value);
+    $('#monitor-cursor').setAttribute('d', 'M' + (i*5 + 2.5) + ' 0V112');
+  };
+  monitorHour.oninput();
+}
+monitorGraph.onclick = event => {
+  const box = monitorGraph.getBoundingClientRect();
+  monitorHour.value = Math.floor(168 * (event.clientX - box.left) / box.width);
+  monitorHour.oninput();
+};
+monitorDomain.onchange = monitorMetric.onchange = () => { if (healthReport) renderHealthChart(healthReport); };
+
 function renderHealth() {
   clearTimeout(healthExpiry);
   const data = healthReport;
   const status = $('#monitor-status');
   $('#monitor-data').hidden = !data;
-  healthToggle.disabled = healthRefresh.disabled || !data || (!data.enabled && !data.configured);
+  renderHealthActions(data);
   if (!data) return healthText(status, t(healthError || 'loading'), healthError ? 'bad' : '');
 
   // Use the server clock even when the administrator's device clock is skewed.
@@ -8198,7 +8419,7 @@ function renderHealth() {
   const current = !stale(data.last_sample);
   const label = data.last_sample ? t(current ? 'monitorLatest' : 'monitorStale') + ' · ' + healthDate(data.last_sample) : t('monitorWaiting');
   healthText(status, label, current ? '' : 'warn');
-  const deadlines = [data.last_sample, ...data.gateways.map(item => item.at)].filter(epoch => !stale(epoch));
+  const deadlines = [data.last_sample, ...data.gateways.flatMap(item => [item.at,item.rate_at,item.loss_at])].filter(epoch => !stale(epoch));
   if (healthPanel.open && deadlines.length) {
     healthExpiry = setTimeout(renderHealth, (Math.min(...deadlines) + 181 - now) * 1000);
   }
@@ -8212,12 +8433,6 @@ function renderHealth() {
   }
   $('#monitor-alerts').hidden = !data.alerts.length;
   $('#monitor-warnings').replaceChildren(...data.alerts.map(item => healthIncident(item, true)));
-  const note = [t(data.enabled ? 'monitorOn' : 'monitorOff')];
-  if (!data.configured) note.push(t('health_telegram_required'));
-  else if (data.enabled && Object.hasOwn(healthDelivery, data.delivery)) note.push(t(healthDelivery[data.delivery]));
-  healthText($('#monitor-delivery'), note.join(' · '), data.enabled && data.delivery === 'failed' ? 'bad' : '');
-  healthToggle.textContent = t(data.enabled ? 'monitorDisable' : 'monitorEnable');
-
   const gateways = $('#monitor-gateways');
   gateways.replaceChildren();
   if (!data.gateways.length) healthRow(gateways, 'li', t('monitorWaiting'));
@@ -8236,46 +8451,85 @@ function renderHealth() {
     const remaining = healthStamp(gateway.expires) ? gateway.expires - now : Infinity;
     healthRow(row, 'small', t('monitorValidUntil') + ' · ' + healthDate(gateway.expires),
       remaining <= 0 ? 'bad' : remaining <= 14 * 86400 ? 'warn' : '');
+    renderHealthTraffic(row, gateway, epoch => !current || stale(epoch));
   }
+  renderHealthChart(data);
   const events = $('#monitor-events');
   events.replaceChildren(...data.events.slice(0, healthPageSize).map(item => healthIncident(item)));
   if (!data.events.length) healthRow(events, 'li', t(data.last_sample ? 'monitorNoEvents' : 'monitorWaiting'));
   $('#monitor-more').hidden = data.events.length <= healthPageSize;
 }
 
-async function loadHealth(change = false) {
+function healthAction(action) {
+  if (!healthReport) return null;
+  if (action === 'telegram') {
+    const enabled = !healthReport.enabled;
+    return {button:healthToggle, title:enabled ? 'monitorEnable' : 'monitorDisable',
+      message:t(enabled ? 'monitorConfirm' : 'monitorStop'), body:{enabled}, valid:data => data.enabled === enabled};
+  }
+  if (action === 'recovery') {
+    const enabled = !healthReport.recovery?.enabled;
+    return {button:healthRecovery, title:enabled ? 'monitorRecoveryOn' : 'monitorRecoveryOff', danger:enabled,
+      message:enabled ? t('monitorRecoveryHint') + ' ' + t('monitorRecoveryLimit') : t('monitorRecoveryStop'),
+      body:{enabled}, valid:data => data.recovery?.enabled === enabled};
+  }
+  if (action === 'telegram-test') {
+    return {button:healthTest, title:'monitorTest', message:t('monitorTestConfirm'), body:{confirm:'send_test'},
+      valid:data => healthStamp(data.test?.at) && typeof data.test.ok === 'boolean'};
+  }
+  if (action === 'verify-backup') {
+    return {button:healthVerify, title:'monitorVerify', message:t('monitorVerifyConfirm'), body:{confirm:'verify_backup'},
+      valid:data => healthStamp(data.standby?.verify?.at) && typeof data.standby.verify.ok === 'boolean'};
+  }
+  return null;
+}
+
+async function loadHealth(action = '') {
   if (healthRefresh.disabled || !healthPanel.open || document.body.dataset.view !== 'settings') return;
-  const enabled = !healthReport?.enabled;
-  if (change && (healthToggle.disabled || !healthReport || (enabled && !healthReport.configured))) return;
+  const change = healthAction(action);
+  if (action && (!change || change.button.disabled)) return;
   setBusy(healthRefresh, true);
-  healthToggle.disabled = true;
+  renderHealthActions(healthReport);
   try {
     if (change) {
-      const title = enabled ? 'monitorEnable' : 'monitorDisable';
-      if (!await askAction({title, message:t(enabled ? 'monitorConfirm' : 'monitorStop'), confirmLabel:title})) return;
+      const {title, message, danger} = change;
+      if (!await askAction({title, message, danger, confirmLabel:title})) return;
       if (!healthPanel.open || document.body.dataset.view !== 'settings') return;
+      setBusy(change.button, true);
+    } else {
+      healthReport = null;
+      healthError = '';
+      renderHealth();
     }
-    healthError = '';
-    healthReport = null;
-    renderHealth();
-    const data = change ? await api('/api/diagnostics/health/telegram', 'POST', {enabled})
+    const data = change ? await api('/api/diagnostics/health/' + action, 'POST', change.body)
       : await api('/api/diagnostics/health');
     if (!healthStamp(data?.now) || typeof data.enabled !== 'boolean' || typeof data.configured !== 'boolean'
         || ![data.gateways, data.alerts, data.events].every(rows => Array.isArray(rows) && rows.every(item => item && typeof item === 'object'))
-        || (change && data.enabled !== enabled)) throw new Error();
+        || (change && !change.valid(data))) throw new Error();
+    healthError = '';
     healthPageSize = 6;
     healthLoadedAt = Date.now();
     healthReport = data;
   } catch (error) {
+    if (error.code === 'health_cooldown' && change) return toast(t(error.code), true);
     healthReport = null;
     healthError = ['health_invalid','health_telegram_required'].includes(error.code) ? error.code : 'health_unavailable';
   } finally {
     setBusy(healthRefresh, false);
+    if (change) setBusy(change.button, false);
     renderHealth();
   }
 }
 healthRefresh.onclick = () => loadHealth();
-healthToggle.onclick = () => loadHealth(true);
+healthToggle.onclick = () => loadHealth('telegram');
+healthTest.onclick = () => loadHealth('telegram-test');
+healthRecovery.onclick = () => loadHealth('recovery');
+healthVerify.onclick = () => loadHealth('verify-backup');
+$('#monitor-open-backup').onclick = () => {
+  $('#telegram-backups').open = true;
+  $('#telegram-backups > summary').focus();
+  $('#telegram-backups').scrollIntoView({block:'start'});
+};
 $('#monitor-more').onclick = () => { healthPageSize += 10; renderHealth(); };
 healthPanel.ontoggle = () => {
   if (healthPanel.open) void loadHealth();

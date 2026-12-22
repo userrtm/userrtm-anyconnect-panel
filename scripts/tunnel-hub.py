@@ -90,6 +90,11 @@ def initialize(helper, endpoint):
     helper['write_config_file'](helper['HUB_CONFIG'], json.dumps(config).encode(), 0o600)
 
 
+# Only replies to pings initiated by the hub on the private WireGuard device.
+HEALTH_REPLY = (f'iifname "{WG}" ip saddr @registered_peers ip daddr {HUB} '
+                'icmp type echo-reply ct state established accept comment "userrtm-health-reply-v1"')
+
+
 def access_rules(tcp, udp):
     return f'''table ip userrtm_hub {{
     set registered_peers {{ type ipv4_addr; }}
@@ -99,6 +104,7 @@ def access_rules(tcp, udp):
         iifname "{WG}" ip daddr {HUB} tcp dport {{ {tcp}, {ACME_PORT} }} accept
         iifname "{WG}" ip daddr {HUB} udp dport {udp} accept
         iifname "{WG}" ip saddr @registered_peers ip daddr {HUB} icmp type echo-request limit rate 10/second accept
+        {HEALTH_REPLY}
         iifname "{WG}" ip saddr @registered_peers ip daddr {HUB} icmp type destination-unreachable icmp code 4 ct state related accept
         iifname "{WG}" ip saddr @registered_peers ip saddr @speed_peer ip daddr {HUB} tcp dport {SPEED_PORT} accept
         iifname "{WG}" ip saddr @registered_peers ip saddr @speed_peer ip daddr {HUB} udp dport {SPEED_PORT} accept
@@ -124,6 +130,9 @@ def reconcile_firewall(tcp, udp, addresses):
             rules = ('delete table ip userrtm_hub\n' if current.returncode == 0 else '') + access_rules(tcp, udp)
         else:
             rules = 'flush set ip userrtm_hub registered_peers\n'
+            # Upgrade the input chain in place, retaining active speed-test leases.
+            if 'comment "userrtm-health-reply-v1"' not in current.stdout:
+                rules += f'insert rule ip userrtm_hub input {HEALTH_REPLY}\n'
         if addresses:
             entries = ', '.join(sorted({str(ipaddress.IPv4Address(address)) for address in addresses}))
             rules += f'add element ip userrtm_hub registered_peers {{ {entries} }}\n'
@@ -746,7 +755,90 @@ def recover_gateway(helper, req):
         return {'recovery_status': 'unsafe'}
 
 
-def recover_locked(helper, req):
+def automatic_targets(helper, gateways, policy, now):
+    """The entire registered fleet must be on its original, verified path."""
+    items = {item['id']: item for item in policy['gateways']}
+    if len(items) < 2 or set(items) != set(gateways):
+        return False
+    for key, row in items.items():
+        state = gateways[key]
+        if (not row['managed'] or not row.get('recheck') or row.get('probe_retry')
+                or row.get('error') != 'public_timeout' or row.get('tls_local') != 'tls_timeout'
+                or not forwarding_since(state) or not state['progress'].get('forwarding_id')
+                or not state.get('hub_key') or helper['gateway_health'](state, now)[2] is not True):
+            return False
+    return True
+
+
+def automatic_evidence(db, state, gateways, now):
+    """No historical restart on opt-in, a missed heartbeat or a previous incident."""
+    metrics = state.get('metrics', {})
+    if (state.get('auto_enabled') is not True or state.get('auto_latched')
+            or now - state.get('auto_attempt', 0) < 3600
+            or not 0 <= now - state.get('last_sample', 0) < 45
+            or metrics.get('service') is not True or metrics.get('sessions') != 0 or metrics.get('other') != 0):
+        return False
+    for live in gateways.values():
+        domain = live['applied']['domain']
+        since = max(state['auto_since'], live['progress']['gateway_applied_at'],
+                    live['progress'].get('manual_check_at', 0))
+        rows = db.execute('SELECT at,error,local FROM samples WHERE domain=? AND at>? ORDER BY at DESC LIMIT 3',
+                          (domain, since)).fetchall()
+        if (len(rows) != 3 or not 0 <= now - rows[0]['at'] <= 85
+                or any(row['error'] != 'public_timeout' or row['local'] != 'tls_timeout' for row in rows)
+                or any(not 10 <= a['at'] - b['at'] <= 100 for a, b in zip(rows, rows[1:]))):
+            return False
+    return True
+
+
+def automatic_claim(helper, before, revision):
+    """Called with hub/config/admission locks, immediately before the systemd job."""
+    gateways = helper['load_tunnels']()['gateways']
+    policy = helper['tunnel_policy_view'](helper['load_meta'](), gateways)
+    if (policy['revision'] != revision or set(before) != set(gateways)
+            or not all(same_forwarding(before[key], gateways[key]) for key in before)
+            or not automatic_targets(helper, gateways, policy, int(time.time()))):
+        return False
+    # Count authenticating/unknown workers too. A missing or unreadable
+    # inventory is not proof of an idle server.
+    if helper['read_tunnel_sessions'](timeout=0.8) != []:
+        return False
+    with helper['health_database']() as (db, state):
+        now = int(time.time())
+        if not automatic_evidence(db, state, gateways, now):
+            return False
+        # Commit before the job, so crash recovery cannot cause a restart loop.
+        state.update(auto_latched=True, auto_attempt=now, auto_at=now, auto_status='pending')
+    return True
+
+
+def automatic_recovery(helper):
+    """Only invoked by the timer on new, corroborated local timeout evidence."""
+    try:
+        with LOCK.open('a') as hub, helper['CONFIG_LOCK'].open('a') as config:
+            for lock in (hub, config):
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with helper['CUSTOMER_LOCK'].open('a') as customers:
+                fcntl.flock(customers, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                gateways = helper['load_tunnels']()['gateways']
+                policy = helper['tunnel_policy_view'](helper['load_meta'](), gateways)
+            if not automatic_targets(helper, gateways, policy, int(time.time())):
+                return
+            with helper['health_database']() as (db, state):
+                if not automatic_evidence(db, state, gateways, int(time.time())):
+                    return
+            req = {'gateway': min(gateways), 'revision': policy['revision']}
+            result = recover_locked(helper, req, automatic=gateways)['recovery_status']
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        result = 'blocked'
+    with helper['health_database']() as (db, state):
+        if result in ('restarted', 'pending', 'failed'):
+            state.update(auto_at=int(time.time()), auto_status=result)
+        elif not state.get('auto_latched') and state.get('auto_enabled') is True:
+            state.update(auto_at=int(time.time()), auto_status='blocked')
+
+
+def recover_locked(helper, req, *, automatic=None):
     with helper['CUSTOMER_LOCK'].open('a') as customers:
         fcntl.flock(customers, fcntl.LOCK_SH | fcntl.LOCK_NB)
         state = recovery_target(helper, req)
@@ -786,9 +878,12 @@ def recover_locked(helper, req):
     # Close the race with a changed enrollment or a concurrent membership
     # edit. Only enqueue the systemd job here, never wait on disconnect hooks.
     with helper['CUSTOMER_LOCK'].open('a') as customers:
-        fcntl.flock(customers, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        mode = fcntl.LOCK_EX if automatic is not None else fcntl.LOCK_SH
+        fcntl.flock(customers, mode | fcntl.LOCK_NB)
         current = recovery_target(helper, req)
         if not same_forwarding(state, current):
+            return unsafe
+        if automatic is not None and not automatic_claim(helper, automatic, req['revision']):
             return unsafe
         helper['write_config_file'](stamp, str(time.monotonic_ns()).encode(), 0o600)
         try:
@@ -1055,12 +1150,15 @@ def timer_sync(helper):
     if 'record_vpn_health' not in helper:
         return synchronize_hub(helper)
     observations = {}
+    completed = False
     try:
         synchronize_hub(helper, observations=observations)
+        completed = True
     finally:
         try:
             if helper['read_tunnel_hub']():
-                helper['record_vpn_health'](timer_samples(helper, observations))
+                if helper['record_vpn_health'](timer_samples(helper, observations)) is True and completed:
+                    automatic_recovery(helper)
         except Exception:
             # Neither a monitor failure nor private error details belong in
             # the path that controls forwarding or in the service journal.

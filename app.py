@@ -359,6 +359,9 @@ EVENT_LABELS = {
     "route_nodes": "Aktif ve yedek VPN sunucuları güncellendi",
     "raise_capacity": "Ana VPN sunucusunun ortak bağlantı sınırı için işlem yapıldı",
     "vpn_health_telegram": "VPN sağlık bildirimleri güncellendi",
+    "vpn_health_test": "Telegram sağlık bildirimi denendi",
+    "vpn_health_verify": "Şifreli yedek denetimi çalıştırıldı",
+    "vpn_health_recovery": "Otomatik VPN kurtarma ayarı güncellendi",
 }
 
 
@@ -373,6 +376,8 @@ def record_event(payload):
         detail = payload["confirm"].replace("-to-", " → ")
     if op == "vpn_health_telegram":
         detail = "Telegram açık" if payload["enabled"] else "Telegram kapalı"
+    if op == "vpn_health_recovery":
+        detail = "Açık" if payload["enabled"] else "Kapalı"
     if op == "set_limit":
         detail += f" · Sınır {payload['max_same_clients']} · Kapatılması istenen {len(payload.get('disconnect', []))}"
     if op == "queue_node_update":
@@ -1426,7 +1431,17 @@ def health_confirmation(pairs):
     return dict(pairs)
 
 
+def health_test_confirmation(pairs):
+    expected = "verify_backup" if request.path.endswith("/verify-backup") else "send_test"
+    if pairs != [("confirm", expected)]:
+        raise ValueError("health_invalid")
+    return dict(pairs)
+
+
 @app.get("/api/diagnostics/health")
+@app.post("/api/diagnostics/health/recovery")
+@app.post("/api/diagnostics/health/telegram-test")
+@app.post("/api/diagnostics/health/verify-backup")
 @app.post("/api/diagnostics/health/telegram")
 @login_required
 def api_vpn_health():
@@ -1437,18 +1452,25 @@ def api_vpn_health():
             raise ValueError("health_invalid")
         payload = {"op": "vpn_health"}
         if request.method == "POST":
-            body = agent_json(64, object_pairs_hook=health_confirmation)
-            payload = {"op": "vpn_health_telegram", "enabled": body["enabled"]}
+            if request.path.endswith(("/telegram-test", "/verify-backup")):
+                op = "vpn_health_verify" if request.path.endswith("/verify-backup") else "vpn_health_test"
+                payload = {"op": op, **agent_json(64, object_pairs_hook=health_test_confirmation)}
+            else:
+                op = "vpn_health_recovery" if request.path.endswith("/recovery") else "vpn_health_telegram"
+                payload = {"op": op, **agent_json(64, object_pairs_hook=health_confirmation)}
     except (ValueError, RecursionError):
         return jsonify(error="health_invalid", code="health_invalid"), 400
     try:
         result = helper(payload)
         if not isinstance(result, dict):
             raise RuntimeError("health_unavailable")
-        return jsonify({key: result[key] for key in ("now", "last_sample", "enabled", "configured",
-                                                     "delivery", "metrics", "gateways", "alerts", "events")})
+        report = {key: result[key] for key in ("now", "last_sample", "enabled", "configured",
+                                               "delivery", "metrics", "gateways", "alerts", "events")}
+        report.update({k: result[k] for k in ("test", "recovery", "standby") if k in result})
+        return jsonify(report)
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError, AttributeError) as exc:
-        statuses = {"health_invalid": 400, "health_telegram_required": 409, "health_unavailable": 503}
+        statuses = {"health_invalid": 400, "health_telegram_required": 409, "health_unavailable": 503,
+                    "health_cooldown": 429}
         code = str(exc) if str(exc) in statuses else "health_unavailable"
         return jsonify(error=code, code=code), statuses[code]
 

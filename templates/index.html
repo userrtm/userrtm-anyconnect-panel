@@ -203,7 +203,7 @@
           <summary>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>
             <span data-i18n="monitorTitle">VPN sağlık takibi</span>
-            <small data-i18n="monitorWindow">Son 24 saat</small>
+            <small data-i18n="monitorWeek">Son 7 gün</small>
             <i class="history-chevron" aria-hidden="true"></i>
           </summary>
           <div class="compact-setting-body">
@@ -222,15 +222,76 @@
                 <div>
                   <h3 data-i18n="monitorTelegram">Telegram bildirimleri</h3>
                   <p id="monitor-delivery" role="status"></p>
+                  <p id="monitor-test-status" role="status" hidden></p>
                 </div>
+                <button id="monitor-test" class="button ghost" type="button" aria-haspopup="dialog" data-i18n="monitorTest" disabled></button>
                 <button id="monitor-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
               </section>
-              <section>
-                <h3 data-i18n="monitorGateways">Tünel girişleri</h3>
-                <ul id="monitor-gateways"></ul>
+              <section id="monitor-recovery" class="monitor-toolbar monitor-notifications" hidden>
+                <div>
+                  <h3 data-i18n="monitorRecovery">Otomatik kurtarma</h3>
+                  <p id="monitor-recovery-status" role="status"></p>
+                  <p class="muted" data-i18n="monitorRecoveryHint"></p>
+                </div>
+                <button id="monitor-recovery-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
               </section>
               <section>
-                <h3 data-i18n="monitorEvents">Uyarı geçmişi</h3>
+                <div class="monitor-toolbar">
+                  <h3 data-i18n="monitorGateways">Tünel girişleri</h3>
+                  <small data-i18n="monitorWindow">Son 24 saat</small>
+                </div>
+                <p class="muted" data-i18n="monitorTrafficHint"></p>
+                <ul id="monitor-gateways"></ul>
+              </section>
+              <section id="monitor-chart" aria-labelledby="monitor-chart-title" hidden>
+                <div class="monitor-toolbar">
+                  <h3 id="monitor-chart-title" data-i18n="monitorPerformance">Saatlik performans</h3>
+                  <small data-i18n="monitorWeek">Son 7 gün</small>
+                </div>
+                <div class="monitor-filters">
+                  <label><span data-i18n="tunnelTitle"></span><select id="monitor-domain"></select></label>
+                  <label><span data-i18n="monitorMetric"></span><select id="monitor-metric">
+                    <option value="ms" data-i18n="monitorTLS"></option>
+                    <option value="rx_mbps" data-i18n="speedDownload"></option>
+                    <option value="tx_mbps" data-i18n="speedUpload"></option>
+                    <option value="loss_pct" data-i18n="qualityLoss"></option>
+                    <option value="failures" data-i18n="monitorFailures"></option>
+                  </select></label>
+                </div>
+                <p id="monitor-empty" class="muted" data-i18n="monitorWaiting" hidden></p>
+                <div id="monitor-plot" hidden>
+                  <div class="monitor-toolbar">
+                    <strong id="monitor-value"></strong>
+                    <small id="monitor-peak"></small>
+                  </div>
+                  <svg id="monitor-graph" viewBox="0 0 840 112" preserveAspectRatio="none" aria-hidden="true">
+                    <path class="monitor-grid" d="M0 2H840M0 55H840M0 110H840M120 2V110M240 2V110M360 2V110M480 2V110M600 2V110M720 2V110"/>
+                    <path id="monitor-bars"/>
+                    <path id="monitor-cursor"/>
+                  </svg>
+                  <div id="monitor-dates" aria-hidden="true"></div>
+                  <label for="monitor-hour" data-i18n="monitorHour"></label>
+                  <input id="monitor-hour" type="range" min="0" max="167" value="167" step="1" aria-describedby="monitor-hour-hint">
+                  <p id="monitor-hour-hint" class="muted" data-i18n="monitorChartHint"></p>
+                </div>
+              </section>
+              <section id="monitor-standby" hidden>
+                <h3 data-i18n="monitorStandby">Yedek ana sunucu</h3>
+                <p id="monitor-standby-backup"></p>
+                <p id="monitor-standby-status"></p>
+                <p id="monitor-verify-status" role="status" hidden></p>
+                <p class="muted" data-i18n="monitorStandbyHint"></p>
+                <div class="monitor-toolbar">
+                  <button type="button" id="monitor-verify" class="button ghost" data-i18n="monitorVerify" aria-haspopup="dialog" disabled></button>
+                  <button type="button" id="monitor-open-backup" class="button ghost" data-i18n="backupOpen" aria-controls="telegram-backups"></button>
+                  <a href="https://github.com/userrtm/userrtm-anyconnect-panel/blob/v1.8.54/RELEASE-1.8.54.md" rel="noopener noreferrer" target="_blank" data-i18n="monitorGuide"></a>
+                </div>
+              </section>
+              <section>
+                <div class="monitor-toolbar">
+                  <h3 data-i18n="monitorEvents">Uyarı geçmişi</h3>
+                  <small data-i18n="monitorWindow">Son 24 saat</small>
+                </div>
                 <ol id="monitor-events"></ol>
                 <button id="monitor-more" type="button" class="text-button" aria-controls="monitor-events" data-i18n="monitorMore" hidden>Daha fazla göster</button>
               </section>

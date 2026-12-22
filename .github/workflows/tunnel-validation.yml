@@ -75,10 +75,22 @@ jobs:
           node --check static/app.js
           for script in install.sh scripts/*.sh scripts/ocserv-nat tests/check-*.sh; do bash -n "$script" || exit; done
       - run: |
+          sudo apt-get -q update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ocserv
+          USERRTM_REAL_OCPASSWD=1 python3 -m pytest -q tests/test_devices_customers.py -k real_ocpasswd
+  capacity:
+    name: 100 concurrent VPN sessions and WireGuard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate real sessions in isolated network namespaces
+        run: |
           printf 'iperf3 iperf3/start_daemon boolean false\n' | sudo debconf-set-selections
           sudo apt-get -q update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iptables nftables wireguard-tools dnsmasq-base conntrack iperf3 iputils-ping ocserv openconnect
-          USERRTM_REAL_OCPASSWD=1 python3 -m pytest -q tests/test_devices_customers.py -k real_ocpasswd
           sudo bash tests/check-tunnel-linux.sh
   youtube-linux:
     runs-on: ubuntu-24.04
@@ -111,10 +123,10 @@ jobs:
           sudo ip -n userrtm-fleet-test link set lo up
           sudo ip netns exec userrtm-fleet-test /usr/bin/python3 tests/check-fleet.py
 
-  release-1853:
-    name: Publish v1.8.53 after main checks
+  release-1854:
+    name: Publish v1.8.54 after main checks
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'userrtm/userrtm-anyconnect-panel'
-    needs: [ubuntu, multi-server, youtube-linux]
+    needs: [ubuntu, multi-server, youtube-linux, capacity]
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:
@@ -127,10 +139,10 @@ jobs:
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
           value=$(gh api "$repo/contents/VERSION?ref=$GITHUB_SHA" --jq .content | base64 -d)
-          [[ "$value" == 1.8.53 ]] || exit 0
+          [[ "$value" == 1.8.54 ]] || exit 0
           [[ "$(gh api "$repo/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
-          if gh release view v1.8.53 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
-          gh api "$repo/contents/RELEASE-1.8.53.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
+          if gh release view v1.8.54 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh api "$repo/contents/RELEASE-1.8.54.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
           test -s "$RUNNER_TEMP/notes.md"
-          gh release create v1.8.53 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "UserrTM AnyConnect Panel v1.8.53 · VPN sağlık takibi ve Telegram uyarıları" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create v1.8.54 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "UserrTM AnyConnect Panel v1.8.54 · Kontrollü kurtarma ve tünel performansı" --notes-file "$RUNNER_TEMP/notes.md"

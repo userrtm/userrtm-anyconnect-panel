@@ -980,7 +980,7 @@ body[data-theme="light"] #tunnel-summary-state[data-phase="retry"]{color:#825000
 #vpn-health .monitor-toolbar .button{margin:0;min-height:42px;font-size:13px;white-space:normal;overflow-wrap:anywhere;max-width:100%}
 #vpn-health .monitor-notifications{padding-block:12px;border-block:1px solid var(--border)}
 #vpn-health .monitor-notifications div{flex:1 1 190px}
-#vpn-health :is(dt,time,small,#monitor-delivery){font-size:12px;color:var(--muted);margin:0}
+#vpn-health :where(dt,time,small,#monitor-delivery){font-size:12px;color:var(--muted);margin:0}
 #monitor-metrics,#monitor-gateways{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr));gap:8px;padding:0;margin:10px 0}
 #monitor-metrics div,#monitor-gateways li{min-width:0;border:1px solid var(--border);background:var(--surface);padding:10px;border-radius:12px;display:flex;flex-direction:column;gap:4px}
 #monitor-metrics dd{margin:auto 0 0;font-weight:650;font-size:17px}
@@ -1000,4 +1000,29 @@ body[data-theme="light"] #tunnel-summary-state[data-phase="retry"]{color:#825000
   #vpn-health .monitor-notifications .button{width:100%}
   #monitor-metrics div:nth-last-child(1){grid-column:1/-1}
   #vpn-health :is(#monitor-events,#monitor-warnings) li time{margin-left:0}
+}
+
+/* Per-gateway traffic and the last 168 hourly buckets. */
+#vpn-health .monitor-toolbar p,#monitor-standby p{margin:4px 0}
+#vpn-health .monitor-notifications+#monitor-recovery{border-top:0;margin-top:0}
+#monitor-gateways .monitor-traffic{margin-top:auto;padding-top:8px;display:grid;gap:3px;border-top:1px solid var(--border)}
+#monitor-chart,#monitor-standby{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:14px}
+#monitor-standby .monitor-toolbar{margin-top:12px;justify-content:flex-start}
+#monitor-standby a{color:var(--accent);font-weight:600;display:inline-flex;align-items:center;min-height:42px}
+#monitor-chart .monitor-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px;margin:12px 0}
+#monitor-chart label{min-width:0}
+#monitor-chart select{max-width:100%;text-overflow:ellipsis}
+#monitor-value{font-size:15px}
+#monitor-graph{display:block;width:100%;height:112px;margin:12px 0 4px;cursor:crosshair;fill:none}
+#monitor-graph .monitor-grid{stroke:var(--border);vector-effect:non-scaling-stroke}
+#monitor-bars{stroke:var(--accent);stroke-width:4}
+#monitor-cursor{stroke:var(--text);stroke-width:1.5;vector-effect:non-scaling-stroke}
+#monitor-dates{display:flex;justify-content:space-between;margin-bottom:10px}
+#monitor-hour{display:block;cursor:pointer;padding:0;min-height:40px;margin:0;accent-color:var(--accent);border:0}
+#monitor-hour:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#monitor-hour-hint,#monitor-empty{margin:0}
+@container(max-width:520px){
+  #monitor-standby .button{width:100%}
+  #monitor-standby .monitor-toolbar{justify-content:center}
+  #monitor-chart,#monitor-standby{padding:10px}
 }

@@ -7,11 +7,19 @@ test -d "$tmp_dir"
 server=
 client=
 active=()
+load_ns=userrtm-test-capacity
+created_load_ns=0
 cleanup_vpn() {
     local rc=$?
     if [[ -n "$client" ]]; then kill "$client" 2>/dev/null || true; fi
     for pid in "${active[@]}"; do kill "$pid" 2>/dev/null || true; done
+    for pid in "${active[@]}"; do wait "$pid" || true; done
     if [[ -n "$server" ]]; then kill "$server" 2>/dev/null || true; wait "$server" || true; fi
+    if (( created_load_ns )); then
+        iptables -t nat -D POSTROUTING -o hub-wan -s 203.0.113.10/32 -j MASQUERADE || true
+        ip route del local 198.18.54.0/24 dev lo || true
+        ip netns del "$load_ns" || true
+    fi
     if (( rc )); then
         # Do not log full connection credentials or cookies.
         grep -Eiv 'cookie|passwd|password|token|secret|session[- ]?id|authorization|set-cookie|key material|session:|app-id|X-DTLS' "$tmp_dir"/server.log "$tmp_dir"/client*.log 2>/dev/null | tail -55 || true
@@ -21,6 +29,9 @@ trap cleanup_vpn EXIT
 password="$(openssl rand -hex 18)"
 printf '%s\n%s\n' "$password" "$password" | ocpasswd -c "$tmp_dir/ocpasswd" -- fixture
 printf '%s\n%s\n' "$password" "$password" | ocpasswd -c "$tmp_dir/ocpasswd" -- capacityfixture
+for index in {1..100}; do
+    printf '%s\n%s\n' "$password" "$password" | ocpasswd -c "$tmp_dir/ocpasswd" -- "load$index"
+done
 cat >> "$tmp_dir/session.conf" <<CONF
 auth = "plain[passwd=$tmp_dir/ocpasswd]"
 listen-host = 10.78.0.1
@@ -29,6 +40,8 @@ udp-port = 443
 run-as-user = nobody
 run-as-group = nogroup
 socket-file = $tmp_dir/ocserv-socket
+use-occtl = true
+occtl-socket-file = $tmp_dir/control
 server-cert = $tmp_dir/fullchain.pem
 server-key = $tmp_dir/privkey.pem
 device = vpns
@@ -71,13 +84,15 @@ start_vpn_client() {
 }
 wait_for_dtls() {
     local interface="$1" log="$2"
+    local -a ns=()
+    if [[ -n "${3:-}" ]]; then ns=(-n "$3"); fi
     for _ in {1..100}; do
         kill -0 "$client"
         if grep -qi 'Established DTLS connection' "$log"; then break; fi
         sleep .2
     done
     grep -qi 'Established DTLS connection' "$log"
-    ip link show "$interface" >/dev/null
+    ip "${ns[@]}" link show "$interface" >/dev/null
 }
 
 # The test doesn't install client routes or change the runner's DNS.
@@ -139,3 +154,49 @@ kill -0 "$server"
 for pid in "${active[@]}"; do kill -0 "$pid"; done
 for interface in sim{1..9} sim11 cap{1..7}; do ip link show "$interface" >/dev/null; done
 echo "17 concurrent OpenConnect DTLS sessions across two accounts exceeded the old global limit of 16."
+
+# Keep the same live daemon after its 16 -> 100 reload. Release the previous
+# test accounts, then connect a hundred distinct one-device accounts.
+for pid in "${active[@]}"; do kill -TERM "$pid"; done
+for pid in "${active[@]}"; do wait "$pid" || true; done
+active=()
+ip netns add "$load_ns"
+created_load_ns=1
+ip link add load-in type veth peer name load-out netns "$load_ns"
+ip addr add 203.0.113.9/30 dev load-in
+ip link set load-in up
+ip -n "$load_ns" link set lo up
+ip -n "$load_ns" addr add 203.0.113.10/30 dev load-out
+ip -n "$load_ns" link set load-out up
+ip -n "$load_ns" route add 192.0.2.2/32 via 203.0.113.9
+sysctl -qw net.ipv4.ip_forward=1
+iptables -t nat -A POSTROUTING -o hub-wan -s 203.0.113.10/32 -j MASQUERADE
+ip route add local 198.18.54.0/24 dev lo
+
+# Give each tunnel its own echo destination, reachable only via that TUN.
+cat > "$tmp_dir/load.sh" <<'SCRIPT'
+#!/bin/bash
+set -eu
+if [[ "$reason" == connect || "$reason" == reconnect ]]; then
+    ip link set dev "$TUNDEV" mtu 1320 up
+    ip addr replace "$INTERNAL_IP4_ADDRESS/32" dev "$TUNDEV"
+    ip route replace "198.18.54.${TUNDEV#load}/32" dev "$TUNDEV"
+fi
+SCRIPT
+chmod 700 "$tmp_dir/load.sh"
+for index in {1..100}; do
+    log="$tmp_dir/client-load-$index.log"
+    ip netns exec "$load_ns" openconnect --protocol=anyconnect --user="load$index" \
+        --non-inter --passwd-on-stdin --servercert="pin-sha256:$pin" \
+        --script="$tmp_dir/load.sh" --interface="load$index" \
+        --resolve=relay.example.test:192.0.2.2 https://relay.example.test \
+        <<< "$password" > "$log" 2>&1 &
+    client=$!
+    wait_for_dtls "load$index" "$log" "$load_ns"
+    active+=("$client")
+    client=
+    if (( index % 25 == 0 )); then echo "Established $index capacity test sessions."; fi
+done
+python3 tests/check-capacity.py
+kill -0 "$server"
+for pid in "${active[@]}"; do kill -0 "$pid"; done
