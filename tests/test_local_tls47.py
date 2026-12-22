@@ -3,6 +3,7 @@ import fcntl
 import socket
 import subprocess
 import time
+from threading import Barrier, Lock
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -132,14 +133,19 @@ def test_restart_is_single_confirmed_action_with_independent_public_recheck(stal
     h, panel, run, action = stalled
     before = [h[name].read_bytes() for name in ('CONFIG', 'META', 'TUNNEL', 'PASSWD')]
     seen = set()
+    overlap, inspect_lock = Barrier(2, timeout=5), Lock()
 
     def check(helper, domain, port, **kwargs):
         assert (domain, port) == (OLD, 443)
-        with h['CUSTOMER_LOCK'].open('a') as fd:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # Ensure both probes overlap. Serialize only the exclusive test
+        # assertion so that the two probes cannot contend with one another.
         if 'address' in kwargs:
-            seen.add(kwargs['address'])
-            return 'tls_timeout'
+            overlap.wait()
+        with inspect_lock, h['CUSTOMER_LOCK'].open('a') as fd:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if 'address' in kwargs:
+                seen.add(kwargs['address'])
+                return 'tls_timeout'
         return 'ok' if result == 'ok' else 'tcp'
 
     panel['local_tls_status'].side_effect = check
