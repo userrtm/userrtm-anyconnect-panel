@@ -165,6 +165,7 @@ import os
 import runpy
 import socket
 import ssl
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -217,6 +218,76 @@ assert result['endpoint_tls'] and names == [domain], (result, names, sizes)
 # Linux subtracts the timestamp option from the negotiated MSS when enabled.
 assert sizes[0] > 1200 and 1148 <= sizes[1] <= 1160, sizes
 print('Public TLS retry passed over the isolated WireGuard relay. Observed TCP MSS', sizes)
+
+# An ordinary VPN client does not set TCP_MAXSEG. Check both the incoming
+# SYN (MSS seen by the server) and outgoing SYN-ACK (MSS seen by the client).
+recovery = runpy.run_path('scripts/gateway-recovery.py')
+peer = '10.78.0.2'
+client = ssl.create_default_context(cafile=str(root / 'fullchain.pem'))
+
+def accept_client(listener, stall_large):
+    raw, address = listener.accept()
+    with raw:
+        assert address[0] == peer, address
+        raw.settimeout(8)
+        size = raw.getsockopt(socket.IPPROTO_TCP, socket.TCP_MAXSEG)
+        if stall_large and size > 1200:
+            assert raw.recv(1) == b'\x16'
+            while raw.recv(4096):
+                pass
+            raise AssertionError(f'First TLS flight stalled at MSS {size}')
+        with ctx.wrap_socket(raw, server_side=True) as tls:
+            assert tls.recv(1) == b'?'
+            tls.sendall(b'!')
+            assert tls.recv(1) == b''
+        return size
+
+def plain_client(public_port=443, hub_port=443, *, stall_large=False):
+    with socket.socket() as listener, ThreadPoolExecutor(max_workers=1) as pool:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(('10.78.0.1', hub_port))
+        listener.settimeout(5)
+        listener.listen()
+        observed = pool.submit(accept_client, listener, stall_large)
+        with socket.create_connection((relay, public_port), timeout=5) as raw:
+            size = raw.getsockopt(socket.IPPROTO_TCP, socket.TCP_MAXSEG)
+            with client.wrap_socket(raw, server_hostname=domain) as tls:
+                tls.sendall(b'?')
+                assert tls.recv(1) == b'!'
+        return observed.result(), size
+
+baseline = plain_client()
+assert min(baseline) > 1200, baseline
+recovery['set_trial'](peer, 443, 15)
+try:
+    assert recovery['active_trial'](peer, 443)
+    trial = plain_client(stall_large=True)
+    assert all(1148 <= size <= 1160 for size in trial), trial
+    # The relay also forwards TCP 80 to the hub's ACME listener.
+    control = plain_client(80, 18080)
+    assert min(control) > 1200, control
+finally:
+    recovery['remove_trial'](peer, 443)
+recovery['remove_trial'](peer, 443)
+assert not recovery['active_trial'](peer, 443)
+restored = plain_client()
+assert min(restored) > 1200, restored
+print('Ordinary TLS client MSS (server, client) before, during, other port, undo',
+      baseline, trial, control, restored)
+
+# No userspace cleanup should be needed to restore new connections.
+recovery['set_trial'](peer, 443, 2)
+try:
+    assert recovery['active_trial'](peer, 443)
+    deadline = time.monotonic() + 6
+    time.sleep(2)
+    while recovery['active_trial'](peer, 443):
+        assert time.monotonic() < deadline, 'The kernel did not expire the trial'
+        time.sleep(0.2)
+    expired = plain_client()
+    assert min(expired) > 1200, expired
+finally:
+    recovery['remove_trial'](peer, 443)
 PYTLS
 hub python3 tests/check-dtls.py "$tmp_dir" 10.78.0.1:443 192.0.2.2:443
 touch "$tmp_dir/ocpasswd"
