@@ -3480,6 +3480,7 @@ const tunnelDiagnosticWords = {
   qualityHint: ["Sunucu en fazla iki açık oturuma küçük ICMP paketleri ve geçerli MTU boyutunda paketler gönderir. VPN ayarları değişmez.","The server sends small ICMP packets and full MTU probes to up to two active sessions. VPN settings stay unchanged.","Сервер отправит небольшие ICMP-пакеты и пакеты размером с MTU максимум в два активных сеанса. Настройки VPN сохранятся.","Serwer iki aktiw sessiýa çenli kiçi ICMP paketlerini we MTU ölçegindäki paketleri iberer. VPN sazlamalary üýtgemez."],
   qualityStart: ["Oturumu test et","Test session","Проверить сеанс","Sessiýany barla"],
   qualityClose: ["Kapat","Close","Закрыть","Ýap"],
+  qualityBusy: ['Hesap bilgileri güncelleniyor. Ölçümü biraz sonra tekrar deneyin.', 'Account data is being updated. Try measuring again shortly.', 'Данные учётных записей обновляются. Повторите измерение чуть позже.', 'Hasap maglumatlary täzelenýär. Ölçegi biraz soň gaýtalaň.'],
   qualityChanged: ["Oturum değişti veya ölçülemedi. Çevrimiçi listeyi yenile.","Session changed or unavailable. Refresh the online list.","Сеанс изменился или недоступен. Обновите список подключений.","Sessiýa üýtgedi ýa-da elýeterli däl. Sanawy täzeläň."],
   qualityNoReply: ["ICMP yanıtı yok. Cihaz ping’i engelliyor olabilir. Kayıp oranı belirlenemedi.","No ICMP reply. The device may block ping. Loss is unknown.","Нет ответа ICMP. Устройство может блокировать ping. Потери неизвестны.","ICMP jogaby ýok. Enjam ping-i bloklap biler. Ýitgi näbelli."],
   qualityMtuMiss: ["Büyük pakete yanıt yok","No large packet reply","Нет ответа на большой пакет","Uly pakete jogap ýok"],
@@ -3645,6 +3646,8 @@ const tunnelDiagnosticWords = {
   sessionTimeoutsDisabled: ['Sunucu oturum süre sınırı kapalı', 'Server session time limits disabled', 'Ограничения времени сеанса отключены', 'Serweriň sessiýa wagt çäkleri öçürilen'],
   reconnectWindow: ['Yeniden bağlanma süresi (sn)', 'Reconnect window (seconds)', 'Окно переподключения (сек.)', 'Täzeden birikmek üçin wagt (sek.)'],
   ocservActive: ['ocserv çalışıyor', 'ocserv running', 'ocserv работает', 'ocserv işleýär'],
+  ocservQueue: ['En dolu TCP kuyruğu · bekleyen / kapasite', 'Busiest TCP queue · pending / capacity', 'Самая загруженная очередь TCP · ожидание / ёмкость', 'Iň köp işleýän TCP nobaty · garaşýan / sygym'],
+  ocservTasks: ['ocserv görev sayısı / sınır', 'ocserv tasks / limit', 'Задачи ocserv / лимит', 'ocserv işleriniň sany / çäk'],
   ocservRestarts: ['Otomatik ocserv yeniden başlatmaları', 'Automatic ocserv restarts', 'Автоматические перезапуски ocserv', 'ocserv-iň awtomatik gaýtadan başladylyşy'],
   udpForwarding: ['VPN UDP yönlendirme/NAT kuralları', 'VPN UDP forwarding/NAT rules', 'Правила пересылки/NAT для UDP VPN', 'VPN UDP ugradyş/NAT düzgünleri'],
   udpFirewall: ['Sunucu güvenlik duvarında UDP 443', 'UDP 443 in server firewall', 'UDP 443 в брандмауэре сервера', 'Serwer gorag diwarynda UDP 443'],
@@ -3893,6 +3896,7 @@ let previousCards = '';
 let keyBusy = false;
 let nodeRequest = null;
 let nodeMutation = false;
+let nextNodePoll = 0;
 let diagnosticTargets = null;
 let selectedDiagnosticTarget = 'local';
 let gatewayMeasurement = null;
@@ -4990,7 +4994,7 @@ $('#client-probe-start').onclick = async function() {
     if (selection !== qualitySelection || !qualityDialog.open) return;
     if (!['ok','partial'].includes(data.status) || !data.samples?.length
         || !cachedState?.users.some(user => user.username === selection.username && user.profile_token === selection.expected_profile)) {
-      result.textContent = t('qualityChanged');
+      result.textContent = t(data.reason === 'busy' ? 'qualityBusy' : 'qualityChanged');
       return;
     }
     result.textContent = t('qualitySample') + ' · ' + data.tested + ' / ' + data.total;
@@ -5661,6 +5665,15 @@ async function recoverTunnel(gateway, revision) {
       const result = await api('/api/tunnel-recover', 'POST', {gateway, revision, confirm:'restart_ocserv'});
       const key = result?.recovery_status;
       if (typeof key === 'string' && Object.hasOwn(recoveryLabels, key)) status = key;
+      // Restarting the shared service invalidates the overview timestamp.
+      // Avoid reloading the full settings form or changing unsaved edits.
+      if (status === 'restarted' && cachedState?.service) {
+        const since = typeof result.service_since === 'string' ? result.service_since : '';
+        cachedState.service = {...cachedState.service, active:'active', since};
+        $('#service-status').textContent = t('active');
+        $('#service-dot').classList.add('online');
+        $('#service-since').textContent = since || t('serviceStartUnknown');
+      }
       if (['pending','unsafe'].includes(status) && typeof result.tls_local === 'string'
           && Object.hasOwn(localProbeLabels, result.tls_local)) local = result.tls_local;
     } catch {
@@ -6557,27 +6570,62 @@ $('#tunnel-route').onsubmit = async (event) => {
   } catch (error) { tunnelError = error.message; toast(error.message, true); }
   finally { tunnelSaving = false; renderTunnel(); }
 };
-setInterval(() => {
-  if (!document.hidden && document.body.dataset.view === 'nodes') void loadTunnel();
-}, 3000);
+function nodesVisible() {
+  return !document.hidden && document.body.dataset.view === 'nodes';
+}
 
-async function loadNodes() {
-  if (nodeRequest || nodeMutation) return;
-  if (document.body.dataset.view === 'nodes' && !presenceDialog.open) void syncCustomers();
-  const button = $('#refresh-nodes');
-  setBusy(button, true);
-  const metrics = loadTunnelMetrics();
-  nodeRequest = api('/api/nodes');
+async function refreshNodeView() {
+  // Direct links to #nodes already fetch the customer list with /api/state.
+  const syncAccounts = Boolean(cachedState);
+  // Show health on the existing gateway cards first. Sequence the reads
+  // so a slow refresh doesn't take both of the panel's default workers.
+  const cards = Boolean(cachedState?.tunnel_policy?.gateways?.length);
+  if (cards && nodesVisible()) {
+    await loadTunnelMetrics();
+    if (!nodesVisible() || nodeMutation) return;
+  }
   try {
-    const result = await nodeRequest;
+    const result = await api('/api/nodes');
     const fields = $('#node-route-form').elements;
     const savedSelection = nodeRouting && fields.active.value === nodeRouting.active && fields.standby.value === nodeRouting.standby;
     nodeRouting = result;
     renderNodes(savedSelection);
-    await Promise.all([loadTunnel(), metrics]);
+  } catch (error) { toast(error.message, true); }
+  if (!nodesVisible() || nodeMutation) return;
+  if (syncAccounts && !presenceDialog.open) await syncCustomers();
+  if (!nodesVisible() || nodeMutation) return;
+  if (!cachedState || cachedState.tunnel_policy?.gateways?.length || (tunnel?.domain && $('#tunnel-settings').open)) {
+    if (!cards) await loadTunnelMetrics();
+  } else {
+    tunnelMetrics.clear();
   }
-  catch (error) { toast(error.message, true); }
-  finally { nodeRequest = null; setBusy(button, false); }
+  if (nodesVisible() && !nodeMutation) await loadTunnel();
+}
+
+function loadNodes() {
+  if (nodeRequest || nodeMutation) return nodeRequest;
+  const button = $('#refresh-nodes');
+  setBusy(button, true);
+  nextNodePoll = Date.now() + 12000;
+  nodeRequest = refreshNodeView().finally(() => {
+    nodeRequest = null;
+    setBusy(button, false);
+  });
+  return nodeRequest;
+}
+
+function pollNodeView() {
+  if (!nodesVisible() || nodeRequest || nodeMutation || tunnelRequest || tunnelSaving
+      || checkingTunnel !== null || recoveringTunnel !== null) return;
+  if (Date.now() >= nextNodePoll) return loadNodes();
+  // A settled gateway only needs the normal refresh. Track active changes
+  // even when an operator collapses the settings while waiting for them.
+  if (tunnelWatched || tunnelWatchedRemovals.size) return loadTunnel();
+  if (!$('#tunnel-settings').open) return;
+  const setup = !tunnel?.domain && !tunnel?.hub_ready && $('#tunnel-enroll').elements.mode.value === 'automatic';
+  if (setup || (tunnel?.domain && (!tunnel.applied || tunnel.removing || tunnel.probe_retry || tunnelStages.includes(tunnel.phase)))) {
+    return loadTunnel();
+  }
 }
 
 async function updateNodes(button, action) {
@@ -6691,7 +6739,7 @@ $('#node-list').onclick = async (event) => {
     toast(t('nodeRemoved'));
   });
 };
-setInterval(() => { if (!document.hidden && document.body.dataset.view === 'nodes') void loadNodes(); }, 12000);
+setInterval(pollNodeView, 3000);
 
 $('#add-form').onsubmit = async (event) => {
   event.preventDefault();
@@ -7699,6 +7747,12 @@ function renderDiagnostics() {
   ).join('');
   for (const [field, label] of [['reconnect_window', 'reconnectWindow'], ['ocserv_restarts', 'ocservRestarts']]) {
     if (result[field] !== undefined) $('#diagnostic-list').insertAdjacentHTML('beforeend', diagnosticRow(label, result[field]));
+  }
+  for (const [field, limit, label] of [['ocserv_queue', 'ocserv_backlog', 'ocservQueue'], ['ocserv_tasks', 'ocserv_tasks_max', 'ocservTasks']]) {
+    if (!Number.isSafeInteger(result[field])) continue;
+    const max = Number.isSafeInteger(result[limit]) ? result[limit] : null;
+    const usage = result[field] + ' / ' + (max ?? t('unknown'));
+    $('#diagnostic-list').insertAdjacentHTML('beforeend', diagnosticRow(label, usage, max && result[field] >= max ? false : null));
   }
   if (selectedDiagnosticTarget.startsWith('tunnel:')) {
     const pair = (first, second, unit = '') => [first, second].map(value => value == null ? t('unknown') : String(value) + unit).join(' / ');
