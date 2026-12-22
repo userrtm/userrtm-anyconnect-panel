@@ -22,6 +22,7 @@ from urllib.request import Request, urlopen
 
 REPO = "userrtm/userrtm-anyconnect-panel"
 TUNNEL_POLICY_VERSION = 1
+MULTI_TUNNEL_ACCESS = 1
 APP = Path("/opt/ocserv-panel")
 PRIVATE_RECOVERY = Path("/var/lib/userrtm-panel-recovery")
 CONFIG = Path("/etc/ocserv/ocserv.conf")
@@ -915,7 +916,7 @@ def resume_telegram():
         raise
 
 
-def tunnel_protection_required():
+def tunnel_protection_requirements():
     try:
         metadata = json.loads(STATUS.with_name('users.json').read_bytes())
     except FileNotFoundError:
@@ -924,23 +925,27 @@ def tunnel_protection_required():
         try:
             tunnels = json.loads(STATUS.with_name('tunnel.json').read_bytes())
         except FileNotFoundError:
-            return False
+            return False, False
         gateways = tunnels.get('gateways', {'legacy': tunnels}) if isinstance(tunnels, dict) else None
         if not isinstance(gateways, dict) or not all(isinstance(row, dict) for row in gateways.values()):
             raise ValueError('Cannot verify WireGuard gateways without customer metadata.')
-        return any(row.get('hub_address') for row in gateways.values())
+        return any(row.get('hub_address') for row in gateways.values()), False
     if not isinstance(metadata, dict) or not isinstance(metadata.get('users'), dict):
         raise ValueError('Cannot verify customer tunnel assignments.')
     policy = metadata.get('tunnel_policy', {})
     if not isinstance(policy, dict):
         raise ValueError('Cannot verify the tunnel policy.')
-    return bool(policy.get('managed') or policy.get('default')
-                or any(isinstance(record, dict) and 'tunnel' in record for record in metadata['users'].values()))
+    records = [row for row in metadata['users'].values() if isinstance(row, dict)]
+    multi = any('tunnels' in row or 'tunnel_all' in row or row.get('tunnel') == '*' for row in records)
+    protected = multi or bool(policy.get('managed') or policy.get('default')
+                              or any('tunnel' in row for row in records))
+    return protected, multi
 
 
 def check_tunnel_compatibility(staged):
     """Software rollback keeps users.json, so it must also retain the access checks."""
-    if not tunnel_protection_required():
+    protected, multi = tunnel_protection_requirements()
+    if not protected:
         return False
 
     # Older snapshots can contain only a subset of files. Check the effective
@@ -953,6 +958,8 @@ def check_tunnel_compatibility(staged):
             content, mode = target[:2] if target else (b'', 0)
         else:
             content, mode = (path.read_bytes(), path.stat().st_mode) if path.is_file() else (b'', 0)
+        if (multi and name != 'helper/panel-traffic' and b'MULTI_TUNNEL_ACCESS = 1' not in content.splitlines()):
+            raise RuntimeError('This software cannot enforce the active tunnel policy for multi-tunnel accounts.')
         if marker not in content.splitlines() or (name.startswith('helper/') and not mode & 0o111):
             raise RuntimeError('This software cannot enforce the active tunnel policy. '
                                'Choose a compatible snapshot to keep customer access restricted.')
