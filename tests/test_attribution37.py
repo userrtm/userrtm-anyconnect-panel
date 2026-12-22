@@ -17,7 +17,7 @@ TLS = {'TLS ciphersuite': 'TLS_AES_256_GCM_SHA384'}
 
 def diagnose(h, key, rows):
     traffic = runpy.run_path(h.TRAFFIC)
-    traffic['live_sessions'] = lambda: rows
+    traffic['live_sessions'] = lambda timeout: rows
     h.runpy = SimpleNamespace(run_path=lambda _: traffic)
     h.diagnostic_targets = lambda: h.published_tunnels(h.load_tunnels())
     h.run = lambda *args, **kwargs: SimpleNamespace(returncode=1)

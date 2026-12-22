@@ -5388,6 +5388,54 @@ def vpn_accept_queue(pid):
     return {'ocserv_queue': queued, 'ocserv_backlog': limit}
 
 
+def vpn_config_limits():
+    """Report only explicit global settings on disk. Never guess package defaults."""
+    try:
+        lines, _ = global_config_lines(CONFIG.read_text(encoding='utf-8'))
+    except (OSError, UnicodeError):
+        return {}
+    settings = {'max-clients': 'ocserv_max_clients', 'rate-limit-ms': 'ocserv_rate_limit_ms',
+                'auth-timeout': 'ocserv_auth_timeout'}
+    result, seen = {}, set()
+    for line in lines:
+        key, _, value = line.partition('#')[0].partition(';')[0].partition('=')
+        field = settings.get(key.strip())
+        if not field:
+            continue
+        # A duplicated directive is ambiguous across versions.
+        value = value.strip()
+        if field in seen:
+            result.pop(field, None)
+        elif re.fullmatch(r'[0-9]{1,10}', value) and int(value) <= 2**31 - 1:
+            result[field] = int(value)
+        seen.add(field)
+    return result
+
+
+def vpn_file_limits(pid):
+    """Count descriptors without reading link targets or reporting process paths."""
+    if not re.fullmatch(r'[1-9][0-9]{0,9}', pid):
+        return {}
+    process = Path('/proc') / pid
+    try:
+        identity = process.stat()
+        if (process / 'comm').read_bytes().rstrip(b'\n') != b'ocserv':
+            return {}
+        limits = (process / 'limits').read_text(encoding='ascii')
+        with os.scandir(process / 'fd') as entries:
+            count = sum(entry.name.isdecimal() for entry in entries)
+        # Discard a sample spanning a process exit or PID reuse.
+        if not os.path.samestat(identity, process.stat()):
+            return {}
+    except (OSError, UnicodeError):
+        return {}
+    result = {'ocserv_open_files': count}
+    soft = re.search(r'(?m)^Max open files[ \t]+([0-9]{1,10})[ \t]+', limits)
+    if soft:
+        result['ocserv_open_files_max'] = int(soft[1])
+    return result
+
+
 def vpn_service_checks():
     try:
         values = run(['systemctl', 'show', '-p', 'ActiveState', '-p', 'NRestarts', '-p', 'MainPID',
@@ -5407,7 +5455,10 @@ def vpn_service_checks():
         for key, field in (('TasksCurrent', 'ocserv_tasks'), ('TasksMax', 'ocserv_tasks_max')):
             if re.fullmatch(r'[0-9]{1,10}', fields.get(key, '')):
                 result[field] = int(fields[key])
-        result.update(vpn_accept_queue(fields.get('MainPID', '')))
+        pid = fields.get('MainPID', '')
+        result.update(vpn_config_limits())
+        result.update(vpn_file_limits(pid))
+        result.update(vpn_accept_queue(pid))
     return result
 
 
@@ -5507,11 +5558,13 @@ def gateway_probe_socket(address, port, timeout, *, small_segments):
         yield connection
 
 
-def gateway_tls_check(host, port, address):
+def gateway_tls_check(host, port, address, *, measure=False):
     """The hub has already checked all DNS answers. Connect only to that registered public IPv4."""
     address = check_gateway_ip(address, {})
     context = ssl.create_default_context()
-    deadline = time.monotonic() + 12
+    started = time.monotonic()
+    deadline = started + 12
+    attempts = 0
     result = {'endpoint_dns': True, 'endpoint_tcp': False, 'endpoint_tls': False}
     for attempt, handshake_timeout in enumerate((4.5, 6.0)):
         if attempt:
@@ -5526,6 +5579,7 @@ def gateway_tls_check(host, port, address):
             context.set_alpn_protocols(['http/1.1'])
         # A later TCP refusal must not be reported as the first TLS timeout.
         result = {'endpoint_dns': True, 'endpoint_tcp': False, 'endpoint_tls': False}
+        attempts += 1
         tcp = False
         try:
             with gateway_probe_socket(address, port, min(remaining, 2.0),
@@ -5536,23 +5590,30 @@ def gateway_tls_check(host, port, address):
                     raise TimeoutError
                 connection.settimeout(min(remaining, handshake_timeout))
                 with context.wrap_socket(connection, server_hostname=host):
-                    return {'endpoint_dns': True, 'endpoint_tcp': True, 'endpoint_tls': True}
+                    pass
+            result['endpoint_tls'] = True
+            break
         except ssl.SSLCertVerificationError as exc:
             # A rejected certificate is definitive. Never try to turn it into a pass on retry.
             reason = {10: 'public_expired', 62: 'public_name', 64: 'public_name'}
-            return {**result, 'endpoint_error': reason.get(getattr(exc, 'verify_code', None), 'public_tls')}
+            result['endpoint_error'] = reason.get(getattr(exc, 'verify_code', None), 'public_tls')
+            break
         except OSError as exc:
             if tcp:
                 result['endpoint_error'] = 'public_timeout' if isinstance(exc, TimeoutError) else 'public_handshake'
+    if measure and attempts:
+        # Include the retry delay. DNS and trust store loading precede the TCP/TLS test.
+        result['gateway_probe_ms'] = round((time.monotonic() - started) * 1000)
+        result['gateway_probe_attempts'] = attempts
     return result
 
 
-def public_endpoint_checks(host, port, *, ipv4_only=False, verified_ipv4=None):
+def public_endpoint_checks(host, port, *, ipv4_only=False, verified_ipv4=None, measure=False):
     results = {'endpoint_dns': None, 'endpoint_tcp': None, 'endpoint_tls': None}
     if not host:
         return results
     if verified_ipv4 is not None:
-        return gateway_tls_check(host, port, verified_ipv4)
+        return gateway_tls_check(host, port, verified_ipv4, measure=measure)
     try:
         literal = ipaddress.ip_address(host)
     except ValueError:
@@ -5597,16 +5658,20 @@ def gateway_session_diagnostics(gateways, key, host, traffic):
         return {}
     if not callable(traffic.get('live_sessions')):
         return {}
-    active = traffic['live_sessions']()
+    # A slow control socket must not add another five seconds to a TLS test.
+    # This shorter deadline only applies to the optional diagnostic sample.
+    active = traffic['live_sessions'](timeout=1)
     if not isinstance(active, list) or not all(isinstance(row, dict) for row in active):
         return {}
     sessions = []
+    connected = 0
     unresolved = False
     for row in active:
-        if not isinstance(row.get('State'), str):
+        if not isinstance(row.get('State'), str) or not row['State'].strip():
             return {}
         if row.get('State') != 'connected':
             continue
+        connected += 1
         # panel-traffic requests UTC for human-readable occtl timestamps.
         if automatic:
             ingress = session_ingress(row, gateways, peers, hosts, utc=True)
@@ -5617,9 +5682,11 @@ def gateway_session_diagnostics(gateways, key, host, traffic):
         elif str(row.get('vhost') or '').lower().rstrip('.') != host:
             continue
         sessions.append(row)
+    # The configured client limit applies across all ingress names. Never
+    # attribute unclassified sessions to the selected gateway.
+    result = {'ocserv_connected': connected, 'ocserv_other_states': len(active) - connected}
     if unresolved and not sessions:
-        return {}
-    result = {}
+        return result
     if callable(traffic.get('dtls_session')):
         transport = session_transport(sessions, traffic['dtls_session'])
         result.update({'sessions_' + name: count for name, count in transport.items()})
@@ -5644,7 +5711,29 @@ def gateway_endpoint_checks(host, gateway):
         return unavailable
     if answers != {address}:
         return unavailable
-    return public_endpoint_checks(host, 443, ipv4_only=True, verified_ipv4=address)
+    return public_endpoint_checks(host, 443, ipv4_only=True, verified_ipv4=address, measure=True)
+
+
+def recent_capacity_events():
+    """Newest matching log entries only, never raw messages, names or addresses."""
+    patterns = {
+        'client': 'reached maximum client limit|maximum number of clients reached',
+        'file': 'too many open files|file table overflow',
+        'fork': 'cannot fork|cannot allocate memory|fork failed|failed to fork',
+    }
+    try:
+        events = _ocserv_events(128, '--since=-1h', '--grep=(?i)' + '|'.join(patterns.values()))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+    result = {}
+    now = int(time.time())
+    for key, pattern in patterns.items():
+        latest = max((stamp // 1000000 for stamp, message in events
+                      if re.search(pattern, message, re.I) and 0 <= now - stamp // 1000000 <= 3600),
+                     default=None)
+        if latest is not None:
+            result['ocserv_' + key + '_event_at'] = latest
+    return result
 
 
 def diagnose_target(identifier):
@@ -5653,6 +5742,7 @@ def diagnose_target(identifier):
         raise ValueError('Choose a configured VPN server.')
     node = load_nodes()['nodes'].get(identifier) or {}
     seen = node.get('last_seen', 0)
+    endpoint = None
     internal = {**diagnostics(), **check_whatsapp_media(CONFIG.read_text())} if identifier == 'local' else {}
     if node and seen and time.time() - seen <= NODE_HEARTBEAT_MAX_AGE:
         internal = {**(node.get('checks') or {}), 'udp_port': target['port']}
@@ -5678,12 +5768,20 @@ def diagnose_target(identifier):
                 pass
         exit_id = (gateway.get('applied') or {}).get('target')
         if exit_id == 'local':
-            internal.update(vpn_service_checks())
             content = CONFIG.read_text(encoding='utf-8')
             section = gateway_vhost_section(content, target['host'])
             mtu_source = section if config_values(section, 'mtu') else ''.join(global_config_lines(content)[0])
             internal.update(mtu_settings(mtu_source))
-            internal.update(check_whatsapp_media(content, target['host']))
+            # Run independent checks together. Take the queue sample just after
+            # the public handshake instead of up to a whole timeout before it.
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                media = pool.submit(check_whatsapp_media, content, target['host'])
+                capacity = pool.submit(recent_capacity_events)
+                if gateway.get('hub_address'):
+                    endpoint = gateway_endpoint_checks(target['host'], gateway)
+                internal.update(vpn_service_checks())
+                internal.update(capacity.result())
+                internal.update(media.result())
             try:
                 traffic = runpy.run_path(TRAFFIC)
                 if gateway.get('hub_address') and section:
@@ -5702,10 +5800,11 @@ def diagnose_target(identifier):
                     internal.update({k: checks[k] for k in ('mtu_config', 'mtu_config_values', 'mtu_policy_ok')
                                      if k in checks})
         internal['mtu_compatible'] = mtu_comparison(internal)
-    checks = (gateway_endpoint_checks(target['host'], gateway)
-              if identifier.startswith('tunnel:') and gateway.get('hub_address')
-              else public_endpoint_checks(target['host'], target['port']))
-    return {**internal, **checks,
+    if endpoint is None:
+        endpoint = (gateway_endpoint_checks(target['host'], gateway)
+                    if identifier.startswith('tunnel:') and gateway.get('hub_address')
+                    else public_endpoint_checks(target['host'], target['port']))
+    return {**internal, **endpoint,
             'target': identifier, 'host': target['host'], 'port': target['port']}
 
 

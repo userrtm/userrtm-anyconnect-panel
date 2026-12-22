@@ -382,7 +382,7 @@ class NodeTests(unittest.TestCase):
         config = self.root / 'ocserv.conf'
         config.write_text('[vhost:' + candidate + ']\nmtu = 1320\n')
         traffic = {'recovery_checks': lambda body: {'checked_mtu': 'mtu = 1320' in body},
-                   'live_sessions': lambda: [{'vhost': candidate, 'State': 'connected'},
+                   'live_sessions': lambda timeout: [{'vhost': candidate, 'State': 'connected'},
                                               {'vhost': original, 'State': 'connected'}],
                    'dtls_session': lambda session: True}
         with patch.object(helper, 'CONFIG', config), patch.object(helper, 'vpn_service_checks', return_value={}), \

@@ -3648,6 +3648,17 @@ const tunnelDiagnosticWords = {
   ocservActive: ['ocserv çalışıyor', 'ocserv running', 'ocserv работает', 'ocserv işleýär'],
   ocservQueue: ['En dolu TCP kuyruğu · bekleyen / kapasite', 'Busiest TCP queue · pending / capacity', 'Самая загруженная очередь TCP · ожидание / ёмкость', 'Iň köp işleýän TCP nobaty · garaşýan / sygym'],
   ocservTasks: ['ocserv görev sayısı / sınır', 'ocserv tasks / limit', 'Задачи ocserv / лимит', 'ocserv işleriniň sany / çäk'],
+  ocservFiles: ['Açık dosya / sınır', 'Open files / limit', 'Открытые файлы / лимит', 'Açyk faýllar / çäk'],
+  ocservClients: ['Ana sunucu · bağlı oturumlar', 'Main server · connected sessions', 'Основной сервер · активные сеансы', 'Esasy serwer · birikdirilen sessiýalar'],
+  ocservOtherStates: ['Ana sunucu · diğer oturumlar', 'Main server · other session states', 'Основной сервер · прочие сеансы', 'Esasy serwer · beýleki sessiýalar'],
+  ocservMaxClients: ['Ayarlardaki bağlantı sınırı', 'Configured client limit', 'Лимит клиентов в настройках', 'Sazlamalardaky birikme çägi'],
+  ocservRate: ['Ayarlardaki bağlantı aralığı (ms)', 'Configured connection interval (ms)', 'Интервал подключений в настройках (мс)', 'Birikme aralygy (ms)'],
+  ocservAuthTimeout: ['Kimlik doğrulama süresi (sn)', 'Authentication timeout (s)', 'Тайм-аут авторизации (с)', 'Şahsyýeti barlamak möhleti (sek.)'],
+  ocservLimitLog: ['Son bağlantı sınırı uyarısı', 'Last client limit warning', 'Последнее сообщение о лимите клиентов', 'Birikme çägi barada soňky duýduryş'],
+  ocservFilesLog: ['Son dosya sınırı uyarısı', 'Last file limit warning', 'Последнее сообщение о лимите файлов', 'Faýl çägi barada soňky duýduryş'],
+  ocservForkLog: ['Son işlem veya bellek hatası', 'Last process or memory error', 'Последняя ошибка процесса или памяти', 'Iň soňky amal ýa-da ýat ýalňyşlygy'],
+  gatewayProbeMs: ['Dış TCP ve TLS testi', 'External TCP and TLS test', 'Внешняя проверка TCP и TLS', 'Daşarky TCP we TLS barlagy'],
+  gatewayProbeCount: ['Bağlantı denemesi sayısı', 'Connection attempts', 'Попыток подключения', 'Birikmek synanyşyklarynyň sany'],
   ocservRestarts: ['Otomatik ocserv yeniden başlatmaları', 'Automatic ocserv restarts', 'Автоматические перезапуски ocserv', 'ocserv-iň awtomatik gaýtadan başladylyşy'],
   udpForwarding: ['VPN UDP yönlendirme/NAT kuralları', 'VPN UDP forwarding/NAT rules', 'Правила пересылки/NAT для UDP VPN', 'VPN UDP ugradyş/NAT düzgünleri'],
   udpFirewall: ['Sunucu güvenlik duvarında UDP 443', 'UDP 443 in server firewall', 'UDP 443 в брандмауэре сервера', 'Serwer gorag diwarynda UDP 443'],
@@ -7748,12 +7759,28 @@ function renderDiagnostics() {
   for (const [field, label] of [['reconnect_window', 'reconnectWindow'], ['ocserv_restarts', 'ocservRestarts']]) {
     if (result[field] !== undefined) $('#diagnostic-list').insertAdjacentHTML('beforeend', diagnosticRow(label, result[field]));
   }
-  for (const [field, limit, label] of [['ocserv_queue', 'ocserv_backlog', 'ocservQueue'], ['ocserv_tasks', 'ocserv_tasks_max', 'ocservTasks']]) {
+  for (const [field, limit, label] of [['ocserv_queue', 'ocserv_backlog', 'ocservQueue'],
+    ['ocserv_tasks', 'ocserv_tasks_max', 'ocservTasks'], ['ocserv_open_files', 'ocserv_open_files_max', 'ocservFiles']]) {
     if (!Number.isSafeInteger(result[field])) continue;
     const max = Number.isSafeInteger(result[limit]) ? result[limit] : null;
     const usage = result[field] + ' / ' + (max ?? t('unknown'));
     $('#diagnostic-list').insertAdjacentHTML('beforeend', diagnosticRow(label, usage, max && result[field] >= max ? false : null));
   }
+  const extra = [];
+  for (const [field, label] of [['gateway_probe_ms', 'gatewayProbeMs'], ['gateway_probe_attempts', 'gatewayProbeCount'],
+    ['ocserv_connected', 'ocservClients'], ['ocserv_other_states', 'ocservOtherStates'],
+    ['ocserv_max_clients', 'ocservMaxClients'], ['ocserv_rate_limit_ms', 'ocservRate'],
+    ['ocserv_auth_timeout', 'ocservAuthTimeout']]) {
+    const value = result[field];
+    if (Number.isSafeInteger(value) && value >= 0) extra.push(diagnosticRow(label, field === 'gateway_probe_ms' ? value + ' ms' : value));
+  }
+  for (const [field, label] of [['ocserv_client_event_at', 'ocservLimitLog'], ['ocserv_file_event_at', 'ocservFilesLog'],
+    ['ocserv_fork_event_at', 'ocservForkLog']]) {
+    const stamp = result[field];
+    if (Number.isSafeInteger(stamp) && stamp > 0 && stamp < 1e11)
+      extra.push(diagnosticRow(label, new Date(stamp * 1000).toLocaleTimeString(locale())));
+  }
+  $('#diagnostic-list').insertAdjacentHTML('beforeend', extra.join(''));
   if (selectedDiagnosticTarget.startsWith('tunnel:')) {
     const pair = (first, second, unit = '') => [first, second].map(value => value == null ? t('unknown') : String(value) + unit).join(' / ');
     const timestamp = value => value ? new Date(value * 1000).toLocaleString(locale()) : t('unknown');
