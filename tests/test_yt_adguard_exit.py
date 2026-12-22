@@ -29,7 +29,7 @@ def test_only_matching_peer_on_private_port_and_recover_after_removal(host, pilo
     assert rules.index('@dns4') < rules.index(f'iifname "{WG}" drop')
     for proto in ('udp', 'tcp'):
         dest = f'ip daddr 10.244.231.1 {proto} dport 30553'
-        permit = f'iifname "{WG}" ip saddr @dns4 {dest} meta mark set {ex["MARK"]} accept'
+        permit = f'iifname "{WG}" ip saddr @dns4 {dest} counter name "from_de" meta mark set {ex["MARK"]} accept'
         assert rules.index(permit) < rules.index(f'iifname != "lo" {dest} drop')
         assert (('INPUT', '-i', WG, '-s', '10.244.231.2', '-d', '10.244.231.1', '-p', proto,
                  '--dport', '30553', '-m', 'mark', '--mark', ex['MARK'], '-m', 'comment',
@@ -41,7 +41,9 @@ def test_only_matching_peer_on_private_port_and_recover_after_removal(host, pilo
     ex['cleanup']()
     host.clean()
     ex['Network'](config(peer(2)), host.wg_key).start()
-    assert 'dns4' not in nft_writes(host)[-1] and len(host.access) == 4
+    assert 'dns4 { 10.244.231.2 }' not in nft_writes(host)[-1]
+    assert 'ip daddr 10.244.231.1 udp dport 30553 drop' in nft_writes(host)[-1]
+    assert len(host.access) == 2
     ex['cleanup']()
     host.clean()
 
@@ -65,7 +67,7 @@ def test_bad_pilot_keeps_guard_and_normal_tunnel(host, pilot, change):
     rules, = nft_writes(host)
     assert 'iifname != "lo" ip daddr 10.244.231.1 udp dport 30553 drop' in rules
     assert f'add element inet {engine.state["table"]} dns4' not in rules
-    assert len(host.access) == 4 and engine.tick()['state'] == 'ready'
+    assert len(host.access) == 2 and engine.tick()['state'] == 'ready'
     engine.close()
     host.clean()
 

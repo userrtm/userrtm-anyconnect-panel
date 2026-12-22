@@ -11,13 +11,13 @@ target=/usr/local/lib/userrtm-youtube
 state=/etc/userrtm-youtube
 installing=/run/userrtm-youtube-installing
 exec 9>/run/userrtm-youtube-install.lock
-flock -n 9 || { echo "Başka bir YouTube kurulumu devam ediyor." >&2; exit 1; }
+flock -n 9 || { echo "Başka bir özel DNS kurulumu devam ediyor." >&2; exit 1; }
 for item in "$unit" "$target" "$state"; do
   [[ ! -L "$item" ]] || { echo "Beklenmeyen sembolik bağlantı." >&2; exit 1; }
 done
 if [[ -e "$target" || -e "$unit" || -e "$state" ]]; then
   [[ -f "$target/.managed" && -f "$unit" && -f "$state/agent.json" && -f "$state/private" ]] ||
-    { echo "Önceki YouTube kurulumu eksik. Mevcut dosyalar korundu." >&2; exit 1; }
+    { echo "Önceki özel DNS kurulumu eksik. Mevcut dosyalar korundu." >&2; exit 1; }
 fi
 
 if [[ $# == 1 && "$1" == --remove ]]; then
@@ -29,22 +29,22 @@ if [[ $# == 1 && "$1" == --remove ]]; then
   rmdir "$state" 2>/dev/null || true
   rm -rf -- "$target"
   systemctl daemon-reload
-  echo 'Yerel YouTube hizmeti, anahtarlar ve sayaçlar kaldırıldı. Paneldeki kaydı da kaldırın.'
+  echo 'Yerel özel DNS hizmeti, anahtarlar ve sayaçlar kaldırıldı. Paneldeki kaydı da kaldırın.'
   exit 0
 fi
 if [[ $# -lt 2 || $# -gt 3 || ( $# == 3 && "$3" != --reenroll ) ]]; then
-  echo 'Usage: install.sh --youtube-source|--youtube-exit HTTPS_PANEL [--reenroll]' >&2
+  echo 'Usage: install.sh --adguard-source|--adguard-exit HTTPS_PANEL [--reenroll]' >&2
   exit 2
 fi
 case "$1" in
-  --youtube-source)
+  --adguard-source|--youtube-source)
     role=source
     if ! command -v occtl >/dev/null || [[ ! -f /etc/ocserv/ocserv.conf ]]; then
       echo "Kaynak rolü için oturumları yöneten AnyConnect sunucusunu kullanın." >&2
       exit 1
     fi
     ;;
-  --youtube-exit)
+  --adguard-exit|--youtube-exit)
     role=exit
     if [[ -f /etc/ocserv/ocserv.conf || -f /etc/userrtm-tunnel/gateway.json ]]; then
       echo "Çıkış için ayrı bir VPS kullanın." >&2
@@ -69,11 +69,6 @@ if (( ${#missing[@]} )); then
   apt-get -o Acquire::Retries=3 update
   apt-get install -y --no-install-recommends --no-remove --no-upgrade "${missing[@]}"
 fi
-if [[ "$role" == source ]] && ! dnsmasq --version | grep -qw nftset; then
-  echo 'nftset destekli dnsmasq-base gerekiyor. Ubuntu 24.04 kullanın.' >&2
-  exit 1
-fi
-
 work=$(mktemp -d /run/userrtm-youtube-setup.XXXXXXXX)
 changed=0
 was_active=0
@@ -83,9 +78,9 @@ restore() {
   trap - EXIT INT TERM HUP
   set +e
   if (( changed )); then
-    echo 'Kurulum tamamlanamadı. Önceki yerel YouTube ayarları geri yükleniyor.' >&2
+    echo 'Kurulum tamamlanamadı. Önceki yerel özel DNS ayarları geri yükleniyor.' >&2
     if ! systemctl stop "$service" >/dev/null 2>&1 && systemctl is-active --quiet "$service"; then
-      echo "YouTube hizmeti durdurulamadı. Kurtarma dosyaları korundu: $work" >&2
+      echo "özel DNS hizmeti durdurulamadı. Kurtarma dosyaları korundu: $work" >&2
       exit 1
     fi
     systemctl disable "$service" >/dev/null 2>&1
@@ -105,7 +100,7 @@ restore() {
     systemctl daemon-reload
     if (( was_enabled )); then systemctl enable "$service"; fi
     systemctl reset-failed "$service" >/dev/null 2>&1
-    if (( was_active )); then systemctl start "$service" || echo 'Önceki YouTube hizmetini kontrol edin.' >&2; fi
+    if (( was_active )); then systemctl start "$service" || echo 'Önceki özel DNS hizmetini kontrol edin.' >&2; fi
   fi
   rm -f -- "$installing"
   rm -rf -- "$work"
@@ -125,14 +120,14 @@ fi
 changed=1
 if [[ -d "$work/previous" ]]; then systemctl stop "$service"; fi
 install -d -m 0700 "$target" "$state"
-for file in youtube-agent.py yt_network.py yt_exit.py install-youtube.sh; do
+for file in youtube-agent.py yt_network.py yt_exit.py tiran-dns.py install-youtube.sh; do
   install -m 0700 "$scripts/$file" "$target/$file"
 done
 touch "$target/.managed"
 install -m 0600 "$work/new/agent.json" "$work/new/private" "$state/"
 cat > "$unit" <<'UNIT'
 [Unit]
-Description=UserrTM optional YouTube routing
+Description=UserrTM optional private DNS
 After=network-online.target ocserv.service ocserv-nat.service
 Wants=network-online.target
 
@@ -167,4 +162,4 @@ systemctl daemon-reload
 systemctl enable --now "$service"
 systemctl is-active --quiet "$service"
 changed=0
-echo 'YouTube hizmeti başladı. Eşleştirmeyi birkaç saniye sonra panelde doğrulayın.'
+echo 'Özel DNS hizmeti başladı. Eşleştirmeyi birkaç saniye sonra panelde doğrulayın.'

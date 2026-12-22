@@ -1,21 +1,18 @@
 """Private namespace fixtures used by check-youtube-linux.sh only.
 
 Two mock occtl rows stand in for the account roster. All table management,
-session-to-interface checks, WireGuard traffic, DNS, ICMP and per-flow routing
+session-to-interface checks, WireGuard traffic, DNS, ICMP and DNS-only admission
 use the Linux implementations. A synthetic WAN replaces the public Internet.
 """
 from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
 import runpy
 import selectors
 import socket
-import ssl
 import subprocess as sp
 import sys
-import threading
 import time
 
 DE, AL, DNS = '9.77.0.2', '9.77.0.6', '9.77.0.11'
@@ -25,20 +22,6 @@ HUB, PILOT_PORT = '10.244.231.1', 30553
 
 
 def web(tmp):
-    class Service(BaseHTTPRequestHandler):
-        def do_GET(self):
-            healthy = (self.client_address[0] == AL and self.path == '/generate_204'
-                       and not (tmp / 'outage').exists())
-            self.send_response(204 if healthy else 503)
-            if not healthy:
-                self.send_header('Content-Length', '0')
-            self.end_headers()
-
-    https = HTTPServer(('9.77.0.13', 443), Service)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(tmp / 'tls.crt', tmp / 'tls.key')
-    https.socket = context.wrap_socket(https.socket, server_side=True)
-    threading.Thread(target=https.serve_forever, daemon=True).start()
     # Return the IP the WAN actually saw, not a local route-table prediction.
     with selectors.DefaultSelector() as selector:
         for host in (VIDEO, OTHER, MEDIA):
@@ -137,6 +120,8 @@ def exit_worker(tmp):
     try:
         engine.start()
         engine.tick()
+        assert sp.check_output(['sysctl', '-n', 'net.ipv4.conf.wan.forwarding']).strip() == b'0'
+        assert sp.check_output(['sysctl', '-n', 'net.ipv4.conf.userrtm-yt-al.forwarding']).strip() == b'0'
         (tmp / 'exit.ready').touch()
         # The source closes its write end to simulate a gateway stop.
         sys.stdin.buffer.read(1)
@@ -209,19 +194,9 @@ def source(tmp, al, one, two, wan):
         for i, username in enumerate(('alpha', 'bravo'))
     ]
     module = runpy.run_path('scripts/yt_network.py')['cleanup'].__globals__
-    real_run = module['run']
-
-    def fixture_run(*args, **kwargs):
-        # Keep the actual TLS probe and WG interface binding. Resolve the name
-        # only to the fixture and trust its temporary certificate for this curl.
-        if args[0] == 'curl':
-            args = (*args[:2], '--resolve', 'www.youtube.com:443:9.77.0.13',
-                    '--cacert', str(tmp / 'tls.crt'), *args[2:])
-        return real_run(*args, **kwargs)
-
     module.update(CONFIG=tmp/'ocserv.conf', SMART=tmp/'dns-routing.json', STATE=tmp/'source.json',
                   PILOT=tmp/'pilot-source.json', PILOT_STATUS=tmp/'pilot-status.json',
-                  occtl=lambda: rows, run=fixture_run)
+                  occtl=lambda: rows)
     baseline = sp.check_output(['ip', '-4', 'rule'])
     default = sp.check_output(['ip', '-4', 'route', 'show', 'default'])
 
@@ -234,6 +209,10 @@ def source(tmp, al, one, two, wan):
         }, tmp / 'de.key')
         try:
             engine.start()
+            assert sp.check_output(['ip', '-4', 'route', 'show', 'default']) == default
+            assert b'fwmark' not in sp.check_output(['ip', '-4', 'rule'])
+            ranges = sp.check_output(['wg', 'show', 'uyt-source', 'allowed-ips']).split()
+            assert ranges[1:] == [b'10.244.231.1/32']
             yield engine
         finally:
             engine.close()
@@ -242,50 +221,27 @@ def source(tmp, al, one, two, wan):
         assert sp.check_output(['ip', '-4', 'route', 'show', 'default']) == default
         assert set(sp.check_output(['wg', 'show', 'interfaces']).split()) == {b'vpns100', b'vpns101'}
 
+    # A previous pairing without AdGuard and existing Smart DNS both keep
+    # their ordinary DNS and traffic paths. A handshake is not a DNS test.
     check(one, 'www.youtube.com', VIDEO, DE)
     with exit_gateway(al, tmp), routing(['alpha']) as source_net:
-        before = verify(source_net, 'ready', 1)
-        check(one, 'www.youtube.com', VIDEO, AL)
-        check(one, 'video.googlevideo.com', MEDIA, AL)
+        verify(source_net, 'fallback')
+        check(one, 'www.youtube.com', VIDEO, DE)
+        check(one, 'video.googlevideo.com', MEDIA, DE)
         check(two, 'www.youtube.com', VIDEO, DE)
         check(one, 'api.telegram.org', OTHER, DE)
         check(one, 'web.whatsapp.com', OTHER, DE)
         check(one, 'match.game.example', OTHER, DE)
         check(one, 'play.googleapis.com', OTHER, DE)
         check(one, 'youtube.com.other.example', OTHER, DE)
-        after = verify(source_net, 'ready', 1)
-        for field in ('rx_bytes', 'tx_bytes'):
-            assert after[field] > before[field], (field, before, after)
-        # A responding WireGuard peer is insufficient if HTTPS is down.
-        (tmp / 'outage').touch()
-        verify(source_net, 'fallback')
-        check(one, 'www.youtube.com', VIDEO, DE)
-        (tmp / 'outage').unlink()
-        verify(source_net, 'ready', 1)
-        check(one, 'www.youtube.com', VIDEO, AL)
 
-        # Drop the encrypted transport without touching user traffic.
-        block = ('table ip yt_outage { chain reject_wg { type filter hook input '
-                 'priority -210; policy accept; udp dport 51986 drop; }\n}\n')
-        sp.run(['ip', 'netns', 'exec', al, 'nft', '-f', '-'], input=block, text=True, check=True)
-        verify(source_net, 'fallback')
-        check(one, 'www.youtube.com', VIDEO, DE)
-        sp.run(['ip', 'netns', 'exec', al, 'nft', 'delete', 'table', 'ip', 'yt_outage'], check=True)
-        verify(source_net, 'ready', 1)
-        check(one, 'www.youtube.com', VIDEO, AL)
-    check(one, 'www.youtube.com', VIDEO, DE)
-    # Restart both engines with the source using the ordinary VPN resolver.
     (tmp / 'dns-routing.json').write_text('{"enabled":false}')
-    # Apply the matching panel rules, including removal of the previous
-    # Smart DNS redirect for clients outside the selected group.
     sp.run(['bash', tmp / 'nat', '--apply'], check=True)
     with exit_gateway(al, tmp), routing(['alpha', 'bravo']) as source_net:
-        verify(source_net, 'ready', 2)
+        verify(source_net, 'fallback')
         for client in (one, two):
-            check(client, 'music.youtube.com', VIDEO, AL)
+            check(client, 'music.youtube.com', VIDEO, DE)
             check(client, 'www.instagram.com', OTHER, DE)
-        # The same address appears in an unrelated DNS answer. New traffic
-        # for that address must return to the ordinary route.
         check(one, 'shared.example', VIDEO, DE)
 
     for path, data in (
@@ -302,8 +258,12 @@ def source(tmp, al, one, two, wan):
     sp.run(['nft', '-f', '-'], input=observer, text=True, check=True)
     with exit_gateway(al, tmp), routing(['alpha']) as source_net:
         with private_resolver(al):
-            verify(source_net, 'ready', 1, filtered=True)
+            before = verify(source_net, 'ready', 1, filtered=True)
+            assert before['tx_bytes'] == before['rx_bytes'] == 0
             check(one, 'blocked.test', '0.0.0.0', 'dns')
+            after = verify(source_net, 'ready', 1, filtered=True)
+            assert after['tx_bytes'] > 0 and after['rx_bytes'] > 0
+
             def filtered_packets():
                 rows = json.loads(sp.check_output(['nft', '-j', 'list', 'counter', 'ip', 'uyt_source', 'filtered_dns']))
                 return next(r['counter']['packets'] for r in rows['nftables'] if 'counter' in r)
@@ -312,31 +272,38 @@ def source(tmp, al, one, two, wan):
             assert total > 0
             check(two, 'blocked.test', OTHER, 'dns')
             assert filtered_packets() == total
-            check(one, 'video.googlevideo.com', MEDIA, AL)
+            check(one, 'video.googlevideo.com', MEDIA, DE)
+            check(one, 'www.youtube.com', VIDEO, DE)
+            check(one, 'music.youtube.com', VIDEO, DE)
             check(one, 'api.telegram.org', OTHER, DE)
             check(two, 'video.googlevideo.com', MEDIA, DE)
             sp.run(['ip', 'netns', 'exec', wan, sys.executable, __file__, 'outside', tmp],
                    timeout=5, check=True)
-            # An unhealthy exit also withdraws DNS, even while the resolver answers.
-            (tmp / 'outage').touch()
+            # Drop the transport, keeping the resolver and VPN online.
+            block = ('table ip dns_outage { chain reject_wg { type filter hook input '
+                     'priority -210; policy accept; udp dport 51986 drop; }\n}\n')
+            sp.run(['ip', 'netns', 'exec', al, 'nft', '-f', '-'], input=block, text=True, check=True)
             verify(source_net, 'fallback', filtered=False)
             check(one, 'blocked.test', OTHER, 'dns')
             check(one, 'www.youtube.com', VIDEO, DE)
-            (tmp / 'outage').unlink()
+            sp.run(['ip', 'netns', 'exec', al, 'nft', 'delete', 'table', 'ip', 'dns_outage'], check=True)
             verify(source_net, 'ready', 1, filtered=True)
             check(one, 'blocked.test', '0.0.0.0', 'dns')
-        verify(source_net, 'ready', 1, filtered=False)
+        # A healthy WireGuard peer is insufficient if AdGuard is down.
+        report = verify(source_net, 'fallback', filtered=False)
+        assert report['ping_ms'] is not None
         check(one, 'blocked.test', OTHER, 'dns')
-        check(one, 'www.youtube.com', VIDEO, AL)
+        check(one, 'www.youtube.com', VIDEO, DE)
         sp.run(['ip', 'netns', 'exec', al, 'iptables', '-P', 'INPUT', 'DROP'], check=True)
         with private_resolver(al):
             verify(source_net, 'ready', 1, filtered=True)
             check(one, 'blocked.test', '0.0.0.0', 'dns')
             for selection in (['alpha', 'bravo'], ['bravo']):
                 source_net.reconfigure(dict(source_net.cfg, users=selection))
-                verify(source_net, 'ready', len(selection), filtered=False)
-                for client in (one, two):
-                    check(client, 'check.tiran.test', OTHER, 'dns')
+                verify(source_net, 'ready', len(selection), filtered=True)
+                for client, user in ((one, 'alpha'), (two, 'bravo')):
+                    check(client, 'check.tiran.test', '192.0.2.89' if user in selection else OTHER, 'dns')
+                    check(client, 'video.googlevideo.com', MEDIA, DE)
             source_net.reconfigure(dict(source_net.cfg, users=['alpha']))
             verify(source_net, 'ready', 1, filtered=True)
             check(one, 'check.tiran.test', '192.0.2.89', 'dns')
@@ -348,14 +315,18 @@ def source(tmp, al, one, two, wan):
     print('Private DNS isolation, failover, recovery and selection changes verified')
     (tmp / 'dns-routing.json').write_text('{"enabled":true,"default_upstreams":["9.77.0.11"]}')
     sp.run(['bash', tmp / 'nat', '--apply'], check=True)
-    check(two, 'video.googlevideo.com', MEDIA, DE)
+    with exit_gateway(al, tmp), routing(['alpha']) as source_net:
+        with private_resolver(al):
+            verify(source_net, 'fallback')
+            check(one, 'check.tiran.test', OTHER, 'dns')
+            check(one, 'video.googlevideo.com', MEDIA, DE)
 
 
 if __name__ == '__main__':
     role, directory, *args = sys.argv[1:]
     ns = sp.check_output(['ip', 'netns', 'identify'], text=True).strip()
     if not ns.startswith('uyt-'):
-        sys.exit('Disposable YouTube namespace required.')
+        sys.exit('Disposable DNS namespace required.')
     if role == 'probe':
         probe(*args)
     elif role == 'outside':

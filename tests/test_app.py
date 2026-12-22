@@ -713,7 +713,8 @@ class PanelRouteTests(unittest.TestCase):
             shared = self.client.get("/setup", query_string={"client": "cisco"}, base_url=self.base)
             personal = self.client.get("/setup/" + setup_token, query_string={"client": "cisco"}, base_url=self.base)
         self.assertEqual(helper.call_args_list[0].args[0], {"op": "profile"})
-        self.assertEqual(helper.call_args_list[1].args[0], {"op": "customer_setup", "token": setup_token})
+        self.assertEqual(helper.call_args_list[1].args[0],
+                         {"op": "customer_setup", "token": setup_token, "include_usage": True})
         self.assertNotIn("VPN giriş bilgileri", shared.get_data(as_text=True))
         self.assertIn('value="alice"', personal.get_data(as_text=True))
         self.assertIn("private&lt;&amp;&#34;secret", personal.get_data(as_text=True))
@@ -753,23 +754,34 @@ class PanelRouteTests(unittest.TestCase):
                     page = response.get_data(as_text=True)
                     self.assertIn(panel.SETUP_CLIENT_COPY[lang]["backup_servers"], page)
                     self.assertIn(panel.SETUP_CLIENT_COPY[lang]["backup_steps"], page)
+                    self.assertIn(panel.SETUP_CLIENT_COPY[lang]["openconnect_add"], page)
+                    self.assertIn(panel.SETUP_CLIENT_COPY[lang]["openconnect_note"], page)
+                    self.assertIn('aria-describedby="setup-openconnect-target"', page)
+                    self.assertIn("Connect → Selected server", page)
+                    self.assertLess(page.index('id="setup-openconnect-target"'), page.index('href="openconnect://'))
                     links = re.findall(r'href="openconnect://([^"]+)" data-openconnect', page)
                     self.assertEqual(links, ["vpn.example.test", "standby.example.test:8443", "[2001:db8::10]"])
                     self.assertEqual("personal-password" in page, data is account)
 
     def test_openconnect_reopening_personal_link_uses_current_alternates(self):
         primary = {"host": "vpn.example.test"}
-        standby = {"host": "alt.example.test"}
+        standby = {"host": "alt.example.test", "port": 8443}
         account = {"network": {"subscription_base_url": self.base}, "username": "alice", "profile_token": "P" * 43}
         path = "/setup/" + "S" * 43 + "?client=openconnect"
-        for endpoints, expected in (([primary, standby], ["vpn.example.test", "alt.example.test"]),
-                                    ([standby, primary], ["alt.example.test", "vpn.example.test"]),
-                                    ([standby], ["alt.example.test"])):
+        for endpoints, expected in (([primary, standby], ["vpn.example.test", "alt.example.test:8443"]),
+                                    ([standby, primary], ["alt.example.test:8443", "vpn.example.test"]),
+                                    ([standby], ["alt.example.test:8443"]),
+                                    ([{"host": "2001:db8::1", "port": 4443}], ["[2001:db8::1]:4443"])):
             with patch.object(panel, "helper", return_value={**account, "endpoints": endpoints}):
                 response = self.client.get(path, base_url=self.base)
             self.assertEqual(response.status_code, 200)
             page = response.get_data(as_text=True)
             self.assertEqual(re.findall(r'href="openconnect://([^"]+)"', page), expected)
+            target = page.split('id="setup-openconnect-target"', 1)[1].split('</p>', 1)[0]
+            self.assertIn(f'<strong dir="ltr">{expected[0]}</strong>', target)
+            self.assertTrue(all(address not in target for address in expected[1:]))
+            self.assertNotIn("alice", target)
+            self.assertEqual(response.headers["Cache-Control"], "no-store, private")
             self.assertEqual('id="setup-backups-title"' in page, len(endpoints) > 1)
             self.assertEqual(panel.SETUP_CLIENT_COPY["tr"]["loopback_help"] in page, len(endpoints) == 1)
 
@@ -817,6 +829,40 @@ class PanelRouteTests(unittest.TestCase):
         self.assertIn(b'id="setup-password" value=""', missing_password.data)
         self.assertIn(b'id="setup-copy-password" disabled', missing_password.data)
         self.assertIn('placeholder="Parola kaydı yok"', missing_password.get_data(as_text=True))
+
+    def test_setup_balance_on_private_choice_and_client_pages_only(self):
+        now = 1800000000
+        account = {"username": "alice", "network": {"subscription_base_url": self.base},
+                   "endpoints": [{"host": "vpn.example.test"}], "profile_token": "P" * 43,
+                   "password": "test-manual-password", "expires_at": now + 3 * 86400 + 4 * 3600,
+                   "usage": {"bytes": 1250000000, "partial": False}}
+        cases = (("tr", "Kalan süre", "3 gün 4 sa", "Kullanılan trafik", "1,25 GB"),
+                 ("tk", "Galan wagt", "3 gün 4 sag", "Ulanylan trafik", "1,25 GB"),
+                 ("ru", "Осталось времени", "3 дн. 4 ч", "Расход трафика", "1,25 GB"),
+                 ("en", "Time left", "3 d 4 h", "Data used", "1.25 GB"))
+        with patch.object(panel, "helper", return_value=account), patch.object(panel.time, "time", return_value=now):
+            for suffix in ("", "?client=cisco", "?client=openconnect"):
+                shared = self.client.get("/setup" + suffix, base_url=self.base)
+                self.assertNotIn(b'setup-summary', shared.data)
+                for language, *labels in cases:
+                    response = self.client.get("/setup/" + "S" * 43 + suffix, base_url=self.base,
+                                               headers={"Accept-Language": language})
+                    body = response.get_data(as_text=True)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertIn("no-store", response.headers["Cache-Control"])
+                    for label in labels:
+                        self.assertIn(f">{label}<", body)
+                    if not suffix:
+                        self.assertNotIn(account["password"], body)
+
+    def test_setup_balance_unlimited_last_hour_partial_and_unknown_values(self):
+        with patch.object(panel.time, "time", return_value=100):
+            self.assertEqual(panel.setup_summary({"expires_at": None, "usage": {"bytes": 0}}, "tk"),
+                             {"remaining": "Möhletsiz", "used": "0 B"})
+            self.assertEqual(panel.setup_summary({"expires_at": 105}, "tr"),
+                             {"remaining": "1 dk", "used": "—"})
+            self.assertEqual(panel.setup_summary({"expires_at": 3760, "usage": {"bytes": 5000, "partial": True}}, "en"),
+                             {"remaining": "1 h 1 min", "used": "≥ 5 KB"})
 
     def test_personal_setup_offers_both_clients_before_showing_connection_details(self):
         token = "S" * 43

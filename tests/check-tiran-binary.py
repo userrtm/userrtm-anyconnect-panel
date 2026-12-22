@@ -139,9 +139,9 @@ def check(module, work, upstream):
             for tcp in (False, True):
                 assert module['answers'](HOST, port, CUSTOM, tcp) == {'0.0.0.0'}
                 assert module['answers'](HOST, port, BLOCKED, tcp) == {'0.0.0.0'}
-                assert module['answers'](HOST, port, 'www.youtube.com', tcp) == {ANSWER}
+                assert module['answers'](HOST, port, 'example.org', tcp) == {ANSWER}
             assert question(BLOCKED) not in upstream.questions
-            assert question('www.youtube.com') in upstream.questions
+            assert question('example.org') in upstream.questions
     print('AdGuard Home passed login, persisted custom rules, UDP/TCP, rewrite, filter and upstream checks')
 
 

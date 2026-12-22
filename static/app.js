@@ -3728,17 +3728,19 @@ const tunnelDiagnosticWords = {
   dtlsStatus: ['DTLS 443', 'DTLS 443', 'DTLS 443', 'DTLS 443'],
   ufwNotManaged: ['UFW yönetmiyor', 'UFW not managing', 'UFW не управляет', 'UFW dolandyrmaýar'],
 };
-const youtubeWords = {
-  ytTitle: ['YouTube yönlendirmesi','YouTube routing','Маршрутизация YouTube','YouTube ugrukdyrmasy'],
-  ytExit: ['WireGuard çıkışı','WireGuard exit','Выход WireGuard','WireGuard çykyşy'],
-  ytIntro: [
-    'Seçilen hesapların YouTube, Shorts ve Music bağlantıları bu çıkışı kullanır. Tünel kesilirse yeni bağlantılar normal VPN çıkışına döner.',
-    'YouTube, Shorts and Music connections for selected accounts use this exit. New connections fall back to the usual VPN exit if the tunnel fails.',
-    'YouTube, Shorts и Music для выбранных клиентов идут через этот выход. При сбое туннеля новые подключения используют обычный выход VPN.',
-    'Saýlanan hasaplaryň YouTube, Shorts we Music birikmeleri şu çykyşdan geçýär. Tunel kesilse, täze birikmeler adaty VPN çykyşyna dolanýar.'
-  ],
-  ytLocation: ['Çıkış sunucusu','Exit server','Сервер выхода','Çykyş serweri'],
-  ytAdd: ['Çıkış ekle','Add exit','Добавить выход','Çykyş goş'],
+const adguardWords = {
+  aghUpgradeHint: ["İki sunucuda da kendi güncelleme komutunu çalıştırın. Eşleştirme ve kişisel filtreler korunur.", "Run each server’s update command there. Pairings and custom filters are preserved.", "На каждом сервере выполните его команду обновления. Привязка и свои фильтры сохранятся.", "Her serwerde degişli täzeleme buýrugyny işlediň. Baglanyşyk we öz süzgüçleriňiz saklanar."],
+  aghLegacy: ["DNS ajanını güncelleyin", "Update DNS agent", "Обновите агент DNS", "DNS agentini täzeläň"],
+  aghUpgrade: ["Güncelleme komutunu kopyala", "Copy update command", "Копировать команду обновления", "Täzeleme buýrugyny göçür"],
+  aghNewHint: ["Yalnız yeni kurulumda, tünel açıldıktan sonra komutları sırayla ilgili sunucuda çalıştırın. Mevcut Tiran filtresi için bu adımı atlayın.", "For new installations only, run these commands in order on the indicated servers after enabling the tunnel. Skip if Tiran is already configured.", "Только при первой установке включите туннель и выполните команды по порядку на указанных серверах. Пропустите, если Tiran уже настроен.", "Diňe ilkinji gurnamada tuneli açyp, görkezilen serwerlerde buýruklary yzygiderli işlediň. Tiran eýýäm sazlanan bolsa, bu ädimi geçiň."],
+  aghNew: ["İlk kurulum · Özel filtreyi bağla", "First setup · Connect the private filter", "Первая установка · Подключить фильтр", "Ilkinji gurnama · Hususy süzgüji birikdir"],
+  aghPublicHint: ["Genel AdGuard DNS kendi filtrelerini kullanır. Kaydederseniz VPN’in genel DNS’i değişir. Kişisel kurallarınız için aşağıdaki AdGuard Home bölümünü kullanın.", "Public AdGuard DNS uses its own filters. Saving changes the VPN-wide DNS. For your own rules use AdGuard Home below.", "Публичный AdGuard DNS использует свои фильтры. Сохранение изменит DNS всего VPN. Для своих правил откройте AdGuard Home ниже.", "Umumy AdGuard DNS öz süzgüçlerini ulanýar. Ýatda saklasaňyz, VPN-iň umumy DNS-i üýtgär. Öz düzgünleriňiz üçin aşakdaky AdGuard Home bölümini ulanyň."],
+  aghPublic: ["AdGuard DNS adreslerini doldur", "Fill in AdGuard DNS addresses", "Подставить адреса AdGuard DNS", "AdGuard DNS salgylaryny doldur"],
+  ytTitle: ["AdGuard Home · Özel DNS", "AdGuard Home · Private DNS", "AdGuard Home · Частный DNS", "AdGuard Home · Hususy DNS"],
+  ytExit: ["Özel DNS tüneli", "Private DNS tunnel", "Частный DNS-туннель", "Hususy DNS tuneli"],
+  ytIntro: ["Seçili hesapların standart IPv4 DNS sorguları WireGuard ile AdGuard Home’a gider. İnternet trafiği mevcut VPN’den çıkar. Filtreye ulaşılamazsa normal DNS kullanılır.", "Standard IPv4 DNS requests from selected accounts go to AdGuard Home over WireGuard. Web traffic stays on the current VPN. Regular DNS takes over if the filter is unreachable.", "Обычные DNS-запросы IPv4 выбранных клиентов идут в AdGuard Home через WireGuard. Трафик остаётся на VPN. При сбое используется обычный DNS.", "Saýlanan hasaplaryň adaty IPv4 DNS soraglary WireGuard arkaly AdGuard Home-a gidýär. Internet trafigi häzirki VPN-den çykýar. Süzgüç elýeterli bolmasa, adaty DNS ulanylýar."],
+  ytLocation: ["DNS sunucusu", "DNS server", "DNS-сервер", "DNS serweri"],
+  ytAdd: ["DNS sunucusu ekle", "Add DNS server", "Добавить DNS-сервер", "DNS serwerini goş"],
   ytPublic: ['Genel IPv4 adresi','Public IPv4 address','Внешний IPv4-адрес','Daşarky IPv4 salgysy'],
   ytPort: ['WireGuard UDP portu','WireGuard UDP port','UDP-порт WireGuard','WireGuard UDP porty'],
   ytPortHint: [
@@ -3762,32 +3764,17 @@ const youtubeWords = {
   ytExpiry: ['Kod {time} saatine kadar geçerli. Bu pencere kapanınca kod gizlenir.','Valid until {time}. Closing this window hides the code.','Код действует до {time}. После закрытия окна код исчезнет.','Kod {time} çenli güýjünde. Penjire ýapylanda kod gizlener.'],
   ytCodeExpired: ['Kodun süresi doldu. Yeni bir komut oluşturun.','Code expired. Request a new setup command.','Срок кода истёк. Создайте команду повторно.','Koduň wagty gutardy. Täze buýruk dörediň.'],
   ytCopied: ['Kopyalandı.','Copied.','Скопировано.','Göçürildi.'],
-  ytDirection: ['YouTube yönlendirmesi · {state}','YouTube routing · {state}','Маршрутизация YouTube · {state}','YouTube ugrukdyrmasy · {state}'],
-  ytStart: ['Yönlendirmeyi aç','Enable routing','Включить маршрутизацию','Ugrukdyrmany aç'],
-  ytStop: ['Yönlendirmeyi kapat','Disable routing','Выключить маршрутизацию','Ugrukdyrmany öçür'],
-  ytStartHelp: ['{name} çıkışını yalnız bu hesaplar için açın.','Enable the {name} exit only for these accounts.','Включить выход {name} только для этих клиентов.','{name} çykyşyny diňe şu hasaplar üçin açyň.'],
-  ytSetupHint: [
-    'Önce çıkışta kurulum komutunu çalıştırın. VPN sunucularını kaydedip her birinde kendi komutunu çalıştırın.',
-    'Run the setup command on the exit first. Save the VPN servers and run each server’s own command there.',
-    'Сначала выполните команду на выходе. Сохраните VPN-серверы и выполните на каждом его команду установки.',
-    'Ilki çykyşda gurnama buýrugyny işlediň. VPN serwerlerini ýatda saklap, hersinde öz buýrugyny işlediň.'
-  ],
+  ytDirection: ["Özel DNS · {state}", "Private DNS · {state}", "Частный DNS · {state}", "Hususy DNS · {state}"],
+  ytStart: ["Özel DNS’i aç", "Enable private DNS", "Включить частный DNS", "Hususy DNS-i aç"],
+  ytStop: ["Özel DNS’i kapat", "Disable private DNS", "Отключить частный DNS", "Hususy DNS-i öçür"],
+  ytStartHelp: ["{name} filtresini yalnız şu hesaplar için açın.", "Enable the {name} filter only for these accounts.", "Включить фильтр {name} только для этих клиентов.", "{name} süzgüjini diňe şu hasaplar üçin açyň."],
+  ytSetupHint: ["DNS ve VPN sunucularını kaydedin. Her sunucuda kendi kurulum komutunu çalıştırın.", "Save the DNS and VPN servers. Run each server’s setup command there.", "Сохраните DNS- и VPN-серверы. Выполните команду установки на каждом сервере.", "DNS we VPN serwerlerini ýatda saklaň. Her serwerde degişli gurnama buýrugyny işlediň."],
   ytTestHint: ['İlk denemede tek bir hesap seçin ve kaydedin.','Choose and save one account for the first test.','Для первой проверки выберите и сохраните один аккаунт.','Ilkinji synag üçin bir hasap saýlap, ýatda saklaň.'],
   ytSavedSummary: ['Seçili hesaplar · {users}','Selected accounts · {users}','Выбранные клиенты · {users}','Saýlanan hasaplar · {users}'],
-  ytTested: [
-    'Tek hesapla gerçek cihazda YouTube çıkışını, diğer uygulamaları ve tünel kesintisini test ettim.',
-    'I tested YouTube routing, other apps and tunnel failure with one account on a real device.',
-    'Я проверил YouTube, другие приложения и обрыв туннеля с одним аккаунтом на реальном устройстве.',
-    'Bir hasap bilen hakyky enjamda YouTube çykyşyny, beýleki programmalary we tunel kesilmegini barladym.'
-  ],
-  ytSourceTitle: ['VPN sunucuları','VPN servers','VPN-серверы','VPN serwerleri'],
+  ytTested: ["Önce tek hesapla cihazda filtreyi ve normal DNS’e dönüşü denedim.", "I tested filtering and DNS fallback with one account on a device.", "Я проверил фильтр и резервный DNS на устройстве с одной учётной записью.", "Ilki bir hasap bilen enjamda süzgüji we adaty DNS-e gaýdyp gelmegi synadym."],
+  ytSourceTitle: ["VPN sunucusu", "VPN server", "VPN-сервер", "VPN serweri"],
   ytMain: ['Ana sunucu','Main server','Основной сервер','Esasy serwer'],
-  ytSourceHelp: [
-    'AnyConnect oturumlarını yöneten sunucunun genel IPv4 adresini girin. Bir VPN sunucusu tek bir YouTube çıkışı kullanabilir.',
-    'Enter the public IPv4 of the server handling AnyConnect sessions. Each VPN server can use one YouTube exit.',
-    'Укажите внешний IPv4 сервера, который обслуживает сеансы AnyConnect. Для каждого VPN-сервера доступен один выход YouTube.',
-    'AnyConnect birikmelerini dolandyrýan serweriň daşarky IPv4 salgysyny giriziň. Her VPN serweri bir YouTube çykyşyny ulanyp biler.'
-  ],
+  ytSourceHelp: ["Özel DNS için oturumları yöneten bir VPN sunucusunu seçin ve genel IPv4 adresini girin.", "Select one VPN server handling the sessions and enter its public IPv4 address.", "Выберите один VPN-сервер и укажите его внешний адрес IPv4.", "Bir VPN serwerini saýlaň we daşarky IPv4 salgysyny giriziň."],
   ytAssigned: ['{name} çıkışına atanmış','Assigned to {name}','Закреплён за выходом {name}','{name} çykyşyna bellenen'],
   ytPairLoss: [
     'Kaldırılan veya adresi değişen sunucuların eşleşmesi silinecek. Bunları tekrar kullanmak için yeniden eşleştirin.',
@@ -3796,22 +3783,17 @@ const youtubeWords = {
     'Serwer aýrylsa ýa-da salgysy üýtgese, onuň baglanyşygy pozular. Gaýtadan ulanmak üçin ony täzeden baglaň.'
   ],
   ytPaired: ['Eşleşti · Kapalı','Paired · Off','Связан · Выкл.','Baglandy · Öçük'],
-  ytAudience: ['Test hesapları','Test accounts','Тестовые аккаунты','Synag hasaplary'],
+  ytAudience: ["Filtrelenecek hesaplar", "Accounts to filter", "Клиенты для фильтрации", "Süzgüç ulanyljak hasaplar"],
   ytUserHelp: ['Yalnız seçtiğiniz hesaplar etkilenir. En fazla 32 hesap seçin.','Only selected accounts are affected. Choose up to 32.','Изменения затронут только выбранные аккаунты. Можно выбрать до 32.','Diňe saýlanan hasaplar üýtgär. 32 hasaba çenli saýlaň.'],
   ytCount: ['Seçilen hesap · {count} / 32','Selected accounts · {count} / 32','Выбрано аккаунтов · {count} / 32','Saýlanan hasaplar · {count} / 32'],
   ytMore: ['İlk 50 sonuç gösteriliyor. Aramayı daraltın.','Showing the first 50 results. Refine the search.','Показаны первые 50 результатов. Уточните поиск.','Ilkinji 50 netije görkezilýär. Gözlegi daraldyň.'],
   ytNone: ['Hesap bulunamadı.','No accounts found.','Аккаунты не найдены.','Hasap tapylmady.'],
   ytSave: ['Seçimi kaydet','Save selection','Сохранить выбор','Saýlawy ýatda sakla'],
-  ytSaved: ['Seçim kaydedildi. Yönlendirme kapalı.','Selection saved. Routing is off.','Выбор сохранён. Маршрутизация выключена.','Saýlaw ýatda saklandy. Ugrukdyrma öçük.'],
+  ytSaved: ["Seçim kaydedildi. Özel DNS kapalı.", "Selection saved. Private DNS is off.", "Выбор сохранён. Частный DNS выключен.", "Saýlaw ýatda saklandy. Hususy DNS öçük."],
   ytDirty: ['Devam etmek için seçimi kaydedin veya vazgeçin.','Save or cancel your changes to continue.','Для продолжения сохраните или отмените изменения.','Dowam etmek üçin saýlawy ýatda saklaň ýa-da ýatyryň.'],
-  ytLocked: ['Seçimi değiştirmek için önce yönlendirmeyi kapatın.','Disable routing before changing the selection.','Отключите маршрутизацию, чтобы изменить выбор.','Saýlawy üýtgetmek üçin ilki ugrukdyrmany öçüriň.'],
-  ytManageRemoval: ['Kurulumu veya çıkışı kaldır','Remove installation or exit','Удалить установку или выход','Gurnamany ýa-da çykyşy aýyr'],
-  ytUninstall: [
-    'Önce yönlendirmeyi kapatın. Bu komut yalnız çalıştırıldığı sunucudaki YouTube hizmetini ve özel anahtarlarını siler. Panel kaydını ayrıca kaldırın.',
-    'Disable routing first. This command deletes the YouTube service and its private keys on the machine where you run it. Remove the panel entry separately.',
-    'Сначала отключите маршрутизацию. Команда удаляет службу YouTube и её закрытые ключи только с текущего сервера. Удалите запись в панели отдельно.',
-    'Ilki ugrukdyrmany öçüriň. Bu buýruk diňe işledilen serwerdäki YouTube hyzmatyny we onuň şahsy açarlaryny pozýar. Paneldäki ýazgyny aýratyn aýryň.'
-  ],
+  ytLocked: ["Seçimi değiştirmek için önce özel DNS’i kapatın.", "Disable private DNS to edit the selection.", "Чтобы изменить выбор, отключите частный DNS.", "Saýlawy üýtgetmek üçin hususy DNS-i öçüriň."],
+  ytManageRemoval: ["Kurulumu veya kaydı kaldır", "Remove installation or record", "Удалить установку или запись", "Gurnamany ýa-da ýazgyny aýyr"],
+  ytUninstall: ["Önce özel DNS’i kapatın. Bu komut ilgili sunucuda yalnız tünel ajanını ve anahtarlarını siler. Filtre verileri ayrı saklanır.", "Disable private DNS first. This command deletes the local tunnel agent and its keys. Filter data is stored separately.", "Отключите частный DNS. Команда удаляет агент туннеля и ключи на этом сервере. Данные фильтра хранятся отдельно.", "Ilki hususy DNS-i öçüriň. Bu buýruk serwerdäki tunel agentini we açarlaryny pozýar. Süzgüç maglumatlary aýratyn saklanýar."],
   ytCopyRemove: ['Kaldırma komutunu kopyala','Copy uninstall command','Скопировать команду удаления','Aýyrmak buýrugyny göçür'],
   ytRemove: ['Panelden kaldır','Remove from panel','Удалить из панели','Panelden aýyr'],
   ytRemoveConfirm: [
@@ -3820,20 +3802,15 @@ const youtubeWords = {
     'Запись выхода {name} и привязки будут удалены из панели. Программу нужно удалить отдельно на каждом сервере.',
     '{name} çykyşynyň ýazgysy we baglanyşyklary panelden pozular. Programma her serwerden aýratyn aýrylýar.'
   ],
-  ytLimits: [
-    'IPv4 hedefleri DNS yanıtlarıyla eşleşir. Özel DNS, önbellek veya IPv6 nedeniyle bazı bağlantılar normal çıkışta kalabilir. Ortak Google adresleri başka hizmetleri de etkileyebilir.',
-    'IPv4 destinations are matched using DNS replies. Private DNS, caching or IPv6 can leave some connections on the usual route. Shared Google addresses can affect other services.',
-    'Адреса IPv4 определяются по ответам DNS. Из-за частного DNS, кеша или IPv6 часть подключений может идти обычным путём. Общие адреса Google могут затронуть другие сервисы.',
-    'IPv4 salgylary DNS jogaplaryna görä saýlanýar. Hususy DNS, keş ýa-da IPv6 sebäpli käbir birikmeler adaty çykyşda galyp biler. Umumy Google salgylary beýleki hyzmatlara hem täsir edip biler.'
-  ],
+  ytLimits: ["Akıllı DNS açıksa mevcut kurallar korunur. Şifreli DNS ve IPv6 sorguları filtreyi atlayabilir. Özel kurallarınızı AdGuard Home’da yönetin.", "Smart DNS rules take priority. Encrypted DNS and IPv6 may bypass filtering. Manage rules in AdGuard Home.", "Правила умного DNS имеют приоритет. Зашифрованный DNS и IPv6 могут обходить фильтр. Управляйте правилами в AdGuard Home.", "Akylly DNS düzgünleri ileri tutulýar. Şifrlenen DNS we IPv6 süzgüçden geçmän biler. Düzgünleri AdGuard Home-da dolandyryň."],
   ytToday: ['Bugün (UTC)','Today (UTC)','Сегодня (UTC)','Şu gün (UTC)'],
   ytMonth: ['Bu ay (UTC)','This month (UTC)','Этот месяц (UTC)','Şu aý (UTC)'],
   ytSessions: ['Oturum','Sessions','Сеансы','Birikmeler'],
   ytSeen: ['Son bildirim · {time}','Last report · {time}','Последний отчёт · {time}','Soňky hasabat · {time}'],
   ytPending: ['Kurulum bekliyor','Setup pending','Ожидает установки','Gurnama garaşýar'],
-  ytReady: ['Çıkış hazır','Exit ready','Выход готов','Çykyş taýýar'],
+  ytReady: ["Tünel hazır", "Tunnel ready", "Туннель готов", "Tunel taýýar"],
   ytWaiting: ['Bağlantı bekleniyor','Waiting for link','Ожидает подключения','Birikmä garaşýar'],
-  ytFallback: ['Normal VPN çıkışında','Using normal VPN exit','Обычный выход VPN','Adaty VPN çykyşynda'],
+  ytFallback: ["Normal DNS kullanılıyor", "Using regular DNS", "Используется обычный DNS", "Adaty DNS ulanylýar"],
   ytFault: ['Bağlantı hatası','Connection error','Ошибка подключения','Birikme ýalňyşlygy'],
   ytStale: ['Ayarlar değişti. Güncel ayarları almak için Yenile’ye basın.','Settings changed. Refresh to load current settings.','Настройки изменились. Нажмите «Обновить».','Sazlamalar üýtgedi. Täzelerini almak üçin täzeläň.'],
   ytDiscard: ['Kaydedilmemiş değişiklikler silinecek.','Unsaved changes will be discarded.','Несохранённые изменения будут потеряны.','Ýatda saklanmadyk üýtgeşmeler ýiter.'],
@@ -3842,7 +3819,7 @@ const youtubeWords = {
 
 for (const [index, code] of ['tr', 'en', 'ru', 'tk'].entries()) {
   words[code] ||= {};
-  for (const [key, translations] of Object.entries(youtubeWords)) words[code][key] = translations[index];
+  for (const [key, translations] of Object.entries(adguardWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(tunnelDiagnosticWords)) words[code][key] = translations[index];
 }
 let nodeRouting = null;
@@ -4593,10 +4570,10 @@ themeButton.onclick = () => setTheme(document.body.dataset.theme === 'dark' ? 'l
 const presenceDialog = $('#presence-dialog');
 // Each exit has its own saved policy. Only telemetry is refreshed during edits.
 const ytPanel = (() => {
-  const panel = $('#youtube'), picker = $('#yt-select'), editor = $('#yt-edit');
+  const panel = $('#adguard-home'), picker = $('#yt-select'), editor = $('#yt-edit');
   const create = $('#yt-new'), pair = $('#yt-pair'), tested = $('#yt-tested');
   const search = $('#yt-search'), controls = $('#yt-source-list');
-  const visible = () => document.body.dataset.view === 'youtube';
+  const visible = () => document.body.dataset.view === 'settings' && panel.open;
   const byId = (id = picker.value) => model?.exits.find(item => item.id === id);
   const title = server => server.id === 'main' ? t('ytMain') : server.name;
   const labels = {ready:'online', waiting:'ytWaiting', error:'ytFault', fallback:'ytFallback', off:'ytPaired', offline:'offline'};
@@ -4723,9 +4700,10 @@ const ytPanel = (() => {
     while (list.children.length > links.length) list.lastChild.remove();
     links.forEach((machine, i) => {
       const stats = machine.stats || {};
-      const label = !machine.paired ? 'ytPending' : lost ? 'ytUnavailable' :
+      const legacy = machine.paired && !machine.dns_only;
+      const label = legacy ? 'aghLegacy' : !machine.paired ? 'ytPending' : lost ? 'ytUnavailable' :
         i === 0 && stats.state === 'ready' ? 'ytReady' : labels[stats.state] || 'ytWaiting';
-      const valid = !lost && machine.paired && stats.state === 'ready';
+      const valid = !lost && !legacy && machine.paired && stats.state === 'ready';
       let card = list.children[i];
       if (!card) {
         card = document.createElement('article');
@@ -4742,7 +4720,8 @@ const ytPanel = (() => {
       state.dataset.state = valid ? 'ok' : label === 'ytFallback' || label === 'ytFault' ? 'warn' : '';
       const button = card.querySelector('button');
       button.dataset.pair = i === 0 ? 'exit' : machine.id;
-      button.textContent = t(machine.paired ? 'ytRePair' : 'ytSetup');
+      button.dataset.upgrade = legacy ? (i === 0 ? 'exit' : 'source') : '';
+      button.textContent = t(legacy ? 'aghUpgrade' : machine.paired ? 'ytRePair' : 'ytSetup');
       card.querySelector('.yt-seen').textContent = stats.seen > 0
         ? fill('ytSeen',{time:new Date(stats.seen * 1000).toLocaleString(locale())}) + (stats.version ? ' · v' + stats.version : '') : '';
       const details = card.querySelector('dl');
@@ -4771,16 +4750,21 @@ const ytPanel = (() => {
     $('#yt-add').disabled = locked || dirty || model?.exits.length >= 16;
     if (!exit) return;
     const on = exit.enabled, multiple = exit.users.length > 1;
-    const paired = exit.paired && exit.sources.length && exit.sources.every(source => source.paired);
+    const paired = exit.paired && exit.sources.length === 1 && exit.sources.every(source => source.paired);
+    const outdated = [exit, ...exit.sources].some(host => host.paired && !host.dns_only);
+    const first = exit.users[0];
+    const setup = on && exit.users.length === 1 && /^[A-Za-z0-9_-]{1,32}$/.test(first);
+    $('#dns-initialize').hidden = !setup;
+    $('#agh-source').textContent = setup ? 'sudo /usr/bin/python3 -I /usr/local/lib/userrtm-youtube/tiran-dns.py install -- ' + first : '';
     const toggle = $('#yt-toggle');
     $('#yt-switch-title').textContent = fill('ytDirection', {state:t(on ? 'statusOn':'statusOff')});
     toggle.textContent = t(on ? 'ytStop' : 'ytStart');
     toggle.className = 'button ' + (on ? 'ghost' : 'primary');
     toggle.setAttribute('aria-checked', String(on));
-    toggle.disabled = locked || dirty || (!on && (!paired || !exit.users.length || multiple && !tested.checked));
+    toggle.disabled = locked || dirty || (!on && (!paired || outdated || !exit.users.length || multiple && !tested.checked));
     $('#yt-test-check').hidden = on || !multiple || dirty;
     tested.disabled = locked || dirty || on;
-    $('#yt-next').textContent = !paired ? t('ytSetupHint') : !exit.users.length ? t('ytTestHint') :
+    $('#yt-next').textContent = outdated ? t('aghUpgradeHint') : !paired ? t('ytSetupHint') : !exit.users.length ? t('ytTestHint') :
       fill('ytSavedSummary', {users:exit.users.join(', ')});
     for (const button of $('#yt-links').querySelectorAll('[data-pair]')) button.disabled = locked || dirty || on;
     $('#yt-sources').disabled = $('#yt-users').disabled = locked || on;
@@ -4791,7 +4775,7 @@ const ytPanel = (() => {
     $('#yt-cancel').disabled = locked;
     $('#yt-editor-hint').textContent = on ? t('ytLocked') : dirty ? t('ytDirty') : '';
     const checked = selectedSources().length;
-    for (const [box] of sources()) box.disabled = !box.checked && checked >= 32;
+    for (const [box] of sources()) box.disabled = !box.checked && checked >= 1;
   }
 
   function present(data, selectId = picker.value, reset = false) {
@@ -4958,6 +4942,12 @@ const ytPanel = (() => {
     const button = event.target.closest('button[data-pair]');
     if (!button || button.disabled) return;
     const exit = byId(), revision = model.revision, server = button.dataset.pair;
+    if (button.dataset.upgrade) {
+      const command = model.upgrade[button.dataset.upgrade];
+      try { await copyText(command); toast(t('ytCopied')); }
+      catch { await askAction({title:'aghUpgrade',message:t('aghUpgradeHint'),confirmLabel:'done',copy:command}); }
+      return;
+    }
     const host = server === 'exit' ? exit : exit.sources.find(item => item.id === server);
     const name = title(host) + ' · ' + host.endpoint;
     if (host.paired && !await askAction({title:'ytRePair',message:fill('ytRePairHelp',{server:name}),confirmLabel:'ytRePair'})) return;
@@ -4993,22 +4983,24 @@ const ytPanel = (() => {
     if (byId()) resetEditor();
     stale = false;
   }
+  panel.addEventListener('toggle', () => { if (panel.open) void load(); else leave(); });
   window.addEventListener('pagehide', closePair);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void load(); });
   setInterval(() => { if (visible()) void load(); }, 6000);
   return {load, leave, translate};
 })();
 
-const viewTitles = { overview:'overview', customers:'customers', nodes:'nodesTitle', youtube:'ytTitle', settings:'settings', logs:'activity' };
+const viewTitles = { overview:'overview', customers:'customers', nodes:'nodesTitle', settings:'settings', logs:'activity' };
 function showView(name, updateHash = true) {
   if (!Object.hasOwn(viewTitles, name)) name = 'customers';
   if (document.body.dataset.view === 'settings' && name !== 'settings') {
+    ytPanel.leave();
     clearBackupSecrets();
     deviceMeasurement?.abort('stopped');
   }
-  if (document.body.dataset.view === 'youtube' && name !== 'youtube') ytPanel.leave();
+
   document.body.dataset.view = name;
-  if (name === 'youtube') void ytPanel.load();
+  if (name === 'settings') void ytPanel.load();
   $('#view-title').textContent = t(viewTitles[name]);
   document.querySelectorAll('.nav-link').forEach((link) => link.classList.toggle('active', link.hash === `#${name}`));
   if (['customers','overview'].includes(name) && cachedState && customerRefreshSeconds) void runCustomerRefresh(false);
@@ -6891,6 +6883,11 @@ $('#save-dns').onclick = async (event) => {
   finally { setBusy(button, false); }
 };
 
+$('#adguard-preset').onclick = () => {
+  $('#dns-input').value = '94.140.14.14\n94.140.15.15';
+  $('#dns-test-result').hidden = true;
+  $('#dns-input').focus();
+};
 $('#dns-presets').onclick = () => {
   const values = new Set($('#dns-input').value.split(/\s+/).filter(Boolean));
   for (const address of ['8.8.4.4', '9.9.9.9']) values.add(address);

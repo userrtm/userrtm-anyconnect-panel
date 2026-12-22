@@ -45,8 +45,6 @@ for n in 9 10 11 12 13; do ip -n "$web" addr add "9.77.0.$n/32" dev lo; done
 ip netns exec "$al" sysctl -qw net.ipv4.ip_forward=0
 ip netns exec "$al" iptables -P FORWARD DROP
 ip netns exec "$de" iptables -P FORWARD DROP
-openssl req -x509 -nodes -newkey rsa:2048 -subj /CN=www.youtube.com -days 1 \
-    -addext subjectAltName=DNS:www.youtube.com -keyout "$tmp/tls.key" -out "$tmp/tls.crt" 2>/dev/null
 ip netns exec "$web" python3 tests/check-yt-linux.py web "$tmp" &
 ip netns exec "$web" dnsmasq --keep-in-foreground --conf-file=/dev/null --pid-file= \
     --no-hosts --no-resolv --bind-interfaces --listen-address=9.77.0.11 \
@@ -106,4 +104,4 @@ timeout 150 ip netns exec "$de" python3 -u tests/check-yt-linux.py source "$tmp"
 ip netns exec "$de" bash "$tmp/nat" --check
 test "$(ip netns exec "$al" sysctl -n net.ipv4.conf.wan.forwarding)" = 0
 test "$(ip netns exec "$al" sysctl -n net.ipv4.ip_forward)" = 0
-echo 'YouTube namespace routing, isolation, fallback and recovery verified.'
+echo 'Private DNS isolation, ordinary VPN routes, fallback and recovery verified.'

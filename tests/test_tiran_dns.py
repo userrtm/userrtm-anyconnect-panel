@@ -31,7 +31,7 @@ def ident(role):
 
 def fake_wg(m, role):
     peer = base64.b64encode(b'y'*32).decode()
-    allowed = '0.0.0.0/0' if role == 'source' else '10.244.231.2/32'
+    allowed = '10.244.231.1/32' if role == 'source' else '10.244.231.2/32'
     def run(*args, **kwargs):
         if args[0] == 'wg':
             assert args[2] == m['WG'][role]
@@ -101,11 +101,11 @@ def test_preflight_preserves_running_settings(mod, case):
 def test_rollback_and_removal(mod, role, result):
     fake_wg(mod, role)
     target = mod['BASE']/mod['MODULE'][role]
-    target.write_bytes(b'original')
-    mod['ORIGINAL'][role] = mod['digest'](b'original')
     candidate = (ROOT/'scripts'/target.name).read_bytes()
+    before = b'changed' if result == 'invalid-hash' else candidate
+    target.write_bytes(before)
     mod.update(binary=lambda: b'binary', seed=lambda: b'seed', settings=lambda ip: {},
-               fetch=lambda *args: b'bad' if result == 'invalid-hash' else candidate, status=Mock())
+               fetch=Mock(side_effect=AssertionError('no network module download')), status=Mock())
     if result == 'probe-failure':
         mod['status'].side_effect = RuntimeError('probe failed')
     if result in ('success', 'later-upgrade'):
@@ -119,7 +119,7 @@ def test_rollback_and_removal(mod, role, result):
     else:
         with pytest.raises(RuntimeError, match='probe failed|SHA-256'):
             mod['install'](ident(role), 'test')
-    assert target.read_bytes() == (b'newer' if result == 'later-upgrade' else b'original')
+    assert target.read_bytes() == (b'newer' if result == 'later-upgrade' else before)
     assert not any(mod[name].exists() for name in ('PRIVATE', 'FILES', 'UNIT'))
     system = [c.args for c in mod['run'].call_args_list if c.args[0] == 'systemctl']
     if result == 'invalid-hash':

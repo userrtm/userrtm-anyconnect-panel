@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Opt-in, single-account DNS pilot for an already enrolled UserrTM v1.8.40 pair."""
+"""Opt-in AdGuard Home binding for an enrolled DNS-only pair."""
 import argparse
 import base64
 import ctypes
@@ -52,7 +52,6 @@ ARCHIVES = {
     'aarch64': ('arm64', '87ccc0d235f4d6b1746ca173d4df9e6badda0a03ff91c499c4bf6d2df78cee45'),
 }
 FILTER_URL = 'https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt'
-REPO = 'https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel'
 
 
 def require(value, reason):
@@ -179,16 +178,16 @@ def dns_check(host, port, interface=None):
         return (answers(host, port, 'check.tiran.test', interface=interface) == {'192.0.2.89'}
                 and answers(host, port, 'ads.tiran.test', interface=interface) == {'0.0.0.0'}
                 and any(ipaddress.IPv4Address(ip).is_global for ip in
-                        answers(host, port, 'www.youtube.com', True, interface)))
+                        answers(host, port, 'example.org', True, interface)))
     except OSError:
         return False
 
 
-# A known revision and independent hashes keep the installer reproducible.
-ENGINE_REF = '5d106cda4124e54ad1725afe9264a64bf1f4772d'
+# Validate the installed DNS-only module. Never download or restore an older
+# video-routing engine while changing an AdGuard Home binding.
 ENGINES = {
-    'exit': 'c4caa3073513bbe26d909fbb289d52f8367ee76ad303c3e0774f9c027ded197e',
-    'source': 'c0acb986ef83cffbf16df238075de8f84290c4e1133cb78ef917dcd7e93b67d3',
+    'exit': '8b40ff45e50373dde864d9238c3abfa0eda362f3a4f0e7b5acee8e3d1ad7a300',
+    'source': '7473381fecd73c7b8f17c0c2f0e6e4f3bfc5f47e1ce89e2eaf4ada4584524837',
 }
 
 
@@ -273,9 +272,9 @@ def active(name):
 def pilot(identity, user):
     role = identity['role']
     require(role in WG and re.fullmatch('[0-9a-f]{24}', identity.get('exit_id', '')),
-            'Önce panelde Tiran yönlendirmesini açın.')
+            'Önce panelde özel DNS’i açın.')
     require(active(AGENT) and run('wg', 'show', WG[role], 'public-key') == identity['public_key'],
-            'Panelde yönlendirme ve eşleştirmeyi kontrol edin.')
+            'Panelde özel DNS’i ve eşleştirmeyi kontrol edin.')
     rows = run('wg', 'show', WG[role], 'allowed-ips').splitlines()
     require(len(rows) == 1, 'İlk test için bu tünelde tek VPN sunucusu olmalı.')
     peer, allowed = rows[0].split()
@@ -289,7 +288,7 @@ def pilot(identity, user):
         for port in (DNS_PORT, WEB_PORT):
             require(not run('ss', '-H', '-lntu', f'sport = :{port}'), f'{port} kullanımda.')
     else:
-        require(allowed == '0.0.0.0/0' and re.fullmatch('[A-Za-z0-9_-]{1,32}', user),
+        require(allowed == HUB + '/32' and re.fullmatch('[A-Za-z0-9_-]{1,32}', user),
                 'Tek test hesabı gerekiyor.')
         require(not private_json(SOURCE)['smart'], 'Akıllı DNS açık, mevcut kurallara dokunulmadı.')
         config['user'] = user
@@ -316,12 +315,12 @@ def status(role, wait=0):
                         and dns_check(src['ip'], data['port'])):
                     counters = json.loads(run('nft', '-j', 'list', 'counter', 'ip', 'uyt_source', 'filtered_dns'))
                     packets = next(r['counter']['packets'] for r in counters['nftables'] if 'counter' in r)
-                    print('ANYCONNECT DNS HAZIR • Test oturumu', data['sessions'], '• İstemci DNS paketi', packets)
+                    print('ANYCONNECT DNS HAZIR • Seçili oturum', data['sessions'], '• İstemci DNS paketi', packets)
                     return
         except (FileNotFoundError, KeyError, ValueError):
             pass
         if time.monotonic() >= deadline:
-            raise RuntimeError('DNS testi başarısız. Panelde yalnız test hesabının seçili ve Tiran çıkışının hazır olduğunu kontrol edin.')
+            raise RuntimeError('DNS testi başarısız. Panelde bir hesap seçin ve AdGuard tünelini kontrol edin.')
         time.sleep(2)
 
 
@@ -366,7 +365,7 @@ def enable_panel(identity):
             (STATE_ROOT, STATE_ROOT/'private')), 'Önceki panel verileri bulundu. Üzerine yazılmadı.')
     old_code = ctl.read_bytes()
     code = Path(__file__).read_bytes()
-    require(digest(old_code) == OLD_CONTROL or old_code == code, 'Yönetim betiği farklı, işlem yapılmadı.')
+    require(digest(old_code) in (OLD_CONTROL, 'b1552e522f01a3cbb27c8b4c04b8eede046e61617807233e2545d71f86d99e98') or old_code == code, 'Yönetim betiği farklı, işlem yapılmadı.')
     cfg = private_json(PRIVATE / 'initial.yaml')
     pilot_info = private_json(PRIVATE / 'pilot.json')
     require(identity.get('exit_id') == pilot_info['exit_id']
@@ -409,7 +408,7 @@ def restore(role):
     # Replace only our own version. Never downgrade a later agent update.
     target = BASE / MODULE[role]
     before = (PRIVATE/'original').read_bytes()
-    require(digest(before) == ORIGINAL[role], 'Yedek doğrulanamadı.')
+    require(digest(before) in (ORIGINAL[role], ENGINES[role]), 'Yedek doğrulanamadı.')
     require(target.is_file() and not target.is_symlink(), 'Ajan dosyası değişmiş.')
     if role == 'exit' and UNIT.exists():
         require(not UNIT.is_symlink() and UNIT.read_text() in (unit(), persistent_unit()),
@@ -423,14 +422,12 @@ def restore(role):
     was_active = active(AGENT)
     run('systemctl', 'stop', AGENT)
     (PRIVATE/'pilot.json').unlink(missing_ok=True)
-    if digest(target.read_bytes()) == ENGINES[role]:
-        write(target, before, 0o700)
     if was_active or (PRIVATE/'installing').exists():
         subprocess.run(['systemctl', 'reset-failed', AGENT], check=False, timeout=10)
         run('systemctl', 'start', AGENT, timeout=110)
     shutil.rmtree(FILES)
     shutil.rmtree(PRIVATE)
-    print('DNS testi kaldırıldı. Önceki YouTube hizmeti korundu.')
+    print('DNS testi kaldırıldı. Tünel ajanı korundu.')
 
 
 def install(identity, user):
@@ -438,14 +435,11 @@ def install(identity, user):
     config = pilot(identity, user)
     target = BASE / MODULE[role]
     require((BASE/'.managed').is_file() and not target.is_symlink()
-            and digest(target.read_bytes()) == ORIGINAL[role],
-            'Ajan sürümü farklı. Yerel değişiklikler korunuyor.')
+            and digest(target.read_bytes()) == ENGINES[role],
+            'Ağ modülü SHA-256 doğrulaması başarısız. Önce DNS ajanını güncelleyin.')
     require(all(not p.exists() and not p.is_symlink() for p in (PRIVATE, FILES, UNIT)),
             'Önceki kurulum var. Durum komutunu kullanın.')
     print('Kurulum dosyaları doğrulanıyor…', flush=True)
-    engine = fetch(f'{REPO}/{ENGINE_REF}/scripts/{MODULE[role]}', 150000)
-    require(digest(engine) == ENGINES[role], 'Ağ modülü SHA-256 doğrulaması başarısız.')
-    compile(engine, MODULE[role], 'exec')
     if role == 'exit':
         exe, blocklist, cfg = binary(), seed(), settings(config['ip'])
     changed = created = False
@@ -462,12 +456,11 @@ def install(identity, user):
             write(FILES/'AdGuardHome', exe, 0o755)
             FILES.chmod(0o755)
         # Downloads may take a while. Ensure the same tunnel is still assigned.
-        require(pilot(identity, user) == config and digest(target.read_bytes()) == ORIGINAL[role],
+        require(pilot(identity, user) == config and digest(target.read_bytes()) == ENGINES[role],
                 'Tünel değişti, işlem iptal edildi.')
         changed = True
         run('systemctl', 'stop', AGENT)
         write(PRIVATE/'pilot.json', json.dumps(config).encode())
-        write(target, engine, 0o700)
         if role == 'exit':
             write(UNIT, unit().encode(), 0o644)
             run('systemctl', 'daemon-reload')
@@ -505,7 +498,7 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         identity = private_json(CONF)
         role = identity['role']
-        require(role in MODULE, 'YouTube ajan rolü tanınmadı.')
+        require(role in MODULE, 'Özel DNS ajan rolü tanınmadı.')
         if args.action == 'panel':
             require(not args.user, 'Parolayı komut satırına yazmayın.')
             for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):

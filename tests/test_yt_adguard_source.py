@@ -69,9 +69,9 @@ def test_opt_in_checks_before_preparation(yt, invalid):
 def test_pilot_policy_and_atomic_lease(yt):
     ip, endpoint = cfg()['ip'], cfg()['endpoint']
     servers = yt['resolvers']()
-    normal = yt['rules'](ip, endpoint, servers, 'a'*24)
-    assert 'filtered4' not in normal and '30553' not in normal
-    rules = yt['rules'](ip, endpoint, servers, 'a'*24, pilot=True)
+    normal = yt['rules'](ip, servers, 'a'*24)
+    assert 'dnat to' not in normal and 'th dport 30553 drop' in normal
+    rules = yt['rules'](ip, servers, 'a'*24, pilot=True)
     assert 'oifname != "uyt-source" ip daddr 10.244.231.1 meta l4proto { tcp, udp } th dport 30553 drop' in rules
     assert rules.count('dnat to 10.244.231.2:30682') == 4
     assert 'th dport 30682 drop' in rules
@@ -80,20 +80,20 @@ def test_pilot_policy_and_atomic_lease(yt):
             match = f'ip daddr {server} {proto} dport 53'
             assert rules.index('@filtered4 '+match) < rules.index('@clients '+match)
     with pytest.raises(ValueError):
-        yt['rules'](ip, endpoint, [('127.0.0.1', 5353)], 'a'*24, pilot=True)
+        yt['rules'](ip, [('127.0.0.1', 5353)], 'a'*24, pilot=True)
     args = yt['pilot_args'](ip, 30682)
     assert [arg for arg in args if arg.startswith('--server=')] == ['--server=10.244.231.1#30553@uyt-source']
     assert '--no-resolv' in args and '--listen-address='+ip in args
-    assert [arg.rsplit('#', 1)[1] for arg in args if arg.startswith('--nftset=')] == ['yt4', 'other4']
+    assert not any(arg.startswith('--nftset=') for arg in args)
     info = dict(ip=ip, count=2, smart=False, pilot=True, owner='a'*24)
     assert sum('30680:30682' in line for line in yt['permits'](info)) == 2
     yt['run'] = Mock()
-    for ready, healthy in ((True, True), (False, True), (True, False)):
-        yt['lease']([(12, '10.44.0.3')], ready, filtered=healthy)
+    for healthy in (True, False, True):
+        yt['lease']([(12, '10.44.0.3')], healthy)
         data = yt['run'].call_args.kwargs['data']
         assert 'flush set ip uyt_source filtered4' in data
         assert 'add element ip uyt_source clients' in data
-        assert ('add element ip uyt_source filtered4' in data) == (ready and healthy)
+        assert ('add element ip uyt_source filtered4' in data) == healthy
     assert yt['run'].call_count == 3
 
 
@@ -119,7 +119,7 @@ def test_dns_health_real_loopback_udp_and_tcp(yt):
                 client.settimeout(3)
                 length = int.from_bytes(client.recv(2, socket.MSG_WAITALL), 'big')
                 query = client.recv(length, socket.MSG_WAITALL)
-                assert b'www\x07youtube\x03com' in query
+                assert b'example\x03org' in query
                 reply = answer(query, '9.77.0.9')
                 client.sendall(struct.pack('!H', len(reply)) + reply)
 
@@ -142,7 +142,7 @@ def test_both_health_answers_required(yt, responses):
 
 def test_mode_transitions_keep_vpn_and_expire_only_dns(yt):
     members = [(8, '10.20.30.4'), (9, '10.20.30.5')]
-    yt.update(lease=Mock(), forget=Mock(), health=Mock(return_value=60),
+    yt.update(lease=Mock(), forget=Mock(), ping=Mock(return_value=60),
               pilot_health=Mock(return_value=True), sessions=Mock(return_value=[]),
               counters=lambda: (100, 5), run=Mock(return_value=SimpleNamespace(stdout='')))
     engine = yt['Network'](cfg(), '/private')
@@ -159,28 +159,29 @@ def test_mode_transitions_keep_vpn_and_expire_only_dns(yt):
     yt['sessions'].return_value = members
     assert engine.tick()['state'] == 'ready'
     assert json.loads(status.read_text())['sessions'] == 2
-    yt['lease'].assert_called_with(members, True, filtered=True)
+    yt['lease'].assert_called_with(members, True)
     yt['forget'].reset_mock()
     yt['pilot_health'].return_value = False
-    assert engine.tick()['state'] == 'ready' and not engine.filter_active
+    assert engine.tick()['state'] == 'fallback' and not engine.filter_active
     assert not json.loads(status.read_text())['active']
-    yt['lease'].assert_called_with(members, True, filtered=False)
-    assert engine.tick()['state'] == 'ready'
+    yt['lease'].assert_called_with(members, False)
+    assert engine.tick()['state'] == 'fallback'
     yt['forget'].assert_called_once_with(engine.ip, dns=True)
     yt['pilot_health'].return_value = True
     assert engine.tick()['state'] == 'ready' and engine.filter_active
     assert yt['forget'].call_args_list == [call(engine.ip, dns=True)] * 2
     for selection in (['bravo'], ['alpha', 'bravo']):
         engine.reconfigure(cfg(users=selection))
-        assert engine.tick()['state'] == 'ready' and not engine.filter_active
-        yt['lease'].assert_called_with(members, True, filtered=False)
+        assert engine.tick()['state'] == 'ready' and engine.filter_active
+        yt['sessions'].assert_called_with(frozenset(selection))
+        yt['lease'].assert_called_with(members, True)
     engine.reconfigure(cfg())
     assert engine.tick()['state'] == 'ready' and engine.filter_active
-    yt['health'].return_value = None
+    yt['ping'].return_value = None
     assert engine.tick()['state'] == 'fallback' and not engine.filter_active
-    yt['health'].return_value = 30
+    yt['ping'].return_value = 30
     assert engine.tick()['state'] == 'ready' and engine.filter_active
     yt['PILOT'].unlink()
-    assert engine.tick()['state'] == 'ready' and not engine.filter_active
-    yt['lease'].assert_called_with(members, True, filtered=False)
-    assert engine.owned and engine.ready
+    assert engine.tick()['state'] == 'fallback' and not engine.filter_active
+    yt['lease'].assert_called_with([], False)
+    assert engine.owned and not engine.ready

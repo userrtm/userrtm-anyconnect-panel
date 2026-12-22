@@ -52,6 +52,10 @@ SETUP_LANGUAGES = {
         "steps_personal": "Скопируйте пароль, нажмите «Подключиться» и вставьте пароль в AnyConnect.",
         "steps_web_login": "Нажмите «Подключиться» и подтвердите вход в AnyConnect. Код будет заполнен автоматически.",
         "account": "Данные для входа в VPN",
+        "remaining": "Осталось времени",
+        "used": "Расход трафика",
+        "unlimited": "Бессрочно",
+        "time_units": ("дн.", "ч", "мин"),
         "username": "Имя пользователя",
         "copy_username": "Копировать",
         "username_copied": "Имя пользователя скопировано.",
@@ -91,6 +95,10 @@ SETUP_LANGUAGES = {
         "steps_personal": "Copy your password, tap Connect, then paste it into AnyConnect.",
         "steps_web_login": "Tap Connect, then confirm in AnyConnect. The one-time code is filled in automatically.",
         "account": "VPN login details",
+        "remaining": "Time left",
+        "used": "Data used",
+        "unlimited": "Unlimited",
+        "time_units": ("d", "h", "min"),
         "username": "Username",
         "copy_username": "Copy",
         "username_copied": "Username copied.",
@@ -130,6 +138,10 @@ SETUP_LANGUAGES = {
         "steps_personal": "Parolayı kopyala, Bağlan’a dokun ve parolanı AnyConnect’te yapıştır.",
         "steps_web_login": "Bağlan’a dokun ve AnyConnect’te onayla. Giriş kodu otomatik doldurulur.",
         "account": "VPN giriş bilgileri",
+        "remaining": "Kalan süre",
+        "used": "Kullanılan trafik",
+        "unlimited": "Süresiz",
+        "time_units": ("gün", "sa", "dk"),
         "username": "Kullanıcı adı",
         "copy_username": "Kopyala",
         "username_copied": "Kullanıcı adı kopyalandı.",
@@ -169,6 +181,10 @@ SETUP_LANGUAGES = {
         "steps_personal": "Paroly göçür, «Birik» düwmesine bas we paroly AnyConnect-e goý.",
         "steps_web_login": "«Birik» düwmesine bas we AnyConnect-de tassykla. Giriş kody awtomatik doldurylýar.",
         "account": "VPN-e giriş maglumatlary",
+        "remaining": "Galan wagt",
+        "used": "Ulanylan trafik",
+        "unlimited": "Möhletsiz",
+        "time_units": ("gün", "sag", "min"),
         "username": "Ulanyjy ady",
         "copy_username": "Göçür",
         "username_copied": "Ulanyjy ady göçürildi.",
@@ -208,9 +224,10 @@ SETUP_CLIENT_COPY = {
         "choose": "Uygulamayı seç",
         "change_app": "Geri dön",
         "openconnect_title": "OpenConnect kurulumu",
-        "openconnect_steps": "Bağlan’a dokun. Yeni sunucu profili OpenConnect’e eklenir. Yeni domain için ilk bağlantıda kullanıcı adı ve parolanı bir kez gir; uygulama bu sunucu için kaydeder.",
+        "openconnect_add": "Profil ekle",
+        "openconnect_steps": "Profili ekledikten sonra OpenConnect’te bu sunucuyu seç ve güç düğmesine dokun. İlk bağlantıda istenirse VPN kullanıcı adını ve parolanı gir.",
         "openconnect_download": "Google Play’den indir",
-        "openconnect_note": "Sunucu adresi panelde değişirse bu düğme güncel adresle yeni bir profil açar. Eski profil silinmez.",
+        "openconnect_note": "Eski profil seçili kaldıysa bağlanmadan önce bu adresi seç.",
         "backup_servers": "Yedek sunucular",
         "backup_steps": "Bir yedek adresi şimdi OpenConnect’e ekleyebilirsin. Ana sunucuya yeniden bağlanamazsan uygulamanın sunucu listesinden yedeği seç ve aynı VPN hesabıyla bağlan.",
         "loopback_help": "Bağlantı günlüğünde 127.0.0.1 görünüyorsa başka bir ağda yeniden dene. Sorun sürerse sağlayıcından bir yedek sunucu adresi iste.",
@@ -223,9 +240,10 @@ SETUP_CLIENT_COPY = {
         "choose": "Programmany saýla",
         "change_app": "Yza dolan",
         "openconnect_title": "OpenConnect sazlamasy",
-        "openconnect_steps": "«Birik» düwmesine bas. Täze serwer profili OpenConnect-e goşular. Täze domen üçin ilkinji gezek ulanyjy adyňy we parolyňy giriz; programma olary şol serwer üçin saklar.",
+        "openconnect_add": "Profil goş",
+        "openconnect_steps": "Profili goşanyňdan soň OpenConnect-de şu serweri saýla we birikmek düwmesine bas. Ilkinji gezek soralsa, VPN ulanyjy adyňy we parolyňy giriz.",
         "openconnect_download": "Google Play-den ýükläp al",
-        "openconnect_note": "Panelde serwer salgysy üýtgese, bu düwme täze salgy bilen täze profil açar. Köne profil pozulmaz.",
+        "openconnect_note": "Köne profil saýlanan bolsa, birikmezden öň şu salgyny saýla.",
         "backup_servers": "Ätiýaçlyk serwerler",
         "backup_steps": "Ätiýaçlyk salgyny häzir OpenConnect-e goşup bilersiň. Esasy serwere täzeden birigip bilmeseň, programmanyň serwer sanawyndan ätiýaçlyk serweri saýla we şol bir VPN hasaby bilen birik.",
         "loopback_help": "Birikme ýazgylarynda 127.0.0.1 görünse, başga torda gaýtadan synanyş. Mesele dowam etse, hyzmat üpjün edijiňden ätiýaçlyk serwer salgysyny sora.",
@@ -238,9 +256,10 @@ SETUP_CLIENT_COPY = {
         "choose": "Выбрать приложение",
         "change_app": "Назад",
         "openconnect_title": "Настройка OpenConnect",
-        "openconnect_steps": "Нажмите «Подключиться». Новый профиль сервера добавится в OpenConnect. При первом подключении к новому домену введите имя пользователя и пароль один раз; приложение сохранит их для этого сервера.",
+        "openconnect_add": "Добавить",
+        "openconnect_steps": "Добавьте профиль, выберите этот сервер в OpenConnect и нажмите кнопку подключения. При первом входе укажите логин и пароль VPN, если приложение их запросит.",
         "openconnect_download": "Скачать в Google Play",
-        "openconnect_note": "Если адрес сервера изменится в панели, кнопка откроет новый профиль с актуальным адресом. Старый профиль останется.",
+        "openconnect_note": "Если выбран старый профиль, перед подключением выберите этот адрес.",
         "backup_servers": "Резервные серверы",
         "backup_steps": "Добавьте резервный адрес в OpenConnect заранее. Если не удастся снова подключиться к основному серверу, выберите резервный в списке серверов приложения и войдите с теми же данными VPN.",
         "loopback_help": "Если в журнале подключения виден адрес 127.0.0.1, попробуйте другую сеть. Если проблема сохранится, запросите резервный адрес у поставщика VPN.",
@@ -253,9 +272,10 @@ SETUP_CLIENT_COPY = {
         "choose": "Choose app",
         "change_app": "Go back",
         "openconnect_title": "OpenConnect setup",
-        "openconnect_steps": "Tap Connect. The new server profile is added to OpenConnect. Enter your username and password once when using a new domain; the app saves them for that server.",
+        "openconnect_add": "Add server",
+        "openconnect_steps": "Add the profile, select this server in OpenConnect and tap the power button. Enter your VPN username and password if prompted on the first connection.",
         "openconnect_download": "Get it on Google Play",
-        "openconnect_note": "If the server address changes in the panel, this button opens a new profile with the current address. The old profile stays.",
+        "openconnect_note": "If the old profile is still selected, choose this address before connecting.",
         "backup_servers": "Backup servers",
         "backup_steps": "You can add a backup address to OpenConnect now. If you can’t reconnect to the main server, select the backup from the app’s server list and use the same VPN account.",
         "loopback_help": "If the connection log shows 127.0.0.1, try another network. If the problem continues, ask your VPN provider for a backup server address.",
@@ -323,7 +343,7 @@ EVENT_LABELS = {
     "restore_panel_backup": "Panel yedeği geri yükleme sırasına alındı",
     "restart": "VPN servisi yeniden başlatıldı",
     "save_network": "Abonelik ve VPN uçları güncellendi",
-    "youtube_admin": "YouTube yönlendirme ayarları değiştirildi",
+    "youtube_admin": "AdGuard Home ayarları değiştirildi",
     "add_node": "VPN sunucusu kaydedildi",
     "remove_node": "VPN sunucusu kaldırıldı",
     "queue_node_update": "VPN sunucusu güncellemesi istendi",
@@ -788,6 +808,38 @@ def save_setup_model(username, model, platform, token):
         con.close()
 
 
+def setup_summary(details, language):
+    """Use the same time and decimal byte units as the panel's customer list."""
+    labels = SETUP_LANGUAGES[language]
+    expiry = details["expires_at"]
+    if not expiry:
+        remaining = labels["unlimited"]
+    else:
+        seconds = max(0, int(expiry) - int(time.time()))
+        days, rest = divmod(seconds, 86400)
+        hours, rest = divmod(rest, 3600)
+        day, hour, minute = labels["time_units"]
+        if days:
+            remaining = f"{days} {day} {hours} {hour}"
+        elif hours:
+            remaining = f"{hours} {hour} {rest // 60} {minute}"
+        else:
+            remaining = f"{(seconds + 59) // 60} {minute}"
+    usage = details.get("usage") or {}
+    amount = usage.get("bytes")
+    used = "—"
+    if type(amount) is int and amount >= 0:
+        for unit in ("B", "KB", "MB", "GB", "TB", "PB"):
+            if amount < 1000 or unit == "PB":
+                break
+            amount /= 1000
+        number = f"{amount:.2f}".rstrip("0").rstrip(".")
+        if language != "en":
+            number = number.replace(".", ",")
+        used = ("≥ " if usage.get("partial") else "") + f"{number} {unit}"
+    return {"remaining": remaining, "used": used}
+
+
 @app.get("/setup", defaults={"token": None})
 @app.get("/setup/<token>")
 def setup_page(token):
@@ -806,7 +858,7 @@ def setup_page(token):
     status = 200
     content = {}
     try:
-        details = helper({"op": "customer_setup", "token": token} if token else {"op": "profile"})
+        details = helper({"op": "customer_setup", "token": token, "include_usage": True} if token else {"op": "profile"})
         base = details["network"]["subscription_base_url"]
         if not base:
             raise SubscriptionNotConfigured()
@@ -833,6 +885,7 @@ def setup_page(token):
             connect["prefill_password"] = web_login_code
         content = {
             "username": username,
+            "summary": setup_summary(details, language) if username and "expires_at" in details else None,
             "password": details.get("password") if username else None,
             "server": server,
             "standby_servers": [vpn_server_address(item) for item in endpoints[1:]],
@@ -1843,7 +1896,7 @@ def api_tunnel_sync():
 YT_REMOVE = "sudo bash /usr/local/lib/userrtm-youtube/install-youtube.sh --remove"
 
 
-def youtube_installer(role):
+def youtube_installer(role, *, enroll=True):
     # The code is typed separately in a non-echoing terminal. Never insert it into
     # a URL, a process argument or a shell history entry.
     host = request.host.lower()
@@ -1855,17 +1908,18 @@ def youtube_installer(role):
                                for label in parsed.hostname.split(".")):
         raise ValueError("Geçersiz panel adresi.")
     ref = "v" + PANEL_VERSION
+    options = " --reenroll" if enroll else ""
     url = f"https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/{ref}/install.sh"
     return ('(set -eu; f=$(mktemp); trap \'rm -f -- "$f"\' EXIT; '
             f'curl --proto "=https" -fsSL --retry 3 "{url}" -o "$f"; '
-            f'sudo env USERRTM_INSTALL_REF={ref} bash "$f" --youtube-{role} https://{host} --reenroll)')
+            f'sudo env USERRTM_INSTALL_REF={ref} bash "$f" --adguard-{role} https://{host}{options})')
 
 
 @app.route("/api/youtube", methods=["GET", "POST"])
 @login_required
 def api_youtube():
     if not request.is_secure:
-        return jsonify(error="YouTube ayarları HTTPS gerektirir."), 403
+        return jsonify(error="AdGuard Home ayarları HTTPS gerektirir."), 403
     try:
         payload = {"op": "youtube_view"}
         if request.method == "POST":
@@ -1876,12 +1930,13 @@ def api_youtube():
             payload = {"op": "youtube_admin", "data": data}
         view = helper(payload)
         view["remove_command"] = YT_REMOVE
+        view["upgrade"] = {role: youtube_installer(role, enroll=False) for role in ("exit", "source")}
         if "pairing" in view:
             pairing = view["pairing"]
             pairing.update(command=youtube_installer(pairing["role"]), remove_command=YT_REMOVE)
         return jsonify(view)
     except (ValueError, RecursionError):
-        return jsonify(error="YouTube isteğini ve panel adresini kontrol edin."), 400
+        return jsonify(error="AdGuard Home isteğini ve panel adresini kontrol edin."), 400
     except RuntimeError as exc:
         if str(exc) == "youtube_changed":
             return jsonify(error="Ayarlar veya hesap değişti. Listeyi yenileyin.", code="youtube_changed"), 409
@@ -1889,9 +1944,9 @@ def api_youtube():
         reason = str(exc)
         if reason and len(reason) <= 120 and not any(c in reason for c in "/\\\r\n"):
             return jsonify(error=reason), 400
-        return jsonify(error="YouTube ayarları okunamadı."), 503
+        return jsonify(error="AdGuard Home ayarları okunamadı."), 503
     except (OSError, subprocess.SubprocessError):
-        return jsonify(error="YouTube ayarlarına ulaşılamıyor."), 503
+        return jsonify(error="AdGuard Home ayarlarına ulaşılamıyor."), 503
 
 
 @app.post("/api/youtube/<operation>")
@@ -1906,13 +1961,17 @@ def api_youtube_agent(operation):
         fields = {"role", "public_key"}
         if operation == "sync":
             fields.update(("state", "sessions", "ping_ms", "rx_bps", "tx_bps", "day_bytes", "month_bytes", "version"))
+            if "dns_only" in body:
+                if type(body["dns_only"]) is not bool:
+                    raise ValueError
+                fields.add("dns_only")
         if set(body) != fields:
             raise ValueError
         result = helper({"op": "youtube_" + operation, "key": match[1], "report": body})
     except (ValueError, RecursionError):
-        return jsonify(error="Invalid YouTube report."), 400
+        return jsonify(error="Invalid AdGuard Home report."), 400
     except (OSError, RuntimeError, subprocess.SubprocessError):
-        return jsonify(error="YouTube synchronization unavailable."), 503
+        return jsonify(error="AdGuard Home synchronization unavailable."), 503
     if not result:
         return jsonify(error="Invalid agent credentials."), 401
     return jsonify(result)

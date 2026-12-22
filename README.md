@@ -1,14 +1,14 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.40](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.40)**
+**[Kararlı sürüm v1.8.41](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.41)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
-## Sürüm 1.8.40
+## Sürüm 1.8.41
 
-[YouTube yönlendirmesini kurma, tek hesapla deneme ve geri alma](RELEASE-1.8.40.md)
+[Ayarlar’dan AdGuard Home kullanma, mevcut Tiran filtresini taşıma ve geri dönüş](RELEASE-1.8.41.md)
 
-Yönlendirme başlangıçta kapalıdır. Birden fazla VPN sunucusu aynı WireGuard çıkışını kullanabilir. Panelde sunucuları ve test hesaplarını seçin. Eşleştirme kodları 15 dakika geçerlidir. Kimlik bilgileri ve özel anahtarlar kurulum komutuna eklenmez. Yönlendirme, standart DNS üzerinden sınıflandırılabilen IPv4 bağlantılarını kapsar.
+Özel video yönlendirmesi kaldırıldı. Özel DNS yalnız seçtiğiniz hesaplar için açılır. Kişisel kurulum sayfası kalan süreyi, kullanılan trafiği ve OpenConnect’te seçilecek sunucuyu gösterir.
 
 ## Sürüm 1.8.39
 

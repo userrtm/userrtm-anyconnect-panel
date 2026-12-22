@@ -49,7 +49,7 @@ def probe(module, mode):
         if mode != 'runtime':
             assert module['answers'](host, port, domain, tcp) == {'0.0.0.0'}
         assert module['answers'](host, port, 'seed.tiran.test', tcp) == {'0.0.0.0'}
-        assert module['answers'](host, port, 'www.youtube.com', tcp) == {'9.77.0.9'}
+        assert module['answers'](host, port, 'example.org', tcp) == {'9.77.0.9'}
 
 
 def smoke(module):

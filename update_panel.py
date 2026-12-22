@@ -619,10 +619,15 @@ def validate_youtube_bundle(source, version):
         "static/app.js": (b"/api/youtube",),
         "templates/index.html": (b"yt-create",),
     }
+    if version_number(version) >= (1, 8, 41):
+        required['app.py'] += (b'dns_only', b'--adguard-')
+        required['helper/ocserv-panel-helper'] += (b'dns_only',)
+        required['templates/index.html'] += (b'adguard-home', b'adguard-preset')
+        required['static/app.js'] += (b'adguard-preset',)
     for name, markers in required.items():
         data = (source / name).read_bytes()
         if not all(marker in data for marker in markers):
-            raise RuntimeError("The YouTube routing panel package is incomplete. No update was installed.")
+            raise RuntimeError("The private DNS panel package is incomplete. No update was installed.")
 
 
 def upgrade(source, *, report=ignore_progress):

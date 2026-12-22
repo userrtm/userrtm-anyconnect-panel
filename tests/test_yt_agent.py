@@ -225,7 +225,8 @@ def test_disabled_never_starts_and_can_toggle_without_reboot(agent, monkeypatch)
     service.cycle()
     mod['Network'].assert_called_once()
     assert service.report['day_bytes'] == 133
-    assert set(req.call_args.args[-1]) == {'role', 'public_key', 'version', 'state', 'sessions',
+    assert req.call_args.args[-1]['dns_only'] is True
+    assert set(req.call_args.args[-1]) == {'dns_only', 'role', 'public_key', 'version', 'state', 'sessions',
                                            'ping_ms', 'day_bytes', 'month_bytes', 'rx_bps', 'tx_bps'}
     assert agent.read(agent.CONFIG)['exit_id'] == EXIT_ID
     req.return_value = {'config': disabled}
@@ -281,7 +282,9 @@ def test_peer_changes_are_reconciled_without_restarting_exit(agent, monkeypatch)
 
 def test_shell_and_isolated_service_entrypoints():
     script = (SCRIPTS / 'install-youtube.sh').read_text()
-    assert '--youtube-source' in (SCRIPTS / 'install-core.sh').read_text()
+    core = (SCRIPTS / 'install-core.sh').read_text()
+    for flag in ('--youtube-source', '--youtube-exit', '--adguard-source', '--adguard-exit'):
+        assert flag in core
     assert 'systemctl enable --now "$service"' in script and 'Type=notify' in script
     assert 'systemctl restart ocserv' not in script and 'systemctl restart x-ui' not in script
     assert 'sysctl -w' not in script and 'wg-quick' not in script
@@ -331,11 +334,12 @@ fi
         source = source.replace(old, new)
     wrapper = tmp_path / 'install-youtube.sh'
     wrapper.write_text(source)
-    for name in ('youtube-agent.py', 'yt_network.py', 'yt_exit.py'):
+    for name in ('youtube-agent.py', 'yt_network.py', 'yt_exit.py', 'tiran-dns.py'):
         (tmp_path / name).write_text('candidate-code')
 
-    def attempt(fail=False, remove=False):
-        args = ['--remove'] if remove else ['--youtube-exit', EXAMPLE, '--reenroll']
+    def attempt(fail=False, remove=False, legacy=False):
+        role = '--youtube-exit' if legacy else '--adguard-exit'
+        args = ['--remove'] if remove else [role, EXAMPLE, '--reenroll']
         return subprocess.run(['bash', str(wrapper), *args], env=dict(os.environ, SANDBOX=str(tmp_path),
                               FAIL='1' if fail else '0'), text=True, capture_output=True)
     return attempt, target, state, unit
@@ -345,7 +349,9 @@ def test_setup_rollback_restores_service_and_config(tmp_path):
     attempt, target, state, unit = sandbox_install(tmp_path)
     assert attempt(fail=True).returncode == 1
     assert not unit.exists() and not target.exists() and not state.exists()
+    assert attempt(legacy=True).returncode == 0
     assert attempt().returncode == 0
+    assert (target / 'tiran-dns.py').read_text() == 'candidate-code'
     assert 'candidate-config' in (state / 'agent.json').read_text()
     assert 'Type=notify' in unit.read_text()
     unit.write_text('old-unit')
@@ -390,3 +396,12 @@ def test_final_counter_sample_and_non_disruptive_member_update(agent, monkeypatc
     assert service.report['day_bytes'] == 154
     mod['counters'].assert_called_once()
     net.close.assert_called_once()
+
+
+def test_dns_meter_does_not_inherit_web_traffic(agent, monkeypatch):
+    legacy = agent.ROOT / f'traffic-{EXIT_ID}.json'
+    agent.Meter(legacy).sample(1048576, 500)
+    before = legacy.read_bytes()
+    service, _, _ = simulation(agent, monkeypatch, SOURCE)
+    assert service.report['day_bytes'] == 133
+    assert legacy.read_bytes() == before

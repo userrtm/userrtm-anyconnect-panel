@@ -13,8 +13,11 @@ import pytest
 def yt(tmp_path):
     d = runpy.run_path(str(Path(__file__).parents[1] / 'scripts/yt_network.py'))['cleanup'].__globals__
     d.update(CONFIG=tmp_path / 'ocserv.conf', SMART=tmp_path / 'dns.json',
-             STATE=tmp_path / 'journal', IPV4=tmp_path / 'v4', IPV6=tmp_path / 'v6')
+             STATE=tmp_path / 'journal', PILOT=tmp_path / 'pilot', PILOT_STATUS=tmp_path / 'status',
+             IPV4=tmp_path / 'v4', IPV6=tmp_path / 'v6')
     d['CONFIG'].write_text('dns = 1.1.1.1\ndns = 8.8.4.4\n')
+    d['PILOT'].write_text(json.dumps(dict(user='alpha', exit_id=valid()['exit_id'], peer_key=valid()['peer_key'])))
+    d['PILOT'].chmod(0o600)
     return d
 
 
@@ -87,35 +90,31 @@ def test_dns_discovery_and_fallback_order(yt):
                             'dns = 2606:4700:4700::1111\ndns = 1.1.1.1\n')
     servers = yt['resolvers']()
     assert servers == [('1.1.1.1', 53), ('9.9.9.9', 53)]
-    rules = yt['rules']('10.244.231.3', '9.77.0.8', servers, 'a'*24)
+    rules = yt['rules']('10.244.231.3', servers, 'a'*24, pilot=True)
     assert 'ip daddr 1.1.1.1 udp dport 53' in rules
     assert 'ip daddr 9.9.9.9 tcp dport 53' in rules
     assert 'dnat to 10.244.231.3:30680' in rules and 'dnat to 10.244.231.3:30681' in rules
     yt['SMART'].write_text('{"enabled":true}')
     servers = yt['resolvers']()
     assert servers == [('127.0.0.1', 5353)]
-    rules = yt['rules']('10.244.231.3', '9.77.0.8', servers, 'b'*24)
-    assert '@clients udp dport 53' in rules and 'priority -110' in rules
-    args = yt['dns_args']('10.244.231.3', 30680, servers[0])
-    assert '--server=127.0.0.1#5353' in args and '--no-resolv' in args
-    assert '--nftset=/#/4#ip#uyt_source#other4' in args
-    assert set(yt['YOUTUBE']).isdisjoint({'google.com', 'googleapis.com', 'googleusercontent.com'})
-    for domain in ('youtube.com', 'googlevideo.com', 'ytimg.com', 'youtubei.googleapis.com'):
-        assert domain in yt['YOUTUBE']
+    rules = yt['rules']('10.244.231.3', servers, 'b'*24)
+    assert 'dnat to' not in rules and '5353' not in rules
+    with pytest.raises(ValueError):
+        yt['rules']('10.244.231.3', servers, 'b'*24, pilot=True)
 
 
-def test_generated_rules_cover_quic_guard_and_ambiguous_destinations(yt):
-    rules = yt['rules']('10.244.231.2', '9.77.0.6', [('1.1.1.1', 53)], 'f'*24)
+@pytest.mark.parametrize('pilot', [False, True])
+def test_no_web_classification_forwarding_or_wide_policy(yt, pilot):
+    rules = yt['rules']('10.244.231.2', [('1.1.1.1', 53)], 'f'*24, pilot=pilot)
     assert 'table ip uyt_source' in rules and 'ip6' not in rules and 'flush ruleset' not in rules
-    assert 'meta iif . ip saddr @online4 ct direction original' in rules
-    assert 'meta oif . ip daddr @online4 ct direction reply' in rules
-    assert 'ip daddr @yt4 udp dport 443' in rules
-    assert 'ip daddr @yt4 tcp dport { 80, 443 }' in rules
-    assert rules.index('ip daddr @other4 return') < rules.index('ip daddr @yt4')
-    assert rules.index('ip daddr 9.77.0.6 return') < rules.index('ip daddr @yt4')
-    assert '169.254.0.0/16' in rules and '168.63.129.16' in rules
-    assert 'timeout 30s' in rules and 'ct state != new return' in rules
-    assert 'ct mark 0x41ca5198 snat to 10.244.231.2' in rules
+    assert 'iifname "uyt-source" drop' in rules and 'oifname "uyt-source" drop' in rules
+    assert 'oifname "uyt-source" ip daddr 10.244.231.1 meta l4proto { tcp, udp } th dport 30553 accept' in rules
+    assert not any(term in rules for term in ('@yt4', '@other4', '443', 'snat ', 'meta mark set'))
+    assert (rules.count('dnat to') == 4) == pilot
+    assert list(yt['policy_rules']()) == [('priority', '108', 'oif', 'uyt-source', 'lookup', '41986')]
+    permits = list(yt['permits'](dict(dns_only=True, pilot=pilot, smart=False, count=1, ip='10.244.231.2')))
+    assert len(permits) == (2 if pilot else 0)
+    assert all(rule[1] == 'INPUT' for rule in permits)
 
 
 def test_atomic_lease_disable_and_restore(yt):
@@ -125,52 +124,70 @@ def test_atomic_lease_disable_and_restore(yt):
         command = yt['run'].call_args
         assert command.args == ('nft', '-f', '-')
         batch = command.kwargs['data']
-        assert 'flush set ip uyt_source online4' in batch
+        assert 'flush set ip uyt_source filtered4' in batch
         assert 'add element ip uyt_source clients { 100 . 10.2.3.4 }' in batch
-        assert ('add element ip uyt_source online4' in batch) == online
+        assert ('add element ip uyt_source filtered4' in batch) == online
     yt['lease']([], True)
     assert 'add element' not in yt['run'].call_args.kwargs['data']
 
 
 def test_health_checks_use_only_wg(yt):
-    yt['run'] = Mock(side_effect=[SimpleNamespace(returncode=0, stdout='time=31.6 ms'),
-                                  SimpleNamespace(returncode=0, stdout='204')])
-    assert yt['health']() == 32
-    assert 'uyt-source' in yt['run'].call_args_list[0].args
-    assert 'if!uyt-source' in yt['run'].call_args_list[1].args
+    yt['run'] = Mock(return_value=SimpleNamespace(returncode=0, stdout='time=31.6 ms'))
+    assert yt['ping']() == 32
+    assert 'uyt-source' in yt['run'].call_args.args
+    yt['run'].assert_called_once()
     yt['run'] = Mock(return_value=SimpleNamespace(returncode=1, stdout=''))
-    assert yt['health']() is None
+    assert yt['ping']() is None
     yt['run'].assert_called_once()
 
 
-def test_counters_only_client_forward_chain(yt):
+def test_counters_only_client_dns(yt):
     blob = {'nftables': [{'metainfo': {}}, *(
-        {'rule': {'comment': name, 'expr': [{'match': {}}, {'counter': {'bytes': value}}]}}
-        for name, value in (('rx', 2010), ('tx', 703)))]}
+        {'counter': {'name': name, 'bytes': value}}
+        for name, value in (('filtered_reply', 2010), ('filtered_dns', 703)))]}
     yt['run'] = Mock(return_value=SimpleNamespace(stdout=json.dumps(blob)))
     assert yt['counters']() == (2010, 703)
-    yt['run'].assert_called_once_with('nft', '-j', 'list', 'chain', 'ip', 'uyt_source', 'measure')
+    yt['run'].assert_called_once_with('nft', '-j', 'list', 'table', 'ip', 'uyt_source')
+
+
+def active(yt, **fields):
+    engine = yt['Network'](valid(**fields), '/private')
+    engine.owned = True
+    engine.owner = 'b'*24
+    engine.servers = yt['resolvers']()
+    engine.filter_port = 30682
+    engine.check_pilot = lambda: True
+    return engine
+
+
+def test_pre_enrollment_tunnel_is_only_for_bootstrap(yt):
+    yt['PILOT'].unlink()
+    engine = active(yt)
+    engine.filter_port = None
+    yt.update(ping=lambda: 50, lease=Mock(), sessions=Mock(), counters=lambda: (0, 0))
+    assert engine.tick() == dict(state='fallback', ping_ms=50, sessions=0, rx_bytes=0, tx_bytes=0)
+    yt['lease'].assert_called_once_with([], False)
+    yt['sessions'].assert_not_called()
+    assert not yt['PILOT_STATUS'].exists()
 
 
 def test_health_transition_and_changed_opt_in_without_kernel_restart(yt):
     members = [(50, '10.20.30.9')]
-    engine = yt['Network'](valid(), '/private')
-    engine.owned = True
-    engine.servers = yt['resolvers']()
-    yt.update(lease=Mock(), forget=Mock(), health=Mock(side_effect=[11, None, None, 21, 22]),
+    engine = active(yt)
+    yt.update(lease=Mock(), forget=Mock(), ping=Mock(side_effect=[11, None, None, 21, 22]),
               sessions=Mock(side_effect=[members]*4+[[]]), counters=lambda: (300, 82))
     before = engine.tick()
     assert before == dict(state='ready', rx_bytes=300, tx_bytes=82, ping_ms=11, sessions=1)
     assert engine.tick()['state'] == 'fallback'
     assert engine.tick()['sessions'] == 0
-    yt['forget'].assert_called_once_with(engine.ip)
+    assert yt['forget'].call_args_list == [call(engine.ip, dns=True)] * 2
     assert engine.tick()['state'] == 'ready'
     engine.reconfigure(valid(users=['bravo']))
     assert engine.tick()['state'] == 'waiting'
     yt['sessions'].assert_called_with({'bravo'})
     assert yt['lease'].call_args_list == [call(members, True), call(members, False), call(members, False),
                                          call(members, True), call([], True)]
-    assert yt['forget'].call_args_list[-2:] == [call(engine.ip), call(engine.ip, dns=True)]
+    assert yt['forget'].call_args_list == [call(engine.ip, dns=True)] * 4
     with pytest.raises(ValueError):
         engine.reconfigure(valid(ip='10.244.231.9'))
 
@@ -198,9 +215,8 @@ def test_install_and_transactional_rollback(yt, tmp_path, monkeypatch, stage):
     records, links = [], []
     issued = set()
     yt['preflight'] = Mock()
-    yt['verify_dns'] = Mock(side_effect=ValueError('dns') if stage == 'dns' else None)
     monkeypatch.setattr(yt['time'], 'sleep', lambda delay: None)
-    proc = SimpleNamespace(terminate=Mock(), poll=lambda: None, wait=Mock())
+    proc = SimpleNamespace(terminate=Mock(), poll=lambda: 1 if stage == 'dns' else None, wait=Mock())
     monkeypatch.setattr(yt['subprocess'], 'Popen', Mock(return_value=proc))
 
     def execute(*args, **kw):
@@ -214,7 +230,7 @@ def test_install_and_transactional_rollback(yt, tmp_path, monkeypatch, stage):
             result.stdout = json.dumps(links)
         if args[0] == 'nft' and args[1] == 'list' and 'table' not in issued:
             result.returncode = 1
-        if args[0] == stage and 'fault' not in issued:
+        if args[0] == stage and 'fault' not in issued and (stage != 'nft' or '-c' not in args):
             issued.add('fault')
             raise RuntimeError(stage)
         if args[0] == 'nft' and args[1] == '-f':
@@ -227,7 +243,7 @@ def test_install_and_transactional_rollback(yt, tmp_path, monkeypatch, stage):
         engine.start()
         assert yt['STATE'].exists()
     else:
-        with pytest.raises((ValueError, RuntimeError), match=stage):
+        with pytest.raises((ValueError, RuntimeError), match='DNS' if stage == 'dns' else stage):
             engine.start()
     engine.close()
     n = len(records)
@@ -237,35 +253,34 @@ def test_install_and_transactional_rollback(yt, tmp_path, monkeypatch, stage):
     assert ('ip', 'link', 'del', 'dev', yt['WG']) in records
     assert not any('flush' in command for command in records)
     for args in records:
-        if 'default' in args:
-            assert args[-2:] == ('table', yt['ROUTE'])
+        assert 'default' not in args and '0.0.0.0/0' not in args and 'FORWARD' not in args
+        if args[0] == 'wg':
+            assert args[args.index('allowed-ips')+1] == '10.244.231.1/32'
+        if 'route' in args:
+            assert '10.244.231.1/32' in args and args[-2:] == ('table', yt['ROUTE'])
         if args[0] == 'conntrack':
             assert '--mark' in args and '10.244.231.2' in args
-    if stage in ('dns', 'success'):
+    if stage == 'success':
         proc.terminate.assert_called()
 
 
 def test_one_session_removed_other_session_remains(yt):
     first, second = (61, '10.20.30.11'), (62, '10.20.30.12')
-    engine = yt['Network'](valid(users=['alpha', 'bravo']), '/private')
-    engine.owned = True
-    engine.servers = yt['resolvers']()
-    yt.update(lease=Mock(), forget=Mock(), health=lambda: 7,
+    engine = active(yt, users=['alpha', 'bravo'])
+    yt.update(lease=Mock(), forget=Mock(), ping=lambda: 7,
               sessions=Mock(side_effect=[[first, second], [second]]), counters=lambda: (31, 92))
     assert engine.tick()['sessions'] == 2
     engine.reconfigure(valid(users=['bravo']))
     assert engine.tick()['sessions'] == 1
     yt['lease'].assert_called_with([second], True)
-    assert yt['forget'].call_args_list == [call(engine.ip, client=first[1]),
+    assert yt['forget'].call_args_list == [call(engine.ip, dns=True),
                                            call(engine.ip, dns=True, client=first[1])]
 
 
 def test_offline_panel_cannot_admit_reused_name_or_new_session(yt):
     first, second = (61, '10.20.30.11'), (62, '10.20.30.11')
-    engine = yt['Network'](valid(), '/private')
-    engine.owned = True
-    engine.servers = yt['resolvers']()
-    yt.update(lease=Mock(), forget=Mock(), health=lambda: 7,
+    engine = active(yt)
+    yt.update(lease=Mock(), forget=Mock(), ping=lambda: 7,
               sessions=Mock(side_effect=[[first], [first], [second], [second]]), counters=lambda: (31, 92))
     assert engine.tick()['sessions'] == 1
     assert engine.tick(admit=False)['sessions'] == 1
@@ -282,3 +297,15 @@ def test_empty_conntrack_and_permission_failure(yt):
     yt['run'].return_value.stderr = 'Permission denied'
     with pytest.raises(ValueError):
         yt['forget']('10.244.231.2', dns=True)
+
+def test_legacy_journal_cleans_only_original_web_paths(yt):
+    owner = 'a'*24
+    yt['STATE'].write_text(json.dumps(dict(owner=owner, ip='10.244.231.2', count=2, smart=True)))
+    yt['STATE'].chmod(0o600)
+    yt['run'] = Mock(return_value=SimpleNamespace(returncode=0, stdout='[]'))
+    yt['cleanup']()
+    calls = [c.args for c in yt['run'].call_args_list]
+    assert ('ip', '-4', 'rule', 'del', 'priority', '109', 'fwmark', yt['MARK'], 'lookup', '41986') in calls
+    assert all('uyts-' + owner in args and '-I' not in args for args in calls if args[0] == 'iptables')
+    assert all('--mark' in args and '10.244.231.2' in args for args in calls if args[0] == 'conntrack')
+    assert not yt['STATE'].exists()

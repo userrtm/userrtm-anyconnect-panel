@@ -1,4 +1,4 @@
-"""Private WireGuard egress for explicitly enrolled YouTube sources.
+"""Private WireGuard transport to the local AdGuard Home listener.
 
 The service owns one interface. It never uses wg-quick, changes the host
 default route, writes global sysctls or restarts an existing VPN service.
@@ -26,11 +26,6 @@ DNS_PORT = 30553
 IPV4 = Path('/proc/sys/net/ipv4/conf')
 IPV6 = Path('/proc/sys/net/ipv6/conf')
 MARK = '0x41ca5199'
-# No loopback, private, carrier, link-local, metadata, multicast or test ranges.
-DENY = ('0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 168.63.129.16, '
-        '169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, '
-        '192.88.99.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, '
-        '203.0.113.0/24, 224.0.0.0/4, 240.0.0.0/4')
 
 
 def run(*args, data=None, missing=False):
@@ -39,11 +34,11 @@ def run(*args, data=None, missing=False):
         return None
     if result.returncode:
         # Never pass shell arguments, credentials or command output to the panel.
-        raise RuntimeError(f'YouTube exit: {args[0]} failed ({result.returncode})')
+        raise RuntimeError(f'DNS gateway: {args[0]} failed ({result.returncode})')
     return result.stdout.strip()
 
 
-def check(value, error='Invalid YouTube exit settings'):
+def check(value, error='Invalid DNS gateway settings'):
     if not value:
         raise ValueError(error)
 
@@ -135,12 +130,10 @@ def preflight(port, peers):
     wan = defaults[0].get('dev')
     check(valid_device(wan) and wan in interfaces, 'Unknown WAN device')
     verify_routes(wan, peers)
-    forwarding = (IPV4 / wan / 'forwarding').read_text().strip()
-    check(forwarding in ('0', '1'), 'Unknown WAN forwarding state')
     table = 'userrtm_yt_al_' + secrets.token_hex(8)
     check(staging_name(table) not in interfaces, 'Exit staging interface already exists')
     return {'table': table, 'port': port, 'wan': wan,
-            'ifindex': interfaces[wan]['ifindex'], 'guard': forwarding == '0'}
+            'ifindex': interfaces[wan]['ifindex'], 'guard': False, 'dns_only': True}
 
 
 def journal(state):
@@ -156,7 +149,8 @@ def valid_journal(state):
     check(isinstance(state, dict) and valid_device(state.get('wan')) and valid_port(state.get('port'))
           and type(state.get('ifindex')) is int and state['ifindex'] > 0
           and isinstance(state.get('table'), str) and re.fullmatch('userrtm_yt_al_[a-f0-9]{16}', state['table'])
-          and type(state.get('guard')) is bool
+          and type(state.get('guard')) is bool and type(state.get('dns_only', False)) is bool
+          and not (state.get('dns_only') and state['guard'])
           and (state.get('dns_ip') is None or tunnel_ip(state['dns_ip'])), 'Invalid exit recovery record')
 
 
@@ -178,20 +172,20 @@ def elements(table, peers, pilot=None):
 def firewall(state, peers, pilot=None):
     valid_journal(state)
     table, wan, port = state['table'], state['wan'], state['port']
-    dns_set = dns_rules = ''
+    # Protect the private listener even when its local binding file is
+    # missing or damaged. Only the exact enrolled peer gets DNS access.
     if pilot is not None:
         check(state['dns_ip'] == pilot[1])
-        dns_set = ' set dns4 { type ipv4_addr; }\n'
-        for proto in ('udp', 'tcp'):
-            match = f'ip daddr {HUB} {proto} dport {DNS_PORT}'
-            dns_rules += (f'  iifname "{WG}" ip saddr @dns4 {match} meta mark set {MARK} accept\n'
-                          f'  iifname != "lo" {match} drop\n')
-    # Preserve the old forwarding policy on every path other than this tunnel.
-    guard = f'meta nfproto ipv4 iifname "{wan}" oifname != "{WG}" drop' if state['guard'] else ''
+    dns_rules = ''
+    for proto in ('udp', 'tcp'):
+        match = f'ip daddr {HUB} {proto} dport {DNS_PORT}'
+        dns_rules += (f'  iifname "{WG}" ip saddr @dns4 {match} counter name "from_de" meta mark set {MARK} accept\n'
+                      f'  iifname != "lo" {match} drop\n')
     return f'''table inet {table} {{
  set sources4 {{ type ipv4_addr; }}
  set tunnels4 {{ type ipv4_addr; }}
-{dns_set} counter from_de {{ }}
+ set dns4 {{ type ipv4_addr; }}
+ counter from_de {{ }}
  counter to_de {{ }}
  chain restrict_input {{
   type filter hook input priority -10; policy accept;
@@ -200,21 +194,16 @@ def firewall(state, peers, pilot=None):
   iifname "{wan}" ip saddr @sources4 udp dport {port} meta mark set {MARK} accept
   udp dport {port} drop
  }}
- chain web_only {{
-  type filter hook forward priority -10; policy accept;
-  {guard}
-  iifname "{WG}" ip daddr {{ {DENY} }} drop
-  iifname "{WG}" ip daddr @sources4 drop
-  iifname "{WG}" ct status dnat drop
-  iifname "{WG}" oifname "{wan}" ip saddr @tunnels4 ct state new,established tcp dport {{ 80, 443 }} counter name "from_de" meta mark set {MARK} accept
-  iifname "{WG}" oifname "{wan}" ip saddr @tunnels4 ct state new,established udp dport 443 counter name "from_de" meta mark set {MARK} accept
-  iifname "{WG}" drop
-  iifname "{wan}" oifname "{WG}" ip daddr @tunnels4 ct state established,related ct direction reply counter name "to_de" meta mark set {MARK} accept
+ chain dns_output {{
+  type filter hook output priority -10; policy accept;
+  oifname "{WG}" ip saddr {HUB} ip daddr @dns4 meta l4proto {{ udp, tcp }} th sport {DNS_PORT} ct direction reply counter name "to_de" accept
+  oifname "{WG}" ip saddr {HUB} ip daddr @tunnels4 icmp type echo-reply accept
   oifname "{WG}" drop
  }}
- chain translate {{
-  type nat hook postrouting priority 90; policy accept;
-  oifname "{wan}" ip saddr @tunnels4 meta mark {MARK} masquerade
+ chain deny_forward {{
+  type filter hook forward priority -10; policy accept;
+  iifname "{WG}" drop
+  oifname "{WG}" drop
  }}
 }}
 ''' + elements(table, peers, pilot)
@@ -226,15 +215,19 @@ def nft(batch):
 
 
 def access(state, action):
-    # An nft 'accept' cannot override FORWARD=DROP. Permit only packets that
+    # An nft 'accept' cannot override INPUT=DROP. Permit only packets that
     # have already passed our allowlist, including on hosts using UFW.
     wan = state['wan']
     permits = [
         ('INPUT', '-i', wan, '-p', 'udp', '--dport', str(state['port'])),
         ('INPUT', '-i', WG, '-p', 'icmp', '--icmp-type', 'echo-request', '-d', HUB),
-        ('FORWARD', '-i', WG, '-o', wan, '-s', str(POOL)),
-        ('FORWARD', '-i', wan, '-o', WG, '-d', str(POOL), '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED'),
     ]
+    if action == '-D' and not state.get('dns_only'):
+        # Recover an interrupted pre-DNS upgrade, never add these permissions.
+        permits.extend([
+            ('FORWARD', '-i', WG, '-o', wan, '-s', str(POOL)),
+            ('FORWARD', '-i', wan, '-o', WG, '-d', str(POOL), '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED'),
+        ])
     if state.get('dns_ip'):
         for proto in ('udp', 'tcp'):
             permits.append(('INPUT', '-i', WG, '-s', state['dns_ip'], '-d', HUB,
@@ -349,9 +342,8 @@ class Network:
             # Guard the listener before its address becomes local.
             run('ip', '-4', 'addr', 'add', HUB + '/24', 'dev', WG)
             access(state, '-I')
-            if state['guard']:
-                (IPV4 / state['wan'] / 'forwarding').write_text('1\n')
-            (IPV4 / WG / 'forwarding').write_text('1\n')
+            # Never enable forwarding, even temporarily, on the host or tunnel.
+            (IPV4 / WG / 'forwarding').write_text('0\n')
             sync_peers(self.peers)
             run('ip', 'link', 'set', 'dev', WG, 'up')
         except BaseException:
