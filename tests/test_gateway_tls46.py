@@ -46,7 +46,7 @@ def test_diagnostics_follow_published_name_and_exact_dns_only(verified):
         dns.side_effect = None
         dns.return_value = [answer]
         assert probe(OLD, state)['endpoint_tls']
-        checks.assert_called_once_with(OLD, 443, ipv4_only=True, verified_ipv4='8.8.8.8')
+        checks.assert_called_once_with(OLD, 443, ipv4_only=True, verified_ipv4='8.8.8.8', measure=True)
 
 
 def test_real_local_sni_does_not_clear_public_failure(verified, monkeypatch):
