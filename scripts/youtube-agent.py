@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Optional UserrTM YouTube routing service. No customer credentials are exchanged."""
+"""Optional UserrTM AdGuard DNS service. No customer credentials are exchanged."""
 import argparse
 import base64
 import datetime
@@ -30,12 +30,12 @@ HERE = Path(__file__).resolve().parent
 RUNTIME = Path('/run/userrtm-youtube')
 INSTALLING = Path('/run/userrtm-youtube-installing')
 MAX_RESPONSE = 256 * 1024
-VERSION = '1.8.40'
+VERSION = '1.8.41'
 
 
 def require(valid):
     if not valid:
-        raise ValueError('Invalid YouTube routing settings.')
+        raise ValueError('Invalid AdGuard DNS settings.')
 
 
 def write(path, data):
@@ -57,7 +57,7 @@ def save(path, value):
 
 def read(path):
     if not path.is_file() or path.is_symlink() or path.stat().st_mode & 0o077:
-        raise RuntimeError('Check root-only YouTube agent configuration permissions.')
+        raise RuntimeError('Check root-only AdGuard DNS agent configuration permissions.')
     return json.loads(path.read_bytes())
 
 
@@ -218,7 +218,7 @@ def utc_date(timestamp):
 
 
 class Meter:
-    """Track actual forwarded bytes, once, on this machine. Store UTC totals per exit."""
+    """Track actual DNS bytes, once, on this machine. Store UTC totals per exit."""
     def __init__(self, path):
         self.path = path
         self.totals = read(path) if path.exists() else {}
@@ -290,7 +290,7 @@ class Service:
 
     def open_meter(self, exit_id):
         require(ID.fullmatch(exit_id))
-        self.meter = Meter(ROOT / f'traffic-{exit_id}.json')
+        self.meter = Meter(ROOT / f'traffic-dns-{exit_id}.json')
         self.report.update(self.meter.sample(0, 0))
 
     def stop(self, *, sample=True):
@@ -349,7 +349,7 @@ class Service:
 
     def log(self, fault):
         if fault != self.fault:
-            print(f'YouTube routing: {fault or "synchronized"}', file=sys.stderr, flush=True)
+            print(f'AdGuard DNS: {fault or "synchronized"}', file=sys.stderr, flush=True)
             self.fault = fault
 
     def fail(self, reason):
@@ -360,7 +360,8 @@ class Service:
 
     def cycle(self):
         cfg = self.identity
-        report = {'role': cfg['role'], 'public_key': cfg['public_key'], 'version': VERSION, **self.report}
+        report = {'role': cfg['role'], 'public_key': cfg['public_key'], 'version': VERSION,
+                  'dns_only': True, **self.report}
         # Pairing is deliberately two-phase. The old token is still valid during
         # validation. Confirm the new one only after the installer has committed.
         if self.negotiating or (report['state'] == 'off' and INSTALLING.exists()):
@@ -469,4 +470,4 @@ if __name__ == '__main__':
     except HTTPError as exc:
         sys.exit(f'Panel HTTPS {exc.code}. Adresi ve kayıt anahtarını kontrol edin.')
     except Exception as exc:
-        sys.exit(f'YouTube hizmeti başlatılamadı ({type(exc).__name__}). Panel adresini, rolü ve yerel ayarları kontrol edin.')
+        sys.exit(f'AdGuard DNS hizmeti başlatılamadı ({type(exc).__name__}). Panel adresini, rolü ve yerel ayarları kontrol edin.')

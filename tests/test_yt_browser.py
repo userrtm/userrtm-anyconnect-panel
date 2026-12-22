@@ -1,4 +1,4 @@
-"""YouTube administration in Chromium with the real Flask/helper and temporary files.
+"""Private DNS administration in Chromium with the real Flask/helper and temporary files.
 
 Only the public control-plane traffic is simulated. These are not live routing tests.
 """
@@ -46,7 +46,9 @@ def youtube(panel, hub, monkeypatch):
     page.route(BASE + '/api/youtube', intercept)
     page.goto(BASE)
     page.click('#panel-menu > summary')
-    page.click('a[href="#youtube"]')
+    assert page.locator('a[href="#youtube"]').count() == 0
+    page.click('a[href="#settings"]')
+    page.click('#adguard-home > summary')
     page.wait_for_selector('#yt-add')
     yield SimpleNamespace(page=page, client=client, h=h, writes=writes, version=web.PANEL_VERSION)
     assert all(p.read_bytes() == data for p, data in protected.items())
@@ -58,7 +60,7 @@ def add_exit(page):
     page.fill('#yt-endpoint', '8.8.4.4')
     page.click('#yt-create [type=submit]')
     page.wait_for_selector('#yt-detail')
-    assert not page.locator('#youtube img').count()
+    assert not page.locator('#adguard-home img').count()
     assert page.get_attribute('#yt-toggle', 'aria-checked') == 'false'
     assert page.is_disabled('#yt-toggle')
 
@@ -74,7 +76,7 @@ def save_pilot(page):
 def sync(client, role, public, secret, state):
     report = dict(role=role, public_key=public, state=state, sessions=1, ping_ms=37,
                   rx_bps=12000000, tx_bps=2000000, day_bytes=1000000000,
-                  month_bytes=54000000000, version='1.8.40')
+                  month_bytes=54000000000, version='1.8.41', dns_only=True)
     response = client.post('/api/youtube/sync', base_url=BASE, json=report,
                            headers={'Authorization': 'Bearer ' + secret})
     assert response.status_code == 200
@@ -89,7 +91,7 @@ def pair_host(ui, machine, role, index):
     assert code
     page.click('#yt-copy-command')
     command = page.evaluate('window.copied')
-    assert '--youtube-' + role in command and 'v' + ui.version in command
+    assert '--adguard-' + role in command and 'v' + ui.version in command
     assert BASE in command and code not in command
     page.click('#yt-copy-code')
     assert page.evaluate('window.copied') == code
@@ -169,7 +171,7 @@ def test_youtube_edit_survives_poll_and_stale_state(youtube):
         page.select_option('#language-select', code)
         page.click('#theme-toggle')
         page.click('#panel-menu > summary')
-        assert page.inner_text('#view-title') == page.evaluate("t('ytTitle')")
+        assert page.inner_text('#view-title') == page.evaluate("t('settings')")
         assert page.input_value('#yt-sources input[type=text]') == '9.9.9.9'
         assert page.is_checked('#yt-users input[value=alice]')
         fits(page)
@@ -187,3 +189,40 @@ def test_youtube_edit_survives_poll_and_stale_state(youtube):
     assert not page.is_checked('#yt-users input[value=alice]')
     assert page.is_disabled('#yt-save')
     assert [op['op'] for op in ui.writes] == ['add']
+
+def test_public_preset_is_not_a_global_save(youtube):
+    page = youtube.page
+    writes = []
+    page.on('request', lambda request: writes.append(request.url) if request.method == 'POST' else None)
+    page.click('#adguard-preset')
+    assert page.input_value('#dns-input').splitlines() == ['94.140.14.14', '94.140.15.15']
+    assert not any('/api/dns' in url for url in writes)
+    assert not youtube.writes
+    assert 'YouTube' not in page.inner_text('#settings')
+    fits(page)
+
+
+def test_migration_copies_correct_update_without_reenroll(youtube):
+    ui, page = youtube, youtube.page
+    add_exit(page)
+    save_pilot(page)
+    pair_host(ui, 'exit', 'exit', 1)
+    pair_host(ui, 'main', 'source', 2)
+    import json
+    state = json.loads(ui.h.YT_RUNTIME.read_bytes())
+    for slot in state.values():
+        slot['stats'].pop('dns_only', None)
+        slot['stats']['version'] = '1.8.40'
+    ui.h.YT_RUNTIME.write_text(json.dumps(state))
+    page.click('#yt-refresh')
+    pw.expect(page.locator('[data-pair=exit]')).to_have_attribute('data-upgrade', 'exit')
+    assert page.is_disabled('#yt-toggle')
+    size = len(ui.writes)
+    for name, role in [('exit', 'exit'), ('main', 'source')]:
+        page.click(f'[data-pair={name}]')
+        copied = page.evaluate('window.copied')
+        assert '--adguard-' + role + ' ' + BASE in copied
+        assert '--reenroll' not in copied and 'v1.8.41' in copied
+        assert not page.locator('#yt-pair').is_visible()
+    assert len(ui.writes) == size
+    fits(page)

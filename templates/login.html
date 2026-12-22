@@ -37,6 +37,12 @@
         </ul>
       </details>
     </div>
+    {% if setup.summary %}
+    <dl class="setup-summary">
+      <div><dt>{{ setup_copy.remaining }}</dt><dd>{{ setup.summary.remaining }}</dd></div>
+      <div><dt>{{ setup_copy.used }}</dt><dd>{{ setup.summary.used }}</dd></div>
+    </dl>
+    {% endif %}
     {% if setup.connect_uri and not setup_selected_client %}
     <div class="setup-brand"><img src="{{ setup_app_logos.brand }}" alt=""><span>UserrTM Servers</span></div>
     <h1>{{ setup_client_copy.choose_title }}</h1>
@@ -54,9 +60,14 @@
     {% elif setup.connect_uri %}
     <a class="setup-change-app" href="{{ url_for('setup_page', token=request.view_args.get('token')) }}"><span aria-hidden="true">‹</span> {{ setup_client_copy.change_app }}</a>
     {% if setup_selected_client == 'openconnect' %}
-    <a class="setup-connect setup-connect-openconnect" href="{{ setup.openconnect_uri }}" data-openconnect aria-label="{{ setup_copy.connect }}">
+    <p class="setup-openconnect-note muted" id="setup-openconnect-target">
+      <span lang="en">Connect → Selected server</span>
+      <strong dir="ltr">{{ setup.server }}</strong>
+      {{ setup_client_copy.openconnect_note }}
+    </p>
+    <a class="setup-connect setup-connect-openconnect" href="{{ setup.openconnect_uri }}" data-openconnect aria-describedby="setup-openconnect-target">
       <img class="setup-connect-app-icon" src="{{ setup_app_logos.openconnect }}" alt="" width="62" height="62">
-      <span>{{ setup_copy.connect_label }}</span>
+      <span>{{ setup_client_copy.openconnect_add }}</span>
     </a>
     {% else %}
     <a class="setup-connect" href="{{ setup.connect_uri }}" aria-label="{{ setup_copy.connect }}">
@@ -68,7 +79,6 @@
     <h1>{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %}</h1>
     {% set has_password = setup.password is not none %}
     <p class="setup-steps muted">{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_steps }}{% else %}{{ setup_copy.steps_web_login if setup.web_login_refresh_seconds else setup_copy.steps_personal if has_password else setup_copy.steps }}{% endif %}</p>
-    {% if setup_selected_client == 'openconnect' %}<p class="setup-openconnect-note muted">{{ setup_client_copy.openconnect_note }}</p>{% endif %}
     {% if setup_selected_client == 'openconnect' and setup.standby_servers %}
     <section class="setup-account setup-backups" aria-labelledby="setup-backups-title">
       <h2 id="setup-backups-title">{{ setup_client_copy.backup_servers }}</h2>

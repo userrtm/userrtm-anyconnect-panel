@@ -19,7 +19,8 @@ AGENT = runpy.run_path(str(ROOT / 'scripts/youtube-agent.py'))
 ORIGIN = 'https://panel.example.org:8443'
 NODE = 'e'*24
 AUTH = {'X-CSRF-Token': 'this-is-a-test'}
-SOURCES = [{'id': 'main', 'endpoint': '8.8.8.8'}, {'id': NODE, 'endpoint': '1.1.1.1'}]
+SOURCES = [{'id': 'main', 'endpoint': '8.8.8.8'}]
+SECOND = {'id': NODE, 'endpoint': '1.1.1.1'}
 BASE = '/api/youtube'
 
 
@@ -76,8 +77,8 @@ def create(env):
 def enroll(env, eid, sid, num, confirm=True):
     info = env.post('pair', id=eid, server=sid)['pairing']
     assert info['token'] not in info['command']
-    assert 'USERRTM_INSTALL_REF=v1.8.40' in info['command']
-    assert '--youtube-' + info['role'] + ' ' + ORIGIN + ' --reenroll' in info['command']
+    assert 'USERRTM_INSTALL_REF=v1.8.41' in info['command']
+    assert '--adguard-' + info['role'] + ' ' + ORIGIN + ' --reenroll' in info['command']
     subprocess.run(['bash','-n','-c',info['command']], check=True)
     identity = {'public_key': base64.b64encode(bytes([num])*32).decode(), 'role': info['role']}
     agent_key = env.rpc('enroll', info['token'], identity)['key']
@@ -87,7 +88,9 @@ def enroll(env, eid, sid, num, confirm=True):
     for secret in (info['token'], agent_key):
         assert secret not in env.h.YT_RUNTIME.read_text()
     def sync(state='off', expect=200, **kwargs):
-        report = dict(AGENT['empty_report'](state), **identity, version=AGENT['VERSION'])
+        report = dict(AGENT['empty_report'](state), **identity, dns_only=True, version=AGENT['VERSION'])
+        if kwargs.pop('legacy', False):
+            report.pop('dns_only')
         value = env.rpc('sync', agent_key, {**report, **kwargs}, expect)
         if expect == 200:
             return AGENT['validate'](value['config'], identity)
@@ -102,8 +105,7 @@ def configured(env):
     eid = create(env)
     host = enroll(env, eid, 'exit', 12)
     de = enroll(env, eid, 'main', 13)
-    de2 = enroll(env, eid, NODE, 14)
-    return eid, host, de, de2
+    return eid, host, de
 
 
 def test_defaults_and_access(env):
@@ -128,22 +130,22 @@ def test_public_addresses_only(env, bad):
 
 def test_server_pairing_and_auto_deauthorization(env):
     original = {p:p.read_bytes() for p in (env.h.PASSWD,env.h.META,env.h.CONFIG,env.h.NODES)}
-    eid, host, de, de2 = configured(env)
+    eid, host, de = configured(env)
     saved = env.post('save', id=eid, sources=SOURCES, users=['alice'], enabled=True)
     assert saved['exits'][0]['enabled'] is True
     assert env.h.YT_SETTINGS.stat().st_mode & 0o777 == env.h.YT_RUNTIME.stat().st_mode & 0o777 == 0o600
-    plans = [de(), de2()]
+    plans = [de()]
     dest = host()
     assert 'users' not in dest and 'alice' not in str(dest)
-    assert len(dest['peers']) == 2 and len({p['public_key'] for p in dest['peers']}) == 2
-    assert {p['ip'] for p in plans} == {p['ip'] for p in dest['peers']} == {'10.244.231.2', '10.244.231.3'}
+    assert len(dest['peers']) == 1 and dest['peers'][0]['endpoint'] == '8.8.8.8'
+    assert {p['ip'] for p in plans} == {p['ip'] for p in dest['peers']} == {'10.244.231.2'}
     for cfg in plans:
         assert cfg['users']==['alice'] and cfg['endpoint']=='9.9.9.9' and cfg['peer_key']==plans[0]['peer_key']
     assert all(p.read_bytes()==v for p,v in original.items())
     env.post('pair', code=400, id=eid, server='exit')
     env.post('remove', code=400, id=eid)
     env.h.NODES.write_text('{"nodes":{}}')
-    assert not de2()['enabled'] and len(host()['peers'])==1 and de()['enabled']
+    assert len(host()['peers'])==1 and de()['enabled']
     env.post('save', id=eid, sources=SOURCES, users=['alice'], enabled=False)
     assert not host()['enabled'] and not de()['enabled']
     env.post('remove',id=eid)
@@ -159,7 +161,6 @@ def test_pilot_only_and_credential_lifecycle(env):
     assert not old()['enabled']
     assert not new()['enabled']
     old(expect=401)
-    enroll(env,eid,NODE,3)
     enroll(env,eid,'exit',4)
     for users in ([], ['*'], ['bob','alice'],['bob','bob']):
         env.post('save',code=400,id=eid,sources=SOURCES,users=users,enabled=True)
@@ -176,12 +177,12 @@ def test_pilot_only_and_credential_lifecycle(env):
 
 @pytest.mark.parametrize('password', ['', '!locked', '*'])
 def test_last_pilot_locked_disables_both_ends(env, password):
-    eid, host, de, de2 = configured(env)
+    eid, host, de = configured(env)
     env.post('save', id=eid, sources=SOURCES, users=['alice'], enabled=True)
     assert host()['enabled'] and de()['enabled']
     env.h.PASSWD.write_text(f'alice::{password}\nbob::test-two\n')
     assert env.status()['users'] == ['bob']
-    assert not any(sync()['enabled'] for sync in (de, de2, host))
+    assert not any(sync()['enabled'] for sync in (de, host))
 
 
 def test_stale_forms_invitations_and_duplicates(env, monkeypatch):
@@ -199,7 +200,7 @@ def test_stale_forms_invitations_and_duplicates(env, monkeypatch):
 
 
 def test_live_status_offline_and_private_material(env, monkeypatch):
-    eid,host,de,de2=configured(env)
+    eid,host,de=configured(env)
     de('ready',rx_bps=812,tx_bps=72,day_bytes=100000,month_bytes=810000,ping_ms=12,sessions=1)
     stats=env.status()['exits'][0]['sources'][0]['stats']
     assert stats['state']=='ready' and stats['rx_bps']==812 and stats['ping_ms']==12 and stats['day_bytes']==100000
@@ -220,3 +221,36 @@ def test_pre_1840_updater_delivers_entire_control_plane():
     assert 'youtube-agent.py' not in (ROOT/'app.py').read_text()
     for name in ('helper/ocserv-panel-helper','app.py'):
         assert 'import yt_' not in (ROOT/name).read_text()
+
+def test_no_implicit_consent_or_video_after_upgrade(env):
+    eid, host, de = configured(env)
+    previous = json.loads(env.h.YT_SETTINGS.read_text())
+    previous['exits'][eid].pop('dns_only', None)
+    previous['exits'][eid]['enabled'] = True
+    env.h.YT_SETTINGS.write_text(json.dumps(previous))
+    assert not env.status()['exits'][0]['enabled']
+    assert not host()['enabled'] and not de()['enabled']
+    assert json.loads(env.h.YT_SETTINGS.read_text()) == previous
+    assert env.status()['exits'][0]['users'] == ['alice']
+    assert all('--reenroll' not in cmd for cmd in env.status()['upgrade'].values())
+    for cmd in env.status()['upgrade'].values():
+        subprocess.run(['bash','-n','-c',cmd], check=True)
+    env.post('save', id=eid, sources=SOURCES, users=['alice'], enabled=True)
+    assert host()['enabled'] and de()['enabled']
+    assert not de(legacy=True)['enabled'] and not host()['enabled']
+    assert not env.status()['exits'][0]['sources'][0]['dns_only']
+    env.post('save', id=eid, sources=SOURCES, users=['alice'], enabled=False)
+    env.post('save', id=eid, sources=SOURCES, users=['alice'], enabled=True,code=400)
+    de(dns_only=1,expect=400)
+
+
+def test_one_source_per_adguard_binding(env):
+    eid = create(env)
+    env.post('save', code=400, id=eid, sources=SOURCES+[SECOND], users=['alice'], enabled=False)
+    env.post('save', id=eid, sources=[SECOND], users=['alice'], enabled=False)
+    host = enroll(env, eid, 'exit', 12)
+    de2 = enroll(env, eid, NODE, 14)
+    env.post('save', id=eid, sources=[SECOND], users=['alice'], enabled=True)
+    assert de2()['enabled'] and len(host()['peers']) == 1
+    env.h.NODES.write_text('{"nodes":{}}')
+    assert not de2()['enabled'] and not host()['enabled']

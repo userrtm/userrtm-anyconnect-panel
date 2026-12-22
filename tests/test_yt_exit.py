@@ -55,14 +55,12 @@ def test_scoped_nft_and_shared_public_endpoint():
     rules = ex['firewall'](state, peers)
     assert 'sources4 { 8.8.8.2 }' in rules
     assert 'tunnels4 { 10.244.231.2, 10.244.231.3 }' in rules
-    assert f'meta nfproto ipv4 iifname "eth0" oifname != "{WG}" drop' in rules
+    assert f'iifname "{WG}" drop' in rules and f'oifname "{WG}" drop' in rules
     assert 'ip saddr @sources4 udp dport 51986' in rules and 'udp dport 51986 drop' in rules
     assert 'ip saddr @tunnels4 ip daddr 10.244.231.1 icmp type echo-request' in rules
-    assert '169.254.0.0/16' in rules and 'ct status dnat drop' in rules
-    assert 'tcp dport { 80, 443 }' in rules and 'udp dport 443' in rules and 'ct direction reply' in rules
-    assert rules.count('masquerade') == 1 and 'ip saddr @tunnels4 meta mark' in rules
+    assert 'masquerade' not in rules and 'dport 443' not in rules and 'dport { 80' not in rules
+    assert 'ip daddr 10.244.231.1 udp dport 30553 drop' in rules
     assert 'flush ruleset' not in rules and 'ip6' not in rules
-    assert 'oifname !=' not in ex['firewall'](dict(state, guard=False), peers)
     assert 'add element' not in ex['elements'](state['table'], {})
     with pytest.raises(ValueError):
         ex['firewall'](dict(state, wan='eth0" drop'), peers)
@@ -170,7 +168,9 @@ def test_multi_server_live_reconfigure_then_close(host, initial):
     host.wan.write_text(initial)
     net = ex['Network'](config(peer(2)), host.wg_key)
     net.start()
-    assert len(host.access) == 4 and host.wan.read_text().strip() == '1'
+    assert len(host.access) == 2 and host.wan.read_text().strip() == initial
+    assert all(rule[0] == 'INPUT' for rule in host.access)
+    assert (ex['IPV4'] / WG / 'forwarding').read_text().strip() == '0'
     assert net.tick() == dict(state='ready', rx_bytes=123, tx_bytes=654, ping_ms=None, sessions=1)
     host.commands.clear()
     net.reconfigure(config(peer(2), peer(3)))

@@ -2,6 +2,7 @@ import hmac
 import importlib.machinery
 import importlib.util
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -103,6 +104,52 @@ class HelperTests(unittest.TestCase):
     def test_customer_can_use_a_simple_password(self):
         helper.action({"op": "add_user", "username": "simple", "password": "123", "days": None})
         self.assertEqual(helper.snapshot(helper.load_meta())[0]["username"], "simple")
+
+    def test_personal_setup_counts_only_own_history_live_sessions_and_node_totals(self):
+        created = helper.locked_action({"op": "add_user", "username": "alice", "password": "p", "days": 14})
+        request = {"op": "customer_setup", "token": created["setup_token"], "username": "bob", "include_usage": True}
+        helper.CONFIG.write_text(helper.CONFIG.read_text() + f"disconnect-script = {helper.TRAFFIC}\n")
+        db = helper.META.with_name("traffic.db")
+        db.unlink(missing_ok=True)
+        self.assertEqual(helper.locked_action(request)["usage"], {"bytes": 0, "partial": False})
+        self.assertFalse(db.exists())
+        with sqlite3.connect(db) as con:
+            con.execute("CREATE TABLE usage (username TEXT PRIMARY KEY, up INTEGER, down INTEGER)")
+            con.executemany("INSERT INTO usage VALUES(?,?,?)", [("alice", 10, 20), ("bob", 999, 999)])
+        node = "a" * 32
+        now = int(helper.time.time())
+        helper.NODES.write_text(json.dumps({**helper.load_nodes(), "nodes": {node: {"last_seen": now}}}))
+        path = helper.node_usage_path(node)
+        path.parent.mkdir(exist_ok=True)
+        report = {"recording": True, "available": True, "received_at": now, "users": {
+            "alice": {"upload": 5, "download": 25, "live_counters": {"id": [5, 25]}},
+            "bob": {"upload": 999, "download": 999}}}
+        path.write_text(json.dumps(report))
+        sessions = [{"State": "connected", "Username": "alice", "RX": "2", "TX": 3},
+                    {"State": "connected", "Username": "alice", "RX": 1, "TX": 4},
+                    {"State": "connected", "Username": "bob", "RX": 999, "TX": 999},
+                    {"State": "disconnected", "Username": "alice", "RX": 10, "TX": 20}]
+        with patch.object(helper, "read_tunnel_sessions", return_value=sessions) as sample:
+            details = helper.locked_action(request)
+            self.assertEqual(details["usage"], {"bytes": 70, "partial": False})
+            self.assertEqual(details["expires_at"], helper.load_meta()["users"]["alice"]["expires_at"])
+            path.write_text(json.dumps({**report, "received_at": now - helper.NODE_HEARTBEAT_MAX_AGE - 1}))
+            self.assertEqual(helper.locked_action(request)["usage"], {"bytes": 70, "partial": True})
+            sample.reset_mock()
+            with self.assertRaises(ValueError):
+                helper.locked_action({**request, "token": created["profile_token"]})
+            sample.assert_not_called()
+        self.assertNotIn("usage", helper.locked_action({"op": "profile"}))
+        self.assertNotIn("usage", helper.locked_action({"op": "customer_profile", "token": created["profile_token"]}))
+
+    def test_personal_setup_works_when_stats_are_unavailable(self):
+        created = helper.locked_action({"op": "add_user", "username": "alice", "password": "p"})
+        helper.META.with_name("traffic.db").write_bytes(b"bad database")
+        with patch.object(helper, "read_tunnel_sessions", side_effect=ValueError("tunnel_sessions")):
+            details = helper.locked_action({"op": "customer_setup", "token": created["setup_token"], "include_usage": True})
+        self.assertEqual(details["password"], "p")
+        self.assertIsNone(details["expires_at"])
+        self.assertEqual(details["usage"], {"bytes": None, "partial": True})
 
     def test_personal_setup_keeps_password_encrypted_and_rotates_the_link_on_reset(self):
         created = helper.locked_action({"op": "add_user", "username": "customer", "password": "initial-secret"})

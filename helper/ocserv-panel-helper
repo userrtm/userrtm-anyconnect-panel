@@ -2754,7 +2754,55 @@ def customer_profile(token):
     return {'username': username, **profile_details(meta, record)}
 
 
-def customer_setup(token):
+def setup_usage(username):
+    """Return only the authenticated customer's counters, excluding device and session details."""
+    total = 0
+    partial = False
+    # Read one indexed record, without creating or migrating a traffic database on a public GET.
+    path = META.with_name('traffic.db')
+    try:
+        if path.is_file():
+            with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=0.1)) as db:
+                counters = db.execute('SELECT up, down FROM usage WHERE username=?', (username,)).fetchone()
+                if counters:
+                    total += sum(counters)
+        if not re.search(r'(?m)^[ \t]*disconnect-script[ \t]*=[ \t]*' + re.escape(TRAFFIC)
+                         + r'[ \t]*(?:#.*)?$', CONFIG.read_text()):
+            partial = True
+    except (OSError, sqlite3.Error, TypeError, ValueError):
+        partial = True
+    # Keep the sample well below the customer lock's admission deadline. The disconnect
+    # hook above covers finished sessions, occtl covers only the ones still connected.
+    try:
+        for session in read_tunnel_sessions(timeout=0.35):
+            if session.get('Username') != username or session.get('State') != 'connected':
+                continue
+            for key in ('RX', 'TX'):
+                value = str(session.get(key))
+                if re.fullmatch(r'[0-9]{1,20}', value):
+                    total += int(value)
+                else:
+                    partial = True
+    except ValueError:
+        partial = True
+    # Each node already includes its live bytes in the last cumulative sample.
+    try:
+        now = time.time()
+        for node_id, node in load_nodes()['nodes'].items():
+            if not node.get('last_seen') and not node_usage_path(node_id).is_file():
+                continue
+            report = read_node_usage(node_id)
+            row = report.get('users', {}).get(username, {})
+            total += row.get('upload', 0) + row.get('download', 0)
+            if (not report.get('recording') or not report.get('available') or row.get('partial')
+                    or not 0 <= now - report.get('received_at', 0) <= NODE_HEARTBEAT_MAX_AGE):
+                partial = True
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, RuntimeError):
+        partial = True
+    return {'bytes': total if total or not partial else None, 'partial': partial}
+
+
+def customer_setup(token, *, include_usage=False):
     meta = load_meta()
     username, record, entry = active_customer(token, 'setup_token', meta)
     if entry.rsplit(':', 1)[-1].startswith('!'):
@@ -2768,6 +2816,7 @@ def customer_setup(token):
         code = issue_web_login_code(meta, record, entry)
     return {
         'username': username, 'password': password, 'profile_token': record['profile_token'],
+        **({'expires_at': record.get('expires_at'), 'usage': setup_usage(username)} if include_usage else {}),
         'web_login_code': code,
         'web_login_refresh_seconds': WEB_CODE_TTL - 30 if code else None,
         **details,
@@ -5298,7 +5347,7 @@ def customer_edit_meta(req):
 # The 1.8.39 updater transfers the helper but not new Python modules. Keep
 # the control plane here. Only the optional, separately installed agents
 # manipulate routing. No VPN credentials are sent to the exit.
-def yt_check(condition, reason='Geçersiz YouTube yönlendirme ayarı.'):
+def yt_check(condition, reason='Geçersiz AdGuard Home ayarı.'):
     if not condition:
         raise ValueError(reason)
 
@@ -5325,11 +5374,12 @@ def yt_validate(settings):
              and isinstance(settings['exits'], dict) and len(settings['exits']) <= 16)
     addresses, servers, generations = set(), set(), set()
     for eid, item in settings['exits'].items():
-        yt_check(yt_id(eid) and isinstance(item, dict) and set(item) ==
-                 {'name', 'endpoint', 'port', 'enabled', 'users', 'sources', 'generation'})
+        yt_check(yt_id(eid) and isinstance(item, dict) and set(item) - {'dns_only'} ==
+                 {'name', 'endpoint', 'port', 'enabled', 'users', 'sources', 'generation'}
+                 and item.get('dns_only', True) is True)
         yt_check(isinstance(item['name'], str) and item['name'].strip() == item['name']
                  and item['name'].isprintable() and 1 <= len(item['name']) <= 48,
-                 'Çıkış adı 1–48 karakter olmalı.')
+                 'DNS sunucusunun adı 1–48 karakter olmalı.')
         yt_check(type(item['port']) is int and 1024 <= item['port'] <= 65535, 'Geçersiz UDP portu.')
         yt_check(yt_ipv4(item['endpoint']) not in addresses, 'Bu çıkış adresi zaten kayıtlı.')
         addresses.add(item['endpoint'])
@@ -5389,7 +5439,10 @@ def yt_report(report):
              and all(type(report.get(k)) is int and 0 <= report[k] <= 2**53-1 for k in numbers)
              and (report.get('ping_ms') is None or
                   (type(report['ping_ms']) is int and 0 <= report['ping_ms'] <= 600000)))
-    return {k: report.get(k) for k in (*numbers, 'state', 'version', 'ping_ms')}
+    yt_check(type(report.get('dns_only', False)) is bool)
+    stats = {k: report.get(k) for k in (*numbers, 'state', 'version', 'ping_ms')}
+    stats['dns_only'] = report.get('dns_only', False)
+    return stats
 
 
 def yt_stats(slot, now):
@@ -5407,13 +5460,14 @@ def yt_stats(slot, now):
 
 def yt_view(settings, runtime, now, servers, customers):
     # Reject stale browser forms if an account name or server has since been reused.
-    version = json.dumps([settings['revision'], servers, customers], sort_keys=True).encode()
+    version = json.dumps(['adguard', settings['revision'], servers, customers], sort_keys=True).encode()
     view = {'revision': hashlib.sha256(version).hexdigest()[:32], 'users': sorted(customers),
             'servers': [{'id': k, 'name': v} for k, v in servers.items()], 'exits': []}
 
     def public(host):
         slot = runtime.get(host['generation'], {})
-        return {'endpoint': host['endpoint'], 'paired': bool(slot.get('active')), 'stats': yt_stats(slot, now)}
+        return {'endpoint': host['endpoint'], 'paired': bool(slot.get('active')),
+                'dns_only': slot.get('stats', {}).get('dns_only') is True, 'stats': yt_stats(slot, now)}
 
     for eid, item in settings['exits'].items():
         view['exits'].append({'id': eid, 'name': item['name'], 'port': item['port'], **public(item),
@@ -5450,6 +5504,7 @@ def yt_edit(item, data, runtime, servers, customers):
         return
     yt_check(all(isinstance(n, str) and n in customers for n in users) and len(set(users)) == len(users),
              'Geçersiz veya artık etkin olmayan test hesabı.')
+    yt_check(len(sources) <= 1, 'Özel AdGuard Home için tek bir VPN sunucusu seçin.')
     if enabled and len(users) > 1:
         yt_check(data.get('tested') is True, 'Önce tek hesapla cihaz testini tamamlayın.')
     existing = item['sources']
@@ -5470,10 +5525,12 @@ def yt_edit(item, data, runtime, servers, customers):
         yt_check(assigned == existing, 'Önce kapalı durumda sunucuları kaydedip eşleştirin.')
         yt_check(assigned and users, 'En az bir sunucu ve bir test hesabı seçin.')
         slots = [runtime.get(h['generation'], {}) for h in [item, *assigned.values()]]
-        yt_check(all(slot.get('active') for slot in slots), 'Önce çıkışı ve seçili VPN sunucularını eşleştirin.')
+        yt_check(all(slot.get('active') for slot in slots), 'Önce DNS ve VPN sunucularını eşleştirin.')
+        yt_check(all(slot.get('stats', {}).get('dns_only') is True for slot in slots),
+                 'Önce iki sunucuda da AdGuard DNS ajanını güncelleyin.')
         yt_check(not any(slot.get('pending', {}).get('expires', 0) > time.time() for slot in slots),
                  'Eşleştirme henüz tamamlanmadı. Birkaç saniye sonra yenileyin.')
-    item.update(enabled=enabled, sources=assigned, users={k: customers[k] for k in users})
+    item.update(dns_only=True, enabled=enabled, sources=assigned, users={k: customers[k] for k in users})
 
 
 def yt_admin(settings, runtime, now, data):
@@ -5497,7 +5554,7 @@ def yt_admin(settings, runtime, now, data):
         yt_check(yt_id(eid) and eid in settings['exits'], 'youtube_changed')
         item = settings['exits'][eid]
         if op == 'pair':
-            yt_check(not item['enabled'], 'Eşleştirmeden önce yönlendirmeyi kapatın.')
+            yt_check(not item['enabled'], 'Eşleştirmeden önce özel DNS’i kapatın.')
             sid = data.get('server')
             yt_check(isinstance(sid, str) and (sid == 'exit' or sid in item['sources'] and sid in servers))
             host = item if sid == 'exit' else item['sources'][sid]
@@ -5526,7 +5583,10 @@ def yt_plan(settings, runtime, eid, sid, now):
     item = settings['exits'][eid]
     role = 'exit' if sid == 'exit' else 'source'
     off = {'role': role, 'exit_id': eid, 'enabled': False}
-    if not item['enabled']:
+    if not item['enabled'] or not item.get('dns_only') or len(item['sources']) != 1:
+        return off
+    if not all(runtime.get(h['generation'], {}).get('stats', {}).get('dns_only') is True
+               for h in (item, *item['sources'].values())):
         return off
     servers = yt_servers()
     exit_key = runtime.get(item['generation'], {}).get('active', {}).get('public_key')
@@ -5595,7 +5655,10 @@ def yt_agent_request(settings, runtime, now, req):
     if not pending and not matches('active'):
         return None
     stats = yt_report(report)
-    response = yt_plan(settings, runtime, eid, sid, now)
+    # Legacy clients get a valid stop plan even when a DNS policy is enabled.
+    # Never let a v1.8.40 agent interpret that policy as permission to route video.
+    response = (yt_plan(settings, runtime, eid, sid, now) if stats['dns_only'] else
+                {'role': report['role'], 'exit_id': eid, 'enabled': False})
     if pending:
         # Keep the existing service authorized while the candidate is starting.
         # The installed agent acknowledges the disabled plan after its first cycle.
@@ -5613,6 +5676,11 @@ def yt_agent_request(settings, runtime, now, req):
 def yt_action(req):
     settings = yt_validate(json.loads(YT_SETTINGS.read_bytes())) if YT_SETTINGS.exists() else {
         'revision': '0' * 32, 'exits': {}}
+    # Keep old peer identities and saved selections. A YouTube opt-in cannot
+    # authorize forwarding DNS for the same accounts. Reads do not rewrite disk.
+    for item in settings['exits'].values():
+        if not item.get('dns_only'):
+            item['enabled'] = False
     raw = json.loads(YT_RUNTIME.read_bytes()) if YT_RUNTIME.exists() else {}
     runtime = {g: raw[g] for g, *_ in yt_hosts(settings) if g in raw}
     now = int(time.time())
@@ -5764,7 +5832,7 @@ def action(req, *, include_service=True):
     if op == 'customer_profile':
         return customer_profile(req.get('token'))
     if op == 'customer_setup':
-        return customer_setup(req.get('token'))
+        return customer_setup(req.get('token'), include_usage=req.get('include_usage') is True)
     if op == 'save_network':
         return {'message': 'VPN profile endpoints saved.', 'settings': save_network_settings(req)}
     if op == 'add_user':
