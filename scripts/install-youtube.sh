@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Independent of the ocserv and gateway installers. No customer accounts or VPN services are installed here.
+# Legacy agent uninstaller only. This file is never invoked by a panel update.
 set -Eeuo pipefail
+if [[ $# != 1 || "${1:-}" != --remove ]]; then
+  echo 'Özel DNS ajanı kurulumu kaldırıldı. Mevcut ayarlar korundu.' >&2
+  exit 2
+fi
 umask 077
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 [[ $EUID -eq 0 && -d /run/systemd/system ]] || { echo "Ubuntu ve systemd üzerinde root kullanın." >&2; exit 1; }
-scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 service=userrtm-youtube.service
 unit=/etc/systemd/system/$service
 target=/usr/local/lib/userrtm-youtube
@@ -20,112 +23,25 @@ if [[ -e "$target" || -e "$unit" || -e "$state" ]]; then
     { echo "Önceki özel DNS kurulumu eksik. Mevcut dosyalar korundu." >&2; exit 1; }
 fi
 
-if [[ $# == 1 && "$1" == --remove ]]; then
-  [[ -f "$target/.managed" ]] || exit 0
-  systemctl disable --now "$service"
-  /usr/bin/python3 -I "$target/youtube-agent.py" cleanup
-  rm -f -- "$unit" "$state"/{agent.json,private} "$installing"
-  find "$state" -maxdepth 1 -type f -name 'traffic-*.json' -delete
-  rmdir "$state" 2>/dev/null || true
-  rm -rf -- "$target"
-  systemctl daemon-reload
-  echo 'Yerel özel DNS hizmeti, anahtarlar ve sayaçlar kaldırıldı. Paneldeki kaydı da kaldırın.'
-  exit 0
+[[ -f "$target/.managed" ]] || exit 0
+# Keep the keys and control utility needed to diagnose or remove an old binding.
+if [[ -e /etc/userrtm-tiran-dns || -e /usr/local/lib/userrtm-tiran-dns ]]; then
+  echo 'Önce eski özel DNS bağlantısını kontrol edin. Ajan ve dosyalar korundu.' >&2
+  exit 1
 fi
-if [[ $# -lt 2 || $# -gt 3 || ( $# == 3 && "$3" != --reenroll ) ]]; then
-  echo 'Usage: install.sh --adguard-source|--adguard-exit HTTPS_PANEL [--reenroll]' >&2
-  exit 2
-fi
-case "$1" in
-  --adguard-source|--youtube-source)
-    role=source
-    if ! command -v occtl >/dev/null || [[ ! -f /etc/ocserv/ocserv.conf ]]; then
-      echo "Kaynak rolü için oturumları yöneten AnyConnect sunucusunu kullanın." >&2
-      exit 1
-    fi
-    ;;
-  --adguard-exit|--youtube-exit)
-    role=exit
-    if [[ -f /etc/ocserv/ocserv.conf || -f /etc/userrtm-tunnel/gateway.json ]]; then
-      echo "Çıkış için ayrı bir VPS kullanın." >&2
-      exit 1
-    fi
-    ;;
-  *) exit 2 ;;
-esac
-panel=$2
-shift 2
-/usr/bin/python3 -I "$scripts/youtube-agent.py" check "$role" "$panel"
-packages=(ca-certificates wireguard-tools nftables iptables iproute2 iputils-ping)
-if [[ "$role" == source ]]; then packages+=(dnsmasq-base curl conntrack); fi
-missing=()
-for package in "${packages[@]}"; do
-  if ! dpkg-query -W -f='${Status}\n' "$package" 2>/dev/null | grep -Fxq 'install ok installed'; then
-    missing+=("$package")
-  fi
-done
-if (( ${#missing[@]} )); then
-  export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
-  apt-get -o Acquire::Retries=3 update
-  apt-get install -y --no-install-recommends --no-remove --no-upgrade "${missing[@]}"
-fi
-work=$(mktemp -d /run/userrtm-youtube-setup.XXXXXXXX)
-changed=0
-was_active=0
-was_enabled=0
-restore() {
-  local result=$?
-  trap - EXIT INT TERM HUP
-  set +e
-  if (( changed )); then
-    echo 'Kurulum tamamlanamadı. Önceki yerel özel DNS ayarları geri yükleniyor.' >&2
-    if ! systemctl stop "$service" >/dev/null 2>&1 && systemctl is-active --quiet "$service"; then
-      echo "özel DNS hizmeti durdurulamadı. Kurtarma dosyaları korundu: $work" >&2
-      exit 1
-    fi
-    systemctl disable "$service" >/dev/null 2>&1
-    rm -f -- "$installing"
-    rm -rf -- "$target"
-    if [[ -d "$work/previous" ]]; then
-      cp -a -- "$work/previous" "$target" &&
-      cp -a -- "$work/unit" "$unit" &&
-      cp -a -- "$work/agent.json" "$work/private" "$state/" ||
-        { echo "Kayıtlı dosyaları koruyun: $work" >&2; exit 1; }
-    else
-      rm -f -- "$unit" "$state"/{agent.json,private}
-      # The first disabled sync can already have initialized its zero counters.
-      if [[ -d "$state" ]]; then find "$state" -maxdepth 1 -type f -name 'traffic-*.json' -delete; fi
-      rmdir "$state" 2>/dev/null || true
-    fi
-    systemctl daemon-reload
-    if (( was_enabled )); then systemctl enable "$service"; fi
-    systemctl reset-failed "$service" >/dev/null 2>&1
-    if (( was_active )); then systemctl start "$service" || echo 'Önceki özel DNS hizmetini kontrol edin.' >&2; fi
-  fi
-  rm -f -- "$installing"
-  rm -rf -- "$work"
-  exit "$result"
-}
-trap restore EXIT
-trap 'exit 1' INT TERM HUP
-mkdir "$work/new"
-/usr/bin/python3 -I "$scripts/youtube-agent.py" stage "$role" "$panel" "$work/new" "$@" </dev/tty
-if [[ -f "$target/.managed" ]]; then
-  systemctl is-active --quiet "$service" && was_active=1
-  systemctl is-enabled --quiet "$service" && was_enabled=1
-  cp -a -- "$target" "$work/previous"
-  cp -a -- "$unit" "$work/unit"
-  cp -a -- "$state/agent.json" "$state/private" "$work/"
-fi
-changed=1
-if [[ -d "$work/previous" ]]; then systemctl stop "$service"; fi
-install -d -m 0700 "$target" "$state"
-for file in youtube-agent.py yt_network.py yt_exit.py tiran-dns.py install-youtube.sh; do
-  install -m 0700 "$scripts/$file" "$target/$file"
-done
-touch "$target/.managed"
-install -m 0600 "$work/new/agent.json" "$work/new/private" "$state/"
-cat > "$unit" <<'UNIT'
+systemctl disable --now "$service"
+/usr/bin/python3 -I "$target/youtube-agent.py" cleanup
+rm -f -- "$unit" "$state"/{agent.json,private} "$installing"
+find "$state" -maxdepth 1 -type f -name 'traffic-*.json' -delete
+rmdir "$state" 2>/dev/null || true
+rm -f -- "$target"/{.managed,youtube-agent.py,yt_network.py,yt_exit.py,tiran-dns.py,install-youtube.sh}
+rmdir "$target" 2>/dev/null || true
+systemctl daemon-reload
+echo 'Eski özel DNS ajanı kaldırıldı.'
+
+# Archived service metadata used by the isolated WireGuard compatibility test.
+# No systemd unit is written or enabled.
+: <<'UNIT'
 [Unit]
 Description=UserrTM optional private DNS
 After=network-online.target ocserv.service ocserv-nat.service
@@ -156,10 +72,3 @@ Environment=USERRTM_WG_KEY_BIND=1
 [Install]
 WantedBy=multi-user.target
 UNIT
-chmod 0644 "$unit"
-touch "$installing"
-systemctl daemon-reload
-systemctl enable --now "$service"
-systemctl is-active --quiet "$service"
-changed=0
-echo 'Özel DNS hizmeti başladı. Eşleştirmeyi birkaç saniye sonra panelde doğrulayın.'

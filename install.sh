@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+# Reject retired roles before downloads, package changes, or panel auto-detection.
+for option in "$@"; do
+  case "$option" in
+    --adguard-*|--youtube-*)
+      echo 'Özel DNS ajanı kurulumu kaldırıldı. Mevcut ayarlar korundu.' >&2
+      exit 2
+      ;;
+  esac
+done
+
 REPO="userrtm/userrtm-anyconnect-panel"
 BRANCH="${USERRTM_INSTALL_REF:-main}"
 [[ "$BRANCH" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Invalid update branch."; exit 1; }
@@ -34,12 +44,5 @@ fi
 if [[ "$BRANCH" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && [[ "v$(cat "$TMP_DIR/VERSION")" != "$BRANCH" ]]; then
   echo "The downloaded package does not match the requested release." >&2
   exit 1
-fi
-if [[ "${1:-}" == --adguard-source || "${1:-}" == --adguard-exit || "${1:-}" == --youtube-source || "${1:-}" == --youtube-exit ]]; then
-  for component in install-youtube.sh youtube-agent.py yt_network.py yt_exit.py tiran-dns.py; do
-    [[ -s "$TMP_DIR/scripts/$component" ]] || { echo "Missing AdGuard component: $component" >&2; exit 1; }
-  done
-  bash -n "$TMP_DIR/scripts/install-youtube.sh"
-  /usr/bin/python3 -I -m py_compile "$TMP_DIR"/scripts/{youtube-agent,yt_network,yt_exit,tiran-dns}.py
 fi
 bash "$TMP_DIR/scripts/install-core.sh" "$@"
