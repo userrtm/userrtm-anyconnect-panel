@@ -12,6 +12,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -545,9 +546,9 @@ def recovery_checks(content):
     return checks
 
 
-def live_sessions():
+def live_sessions(timeout=5):
     # occtl formats the session start in its own local timezone, to the minute.
-    result = subprocess.run(["occtl", "--json", "show", "users"], capture_output=True, text=True, timeout=5,
+    result = subprocess.run(["occtl", "--json", "show", "users"], capture_output=True, text=True, timeout=timeout,
                             env={**os.environ, "TZ": "UTC"})
     if result.returncode:
         return None
@@ -584,13 +585,22 @@ def session_key(session):
     return None
 
 
-def disconnect_sessions(requested):
+def disconnect_sessions(requested, *, budget=None):
     # None requests the current local sessions of one operator-selected account.
-    candidates = live_sessions()
+    # Limit changes run under the admission lock. Bound the verification
+    # read as well as commands without changing existing agent timeouts.
+    deadline = time.monotonic() + budget if budget is not None else None
+    candidates = live_sessions(timeout=budget) if deadline is not None else live_sessions()
     if candidates is None:
         raise RuntimeError("The VPN session list is unavailable.")
+    if budget is not None:
+        identifiers = [str(row["ID"]) for row in candidates
+                       if isinstance(row, dict) and row.get("State") == "connected" and "ID" in row]
+        if len(identifiers) != len(set(identifiers)):
+            raise RuntimeError("The VPN session list is ambiguous.")
     disconnected = 0
-    deadline = time.monotonic() + 4
+    if deadline is None:
+        deadline = time.monotonic() + 4
     for row in candidates:
         if not isinstance(row, dict) or row.get("State") != "connected":
             continue
@@ -697,6 +707,42 @@ def cpu_report():
     return {"percent": sample["percent"], "cores": os.cpu_count(), "window_seconds": sample["window_seconds"]}
 
 
+def session_detail(session, active=None, now=None):
+    """Describe one worker using only the connection hook for that user and ID."""
+    worker, _, start = session_identity(session, time.time() if now is None else now)
+    user, identifier = session.get("Username"), str(worker or 0)
+    started, saved = 0, {}
+    if active is not None:
+        started, saved = active.get((user, identifier), (0, {}))
+    elif worker and start and DB.is_file():
+        # A limit preview holds the account lock. Never migrate the DB or scan
+        # device history here, even if a hook is concurrently updating it.
+        try:
+            with closing(sqlite3.connect(DB.as_uri() + "?mode=ro", uri=True, timeout=0.02)) as db:
+                row = db.execute("SELECT connected_at, model, platform, agent FROM active_devices "
+                                 "WHERE session_id=? AND username=?", (identifier, user)).fetchone()
+                if row:
+                    started, saved = row[0], client_details(*row[1:])
+        except (sqlite3.Error, OSError, ValueError):
+            pass
+    if start and started < start:
+        saved = {}
+    platform = session.get("Device Platform") or saved.get("platform")
+    device_type = reported_type(session.get("Device Type"), platform) or saved.get("model")
+    agent = session.get("User-Agent") or session.get("User Agent")
+    client = client_details(device_type, platform, agent or saved.get("agent"))
+    client["model"] = iphone_model_name(client["model"])
+    transport = "DTLS" if dtls_session(session) else ""
+    if not transport and any(isinstance(session.get(k), str) and session[k].strip()
+                             for k in ("DTLS cipher", "TLS ciphersuite", "TLS cipher")):
+        transport = "TLS"
+    # Local-only routing evidence. The node wire format below contains no peer addresses.
+    ingress = {k: session[k] for k in ("IP", "Remote IP", "vhost", "Connected at",
+                                      "Last connected at", "raw_connected_at")
+               if isinstance(session.get(k), (str, int))}
+    return {**client, "transport": transport, "connected_at": start or 0, "ingress": ingress}
+
+
 def usage_report():
     users = {}
     active = {}
@@ -773,19 +819,14 @@ def usage_report():
             item["partial"] = live_partial = True
         elif identifier != "0":
             item.setdefault("live_counters", {})[f"{identifier}:{connected_at or 0}"] = [up, down]
-        agent = session.get("User-Agent") or session.get("User Agent")
-        started, saved = active.get((user, identifier), (0, {}))
-        # Match the hook at second precision when occtl provides it.
-        if start and started < start:
-            saved = {}
-        # Prefer an explicit type from the connection hook over a model parsed from a UA.
-        platform = session.get("Device Platform") or saved.get("platform")
-        device_type = reported_type(session.get("Device Type"), platform) or saved.get("model")
-        client = client_details(device_type, platform, agent or saved.get("agent"))
-        client["model"] = iphone_model_name(client["model"])
         devices = item.setdefault("devices", [])
         if len(devices) < 10:
-            devices.append(client)
+            detail = session_detail(session, active, now)
+            detail["index"] = len(devices)
+            # Untimed rows may be displayed but can never be disconnect targets.
+            key = f"{worker}:{connected_at}" if worker and connected_at else f"untimed-{len(devices)}"
+            item.setdefault("session_details", {})[key] = detail
+            devices.append({k: detail[k] for k in ("model", "platform", "agent")})
     return {
         "available": available, "recording": recording_enabled(), "users": users,
         "server_time": now, "memory": memory_report(), "cpu": cpu_report(),
@@ -806,6 +847,13 @@ def node_report(include_users=False):
     }
     if not include_users:
         return summary
+    for row in users:
+        if "session_details" in row:
+            # The model and agent are already in the legacy devices array.
+            row["session_details"] = {
+                key: {k: detail[k] for k in ("index", "transport", "connected_at")}
+                for key, detail in row["session_details"].items() if not key.startswith("untimed-")
+            }
     usage = {key: report[key] for key in ("available", "recording", "sample_time", "users", "live_traffic")}
     return {"summary": summary, "usage": {**usage, "session_control": True,
                                          "sampled_at": int(report["server_time"])}}

@@ -104,8 +104,8 @@ WEB_CODE_TTL = 120
 USERNAME_RE = re.compile(r'^[A-Za-z0-9_-]{1,32}$')
 PROFILE_TOKEN_RE = re.compile(r'[A-Za-z0-9_-]{40,}')
 CUSTOMER_OPERATIONS = {
-    'session_admission', 'node_admission', 'state', 'customers', 'add_user', 'delete_user', 'disable_user', 'enable_user', 'set_expiry',
-    'reset_password', 'disconnect_user_sessions', 'set_limit', 'expire', 'customer_profile', 'customer_setup',
+    'session_admission', 'node_admission', 'state', 'customers', 'add_user', 'delete_user', 'disable_user', 'enable_user', 'set_expiry', 'extend_expiry',
+    'reset_password', 'disconnect_user_sessions', 'set_limit', 'limit_preview', 'expire', 'customer_profile', 'customer_setup',
     'nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key',
 }
 CUSTOMER_OPERATIONS.update(TUNNEL_OPERATIONS)
@@ -1945,6 +1945,32 @@ def combine_device_history(existing, incoming):
     return sorted(existing + incoming, key=lambda item: item['last_seen'], reverse=True)[:30]
 
 
+def normalized_session_details(details, entry, now):
+    """Bind compact node metadata to an existing worker, never to its array neighbour."""
+    devices = entry.get('devices', [])
+    keys = entry.get('session_keys', [])
+    if not isinstance(details, dict) or len(details) > 10:
+        return {}
+    seen, result = set(), {}
+    for key, detail in details.items():
+        if not isinstance(detail, dict) or keys.count(key) != 1:
+            return {}
+        index = detail.get('index')
+        if (type(index) is not int or index in seen or not 0 <= index < min(len(devices), entry['sessions'])):
+            return {}
+        seen.add(index)
+        # An older occtl key has minute precision. A newer report can also
+        # supply the exact time, but only within that worker's start minute.
+        started = usage_integer(detail.get('connected_at'), now + 5)
+        keyed = int(key.partition(':')[2])
+        if not started or not keyed <= started < keyed + 60:
+            return {}
+        mode = detail.get('transport')
+        result[key] = {**devices[index], 'index': index, 'connected_at': started,
+                       'transport': mode if mode in ('TLS', 'DTLS') else ''}
+    return result
+
+
 def normalize_usage(report, now):
     if not isinstance(report, dict) or not isinstance(report.get('users'), dict):
         raise ValueError('Invalid node customer usage report.')
@@ -1984,7 +2010,10 @@ def normalize_usage(report, now):
             entry['session_keys'] = [key for key in row['session_keys'][:sessions]
                                      if isinstance(key, str) and SESSION_KEY.fullmatch(key)]
         if isinstance(row.get('devices'), list):
-            entry['devices'] = list(filter(None, (usage_device(device) for device in row['devices'][:10])))
+            # Preserve the positions even if one of several clients has no model.
+            entry['devices'] = [usage_device(device) for device in row['devices'][:10]]
+        if 'session_details' in row:
+            entry['session_details'] = normalized_session_details(row['session_details'], entry, now)
         if isinstance(row.get('device_history'), list):
             entry['device_history'] = normalize_device_history(row['device_history'], now)
         users[name] = entry
@@ -2008,6 +2037,7 @@ def isolate_restored_nodes(staged, restored_meta):
     if 'retired_usage' in registry:
         registry['retired_usage'] = {name: row for name, row in registry['retired_usage'].items()
                                      if name in restored_meta['users']}
+    registry.pop('limit_choices', None)
     registry['usage_epoch'] = secrets.token_hex(16)
     registry['usage_resets'] = {}
     for node_id, node in registry['nodes'].items():
@@ -2033,8 +2063,9 @@ def reset_node_customer_usage(username, *, registry=None):
     if registry is None:
         registry = load_nodes()
     retired = registry.get('retired_usage', {}).pop(username, None)
+    chosen = registry.get('limit_choices', {}).pop(username, None)
     if not registry['nodes']:
-        if retired is not None:
+        if retired is not None or chosen is not None:
             save_nodes(registry)
         return
     # A deletion must reach offline nodes too. Keep this reset until every
@@ -2315,6 +2346,198 @@ def session_admission(registry, source, request):
     return {'allowed': True}
 
 
+def limit_digest(secret, value):
+    data = json.dumps(value, sort_keys=True, separators=(',', ':')).encode()
+    return hmac.digest(secret, b'limit-preview-v1\0' + data, 'sha256').hex()
+
+
+def limit_inventory(username, registry, now, secret):
+    """Only return opaque choices for a complete and fresh per-customer inventory."""
+    traffic = runpy.run_path(TRAFFIC)
+    gates = load_tunnels()['gateways']
+    accounts, account_revision = node_accounts()
+    state = admission_state(registry) or {}
+    choices, samples = {}, {}
+
+    def add(source, key, detail):
+        if not isinstance(key, str) or not SESSION_KEY.fullmatch(key):
+            raise ValueError('limit_unavailable')
+        worker, since = key.split(':')
+        start = int(since)
+        if int(worker) > 2**31 - 1 or start > now + 5:
+            raise ValueError('limit_unavailable')
+        slot = state.get('slots', {}).get(source, {}).get(username, {}).get(worker, {})
+        if slot.get('released'):
+            raise ValueError('limit_unavailable')
+        server = device_server(source, detail, registry, gates)
+        public = {field: detail.get(field, '') for field in ('model', 'platform', 'agent')}
+        public.update(kind=server['kind'], server=server.get('name', ''), host=server.get('host', ''),
+                      connected_at=detail.get('connected_at') or start,
+                      transport={'DTLS': 'dtls', 'TLS': 'tls'}.get(detail.get('transport'), ''))
+        identity = limit_digest(secret, [username, source, key, slot.get('grant'), public['connected_at']])
+        choices[identity] = (source, key, dict(public, id=identity))
+
+    try:
+        rows = traffic['live_sessions'](timeout=1)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        rows = None
+    if rows is None:
+        # A panel can intentionally have its own ocserv service stopped.
+        status = run(['systemctl', 'is-active', 'ocserv.service'], timeout=0.5)
+        if status.returncode != 3 or status.stdout.strip() != 'inactive':
+            raise ValueError('limit_unavailable')
+        rows = []
+    workers = set()
+    for row in rows:
+        if not isinstance(row, dict) or not row.get('State'):
+            raise ValueError('limit_unavailable')
+        if row.get('State') != 'connected':
+            continue
+        worker = str(row.get('ID', ''))
+        if not row.get('Username') or worker in workers:
+            raise ValueError('limit_unavailable')
+        workers.add(worker)
+        if row['Username'] == username:
+            add('local', traffic['session_key'](row), traffic['session_detail'](row))
+
+    for source, node in registry['nodes'].items():
+        if username in pending_disconnects(node, now):
+            raise ValueError('limit_pending')
+        if not node.get('last_seen'):
+            continue
+        usage = read_node_usage(source)
+        sampled, received = usage.get('sampled_at', 0), usage.get('received_at', 0)
+        if (not node.get('usage_scoped') or node.get('usage_pending') or node.get('usage_ticket')
+                or node.get('revision') != account_revision
+                or not usage.get('session_control') or not usage.get('available')
+                or not 0 <= now - node['last_seen'] <= SESSION_RESET_WINDOW
+                or not 0 <= now - received <= SESSION_RESET_WINDOW
+                or not -5 <= received - sampled <= 15 or not -5 <= now - sampled <= SESSION_RESET_WINDOW):
+            raise ValueError('limit_unavailable')
+        row = usage['users'].get(username, {})
+        keys = row.get('session_keys', [])
+        if (len(keys) != row.get('sessions', 0)
+                or len({key.partition(':')[0] for key in keys}) != len(keys)
+                or (keys and username not in accounts)):
+            raise ValueError('limit_unavailable')
+        samples[source] = (usage['sample_time'], sampled)
+        for index, key in enumerate(keys):
+            detail = row.get('session_details', {}).get(key, {})
+            if 'session_details' not in row:
+                # Earlier agents emitted ordered devices only. Never assign
+                # labels by index if a key or device was missing.
+                devices = row.get('devices', [])
+                detail = devices[index] if len(devices) == len(keys) else {}
+            add(source, key, detail)
+    # A grant since the last sample may describe a connection not yet listed.
+    for source, users in state.get('slots', {}).items():
+        if source != 'local' and source not in registry['nodes']:
+            continue
+        observed = {key.partition(':')[0] for sid, key, _ in choices.values() if sid == source}
+        if any(not entry.get('released') and worker not in observed
+               for worker, entry in users.get(username, {}).items()):
+            raise ValueError('limit_unavailable')
+    return traffic, choices, samples
+
+
+def edit_connection_limit(req):
+    username = req.get('username', '')
+    validate_username(username)
+    if username not in users_list():
+        raise ValueError('Customer not found.')
+    value = validate_connection_limit(req.get('max_same_clients'))
+    meta = customer_edit_meta(req)
+    record = meta['users'].setdefault(username, {'status': 'active', 'created_at': int(time.time())})
+    original = record.get('max_same_clients', 1)
+    preview = req['op'] == 'limit_preview'
+    if 'expected_limit' in req and validate_connection_limit(req['expected_limit']) != original:
+        raise ValueError('limit_changed')
+    # The legacy token API updates limits without a panel selection. A panel
+    # reduction must use the exact profile, previous limit and a fresh preview.
+    reducing = 'expected_profile' in req and value < original
+    selected = {}
+    if not reducing and (preview or 'revision' in req or 'disconnect' in req):
+        raise ValueError('limit_changed')
+    if reducing:
+        if 'expected_limit' not in req:
+            raise ValueError('limit_changed')
+        now = int(time.time())
+        if preview:
+            expires = now + 90
+        else:
+            revision = req.get('revision')
+            if not isinstance(revision, str) or not re.fullmatch('[a-f0-9]{64}', revision):
+                raise ValueError('limit_changed')
+            expires = int(revision[:8], 16)
+            if not now < expires <= now + 90:
+                raise ValueError('limit_changed')
+        registry = load_nodes()
+        try:
+            secret = SECRET_KEY.read_bytes().strip()
+            traffic, choices, samples = limit_inventory(username, registry, now, secret)
+        except (OSError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
+            raise ValueError('limit_unavailable') from None
+        sessions = [choices[key][2] for key in sorted(choices)]
+        required = max(0, len(sessions) - value)
+        check = limit_digest(secret, [username, record['profile_token'], record.get('updated_at'),
+                                      original, value, expires, sessions])
+        fingerprint = f'{expires:08x}' + check[:56]
+        if preview:
+            return {'sessions': sessions, 'required': required, 'revision': fingerprint, 'expires_at': expires}
+        if not secrets.compare_digest(revision, fingerprint) or int(time.time()) >= expires:
+            raise ValueError('limit_changed')
+        ids = req.get('disconnect')
+        if (not isinstance(ids, list) or len(ids) != required
+                or any(not isinstance(item, str) or item not in choices for item in ids)
+                or len(set(ids)) != required):
+            raise ValueError('limit_selection')
+        for item in ids:
+            source, key, _ = choices[item]
+            # Older occtl builds round starts down to the minute. Don't let
+            # same-minute worker reuse turn a selection into a different target.
+            start = int(key.partition(':')[2])
+            if start % 60 == 0 and now < start + 60:
+                raise ValueError('limit_unavailable')
+            selected.setdefault(source, []).append(key)
+
+    # Stage file updates before sending any command. Never compensate for a
+    # vanished worker by selecting a different session.
+    store_choices = bool(selected and registry['nodes'])
+    paths = (USER_CONFIG_DIR / username, META) + ((NODES,) if store_choices else ())
+    with customer_file_change(*paths):
+        set_connection_limit(username, value, preserve_settings=True)
+        record['max_same_clients'] = value
+        record['updated_at'] = int(time.time())
+        save_meta(meta)
+        if store_choices:
+            revision = node_accounts()[1]
+            registry.setdefault('limit_choices', {})[username] = selected
+            for source, keys in selected.items():
+                if source == 'local':
+                    continue
+                sample, sampled = samples[source]
+                if int(time.time()) >= sampled + SESSION_RESET_WINDOW:
+                    raise ValueError('limit_unavailable')
+                node = registry['nodes'][source]
+                queue = pending_disconnects(node, now)
+                queue[username] = {'keys': keys, 'expires': min(now, sampled) + SESSION_RESET_WINDOW,
+                                   'sample_time': sample, 'limit_revision': revision, 'selected': True}
+                node['pending_disconnects'] = queue
+            save_nodes(registry)
+    result = {'message': 'Simultaneous device limit updated.', 'max_same_clients': value}
+    if reducing:
+        local = selected.get('local', [])
+        disconnected = 0
+        if local:
+            try:
+                disconnected = traffic['disconnect_sessions']({username: local}, budget=1.3)
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+                pass
+        result.update(disconnected=disconnected, unavailable=len(local) - disconnected,
+                      queued=required - len(local))
+    return result
+
+
 def enforce_shared_limits():
     """Best effort, under CUSTOMER_LOCK. The per-server ocserv cap remains authoritative."""
     registry = load_nodes()
@@ -2368,6 +2591,11 @@ def enforce_shared_limits():
     for name, sources in sessions.items():
         _, expiry, limit = accounts[name]
         if name in pending or len(sources) < 2 or (expiry and expiry <= now):
+            continue
+        # A failed or delayed manual selection cannot authorize the timer
+        # to close a different device. Resume after those workers disappear.
+        chosen = registry.get('limit_choices', {}).get(name, {})
+        if any(set(chosen.get(source, ())).intersection(keys) for source, keys in sources.items()):
             continue
         candidates = []
         for source, keys in sources.items():
@@ -2615,7 +2843,11 @@ def node_action(req):
         commands = {}
         for name, job in list(pending.items()):
             if 'limit_revision' in job:
-                if job['limit_revision'] != revision or reported != revision or node.get('usage_pending'):
+                # An explicit selection may accompany the limit change in
+                # this very response. The agent applies accounts first and
+                # re-reads occtl to match only the exact requested workers.
+                if (job['limit_revision'] != revision or node.get('usage_pending')
+                        or (reported != revision and not job.get('selected'))):
                     del pending[name]
                     continue
                 if job.get('sent'):
@@ -2770,6 +3002,23 @@ def expiry_from_request(req):
             raise ValueError('Expiry date must be in the future and within 10 years.')
         return value
     return expiry_from_days(req.get('days'))
+
+
+def extended_expiry(record, req):
+    """Compare and extend under CUSTOMER_LOCK. A second submit sees a new expiry."""
+    expiry = record.get('expires_at')
+    if (type(expiry) is not int or expiry <= 0 or type(req.get('renew_from')) is not int
+            or expiry != req['renew_from']):
+        raise ValueError('Subscription changed. Refresh the customer list.')
+    if req['op'] == 'extend_expiry':
+        if set(req) != {'op', 'username', 'renew_from', 'add_days', 'expected_profile'}:
+            raise ValueError('Invalid subscription extension.')
+        days = req['add_days']
+    else:
+        days = 30  # Legacy quick renewal
+    if type(days) is not int or not 1 <= days <= 3650:
+        raise ValueError('Expiry must be between 1 and 3650 days.')
+    return expiry_from_request({'expires_at': max(expiry, int(time.time())) + days * 86400})
 
 
 def snapshot(meta):
@@ -5295,7 +5544,46 @@ def diagnose_target(identifier):
             'target': identifier, 'host': target['host'], 'port': target['port']}
 
 
-def merge_usage(local, nodes, now, retired=None):
+def device_server(source, detail, registry, gateways, *, maps=None, domain=None):
+    """Use the reporting server or the verified forwarding peer, never account assignments."""
+    unknown = {'kind': 'unknown', 'host': '', 'name': ''}
+    if source != 'local':
+        node = registry.get('nodes', {}).get(source)
+        if not node:
+            return unknown
+        return {'kind': 'node', 'host': node.get('host', ''), 'name': node.get('name', '')}
+    facts = detail.get('ingress')
+    if not isinstance(facts, dict):
+        return unknown
+    key = session_ingress(facts, gateways, *(maps or ingress_maps(gateways)), utc=True)
+    if key == 'local':
+        if domain is None:
+            domain = VPN_DOMAIN.read_text().strip() if VPN_DOMAIN.is_file() else ''
+        return {'kind': 'local', 'host': domain if re.fullmatch(r'[A-Za-z0-9.-]{1,253}', domain) else '',
+                'name': ''}
+    if key != 'unknown' and key in gateways:
+        return {'kind': 'tunnel', 'host': gateways[key]['applied']['domain'], 'name': ''}
+    return unknown
+
+
+def live_device_rows(source, item, count, registry, gateways, maps, domain):
+    devices = item.get('devices', [])
+    entries = item.get('session_details', {}).values()
+    details = {d['index']: d for d in entries if isinstance(d, dict) and type(d.get('index')) is int}
+    for index in range(min(count, item['sessions'])):
+        device = usage_device(devices[index]) if index < len(devices) else {}
+        info = details.get(index, {})
+        device['server'] = device_server(source, info, registry, gateways, maps=maps, domain=domain)
+        if info.get('transport') in ('TLS', 'DTLS'):
+            device['transport'] = info['transport']
+        if type(info.get('connected_at')) is int and info['connected_at'] > 0:
+            device['connected_at'] = info['connected_at']
+        yield device
+
+
+def merge_usage(local, nodes, now, retired=None, *, registry=None, gateways=None, domain=''):
+    gateways = gateways or {}
+    maps = ingress_maps(gateways)
     sources = {}
     users = {name: {**row, 'sessions': 0, 'dtls': 0, 'counter_count': 0, 'devices': []}
              for name, row in (retired or {}).items()}
@@ -5334,7 +5622,8 @@ def merge_usage(local, nodes, now, retired=None):
                     row['transport_known'] = False
                 row['counter_count'] += len(counters)
                 # Live entries represent sessions, not unique physical device identities.
-                row['devices'].extend(item.get('devices', [])[:max(0, 10 - len(row['devices']))])
+                row['devices'].extend(live_device_rows(source, item, max(0, 10 - len(row['devices'])),
+                                                       registry or {}, gateways, maps, domain))
         if available:
             sample = report.get('sample_time', report.get('server_time', now))
             sources[source] = {'available': True, 'server_time': sample, 'users': active}
@@ -5448,8 +5737,14 @@ def fleet_usage():
         registry = load_nodes()
         nodes = {node_id: read_node_usage(node_id) for node_id, node in registry['nodes'].items()
                  if node.get('last_seen') or node_usage_path(node_id).is_file()}
+        try:
+            gateways = load_tunnels()['gateways']
+            domain = VPN_DOMAIN.read_text().strip() if VPN_DOMAIN.is_file() else ''
+        except (OSError, ValueError, TypeError, KeyError):
+            gateways, domain = {}, ''
     now = time.time()
-    return merge_usage(local or {'server_time': now, 'available': False}, nodes, now, registry.get('retired_usage'))
+    return merge_usage(local or {'server_time': now, 'available': False}, nodes, now, registry.get('retired_usage'),
+                       registry=registry, gateways=gateways, domain=domain)
 
 
 _VHOST_UDP_WARNING = re.compile(r'warning: udp-port is ignored on ([a-zA-Z0-9._-]{1,253}) virtual host')
@@ -5890,21 +6185,9 @@ def action(req, *, include_service=True):
             validate_username(req.get('username', ''))
             customer_edit_meta(req)
         return disconnect_user_sessions(req.get('username', ''))
-    if op == 'set_limit':
-        username = req.get('username', '')
-        validate_username(username)
-        if username not in users_list():
-            raise ValueError('Customer not found.')
-        value = validate_connection_limit(req.get('max_same_clients'))
-        meta = customer_edit_meta(req)
-        record = meta['users'].setdefault(username, {'status': 'active', 'created_at': int(time.time())})
-        with customer_file_change(USER_CONFIG_DIR / username):
-            set_connection_limit(username, value, preserve_settings=True)
-            record['max_same_clients'] = value
-            record['updated_at'] = int(time.time())
-            save_meta(meta)
-        return {'message': 'Simultaneous device limit updated.', 'max_same_clients': value}
-    if op in ('disable_user', 'enable_user', 'set_expiry', 'reset_password'):
+    if op in ('set_limit', 'limit_preview'):
+        return edit_connection_limit(req)
+    if op in ('disable_user', 'enable_user', 'set_expiry', 'extend_expiry', 'reset_password'):
         username = req.get('username', '')
         validate_username(username)
         meta = customer_edit_meta(req)
@@ -5921,13 +6204,10 @@ def action(req, *, include_service=True):
                 if record.get('status', 'active') == 'active':
                     raise ValueError('Customer is already active.')
                 enable_entry(username, meta)
-            elif op == 'set_expiry':
+            elif op in ('set_expiry', 'extend_expiry'):
                 previous = record.get('status', 'active')
-                if 'renew_from' in req:
-                    expiry = record.get('expires_at')
-                    if type(req['renew_from']) is not int or expiry != req['renew_from'] or not expiry:
-                        raise ValueError('Subscription changed. Refresh the customer list.')
-                    record['expires_at'] = expiry_from_request({'expires_at': max(expiry, int(time.time())) + 30 * 86400})
+                if op == 'extend_expiry' or 'renew_from' in req:
+                    record['expires_at'] = extended_expiry(record, req)
                 else:
                     record['expires_at'] = expiry_from_request(req)
                 if previous == 'expired' and (record['expires_at'] is None or record['expires_at'] > int(time.time())):

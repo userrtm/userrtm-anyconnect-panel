@@ -91,6 +91,14 @@ body:has(dialog.modal[open]){overflow:hidden}
 .modal-head h2{margin:0;font-size:21px;letter-spacing:-.02em;overflow-wrap:anywhere}
 .modal p{margin:0;line-height:1.45;overflow-wrap:anywhere}
 .modal-error{color:var(--danger)}
+#expiry-form{grid-template-columns:minmax(0,1fr)}
+#expiry-form label{min-width:0}
+.expiry-review{border:1px solid var(--border);border-radius:12px;background:var(--surface-2);padding:12px 14px;font-size:13px;color:var(--muted)}
+.expiry-review dl{display:grid;gap:8px;margin:0}
+.expiry-review dl div{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:3px 12px}
+.expiry-review dd{font-weight:600;color:var(--text);font-variant-numeric:tabular-nums;margin:0}
+#expiry-preview{color:var(--accent)}
+#expiry-hint:not([hidden]){margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
 .modal input,.modal textarea,.modal select{font-size:16px}
 .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:5px}
 .modal-actions .button{min-height:44px}
@@ -603,6 +611,28 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 .qr-actions .button{flex:1 1 auto;min-height:42px}
 .qr-actions .button[hidden]{display:none}
 .client-history-list{display:grid;gap:7px}
+#client-history-dialog form,#limit-form{grid-template-columns:minmax(0,1fr)}
+.client-live .device-endpoint,.limit-choice .device-endpoint{display:flex;align-items:baseline;gap:6px;color:var(--text);font-size:13px;overflow-wrap:anywhere;line-height:1.35}
+.device-endpoint::before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:var(--good)}
+#limit-dialog [hidden],#limit-sessions:empty,#limit-hint:empty{display:none}
+.limit-review-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;font-size:13px}
+#limit-change{color:var(--accent);font-weight:650}
+#limit-count{color:var(--muted);font-variant-numeric:tabular-nums}
+#limit-sessions{display:grid;gap:8px;max-height:min(420px,46vh);max-height:min(420px,46dvh);overflow-y:auto;overscroll-behavior:contain}
+.limit-choice{display:flex;align-items:center;gap:11px;padding:12px;border:1px solid var(--border);border-radius:11px;background:var(--surface-2);color:var(--text);margin:0}
+label.limit-choice{cursor:pointer}
+.limit-choice input[type=checkbox]{flex:none;width:21px;height:21px;margin:0;padding:0;accent-color:var(--danger)}
+.limit-choice:has(:checked){border-color:var(--danger);background:color-mix(in srgb,var(--danger) 8%,var(--surface))}
+.limit-choice:has(:checked) .device-endpoint::before{background:var(--danger)}
+.limit-choice:focus-within{outline:2px solid var(--accent);outline-offset:-2px}
+.limit-choice-details{display:grid;min-width:0;gap:4px;overflow-wrap:anywhere;font-size:14px}
+.limit-choice-details small{color:var(--muted);font-size:12px}
+#limit-hint,#limit-error{font-size:14px}
+#limit-form .modal-actions .button{min-width:0;white-space:normal;overflow-wrap:anywhere}
+#limit-form #limit-save{flex:1}
+#limit-form #limit-cancel{flex:0 1 auto}
+#limit-save:disabled{opacity:.55}
+
 .client-history-row{display:grid;gap:3px;padding:10px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2);overflow-wrap:anywhere}
 .client-history-row small,.client-history-row span{color:var(--muted);font-size:11px}
 @media(max-width:650px){.customer-refresh-menu{max-width:min(240px,calc(100vw - 42px))}.customer-heading-actions{max-width:100%}}

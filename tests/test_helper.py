@@ -509,8 +509,13 @@ class HelperTests(unittest.TestCase):
             disconnect.assert_not_called()
             run.assert_not_called()
         self.assertEqual([p.read_bytes() for p in files], before)
-        helper.locked_action({"op": "set_limit", "username": "same", "max_same_clients": 5,
-                              "expected_profile": new["profile_token"]})
+        edit = {"username": "same", "max_same_clients": 5, "expected_profile": new["profile_token"]}
+        with self.assertRaisesRegex(ValueError, "limit_changed"):
+            helper.locked_action({"op": "set_limit", **edit})
+        with patch.object(helper.runpy, 'run_path', return_value={'live_sessions': lambda **kw: []}):
+            preview = helper.locked_action({"op": "limit_preview", **edit, "expected_limit": 8})
+            helper.locked_action({"op": "set_limit", **edit, "expected_limit": 8,
+                                  "revision": preview["revision"], "disconnect": []})
         self.assertEqual(helper.load_meta()["users"]["same"]["max_same_clients"], 5)
 
     def test_deleted_account_revocation_is_retried_and_blocks_early_reuse(self):
