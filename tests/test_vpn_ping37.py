@@ -175,3 +175,29 @@ def test_unavailable_binary_does_not_disclose_command_or_private_ip(probe):
         raise subprocess.TimeoutExpired(probe.commands[-1], 2.5)
     probe.after_ping = failure
     assert probe.measure() == {'status': 'unavailable', 'total': 1, 'tested': 0, 'samples': []}
+
+
+def test_verify_again_after_short_write_without_repeating_packets(probe, monkeypatch):
+    sleeps = []
+    with probe.h.CUSTOMER_LOCK.open('a') as lock:
+        def release(delay):
+            sleeps.append(delay)
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+        def write_once():
+            if len(probe.commands) == 1:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        probe.after_ping = write_once
+        monkeypatch.setattr(probe.h, 'time', SimpleNamespace(sleep=release, time=time.time))
+        assert probe.measure()['status'] == 'ok'
+        assert sleeps == [0.02]
+        assert len(probe.commands) == 2
+
+
+def test_measurement_remains_unavailable_when_account_stays_busy(probe):
+    with probe.h.CUSTOMER_LOCK.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        result = probe.measure()
+    assert result == {'status': 'unavailable', 'total': 0, 'tested': 0, 'samples': [], 'reason': 'busy'}
+    assert not probe.commands

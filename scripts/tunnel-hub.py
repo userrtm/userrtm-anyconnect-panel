@@ -692,7 +692,7 @@ def recheck_gateway(helper, req):
 def active_vpn_service():
     try:
         result = command('systemctl', 'show', '-p', 'ActiveState', '-p', 'MainPID',
-                         '-p', 'InvocationID', 'ocserv.service', timeout=2)
+                         '-p', 'InvocationID', '-p', 'ActiveEnterTimestamp', 'ocserv.service', timeout=2)
         fields = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
     except (OSError, subprocess.SubprocessError):
         return {}
@@ -794,7 +794,8 @@ def recover_locked(helper, req):
         after = active_vpn_service()
         if after and after['InvocationID'] != service['InvocationID']:
             local = local_tls_status(helper, domain, port)
-            return {'recovery_status': 'restarted' if local == 'ok' else 'pending', 'tls_local': local}
+            return {'recovery_status': 'restarted' if local == 'ok' else 'pending', 'tls_local': local,
+                    'service_since': after.get('ActiveEnterTimestamp', '')}
         if time.monotonic() > deadline + 3:
             break
     return {'recovery_status': 'pending'}

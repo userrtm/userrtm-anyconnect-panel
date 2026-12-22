@@ -81,7 +81,7 @@ def test_confirmed_restart_and_already_healthy_require_public_verification(panel
     def recover(route):
         req = route.request
         actions.append((req.method, req.post_data_json, req.headers.get('x-csrf-token')))
-        route.fulfill(json={'recovery_status': 'restarted', 'tls_local': 'ok'})
+        route.fulfill(json={'recovery_status': 'restarted', 'tls_local': 'ok', 'service_since': 'Mon 10:00 UTC'})
 
     def recheck(route):
         req = route.request
@@ -112,6 +112,8 @@ def test_confirmed_restart_and_already_healthy_require_public_verification(panel
     page.evaluate('window.releaseRecovery()')
     pw.expect(page.locator('#toast')).to_have_text(page.evaluate("t('probeCooldown')"))
     pw.expect(receipt).to_have_text(page.evaluate("t('recoverRestarted')+' '+t('recoverPublic')"))
+    assert page.locator('#service-since').text_content() == 'Mon 10:00 UTC'
+    assert page.evaluate('cachedState.service.since') == 'Mon 10:00 UTC'
     assert not page.locator('#new-tunnel').evaluate('el => el.checkValidity()')
     pw.expect(button).to_have_count(0)
     pw.expect(check).to_be_enabled()

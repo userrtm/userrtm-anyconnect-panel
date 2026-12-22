@@ -180,6 +180,9 @@ def test_partial_or_unavailable_session_never_reuses_previous_measurements(panel
     pw.expect(start).to_be_enabled()
     pw.expect(result).to_be_visible()
     pw.expect(result).to_have_text(page.evaluate("t('qualityChanged')"))
+    reply.update(reason='busy')
+    start.click()
+    pw.expect(result).to_have_text(page.evaluate("t('qualityBusy')"))
     page.click('#client-probe-close')
     page.click('#presence-close')
 

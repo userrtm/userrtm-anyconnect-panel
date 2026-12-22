@@ -1258,6 +1258,10 @@ def hub_gateway_sync(state, request, now):
     if request.get('forwarding_ready') is True:
         if not state['progress'].get('gateway_applied_at'):
             state['progress'].update(gateway_applied_at=now, forwarding_id=secrets.token_hex(8))
+        elif not state['progress'].get('forwarding_id'):
+            # Pre-1.8.38 gateways can keep forwarding continuously across upgrades.
+            # Seed the probe identity once without resetting the original start time.
+            state['progress']['forwarding_id'] = secrets.token_hex(8)
         if state.get('error') == 'wireguard':
             state['error'] = state['progress'].pop('prior_error', None)
     elif request.get('forwarding_ready') is False or not state['progress'].get('gateway_applied_at'):
@@ -2325,13 +2329,16 @@ def session_admission(registry, source, request):
         return {'allowed': False}
     if request.get('event') == 'connect':
         try:
-            if not tunnel_allows(load_meta(), source, request):
+            meta = load_meta()
+            if not tunnel_allows(meta, source, request):
                 return {'allowed': False}
         except (ValueError, TypeError, KeyError, OSError, RuntimeError):
             return {'allowed': False}
     state = admission_state(registry)
     if source == 'local' and (not registry['nodes'] or state is None):
-        return {'allowed': True}  # Single-server installs continue to use ocserv.
+        # Native ocserv limits do not reserve a shared slot. Tell the local
+        # hook it can skip reloading the helper and locking on disconnect.
+        return {'allowed': True, 'release_required': False}
     if state is None or not isinstance(request, dict):
         return {'allowed': False}
     name = request.get('username')
@@ -2350,7 +2357,7 @@ def session_admission(registry, source, request):
             current[worker] = {'at': now, 'grant': grant, 'released': True}
             save_nodes(registry)
         return {'allowed': True}
-    record = load_meta()['users'].get(name, {})
+    record = meta['users'].get(name, {})
     credential = users_list().get(name, '')
     digest = credential.rsplit(':', 1)[-1]
     expiry = record.get('expires_at')
@@ -3286,26 +3293,33 @@ def verify_web_auth(username, password=None):
     if not USERNAME_RE.fullmatch(username):
         return False
     with CUSTOMER_LOCK.open('a', encoding='utf-8') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        meta = load_meta()
-        record = meta['users'].get(username, {})
-        expires = record.get('expires_at')
-        entry = users_list().get(username)
-        encoded = entry.rsplit(':', 1)[-1] if entry else ''
-        if (not encoded or encoded.startswith(('!', '*')) or record.get('status', 'active') != 'active'
-                or (expires and int(expires) <= int(time.time()))):
-            return False
-        if password is None:
-            return True  # PAM account check after successful authentication.
-        digest = hashlib.sha256(password).hexdigest()
-        revision = password_revision(entry)
-        for code in record.get('web_login_codes', []):
-            if (code['expires_at'] > int(time.time()) and code['revision'] == revision
-                    and secrets.compare_digest(digest, code['digest'])):
+        # Ordinary PAM password and account checks can run alongside local
+        # admission and read-only dashboard requests. Only consuming a code
+        # writes metadata. Lock conversion may race another login or a change
+        # of credentials, so repeat every check under the exclusive lock.
+        for mode in (fcntl.LOCK_SH, fcntl.LOCK_EX):
+            fcntl.flock(lock, mode)
+            meta = load_meta()
+            record = meta['users'].get(username, {})
+            expires = record.get('expires_at')
+            entry = users_list().get(username)
+            encoded = entry.rsplit(':', 1)[-1] if entry else ''
+            if (not encoded or encoded.startswith(('!', '*')) or record.get('status', 'active') != 'active'
+                    or (expires and int(expires) <= int(time.time()))):
+                return False
+            if password is None:
+                return True  # PAM account check after successful authentication.
+            digest = hashlib.sha256(password).hexdigest()
+            revision = password_revision(entry)
+            code = next((item for item in record.get('web_login_codes', [])
+                         if item['expires_at'] > int(time.time()) and item['revision'] == revision
+                         and secrets.compare_digest(digest, item['digest'])), None)
+            if code is None:
+                return mode == fcntl.LOCK_SH and verify_vpn_password(password, encoded)
+            if mode == fcntl.LOCK_EX:
                 record['web_login_codes'].remove(code)
                 save_meta(meta)
                 return True
-        return verify_vpn_password(password, encoded)
 
 
 def write_config_file(path, data, mode, owner=(0, 0)):
@@ -5236,10 +5250,26 @@ def probe_endpoint(row, pool):
     return device, peer, mtu, link['ifindex']
 
 
+class ProbeBusy(RuntimeError):
+    """No session identity could be confirmed during a short write."""
+
+
 def probe_inventory(req):
     # Never hold the account/admission lock while waiting for occtl, ip or ping.
     with CUSTOMER_LOCK.open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        # A heartbeat may briefly own the writer lock during any of three
+        # identity checks. Re-read the current record after a bounded wait,
+        # never trust an earlier sample or repeat an ICMP batch.
+        for delay in (0, 0.02, 0.04, 0.06):
+            if delay:
+                time.sleep(delay)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                continue
+        else:
+            raise ProbeBusy
         name, record, _ = active_customer(req['expected_profile'], 'profile_token')
         validate_username(name)
         if name != req['username']:
@@ -5322,13 +5352,46 @@ def client_probe(req):
                 if probe_inventory(req) != (total, targets):
                     raise ValueError
         return {'status': 'ok', 'total': total, 'tested': len(samples), 'samples': samples}
+    except ProbeBusy:
+        return {'status': 'unavailable', 'total': total, 'tested': 0, 'samples': [], 'reason': 'busy'}
     except (OSError, ValueError, TypeError, RuntimeError, KeyError, AttributeError, subprocess.SubprocessError):
         return {'status': status, 'total': total, 'tested': 0, 'samples': []}
 
 
+def vpn_accept_queue(pid):
+    # Manual diagnostics only. A successful TCP handshake is also possible
+    # while the server hasn't accepted the socket yet. Never return addresses,
+    # other services' queue data or a synthetic zero on missing information.
+    if not re.fullmatch(r'[1-9][0-9]{0,9}', pid):
+        return {}
+    try:
+        lines, _ = global_config_lines(CONFIG.read_text(encoding='utf-8'))
+        port = (config_values(''.join(lines), 'tcp-port') or ['443'])[-1]
+        if not re.fullmatch(r'[1-9][0-9]{0,4}', port) or int(port) > 65535:
+            return {}
+        reply = run(['ss', '-H', '-ltnp', 'sport = :' + port], timeout=0.8)
+        if reply.returncode:
+            return {}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+    queues = []
+    for line in reply.stdout.splitlines():
+        parts = line.split(maxsplit=5)
+        if (len(parts) != 6 or parts[0] != 'LISTEN' or not parts[3].endswith(':' + port)
+                or not re.search(r'\bpid=' + pid + r',', parts[5])
+                or not re.fullmatch(r'[0-9]{1,10}', parts[1]) or not re.fullmatch(r'[1-9][0-9]{0,9}', parts[2])):
+            continue
+        queues.append((int(parts[1]), int(parts[2])))
+    if not queues:
+        return {}
+    queued, limit = max(queues, key=lambda pair: pair[0] / pair[1])
+    return {'ocserv_queue': queued, 'ocserv_backlog': limit}
+
+
 def vpn_service_checks():
     try:
-        values = run(['systemctl', 'show', '-p', 'ActiveState', '-p', 'NRestarts', 'ocserv.service'], timeout=5)
+        values = run(['systemctl', 'show', '-p', 'ActiveState', '-p', 'NRestarts', '-p', 'MainPID',
+                      '-p', 'TasksCurrent', '-p', 'TasksMax', 'ocserv.service'], timeout=5)
         if values.returncode:
             return {}
     except (OSError, subprocess.SubprocessError):
@@ -5340,6 +5403,11 @@ def vpn_service_checks():
     restarts = fields.get('NRestarts', '')
     if restarts.isascii() and restarts.isdecimal() and len(restarts) <= 9:
         result['ocserv_restarts'] = int(restarts)
+    if result.get('ocserv_active'):
+        for key, field in (('TasksCurrent', 'ocserv_tasks'), ('TasksMax', 'ocserv_tasks_max')):
+            if re.fullmatch(r'[0-9]{1,10}', fields.get(key, '')):
+                result[field] = int(fields[key])
+        result.update(vpn_accept_queue(fields.get('MainPID', '')))
     return result
 
 
@@ -6410,7 +6478,8 @@ def locked_action(req):
                     if time.monotonic() >= deadline:
                         return {'allowed': False}
                     time.sleep(0.02)
-        elif req['op'] in ('youtube_sync', 'tunnel_policy', 'tunnel_metrics', 'server_presence', 'tunnel_status'):
+        elif req['op'] in ('youtube_sync', 'tunnel_policy', 'tunnel_metrics', 'server_presence', 'tunnel_status',
+                           'nodes', 'profile', 'customer_profile'):
             fcntl.flock(lock, fcntl.LOCK_SH)
         else:
             fcntl.flock(lock, fcntl.LOCK_EX)

@@ -28,6 +28,7 @@ DB = (Path("/etc/ocserv-node") if NODE_CONFIG.is_file()
 MEMINFO = Path("/proc/meminfo")
 PROC_STAT = Path("/proc/stat")
 CPU_SAMPLE = Path("/run/ocserv-panel-cpu-sample.json")
+LIVE_LOCK = Path("/run/ocserv-panel-live.lock")
 CPU_MIN_WINDOW = 3
 CPU_MAX_WINDOW = 90
 HOOK = "/usr/local/sbin/ocserv-panel-traffic"
@@ -359,6 +360,7 @@ def admit_session(env):
             return True  # Do not release a newer worker on a delayed disconnect callback.
     body = {"event": event, "username": user, "worker": worker, "grant": grant}
     allowed = False
+    release_required = True
     try:
         if remote:
             allowed = runpy.run_path(NODE_AGENT)["request_admission"](body)
@@ -367,10 +369,14 @@ def admit_session(env):
                 body["ingress_ip"] = ingress_ip(env.get("IP_REAL"))
                 body["vhost"] = env.get("VHOST", "").lower()
             respond = runpy.run_path(PANEL_HELPER)["locked_action"]
-            allowed = respond({"op": "session_admission", "admission": body}).get("allowed") is True
+            reply = respond({"op": "session_admission", "admission": body})
+            allowed = reply.get("allowed") is True
+            # Old helpers and shared slots always keep the release marker.
+            release_required = reply.get("release_required") is not False
         return allowed
     finally:
-        if (event == "disconnect" or not allowed) and path.is_file() and path.read_text(encoding="ascii").startswith(grant + " "):
+        if ((event == "disconnect" or not allowed or not release_required)
+                and path.is_file() and path.read_text(encoding="ascii").startswith(grant + " ")):
             path.unlink(missing_ok=True)
 
 
@@ -393,7 +399,10 @@ def save_session():
     client = client_details(os.environ.get("DEVICE_TYPE"), os.environ.get("DEVICE_PLATFORM"), os.environ.get("USER_AGENT"))
     session_id = str(number(os.environ.get("ID")))
     now = int(time.time())
-    with sqlite3.connect(DB, timeout=5) as connection:
+    # Admission and device limits are already settled. Don't stall ocserv's
+    # connect hook on optional device details when traffic.db is busy. Keep
+    # the full write budget for final byte counters on disconnect.
+    with sqlite3.connect(DB, timeout=0.15 if reason == "connect" else 5) as connection:
         # Serialize reading a session and closing it with account resets.
         connection.execute("BEGIN IMMEDIATE")
         ensure_tables(connection)
@@ -743,7 +752,23 @@ def session_detail(session, active=None, now=None):
     return {**client, "transport": transport, "connected_at": start or 0, "ingress": ingress}
 
 
-def usage_report():
+def dashboard_sessions():
+    # Each --live request occupies a synchronous panel worker. Don't queue
+    # overlapping dashboard reads behind a busy ocserv control socket.
+    # A missing read must never be treated as an empty session inventory.
+    try:
+        lock = LIVE_LOCK.open("a")
+    except OSError:
+        return live_sessions(timeout=0.8)
+    with lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return None
+        return live_sessions(timeout=0.8)
+
+
+def usage_report(*, dashboard=False):
     users = {}
     active = {}
     if DB.is_file():
@@ -776,7 +801,7 @@ def usage_report():
                     device["model"] = iphone_model_name(device["model"])
                     entries.append({**device, "first_seen": first, "last_seen": last})
     try:
-        rows = live_sessions()
+        rows = dashboard_sessions() if dashboard else live_sessions()
     except (OSError, ValueError, subprocess.TimeoutExpired):
         rows = None
     live_upload = live_download = 0
@@ -862,7 +887,7 @@ def node_report(include_users=False):
 if __name__ == "__main__":
     os.umask(0o077)
     if sys.argv[1:] == ["--live"]:
-        print(json.dumps(usage_report()))
+        print(json.dumps(usage_report(dashboard=True)))
     elif sys.argv[1:] in (["--node-summary"], ["--node-report"]):
         print(json.dumps(node_report(include_users=sys.argv[1:] == ["--node-report"])))
     elif sys.argv[1:] == []:

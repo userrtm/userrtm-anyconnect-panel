@@ -78,6 +78,7 @@ def install_candidate(old):
     ('1.8.44', 'b3f51eee084ff57484dd76b0fa21b084db7b69b5'),
     ('1.8.45', 'baab656af026a1e4f54d0b0444b60aa01b20a7f5'),
     ('1.8.46', 'e1a06557c800ad1c48545a15942ffa313e00bd72'),
+    ('1.8.47', '40418180e2fba1461517d6c11af34943e20bd00a'),
 ])
 def test_online_upgrade_preserves_live_settings_and_rollback(installation, previous, revision):
     old, before = prior_updater(previous, revision)
