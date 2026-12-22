@@ -1295,7 +1295,7 @@ def tunnel_tls_detail(state):
     observed = state.get('tls_local')
     if (state.get('error') == 'public_timeout' and state.get('applied')
             and state['applied'] == state.get('desired') and not state.get('removing')
-            and observed in ('ok', 'cert', 'timeout', 'tcp', 'tls')):
+            and observed in ('ok', 'cert', 'timeout', 'tcp_timeout', 'tls_timeout', 'tcp', 'tls')):
         return {'tls_local': observed}
     return {}
 
@@ -2244,15 +2244,27 @@ def reconcile_admissions(state, source, workers, now):
 
 
 def local_admission_inventory(traffic):
+    # This read is serialized with connect hooks, which have a two-second
+    # lock deadline. Older traffic modules have a zero-argument reader.
+    from inspect import signature
+    read = traffic['live_sessions']
     try:
-        rows = traffic['live_sessions']()
+        try:
+            signature(read).bind(timeout=0.8)
+        except TypeError:
+            rows = read()
+        else:
+            rows = read(timeout=0.8)
     except (OSError, ValueError, subprocess.SubprocessError):
         rows = None
     if rows is not None:
-        return rows
+        return rows if isinstance(rows, list) else None
     # A panel can intentionally keep its own VPN stopped and serve only nodes.
     # A failed occtl query alone never proves that local slots are free.
-    status = run(['systemctl', 'is-active', 'ocserv.service'], timeout=2)
+    try:
+        status = run(['systemctl', 'is-active', 'ocserv.service'], timeout=0.4)
+    except (OSError, subprocess.SubprocessError):
+        return None
     if status.returncode == 3 and status.stdout.strip() == 'inactive':
         return []
     return None
@@ -2287,6 +2299,7 @@ def reconcile_local_admissions(registry, *, bootstrap=False):
     if state is None:
         state = registry['admission'] = {'epoch': registry.get('usage_epoch', ''), 'slots': {}}
     reconcile_admissions(state, 'local', workers, int(time.time()))
+    return traffic, rows
 
 
 def reconcile_node_admissions(registry, source, usage, now):
@@ -2564,8 +2577,11 @@ def enforce_shared_limits():
     registry = load_nodes()
     nodes = registry['nodes']
     now = int(time.time())
+    inventory = None
     if nodes and admission_state(registry) is not None:
-        reconcile_local_admissions(registry)
+        inventory = reconcile_local_admissions(registry)
+        if inventory is None:
+            return  # Keep reservations and skip enforcement on an incomplete local read.
         save_nodes(registry)
     if not nodes or registry.get('limit_check_until', 0) > now:
         return
@@ -2598,10 +2614,15 @@ def enforce_shared_limits():
                 sessions.setdefault(name, {})[source] = keys
     if not sessions:
         return
-    traffic = runpy.run_path(TRAFFIC)
-    rows = local_admission_inventory(traffic)
-    if rows is None:
-        return
+    # Reuse only within this locked pass. disconnect_sessions still makes
+    # its own final check of the selected worker identities before closing.
+    if inventory is None:
+        traffic = runpy.run_path(TRAFFIC)
+        rows = local_admission_inventory(traffic)
+        if rows is None:
+            return
+    else:
+        traffic, rows = inventory
     for row in rows:
         if not isinstance(row, dict) or row.get('State') != 'connected':
             continue
@@ -2984,9 +3005,9 @@ def service_status():
     return {'active': 'unknown', 'since': ''}
 
 
-def config_check(path=None):
+def config_check(path=None, *, timeout=None):
     path = path or CONFIG
-    p = run(['ocserv', '-t', '-c', str(path)], timeout=7 if path != CONFIG else 25)
+    p = run(['ocserv', '-t', '-c', str(path)], timeout=timeout or (7 if path != CONFIG else 25))
     if p.returncode:
         raise RuntimeError((p.stderr or p.stdout or 'ocserv config check failed').strip())
     passwd_path = get_auth_passwd_path(path.read_text(encoding='utf-8'))
@@ -6061,10 +6082,11 @@ def action(req, *, include_service=True):
         return server_presence()
     if op == 'tunnel_policy':
         return tunnel_policy_view(load_meta(), load_tunnels()['gateways'])
-    if op == 'tunnel_recheck':
+    if op in ('tunnel_recheck', 'tunnel_recover'):
         # The hub owns serialization with its timer. Do not hold the admission lock during I/O.
         try:
-            recheck = runpy.run_path(str(HUB_PROGRAM)).get('recheck_gateway')
+            method = 'recover_gateway' if op == 'tunnel_recover' else 'recheck_gateway'
+            recheck = runpy.run_path(str(HUB_PROGRAM)).get(method)
         except OSError:
             recheck = None
         if not recheck:

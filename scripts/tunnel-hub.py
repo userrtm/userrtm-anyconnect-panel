@@ -34,6 +34,7 @@ RETIRED_BEGIN = '# BEGIN UserrTM retired ingress vhosts'
 RETIRED_END = '# END UserrTM retired ingress vhosts'
 LOCK = Path('/run/userrtm-hub.lock')
 RETRIES = Path('/run/userrtm-hub-acme.json')
+PROBE_INTERVAL = 45  # seconds between automatic checks of unchanged, published entries
 RECOVERY_OPTIONS = {
     'keepalive', 'dpd', 'mobile-dpd', 'switch-to-tcp-timeout', 'idle-timeout',
     'mobile-idle-timeout', 'session-timeout', 'cookie-timeout', 'persistent-cookies', 'deny-roaming',
@@ -118,7 +119,8 @@ def reconcile_firewall(tcp, udp, addresses):
         fcntl.flock(lock, fcntl.LOCK_EX)
         current = command('nft', 'list', 'table', 'ip', 'userrtm_hub', check=False)
         marker = f'comment "userrtm-hub-v2/{tcp}/{udp}"'
-        if current.returncode or marker not in current.stdout:
+        replaced = bool(current.returncode or marker not in current.stdout)
+        if replaced:
             rules = ('delete table ip userrtm_hub\n' if current.returncode == 0 else '') + access_rules(tcp, udp)
         else:
             rules = 'flush set ip userrtm_hub registered_peers\n'
@@ -127,6 +129,7 @@ def reconcile_firewall(tcp, udp, addresses):
             rules += f'add element ip userrtm_hub registered_peers {{ {entries} }}\n'
         command('nft', '-c', '-f', '-', data=rules)
         command('nft', '-f', '-', data=rules)
+        return replaced
 
 
 def speed_lease(address, *, open_port):
@@ -209,12 +212,15 @@ def reconcile_peers(expected):
     for line in command('wg', 'show', WG, 'allowed-ips').stdout.splitlines():
         key, *addresses = line.split()
         existing[key] = addresses
+    changed = existing.keys() != expected.keys()
     for key in existing.keys() - expected.keys():
         command('wg', 'set', WG, 'peer', key, 'remove')
     for key, address in expected.items():
         allowed = f'{address}/32'
         if existing.get(key) != [allowed]:
             command('wg', 'set', WG, 'peer', key, 'allowed-ips', allowed)
+            changed = True
+    return changed
 
 
 def lineage(domain):
@@ -510,7 +516,7 @@ def public_probe_error(helper, state):
     return error
 
 
-def local_tls_status(helper, domain, port):
+def local_tls_status(helper, domain, port, *, address=HUB, handshake_timeout=2):
     """Compare the local SNI listener to the installed leaf. Diagnostic only."""
     try:
         leaf = (lineage(domain) / 'fullchain.pem').read_text().partition('-----END CERTIFICATE-----')
@@ -522,15 +528,15 @@ def local_tls_status(helper, domain, port):
         return None
     connected = False
     try:
-        with socket.create_connection((HUB, port), timeout=1.5) as conn:
+        with socket.create_connection((address, port), timeout=1.5) as conn:
             connected = True
-            conn.settimeout(2)
+            conn.settimeout(handshake_timeout)
             with context.wrap_socket(conn, server_hostname=domain) as tls:
                 return 'ok' if tls.getpeercert(binary_form=True) == expected else 'cert'
     except ssl.SSLCertVerificationError:
         return 'cert'
     except TimeoutError:
-        return 'timeout'
+        return 'tls_timeout' if connected else 'tcp_timeout'
     except OSError:
         return 'tls' if connected else 'tcp'
 
@@ -683,6 +689,160 @@ def recheck_gateway(helper, req):
         return helper['locked_action']({'op': 'tunnel_policy'})
 
 
+def active_vpn_service():
+    try:
+        result = command('systemctl', 'show', '-p', 'ActiveState', '-p', 'MainPID',
+                         '-p', 'InvocationID', 'ocserv.service', timeout=2)
+        fields = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if (fields.get('ActiveState') != 'active' or not re.fullmatch(r'[1-9]\d*', fields.get('MainPID', ''))
+            or not re.fullmatch(r'[0-9a-f]{32}', fields.get('InvocationID', ''))):
+        return {}
+    return fields
+
+
+def recovery_target(helper, req):
+    """Called under CUSTOMER_LOCK. Do not recover from the first missed probe."""
+    key = req['gateway']
+    gateways = helper['load_tunnels']()['gateways']
+    policy = helper['tunnel_policy_view'](helper['load_meta'](), gateways)
+    if req['revision'] != policy['revision']:
+        raise ValueError('tunnel_changed')
+    item = next((row for row in policy['gateways'] if row['id'] == key and row['managed']), None)
+    if not item:
+        raise ValueError('tunnel_invalid')
+    state = gateways.get(key)
+    if (item.get('recheck') and not item.get('probe_retry') and item.get('error') == 'public_timeout'
+            and item.get('tls_local') in ('timeout', 'tcp_timeout', 'tls_timeout')
+            and forwarding_since(state) and helper['gateway_health'](state, int(time.time()))[2] is True):
+        return state
+    return None
+
+
+def recover_gateway(helper, req):
+    """Operator-only, serialized recovery of a previously working local listener."""
+    if (set(req) != {'op', 'gateway', 'revision', 'confirm'} or req['op'] != 'tunnel_recover'
+            or req['confirm'] != 'restart_ocserv' or not isinstance(req['gateway'], str) or not req['gateway']):
+        raise ValueError('tunnel_invalid')
+    try:
+        with LOCK.open('a') as hub, helper['CONFIG_LOCK'].open('a') as config:
+            for lock in (hub, config):
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return recover_locked(helper, req)
+    except BlockingIOError:
+        return {'recovery_status': 'busy'}
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        return {'recovery_status': 'unsafe'}
+
+
+def recover_locked(helper, req):
+    with helper['CUSTOMER_LOCK'].open('a') as customers:
+        fcntl.flock(customers, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        state = recovery_target(helper, req)
+    unsafe = {'recovery_status': 'unsafe'}
+    if not state:
+        return unsafe
+    # One service for all gateways. Keep the guard across helper processes.
+    stamp = LOCK.with_suffix('.recovery')
+    if stamp.exists():
+        last = stamp.read_text().strip()
+        if not last.isdecimal() or time.monotonic_ns() - int(last) < 300_000_000_000:
+            return {'recovery_status': 'cooldown'}
+    deadline = time.monotonic() + 16
+    domain = state['applied']['domain']
+    port = vpn_ports(helper)[0]
+    installed = helper['CONFIG'].read_text()
+    service = active_vpn_service()
+    identity = certificate_files(domain)
+    if (not service or not identity or domain not in managed_names(installed)[0]
+            or not dns_matches(domain, state['public_ip']) or not valid_cert(domain)
+            or gateway_banned(state['hub_address']) or gateway_banned(HUB)):
+        return unsafe
+    # Check the same SNI against two independent local destinations. A
+    # healthy loopback listener or a certificate error rules out this repair.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        probes = [pool.submit(local_tls_status, helper, domain, port, address=address, handshake_timeout=4)
+                  for address in (HUB, '127.0.0.1')]
+        local, loopback = (probe.result() for probe in probes)
+    if local == 'ok':
+        return {'recovery_status': 'healthy', 'tls_local': local}
+    if not all(status in ('tcp_timeout', 'tls_timeout') for status in (local, loopback)):
+        return {**unsafe, 'tls_local': local}
+    helper['config_check'](timeout=4)
+    if (active_vpn_service() != service or identity != certificate_files(domain)
+            or installed != helper['CONFIG'].read_text() or time.monotonic() >= deadline):
+        return unsafe
+    # Close the race with a changed enrollment or a concurrent membership
+    # edit. Only enqueue the systemd job here, never wait on disconnect hooks.
+    with helper['CUSTOMER_LOCK'].open('a') as customers:
+        fcntl.flock(customers, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        current = recovery_target(helper, req)
+        if not same_forwarding(state, current):
+            return unsafe
+        helper['write_config_file'](stamp, str(time.monotonic_ns()).encode(), 0o600)
+        try:
+            command('systemctl', '--no-block', 'try-restart', 'ocserv.service', timeout=1)
+        except subprocess.TimeoutExpired:
+            return {'recovery_status': 'pending'}
+        except (OSError, subprocess.SubprocessError):
+            return {'recovery_status': 'failed'}
+    # A queued job and a previously active process are not proof of recovery.
+    # A normal public recheck must still succeed before enabling assignments.
+    for delay in (0.25, 0.5, 1, 1.5):
+        time.sleep(delay)
+        after = active_vpn_service()
+        if after and after['InvocationID'] != service['InvocationID']:
+            local = local_tls_status(helper, domain, port)
+            return {'recovery_status': 'restarted' if local == 'ok' else 'pending', 'tls_local': local}
+        if time.monotonic() > deadline + 3:
+            break
+    return {'recovery_status': 'pending'}
+
+
+def probe_identities(helper, hub, ready, current, verified_files, errors):
+    """Only defer attempts on a known, unchanged forwarding path. Never cache a verdict."""
+    candidates = {}
+    now = int(time.time())
+    for key, state in ready.items():
+        live = current.get(key)
+        desired = state['desired']
+        progress = state.get('progress') or {}
+        identity = verified_files.get(desired['domain'])
+        if (key in errors or not identity or not state.get('key_hash') or state.get('applied') != desired
+                or not progress.get('forwarding_id') or not same_forwarding(state, live)
+                or live.get('applied') != desired or not helper['verified_ingress'](current, key)
+                or live.get('error') != state.get('error')
+                or live.get('error') not in (None, 'public_timeout', 'public_banned')
+                or helper['gateway_health'](live, now)[2] is not True
+                or identity != certificate_files(desired['domain'])):
+            continue
+        candidates[key] = (key, desired, identity, live['key_hash'], live['public_ip'],
+                           live['hub_address'], live['hub_key'], progress['gateway_applied_at'],
+                           progress['forwarding_id'], progress.get('manual_check_at'),
+                           live.get('error'), live.get('tls_local'))
+    if not candidates:
+        return {}
+    fields = active_vpn_service()
+    if not fields:
+        return {}
+    try:
+        config = helper['CONFIG'].stat()
+    except OSError:
+        return {}
+    service = (fields, config.st_dev, config.st_ino, config.st_ctime_ns, config.st_size, hub)
+    return {key: hashlib.sha256(json.dumps((service, path), sort_keys=True).encode()).hexdigest()
+            for key, path in candidates.items()}
+
+
+def read_probe_times(path):
+    try:
+        times = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        return {}
+    return times if isinstance(times, dict) else {}
+
+
 def synchronize_hub(helper):
     with LOCK.open('a') as lock:
         try:
@@ -700,8 +860,8 @@ def synchronize_hub(helper):
             fcntl.flock(customers, fcntl.LOCK_SH)
             registry = helper['load_tunnels']()
             expected = peers(registry)
-            reconcile_firewall(tcp, udp, expected.values())
-            reconcile_peers(expected)
+            replaced = reconcile_firewall(tcp, udp, expected.values())
+            peers_changed = reconcile_peers(expected)
             if (tcp, udp) != (hub['tcp_port'], hub['udp_port']):
                 hub.update(tcp_port=tcp, udp_port=udp)
                 helper['write_config_file'](helper['HUB_CONFIG'], json.dumps(hub).encode(), 0o600)
@@ -756,7 +916,7 @@ def synchronize_hub(helper):
                 else:
                     errors[registration] = 'hub_cert'
         published = {(state.get('applied') or {}).get('domain') for state in current.values()}
-        changed = False
+        changed = None
         try:
             changed = reconcile_vhosts(helper, valid)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
@@ -769,6 +929,15 @@ def synchronize_hub(helper):
                     continue
                 errors.setdefault(registration, 'hub_install')
         results = {key: (ready[key]['desired'], error) for key, error in errors.items()}
+        # A systemd timer starts a new process every pass. Only store monotonic
+        # start times in /run, pruning on DNS/certificate errors and route changes.
+        schedule = LOCK.with_suffix('.probes.json')
+        previous = read_probe_times(schedule)
+        upcoming = {}
+        identities = {}
+        if not replaced and not peers_changed and changed is False:
+            identities = probe_identities(helper, hub, ready, current, verified_files, errors)
+        started = time.monotonic_ns()
         # Independent slow gateways should not cumulatively age out other
         # heartbeats. Keep the pool small and all I/O outside CUSTOMER_LOCK.
         details = {}
@@ -776,6 +945,12 @@ def synchronize_hub(helper):
             probes = {}
             for key, state in ready.items():
                 if key in errors or state['desired']['domain'] not in valid:
+                    continue
+                identity = identities.get(key)
+                last = previous.get(identity)
+                if (identity and not state.get('probe_retry') and type(last) is int
+                        and 0 <= started - last < PROBE_INTERVAL * 1_000_000_000):
+                    upcoming[identity] = last
                     continue
                 # All public entries forward to the same TLS listener. Avoid a
                 # burst at each timer tick without serializing slow handshakes.
@@ -786,6 +961,10 @@ def synchronize_hub(helper):
                 key = probes[probe]
                 state = ready[key]
                 error, details[key] = probe.result()
+                # Changes (including first miss and recovery) always get a
+                # confirmation next pass. A repeated timeout stays blocked.
+                if key in identities and error == state.get('error'):
+                    upcoming[identities[key]] = started
                 result = state['desired'], error
                 if (not result[1] and state.get('error') == 'public_timeout'
                         and state.get('applied') == state['desired']):
@@ -814,6 +993,12 @@ def synchronize_hub(helper):
                             results[name] = expected, 'hub_install'
         if results:
             update_results(helper, results, observed=ready, details=details)
+        if upcoming != previous:
+            try:
+                helper['write_config_file'](schedule, json.dumps(upcoming).encode(), 0o600)
+            except OSError:
+                # The next pass may probe more often. Do not lose actual results.
+                print('Could not save the automatic TLS check schedule.', file=sys.stderr)
 
 
 def main():

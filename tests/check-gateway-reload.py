@@ -119,6 +119,20 @@ def main():
     assert hub['reconcile_vhosts'](helper, {domain})
     hub['wait_for_ingress']('192.0.2.2', 443, domain, path / 'fullchain.pem')
     check_primary()
+    # Simulate a main listener accepting TCP in the kernel but unable to
+    # process the ClientHello. Only the fixture process can be paused.
+    assert Path(f'/proc/{server}/ns/net').samefile('/proc/self/ns/net')
+    os.environ['SSL_CERT_FILE'] = str(path / 'fullchain.pem')
+    assert hub['local_tls_status'](helper, domain, 443) == 'ok'
+    try:
+        os.kill(server, signal.SIGSTOP)
+        time.sleep(0.1)
+        assert hub['local_tls_status'](helper, domain, 443, handshake_timeout=0.6) == 'tls_timeout'
+    finally:
+        os.kill(server, signal.SIGCONT)
+    assert hub['local_tls_status'](helper, domain, 443, handshake_timeout=4) == 'ok'
+    check_primary()
+    print('Local TLS stall and recovery verified on ocserv. Active client sockets preserved.', flush=True)
     with gateway_client(directory, domain, path / 'fullchain.pem'):
         print('Retiring gateway SNI with DTLS clients on both names', flush=True)
         assert hub['reconcile_vhosts'](helper, set())
