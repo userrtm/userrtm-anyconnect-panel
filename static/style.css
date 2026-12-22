@@ -779,6 +779,15 @@ body[data-theme="light"] .button.primary{color:#fff}
 #tunnel-settings .node-actions>.button{flex:1 1 auto;overflow-wrap:anywhere}
 #tunnel-settings #tunnel-hub-setup{padding:10px 0}
 #tunnel-locked{margin:12px 0 0}
+#tunnel-ip-row{grid-column:1/-1}
+#tunnel-replace,#tunnel-replacement{border:1px solid var(--border);border-radius:11px;overflow-wrap:anywhere}
+#tunnel-replace>summary{padding:12px;color:var(--accent);min-height:44px;font-size:14px}
+#tunnel-replace-form,#tunnel-replacement:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:12px}
+#tunnel-replace-form{padding-top:0}
+#tunnel-replace-form label{display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
+#tunnel-replace-form p,#tunnel-replacement p,#tunnel-replace-error{font-size:13px;line-height:1.45;margin:0}
+#tunnel-replacement{border-color:var(--accent)}
+#tunnel-replace-error{color:var(--danger);overflow-wrap:anywhere}
 .tunnel-removal{border-top:1px solid var(--border);margin-top:14px;padding-top:12px}
 .tunnel-removal>summary{cursor:pointer;color:var(--danger);font-size:13px}
 #tunnel-access{margin:0 0 18px}

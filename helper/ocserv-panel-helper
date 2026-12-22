@@ -71,8 +71,9 @@ TUNNEL_STATUS_ERRORS = ('hub_cert', 'hub_install', *PUBLIC_PROBE_ERRORS)
 HUB_NET = ipaddress.IPv4Network('10.78.0.0/24')
 TUNNEL_NET = ipaddress.IPv4Network('10.77.0.0/24')
 TUNNEL_TIMEOUT = 60
+REPLACEMENT_TTL = 3600
 TUNNEL_GATEWAY_ERRORS = ('peer', 'peer_config', 'wireguard', 'route', 'tls', 'firewall')
-TUNNEL_OPERATIONS = ('tunnel_domain', 'tunnel_status', 'tunnel_enroll', 'tunnel_key', 'tunnel_route', 'tunnel_remove',
+TUNNEL_OPERATIONS = ('tunnel_domain', 'tunnel_replace', 'tunnel_status', 'tunnel_enroll', 'tunnel_key', 'tunnel_route', 'tunnel_remove',
                      'tunnel_sync', 'tunnel_speed_start', 'tunnel_speed_status', 'tunnel_traffic_sample', 'tunnel_metrics')
 TUNNEL_SPEED_FIELDS = {
     'tcp_up': ('mbps', 'retransmits'), 'tcp_down': ('mbps', 'retransmits'),
@@ -590,7 +591,7 @@ def private_tunnel_hosts(managed, gateways):
     hosts = {key.lower() for key in managed}
     for key in managed:
         gate = gateways.get(key, {})
-        for value in (gate.get('public_ip'), (gate.get('applied') or {}).get('domain'),
+        for value in (gate.get('public_ip'), pending_replacement(gate).get('public_ip'), (gate.get('applied') or {}).get('domain'),
                       (gate.get('desired') or {}).get('domain')):
             if isinstance(value, str) and value:
                 hosts.add(value.lower())
@@ -1281,12 +1282,25 @@ def hub_gateway_sync(state, request, now):
     return result
 
 
-def tunnel_registration(state):
+def pending_replacement(state, now=None):
+    pending = state.get('replacement') or {}
+    deadline = pending.get('expires_at')
+    if now is None:
+        now = int(time.time())
+    if type(deadline) is int and deadline - REPLACEMENT_TTL <= now < deadline:
+        return pending
+    return {}
+
+
+def tunnel_registration(state, now=None):
     # Bind an open administrator form to this enrollment and routing decision.
     # Heartbeats and diagnostic samples must not invalidate an unchanged form.
     applied = state.get('applied') or {}
     identity = [state.get('domain'), state.get('key_hash'), applied.get('domain'),
                 applied.get('id'), (state.get('desired') or {}).get('id'), bool(state.get('removing'))]
+    if state.get('hub_address'):
+        identity.extend((state.get('public_ip'), state.get('entry_revision'),
+                         pending_replacement(state, now).get('key_hash')))
     return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
@@ -1306,6 +1320,7 @@ def tunnel_tls_detail(state):
 
 def tunnel_status(state, now):
     desired, applied = state.get('desired'), state.get('applied')
+    pending = pending_replacement(state, now)
     progress = state.get('progress') or {}
     connected = bool(state.get('last_seen')) and 0 <= now - state['last_seen'] <= NODE_HEARTBEAT_MAX_AGE
     phase = 'idle'
@@ -1327,7 +1342,9 @@ def tunnel_status(state, now):
         else:
             phase = 'queued'
     return {**{key: state.get(key) for key in ('domain', 'last_seen', 'desired', 'applied', 'error', 'addresses')},
-            **({'registration': tunnel_registration(state)} if state else {}),
+            **({'registration': tunnel_registration(state, now)} if state else {}),
+            **({'public_ip': state['public_ip']} if state.get('hub_address') and state.get('public_ip') else {}),
+            **({'replacement_ip': pending['public_ip'], 'replacement_expires_at': pending['expires_at']} if pending else {}),
             **({'probe_retry': True} if retrying_public_probe(state) else {}),
             **(tunnel_tls_detail(state) if connected else {}),
             'connected': connected, 'phase': phase, 'progress': progress,
@@ -1548,12 +1565,127 @@ def check_gateway_ip(value, gateways):
         raise ValueError('tunnel_ip_invalid') from None
     if not address.is_global or address.is_multicast or address.is_reserved:
         raise ValueError('tunnel_ip_invalid')
-    if any(item.get('public_ip') == str(address) for item in gateways.values()):
+    if any(str(address) in (item.get('public_ip'), pending_replacement(item).get('public_ip')) for item in gateways.values()):
         raise ValueError('tunnel_ip_used')
     return str(address)
 
 
+def gateway_ip_matches(host, address):
+    try:
+        answers = {item[4][0] for item in socket.getaddrinfo(host, 80, type=socket.SOCK_STREAM)}
+    except OSError:
+        return False
+    return answers == {address}
+
+
+def replacement_target(gateways, domain):
+    state = gateways.get(domain, {})
+    live = state.get('applied') or {}
+    desired = state.get('desired') or {}
+    if (not verified_ingress(gateways, domain) or not state.get('public_ip')
+            or desired.get('target') != 'local' or desired.get('domain') != live.get('domain')):
+        raise ValueError('tunnel_unavailable')
+    return state
+
+
+def replacement_request(req, gateways, now):
+    domain, mode = req.get('gateway'), req.get('mode')
+    if (not isinstance(domain, str) or not domain or not req.get('registration')
+            or mode not in ('ip', 'vps', 'cancel')):
+        raise ValueError('tunnel_invalid')
+    state = gateways.get(domain)
+    if not state or req['registration'] != tunnel_registration(state, now):
+        raise ValueError('tunnel_changed')
+    if mode == 'cancel':
+        if not pending_replacement(state, now):
+            raise ValueError('tunnel_changed')
+        return state, None
+    replacement_target(gateways, domain)
+    if pending_replacement(state, now):
+        raise ValueError('tunnel_changed')
+    if not read_tunnel_hub():
+        raise ValueError('tunnel_hub_required')
+    address = check_gateway_ip(req.get('public_ip'), {k: v for k, v in gateways.items() if k != domain})
+    if mode == 'ip' and state['public_ip'] == address:
+        raise ValueError('tunnel_ip_same')
+    return state, address
+
+
+def refresh_gateway_route(state, now, *, same_peer):
+    # Keep the published vhost and the peer address. Only a fresh hub check
+    # can mark the new route ready, even if the public name did not change.
+    forwarded = (state.get('progress') or {}).get('gateway_applied_at')
+    set_tunnel_request(state, {'target': 'local', 'domain': state['applied']['domain']}, now)
+    state.pop('speed_test', None)
+    if same_peer and forwarded:
+        state['progress'].update(gateway_applied_at=forwarded, forwarding_id=secrets.token_hex(8))
+    if not same_peer:
+        for key in ('diagnostic_at', 'diagnostic_checks', 'last_seen', 'hub_key'):
+            state.pop(key, None)
+
+
+def replace_gateway(req):
+    # DNS may take seconds. Never hold the customer admission lock during lookup.
+    previous, address = replacement_request(req, load_tunnels()['gateways'], int(time.time()))
+    if address and not gateway_ip_matches(previous['applied']['domain'], address):
+        raise ValueError('tunnel_ip_dns')
+    with CUSTOMER_LOCK.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        registry = load_tunnels()
+        now = int(time.time())
+        state, address = replacement_request(req, registry['gateways'], now)
+        mode = req['mode']
+        state['entry_revision'] = secrets.token_hex(12)
+        state.pop('replacement', None)
+        result = {}
+        if mode == 'ip':
+            state['public_ip'] = address
+            refresh_gateway_route(state, now, same_peer=True)
+        elif mode == 'vps':
+            key = secrets.token_urlsafe(32)
+            state['replacement'] = {
+                'domain': state['applied']['domain'], 'public_ip': address, 'expires_at': now + REPLACEMENT_TTL,
+                'key_hash': hashlib.sha256(key.encode()).hexdigest(),
+                'key': setup_cipher(b'tunnel-key').encrypt(key.encode()).decode(),
+            }
+            result['key'] = key
+        save_tunnels(registry)
+        return {**result, 'status': tunnel_status(state, now)}
+
+
+def claim_replacement(registry, req, now):
+    # Reached only if the active credentials did not match. This runs under
+    # the same exclusive lock as normal gateway sync, cancellation and remove.
+    gateways = registry['gateways']
+    staged = {name: pending_replacement(entry, now) for name, entry in gateways.items()}
+    domain = authenticate_gateway(staged, req.get('key'))
+    if domain is None:
+        return None
+    state = replacement_target(gateways, domain)
+    pending = staged[domain]
+    if pending['domain'] != state['applied']['domain']:
+        raise ValueError('tunnel_changed')
+    check_gateway_ip(pending['public_ip'], {k: v for k, v in gateways.items() if k != domain})
+    peer = req.get('wireguard_key')
+    hub = read_tunnel_hub()
+    if not hub or not isinstance(peer, str) or not WIREGUARD_PUBLIC_KEY.fullmatch(peer):
+        raise ValueError('tunnel_invalid')
+    raw = base64.b64decode(peer, validate=True)
+    if (not any(raw) or base64.b64encode(raw).decode() != peer or peer == hub.get('public_key')
+            or any(g.get('hub_key') == peer for g in gateways.values())):
+        raise ValueError('tunnel_invalid')
+    state.update({field: pending[field] for field in ('key', 'key_hash', 'public_ip')})
+    state.pop('replacement')
+    refresh_gateway_route(state, now, same_peer=False)
+    # Ignore any unsolicited diagnostics/ready flag on the bootstrap request.
+    result = hub_gateway_sync(state, {'wireguard_key': peer}, now)
+    save_tunnels(registry)
+    return result
+
+
 def tunnel_action(req):
+    if req['op'] == 'tunnel_replace':
+        return replace_gateway(req)
     registry = load_tunnels()
     gateways = registry['gateways']
     op = req['op']
@@ -1589,7 +1721,7 @@ def tunnel_action(req):
     if op == 'tunnel_sync':
         domain = authenticate_gateway(gateways, req.get('key'))
         if domain is None:
-            return None
+            return claim_replacement(registry, req, now)
         state = gateways[domain]
         checks = req.get('checks')
         if isinstance(checks, dict):
@@ -1689,10 +1821,13 @@ def tunnel_action(req):
             save_tunnels(registry)
         return {'status': tunnel_status(state, now)}
     if op == 'tunnel_key':
-        return {'key': setup_cipher(b'tunnel-key').decrypt(state['key'].encode()).decode()}
+        credential = pending_replacement(state, now) or state
+        return {'key': setup_cipher(b'tunnel-key').decrypt(credential['key'].encode()).decode()}
     if state.get('removing'):
         raise ValueError('Wait for the VPN gateway to confirm removal.')
     if op == 'tunnel_domain':
+        if pending_replacement(state, now):
+            raise ValueError('tunnel_changed')
         applied = state.get('applied') or {}
         if not state.get('hub_address') or not applied.get('target'):
             raise ValueError('Choose an active automatic WireGuard gateway.')
@@ -6551,6 +6686,8 @@ def finish_tunnel_probe(desired, key):
 
 
 def locked_action(req):
+    if req.get('op') == 'tunnel_replace':
+        return replace_gateway(req)
     if req.get('op') not in CUSTOMER_OPERATIONS:
         return action(req)
     with CUSTOMER_LOCK.open('a', encoding='utf-8') as lock:

@@ -313,6 +313,7 @@
           <div id="tunnel-endpoints" class="tunnel-endpoints" hidden>
             <div><small data-i18n="tunnelDomain">Giriş VPN domaini</small><strong id="tunnel-domain"></strong></div>
             <div><small data-i18n="tunnelCurrentExit">Kullanılan çıkış</small><strong id="tunnel-current-exit"></strong></div>
+            <div id="tunnel-ip-row" hidden><small data-i18n="gatewayCurrentIp">Kayıtlı giriş IPv4 adresi</small><strong id="tunnel-current-ip"></strong></div>
           </div>
           <div id="tunnel-feedback" class="tunnel-feedback" data-phase="idle">
             <span class="tunnel-feedback-icon" aria-hidden="true"></span>
@@ -330,6 +331,29 @@
             <p class="muted" id="tunnel-certificate-hint"></p>
             <button type="button" class="button ghost" id="tunnel-certificate-copy" data-i18n="tunnelCertificateCopy">TLS kurulum komutunu kopyala</button>
           </div>
+          <details class="compact-setting" id="tunnel-replace" hidden>
+            <summary><span data-i18n="gatewayChangeIp">Giriş IP’sini değiştir</span><span class="history-chevron" aria-hidden="true"></span></summary>
+            <form id="tunnel-replace-form">
+              <p class="muted" id="tunnel-replace-hint"></p>
+              <label><span data-i18n="tunnelSetupMode">Kurulum</span>
+                <select name="mode">
+                  <option value="ip" data-i18n="gatewaySameVps">Aynı VPS, sadece IP değişti</option>
+                  <option value="vps" data-i18n="gatewayNewVps">Yeni VPS, tüneli yeniden kur</option>
+                </select>
+              </label>
+              <p class="muted" id="tunnel-replace-mode"></p>
+              <label><span data-i18n="gatewayNewIp">Yeni giriş IPv4 adresi</span>
+                <input name="public_ip" placeholder="203.0.113.10" inputmode="decimal" maxlength="15" autocomplete="off" required aria-describedby="tunnel-replace-hint">
+              </label>
+              <button id="tunnel-replace-submit" type="submit" class="button primary"></button>
+            </form>
+          </details>
+          <div id="tunnel-replacement" hidden>
+            <strong id="tunnel-replacement-state" role="status"></strong>
+            <p class="muted" id="tunnel-replacement-help"></p>
+            <button type="button" class="button ghost" id="tunnel-replace-cancel" data-i18n="gatewayCancelVps">Geçişi iptal et</button>
+          </div>
+          <p id="tunnel-replace-error" role="alert" hidden></p>
           <form id="tunnel-enroll" hidden>
             <p class="muted" id="enroll-guidance" data-i18n="tunnelStartHelp">Yeni bir giriş sunucusu kullan. Alan adının A kaydını bu sunucunun IPv4 adresine yönlendir.</p>
             <label><span data-i18n="tunnelDomain">Giriş VPN domaini</span><input name="domain" placeholder="vpn.example.com" maxlength="253" required autocapitalize="off" autocomplete="off" spellcheck="false"></label>
@@ -366,7 +390,7 @@
               <button id="tunnel-copy-gateway" type="button" class="button ghost" data-i18n="tunnelGatewayCopy">Giriş kurulum komutunu kopyala</button>
               <button id="tunnel-change-domain" type="button" class="button ghost" hidden></button>
             </div>
-            <p id="tunnel-locked" class="muted" hidden data-i18n="tunnel_in_use"></p>
+            <p id="tunnel-locked" class="muted" hidden data-i18n="gatewayRemovalLocked"></p>
             <details id="tunnel-removal" class="tunnel-removal">
               <summary data-i18n="tunnelRemoveTitle">Tüneli kaldır</summary>
               <div class="node-actions">
