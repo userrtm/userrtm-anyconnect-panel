@@ -343,7 +343,6 @@ EVENT_LABELS = {
     "restore_panel_backup": "Panel yedeği geri yükleme sırasına alındı",
     "restart": "VPN servisi yeniden başlatıldı",
     "save_network": "Abonelik ve VPN uçları güncellendi",
-    "youtube_admin": "AdGuard Home ayarları değiştirildi",
     "add_node": "VPN sunucusu kaydedildi",
     "remove_node": "VPN sunucusu kaldırıldı",
     "queue_node_update": "VPN sunucusu güncellemesi istendi",
@@ -363,9 +362,6 @@ def record_event(payload):
         return
     username = payload.get("username", "")
     detail = f"Kullanıcı: {username}" if username else ""
-    if op == "youtube_admin":
-        detail = {"pair": "Eşleştirme kodu oluşturuldu", "add": "Çıkış eklendi", "remove": "Çıkış kaldırıldı",
-                  "save": "Sunucu ve müşteri seçimi kaydedildi"}.get(payload["data"].get("op"), "")
     if op == "queue_node_update":
         detail = f"VPN sunucusu {payload['id']} · v{payload['version']}"
     if op == "set_tunnel_policy":
@@ -1893,85 +1889,28 @@ def api_tunnel_sync():
     return jsonify(result)
 
 
-YT_REMOVE = "sudo bash /usr/local/lib/userrtm-youtube/install-youtube.sh --remove"
-
-
-def youtube_installer(role, *, enroll=True):
-    # The code is typed separately in a non-echoing terminal. Never insert it into
-    # a URL, a process argument or a shell history entry.
-    host = request.host.lower()
-    if (role not in ("exit", "source") or not re.fullmatch(r"[a-z0-9.-]{1,253}(?::[0-9]{1,5})?", host)
-            or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", PANEL_VERSION)):
-        raise ValueError("Panel alan adını kontrol edin.")
-    parsed = urlsplit("https://" + host)
-    if parsed.port == 0 or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
-                               for label in parsed.hostname.split(".")):
-        raise ValueError("Geçersiz panel adresi.")
-    ref = "v" + PANEL_VERSION
-    options = " --reenroll" if enroll else ""
-    url = f"https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/{ref}/install.sh"
-    return ('(set -eu; f=$(mktemp); trap \'rm -f -- "$f"\' EXIT; '
-            f'curl --proto "=https" -fsSL --retry 3 "{url}" -o "$f"; '
-            f'sudo env USERRTM_INSTALL_REF={ref} bash "$f" --adguard-{role} https://{host}{options})')
-
-
-@app.route("/api/youtube", methods=["GET", "POST"])
-@login_required
-def api_youtube():
-    if not request.is_secure:
-        return jsonify(error="AdGuard Home ayarları HTTPS gerektirir."), 403
-    try:
-        payload = {"op": "youtube_view"}
-        if request.method == "POST":
-            data = agent_json(16384)
-            if data.get("op") == "pair":
-                # Validate the origin before creating or replacing an invitation.
-                youtube_installer("source")
-            payload = {"op": "youtube_admin", "data": data}
-        view = helper(payload)
-        view["remove_command"] = YT_REMOVE
-        view["upgrade"] = {role: youtube_installer(role, enroll=False) for role in ("exit", "source")}
-        if "pairing" in view:
-            pairing = view["pairing"]
-            pairing.update(command=youtube_installer(pairing["role"]), remove_command=YT_REMOVE)
-        return jsonify(view)
-    except (ValueError, RecursionError):
-        return jsonify(error="AdGuard Home isteğini ve panel adresini kontrol edin."), 400
-    except RuntimeError as exc:
-        if str(exc) == "youtube_changed":
-            return jsonify(error="Ayarlar veya hesap değişti. Listeyi yenileyin.", code="youtube_changed"), 409
-        # The helper only returns these validation errors for administrative UI.
-        reason = str(exc)
-        if reason and len(reason) <= 120 and not any(c in reason for c in "/\\\r\n"):
-            return jsonify(error=reason), 400
-        return jsonify(error="AdGuard Home ayarları okunamadı."), 503
-    except (OSError, subprocess.SubprocessError):
-        return jsonify(error="AdGuard Home ayarlarına ulaşılamıyor."), 503
-
-
-@app.post("/api/youtube/<operation>")
-def api_youtube_agent(operation):
-    if operation not in ("enroll", "sync"):
-        return "", 404
+# v1.8.41 updaters look for --adguard- and dns_only in the package.
+# Retain a stop-only handshake for already paired v1.8.40/41 installations.
+@app.post("/api/youtube/sync")
+def api_youtube_agent():
     match = re.fullmatch(r"Bearer ([a-f0-9]{24}\.[A-Za-z0-9_-]{43})", request.headers.get("Authorization", ""))
     if not request.is_secure or not match:
         return jsonify(error="Invalid agent credentials."), 401
     try:
         body = agent_json(2048)
-        fields = {"role", "public_key"}
-        if operation == "sync":
-            fields.update(("state", "sessions", "ping_ms", "rx_bps", "tx_bps", "day_bytes", "month_bytes", "version"))
-            if "dns_only" in body:
-                if type(body["dns_only"]) is not bool:
-                    raise ValueError
-                fields.add("dns_only")
+        fields = {"role", "public_key", "state", "sessions", "ping_ms", "rx_bps", "tx_bps",
+                  "day_bytes", "month_bytes", "version"}
+        if "dns_only" in body:
+            if type(body["dns_only"]) is not bool:
+                raise ValueError
+            fields.add("dns_only")
         if set(body) != fields:
             raise ValueError
-        result = helper({"op": "youtube_" + operation, "key": match[1], "report": body})
+        result = helper({"op": "youtube_sync", "key": match[1], "report": body})
     except (ValueError, RecursionError):
-        return jsonify(error="Invalid AdGuard Home report."), 400
+        return jsonify(error="Invalid agent report."), 400
     except (OSError, RuntimeError, subprocess.SubprocessError):
-        return jsonify(error="AdGuard Home synchronization unavailable."), 503
+        return jsonify(error="Agent synchronization unavailable."), 503
     if not result:
         return jsonify(error="Invalid agent credentials."), 401
     return jsonify(result)

@@ -1,14 +1,14 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.41](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.41)**
+**[Kararlı sürüm v1.8.42](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.42)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
-## Sürüm 1.8.41
+## Sürüm 1.8.42
 
-[Ayarlar’dan AdGuard Home kullanma, mevcut Tiran filtresini taşıma ve geri dönüş](RELEASE-1.8.41.md)
+[DNS ayarları ve güncelleme notları](RELEASE-1.8.42.md)
 
-Özel video yönlendirmesi kaldırıldı. Özel DNS yalnız seçtiğiniz hesaplar için açılır. Kişisel kurulum sayfası kalan süreyi, kullanılan trafiği ve OpenConnect’te seçilecek sunucuyu gösterir.
+Özel DNS tüneli yönetimi kaldırıldı. Genel AdGuard DNS ön ayarı, elle DNS girişi ve akıllı DNS korunur. Kişisel kurulum sayfasında kalan süre, kullanılan trafik ve OpenConnect’te seçilecek sunucu görünür.
 
 ## Sürüm 1.8.39
 

@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+# Reject retired roles before downloads, package changes, or panel auto-detection.
+for option in "$@"; do
+  case "$option" in
+    --adguard-*|--youtube-*)
+      echo 'Özel DNS ajanı kurulumu kaldırıldı. Mevcut ayarlar korundu.' >&2
+      exit 2
+      ;;
+  esac
+done
+
 if [[ $EUID -ne 0 ]]; then echo "Run as root: sudo bash install.sh"; exit 1; fi
 if ! grep -qi ubuntu /etc/os-release; then echo "This installer supports Ubuntu only."; exit 1; fi
 
@@ -27,9 +37,6 @@ if [[ -z "$ROLE" ]]; then
   fi
 fi
 echo "Installation role: ${ROLE#--}"
-if [[ "$ROLE" == --adguard-source || "$ROLE" == --adguard-exit || "$ROLE" == --youtube-source || "$ROLE" == --youtube-exit ]]; then
-  exec bash "$APP_SRC/scripts/install-youtube.sh" "$@"
-fi
 if [[ "$ROLE" == --node ]]; then
   exec bash "$APP_SRC/scripts/install-node.sh"
 fi
@@ -38,7 +45,7 @@ if [[ "$ROLE" == --gateway || "$ROLE" == --tunnel-exit || "$ROLE" == --tunnel-se
   exec bash "$APP_SRC/scripts/install-tunnel.sh" "$ROLE" "$@"
 fi
 if [[ "$ROLE" != --panel ]]; then
-  echo "Usage: install.sh [--panel|--node|--gateway [PANEL_URL] [--panel-ip IPV4|--panel-dns]|--tunnel-exit|--tunnel-setup GATEWAY_DOMAIN|--tunnel-hub [MAIN_PUBLIC_ADDRESS]|--adguard-source PANEL_URL|--adguard-exit PANEL_URL]"
+  echo "Usage: install.sh [--panel|--node|--gateway [PANEL_URL] [--panel-ip IPV4|--panel-dns]|--tunnel-exit|--tunnel-setup GATEWAY_DOMAIN|--tunnel-hub [MAIN_PUBLIC_ADDRESS]]"
   exit 1
 fi
 if [[ -f /etc/userrtm-tunnel/gateway.json ]]; then

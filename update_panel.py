@@ -609,8 +609,7 @@ def pip_requirements(path):
 
 
 def validate_youtube_bundle(source, version):
-    """The optional agents are installed separately. Validate the panel side
-    without adding any new files to the v1.8.39 updater's fixed allowlist."""
+    """Validate the DNS controls expected from each package generation."""
     if version_number(version) < (1, 8, 40):
         return
     required = {
@@ -619,7 +618,16 @@ def validate_youtube_bundle(source, version):
         "static/app.js": (b"/api/youtube",),
         "templates/index.html": (b"yt-create",),
     }
-    if version_number(version) >= (1, 8, 41):
+    if version_number(version) >= (1, 8, 42):
+        # The private editor has been retired. Check the real public DNS
+        # controls and the read-only migration path for previously paired peers.
+        required = {
+            "app.py": (b'/api/youtube/sync', b'def api_youtube_agent(', b'/api/dns'),
+            "helper/ocserv-panel-helper": (b'legacy_agent_stop', b'youtube_sync', b'save_dns'),
+            "static/app.js": (b'adguard-preset', b'save-dns', b'dns-test'),
+            "templates/index.html": (b'id="adguard-preset"', b'id="dns-input"', b'id="save-dns"'),
+        }
+    elif version_number(version) >= (1, 8, 41):
         required['app.py'] += (b'dns_only', b'--adguard-')
         required['helper/ocserv-panel-helper'] += (b'dns_only',)
         required['templates/index.html'] += (b'adguard-home', b'adguard-preset')
@@ -627,7 +635,7 @@ def validate_youtube_bundle(source, version):
     for name, markers in required.items():
         data = (source / name).read_bytes()
         if not all(marker in data for marker in markers):
-            raise RuntimeError("The private DNS panel package is incomplete. No update was installed.")
+            raise RuntimeError("The DNS panel package is incomplete. No update was installed.")
 
 
 def upgrade(source, *, report=ignore_progress):

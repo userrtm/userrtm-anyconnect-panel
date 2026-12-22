@@ -280,94 +280,74 @@ def test_peer_changes_are_reconciled_without_restarting_exit(agent, monkeypatch)
     assert mod['Network'].call_count == 2
 
 
-def test_shell_and_isolated_service_entrypoints():
+def test_archived_service_metadata_is_never_installed():
     script = (SCRIPTS / 'install-youtube.sh').read_text()
-    core = (SCRIPTS / 'install-core.sh').read_text()
-    for flag in ('--youtube-source', '--youtube-exit', '--adguard-source', '--adguard-exit'):
-        assert flag in core
-    assert 'systemctl enable --now "$service"' in script and 'Type=notify' in script
+    assert 'install-youtube.sh' not in (SCRIPTS / 'install-core.sh').read_text()
+    assert 'install-youtube.sh' not in (SCRIPTS.parent / 'install.sh').read_text()
+    assert 'systemctl enable' not in script and 'apt-get' not in script
     assert 'systemctl restart ocserv' not in script and 'systemctl restart x-ui' not in script
     assert 'sysctl -w' not in script and 'wg-quick' not in script
-    assert 'systemctl disable --now' in script and 'trap restore EXIT' in script
+    assert 'systemctl disable --now' in script
     assert 'ExecStopPost=' in script and 'WatchdogSec=65' in script
     assert 'ProtectSystem=strict' in script and 'UMask=0077' in script
-    assert 'conntrack' in script and '--no-upgrade' in script
     subprocess.run(['bash','-n',str(SCRIPTS/'install-youtube.sh')],check=True)
 
 
-def sandbox_install(tmp_path):
-    """Run actual shell staging, role dispatch and rollback against an isolated tree."""
-    target = tmp_path / 'lib'
-    state = tmp_path / 'cfg'
-    unit = tmp_path / 'unit'
-    tools = tmp_path / 'tools'
-    tools.mkdir()
-    run = tmp_path / 'run'
-    run.mkdir()
+@pytest.mark.parametrize('script', [SCRIPTS.parent/'install.sh', SCRIPTS/'install-core.sh', SCRIPTS/'install-youtube.sh'])
+@pytest.mark.parametrize('role', ['--youtube-source', '--youtube-exit', '--adguard-source', '--adguard-exit'])
+def test_retired_agents_rejected_before_root_check_or_external_commands(tmp_path, script, role):
+    # Nothing on PATH. The rejection must happen before even a downloader,
+    # package query, system check, lock or fallback into the panel installer.
+    for prefix in ([], ['--panel']):
+        result = subprocess.run(['/bin/bash', str(script), *prefix, role, EXAMPLE, '--reenroll'],
+                                cwd=tmp_path, env={'PATH': str(tmp_path)}, text=True, capture_output=True)
+        assert result.returncode == 2 and 'kaldırıldı' in result.stderr
+        assert not result.stdout and EXAMPLE not in result.stderr
+        assert not list(tmp_path.iterdir())
 
-    def tool(name, body):
-        file = tools / name
-        file.write_text('#!/bin/bash\nset -eu\n' + body)
-        file.chmod(0o755)
-    tool('dpkg-query', 'echo "install ok installed"\n')
-    tool('systemctl', """echo "$*" >> "$SANDBOX/commands"
-if [[ "$1" == enable && "${2:-}" == --now && "$FAIL" == 1 ]]; then
-  touch "$SANDBOX/cfg/traffic-b.json"
-  exit 1
-fi
-""")
-    tool('python3', """if [[ "$3" == stage ]]; then
-  echo 'candidate-config' > "$6/agent.json"
-  echo 'candidate-private' > "$6/private"
-fi
-""")
+
+def test_legacy_uninstall_is_explicit_scoped_and_respects_existing_binding(tmp_path):
+    target, state, unit = tmp_path/'lib', tmp_path/'cfg', tmp_path/'unit'
+    tools, run, binding = tmp_path/'tools', tmp_path/'run', tmp_path/'binding'
+    for folder in (tools, run, target, state, binding):
+        folder.mkdir()
+    for path in (unit, target/'.managed', target/'youtube-agent.py', state/'agent.json', state/'private',
+                 state/'traffic-a.json', target/'unrelated', state/'unrelated', binding/'pilot.json'):
+        path.write_text('existing')
+    for command in ('systemctl', 'python3'):
+        tool = tools / command
+        tool.write_text('#!/bin/bash\necho "$0 $*" >> "$SANDBOX/commands"\n')
+        tool.chmod(0o755)
     source = (SCRIPTS / 'install-youtube.sh').read_text()
     for old, new in [
         ('[[ $EUID -eq 0 && -d /run/systemd/system ]]', 'true'),
         ('/usr/local/lib/userrtm-youtube', str(target)), ('/etc/userrtm-youtube', str(state)),
-        ('/etc/systemd/system/$service', str(unit)), ('/etc/ocserv/', str(tmp_path / 'vpn') + '/'),
-        ('/etc/userrtm-tunnel/', str(tmp_path / 'gate') + '/'),
-        ('/run/', str(run) + '/'), ('/dev/tty', '/dev/null'),
-        ('export PATH=', 'export PATH=' + str(tools) + ':'),
+        ('/etc/systemd/system/$service', str(unit)), ('/etc/userrtm-tiran-dns', str(binding)),
+        ('/usr/local/lib/userrtm-tiran-dns', str(tmp_path/'control')),
+        ('/run/', str(run) + '/'), ('export PATH=', 'export PATH=' + str(tools) + ':'),
         ('/usr/bin/python3', str(tools / 'python3')),
     ]:
         source = source.replace(old, new)
-    wrapper = tmp_path / 'install-youtube.sh'
+    wrapper = tmp_path/'legacy.sh'
     wrapper.write_text(source)
-    for name in ('youtube-agent.py', 'yt_network.py', 'yt_exit.py', 'tiran-dns.py'):
-        (tmp_path / name).write_text('candidate-code')
-
-    def attempt(fail=False, remove=False, legacy=False):
-        role = '--youtube-exit' if legacy else '--adguard-exit'
-        args = ['--remove'] if remove else [role, EXAMPLE, '--reenroll']
-        return subprocess.run(['bash', str(wrapper), *args], env=dict(os.environ, SANDBOX=str(tmp_path),
-                              FAIL='1' if fail else '0'), text=True, capture_output=True)
-    return attempt, target, state, unit
-
-
-def test_setup_rollback_restores_service_and_config(tmp_path):
-    attempt, target, state, unit = sandbox_install(tmp_path)
-    assert attempt(fail=True).returncode == 1
-    assert not unit.exists() and not target.exists() and not state.exists()
-    assert attempt(legacy=True).returncode == 0
-    assert attempt().returncode == 0
-    assert (target / 'tiran-dns.py').read_text() == 'candidate-code'
-    assert 'candidate-config' in (state / 'agent.json').read_text()
-    assert 'Type=notify' in unit.read_text()
-    unit.write_text('old-unit')
-    (target / 'youtube-agent.py').write_text('old-code')
-    (state / 'agent.json').write_text('old-secret')
-    (state / 'private').write_text('old-private')
-    (state / 'traffic-a.json').write_text('old-usage')
-    assert attempt(fail=True).returncode == 1
-    assert unit.read_text() == 'old-unit'
-    assert (target / 'youtube-agent.py').read_text() == 'old-code'
-    assert (state / 'agent.json').read_text() == 'old-secret'
-    assert (state / 'private').read_text() == 'old-private'
-    assert (state / 'traffic-a.json').read_text() == 'old-usage'
-    assert (tmp_path / 'commands').read_text().endswith('start userrtm-youtube.service\n')
-    assert attempt(remove=True).returncode == 0
-    assert not target.exists() and not unit.exists() and not state.exists()
+    def attempt(*args):
+        return subprocess.run(['bash', str(wrapper), *args], env=dict(os.environ, SANDBOX=str(tmp_path)),
+                              text=True, capture_output=True)
+    for args in ([], ['--remove', '--reenroll'], ['--adguard-exit', EXAMPLE], ['--youtube-source', EXAMPLE]):
+        assert attempt(*args).returncode == 2
+    assert not list(run.iterdir())
+    assert attempt('--remove').returncode == 1
+    assert not (tmp_path/'commands').exists()
+    assert unit.read_text() == (state/'private').read_text() == (binding/'pilot.json').read_text() == 'existing'
+    binding.rename(tmp_path/'archived')
+    assert attempt('--remove').returncode == 0
+    assert not unit.exists() and not (state/'private').exists() and not (target/'.managed').exists()
+    assert (target/'unrelated').read_text() == (state/'unrelated').read_text() == 'existing'
+    log = (tmp_path/'commands').read_text()
+    assert 'disable --now userrtm-youtube.service' in log and 'youtube-agent.py cleanup' in log
+    assert 'ocserv' not in log and 'enable' not in log
+    assert attempt('--remove').returncode != 0
+    assert (tmp_path/'commands').read_text() == log
 
 
 def test_pairing_waits_for_systemd_commit(agent, tmp_path):

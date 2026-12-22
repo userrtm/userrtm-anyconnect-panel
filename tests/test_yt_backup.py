@@ -1,5 +1,6 @@
 """YouTube topology may move with the panel. Machine authorization never moves."""
 import base64
+import hashlib
 import io
 import json
 import zipfile
@@ -82,21 +83,16 @@ def test_restored_panel_rejects_live_agent_and_unused_invitation(installed):
     settings = topology()
     settings['exits'][EXIT]['enabled'] = False
     h.YT_SETTINGS.write_text(json.dumps(settings))
-    view = h.locked_action({'op': 'youtube_view'})
-
-    def invite(server):
-        body = {'op': 'pair', 'id': EXIT, 'revision': view['revision'], 'server': server}
-        return h.locked_action({'op': 'youtube_admin', 'data': body})['pairing']['token']
-
+    generation = settings['exits'][EXIT]['generation']
     key = base64.b64encode(b't' * 32).decode()
-    report = {'role': 'exit', 'public_key': key}
-    agent_key = h.locked_action({'op': 'youtube_enroll', 'key': invite('exit'), 'report': report})['key']
+    agent_key = generation + '.' + 'k' * 43
+    runtime = {generation: {'active': {'public_key': key, 'digest': hashlib.sha256(agent_key.encode()).hexdigest()}},
+               'b' * 24: {'invite': {'digest': 'a' * 64, 'expires': 4102444800}}}
+    h.YT_RUNTIME.write_text(json.dumps(runtime))
     sync = {'op': 'youtube_sync', 'key': agent_key, 'report': {
-        **report, 'state': 'off', 'version': '1.8.40', 'sessions': 0, 'ping_ms': None,
+        'role': 'exit', 'public_key': key, 'state': 'off', 'version': '1.8.40', 'sessions': 0, 'ping_ms': None,
         'rx_bps': 0, 'tx_bps': 0, 'day_bytes': 0, 'month_bytes': 0}}
     assert h.locked_action(sync)['config']['enabled'] is False
-    pending = {'op': 'youtube_enroll', 'key': invite('main'),
-               'report': {'role': 'source', 'public_key': base64.b64encode(b's' * 32).decode()}}
     old_runtime = h.YT_RUNTIME.read_bytes()
     _, archive = h.create_backup()
     h.run = stopped
@@ -105,10 +101,10 @@ def test_restored_panel_rejects_live_agent_and_unused_invitation(installed):
     # Even restoring an old local runtime by hand must not authorize old peers.
     h.YT_RUNTIME.write_bytes(old_runtime)
     assert h.locked_action(sync) is None
-    assert h.locked_action(pending) is None
-    restored = h.locked_action({'op': 'youtube_view'})
-    assert not restored['exits'][0]['paired']
-    assert restored['revision'] != view['revision']
+    restored = json.loads(h.YT_SETTINGS.read_text())
+    assert restored['exits'][EXIT]['generation'] != generation
+    assert restored['exits'][EXIT]['sources']['main']['generation'] not in runtime
+    assert restored['revision'] != settings['revision']
 
 
 def test_failed_restore_preserves_live_authorization_and_topology(installed):
