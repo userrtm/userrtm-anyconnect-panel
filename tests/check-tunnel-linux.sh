@@ -171,6 +171,7 @@ from pathlib import Path
 root = Path(os.environ['USERRTM_TEST_DIR'])
 os.environ['SSL_CERT_FILE'] = str(root / 'fullchain.pem')
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.set_alpn_protocols(['http/1.1'])
 ctx.load_cert_chain(root / 'fullchain.pem', root / 'privkey.pem')
 ctx.num_tickets = 0
 names, sizes = [], []
@@ -200,6 +201,7 @@ def serve(listener):
                     pass
                 continue
             with ctx.wrap_socket(raw, server_side=True) as tls:
+                assert tls.selected_alpn_protocol() == 'http/1.1'
                 assert tls.recv(1) == b''  # Leave TIME_WAIT on the client.
 
 with socket.socket() as listener:

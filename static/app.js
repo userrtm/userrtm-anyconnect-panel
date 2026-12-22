@@ -3507,6 +3507,12 @@ const tunnelDiagnosticWords = {
     'Panelde täze birikmeleriň TLS barlagy üçin garaşylýan wagt gutardy. Öňki sessiýalar dowam edip biler.'
   ],
   probeTimeoutBadge: ['TLS zaman aşımı','TLS timeout','Тайм-аут TLS','TLS wagty gutardy'],
+  probeExternalTimeout: ['Dış TLS kontrolü zaman aşımına uğradı.','The public TLS check timed out.','Время внешней проверки TLS истекло.','Daşarky TLS barlagynyň wagty gutardy.'],
+  probeHubOk: ['Ana sunucuda bu alan adının sertifikası doğrulandı.','The main server verified the certificate for this domain locally.','На основном сервере сертификат этого домена прошёл локальную проверку.','Esasy serwerde bu domeniň şahadatnamasy tassyklandy.'],
+  probeHubCert: ['Ana sunucuda bu alan adının sertifikası doğrulanamadı.','Local certificate verification failed for this domain on the main server.','На основном сервере сертификат этого домена не прошёл проверку.','Esasy serwerde bu domeniň şahadatnamasy tassyklanmady.'],
+  probeHubTcp: ['Ana sunucuda VPN servisine TCP bağlantısı kurulamadı.','The main server could not connect to its VPN service over TCP.','На основном сервере не удалось подключиться к службе VPN по TCP.','Esasy serwerde VPN hyzmatyna TCP arkaly birigip bolmady.'],
+  probeHubTimeout: ['Ana sunucudaki yerel kontrol de zaman aşımına uğradı.','The local check on the main server also timed out.','На основном сервере время локальной проверки тоже истекло.','Esasy serwerdäki ýerli barlagyň hem wagty gutardy.'],
+  probeHubTls: ['Ana sunucuda yerel TLS bağlantısı kurulamadı.','Local TLS negotiation failed on the main server.','На основном сервере не удалось установить локальное соединение TLS.','Esasy serwerde ýerli TLS birikmesini gurup bolmady.'],
   probeTimeoutRetry: [
     'Yeni bağlantılar için TLS yeniden kontrol ediliyor.',
     'Rechecking TLS for new connections.',
@@ -3852,6 +3858,7 @@ for (const [index, code] of ['tr', 'en', 'ru', 'tk'].entries()) {
 let nodeRouting = null;
 let tunnelMetrics = new Map();
 let tunnelRecheckVersion = 0;
+let checkingTunnel = null;
 let previousCards = '';
 let keyBusy = false;
 let nodeRequest = null;
@@ -4002,11 +4009,28 @@ function customerAccountStatus(user, now = Date.now() / 1000 + serverOffset) {
     ? 'expired' : status;
 }
 
+// Reuse locale data for every row in the same language. Avoid keeping any
+// account or session data in a formatter cache.
+let cachedFormats;
+function customerFormats() {
+  if (cachedFormats?.language !== language) {
+    cachedFormats = {
+      language,
+      integer:new Intl.NumberFormat(locale(), { maximumFractionDigits:0 }),
+      decimal:new Intl.NumberFormat(locale(), { maximumFractionDigits:2 }),
+      percent:new Intl.NumberFormat(locale(), { style:'percent', maximumFractionDigits:1 }),
+      timestamp:new Intl.DateTimeFormat(locale(), { dateStyle:'medium', timeStyle:'short' }),
+      names:new Intl.Collator(locale()).compare,
+    };
+  }
+  return cachedFormats;
+}
+
 function remainingTime(user) {
   if (!user.expires_at) return t('unlimitedDate');
   const seconds = Math.max(0, user.expires_at - (Date.now() / 1000 + serverOffset));
   if (!seconds) return t('expired');
-  const formatter = new Intl.NumberFormat(locale());
+  const formatter = customerFormats().integer;
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor(seconds / 3600) % 24;
   if (days) return fill('daysHours', { days:formatter.format(days), hours:formatter.format(hours) });
@@ -4019,7 +4043,7 @@ function trafficText(value) {
   let amount = Number(value) || 0;
   let unit = 0;
   while (amount >= 1000 && unit < units.length - 1) { amount /= 1000; unit++; }
-  return `${new Intl.NumberFormat(locale(), { maximumFractionDigits:unit ? 2 : 0 }).format(amount)} ${units[unit]}`;
+  return `${(unit ? customerFormats().decimal : customerFormats().integer).format(amount)} ${units[unit]}`;
 }
 
 function speedText(rate, formatter) {
@@ -4130,17 +4154,18 @@ function visibleCustomers(users, now = new Date()) {
   const filter = $('#customer-filter').value;
   const tunnel = $('#tunnel-filter').value;
   const days = {expiry1:1, expiry3:3, expiry7:7}[filter];
+  const compareNames = customerFormats().names;
   const end = new Date(now);
   end.setHours(0, 0, 0, 0);
   end.setDate(end.getDate() + (days || 0));
   return users.filter(user => {
-    if (!user.username.toLowerCase().includes(query)) return false;
+    if (query && !user.username.toLowerCase().includes(query)) return false;
     if (tunnel && (user.tunnel || '*') !== tunnel) return false;
     if (days) return user.expires_at * 1000 > now.getTime() && user.expires_at * 1000 < end.getTime();
     if (filter === 'expired') return customerAccountStatus(user) === 'expired';
     return filter === 'all' || connectionFor(user) === filter;
   }).sort((a, b) => (days ? a.expires_at - b.expires_at : (Number(b.created_at) || 0) - (Number(a.created_at) || 0))
-    || a.username.localeCompare(b.username, locale()));
+    || compareNames(a.username, b.username));
 }
 
 function paginateCustomers(items, requestedPage, size) {
@@ -4175,13 +4200,23 @@ function renderCustomerPager(info) {
   $('#customer-page-range').textContent=fill('customerPageRange',{start:info.start,end:info.end,total:info.total});
   pager.hidden = !cachedState;
 }
-function renderUsers(users = []) {
+// Associate a visible summary with its account without exposing profile
+// tokens in the DOM. Only mount the detailed controls when needed.
+const customerRows = new WeakMap();
+let customerListDirty = false;
+function renderUsers(users = [], info = null) {
   $('#user-count').textContent = users.length;
+  if (document.body.dataset.view !== 'customers') {
+    customerListDirty = true;
+    if (document.body.dataset.view === 'overview') paintDashboard(users, customerFormats().decimal);
+    return;
+  }
+  customerListDirty = false;
   const list = $('#users-body');
-  const info = currentCustomerPage(users);
+  info ||= currentCustomerPage(users);
   const visible = info.rows;
   renderCustomerPager(info);
-  const expanded = new Set([...list.querySelectorAll('details[open]')].map(node => node.dataset.user));
+  const expanded = new Set([...list.querySelectorAll('details[open]')].map(node => customerRows.get(node)?.profile_token).filter(Boolean));
   if (!visible.length) {
     list.innerHTML = `<p class="customer-empty muted">${escapeHtml(t(users.length ? 'noMatchingCustomers' : 'noCustomers'))}</p>`;
   } else {
@@ -4189,19 +4224,30 @@ function renderUsers(users = []) {
     list.innerHTML = visible.map(user => {
       const name = escapeHtml(user.username);
       const status = customerAccountStatus(user);
-      const expiry = Number(user.expires_at) || '';
-      const actionButton = (action, key, attrs = '', menu = false) => {
-        const kind = menu ? 'menu-item' : 'icon';
-        return `<button class="button ghost customer-action-${kind} ${action === 'delete' ? 'danger' : ''}" type="button" data-action="${action}" data-user="${name}" title="${label(key)}" aria-label="${label(key)}" ${attrs}>${customerActionIcon(action)}${menu ? `<span>${label(key)}</span>` : `<span class="sr-only">${label(key)}</span>`}</button>`;
-      };
-      return `<details class="customer-detail" data-user="${name}" data-account-status="${escapeHtml(status)}" ${expanded.has(user.username) ? 'open' : ''}>
+      return `<details class="customer-detail" data-user="${name}" data-account-status="${escapeHtml(status)}" ${expanded.has(user.profile_token) ? 'open' : ''}>
           <summary class="customer-summary">
             <span class="customer-identity"><i class="customer-dot" aria-hidden="true"></i><span><strong title="${name}">${name}</strong>${status === 'disabled' ? `<small class="customer-paused"><span aria-hidden="true">Ⅱ</span> ${label('accountPaused')}</small>` : ''}<small class="customer-device"></small></span></span>
             <span class="connection-state">${status === 'expired' ? `<span class="expiry-status-icon" role="img" aria-label="${label('expired')}" title="${label('expired')}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>` : ''}</span>
             <span class="traffic-summary"><strong class="traffic-number">—</strong><small class="traffic-rate" hidden></small></span>
             <i class="customer-chevron" aria-hidden="true"></i>
           </summary>
-          <div class="customer-expanded">
+        </details>`;
+    }).join('');
+    list.querySelectorAll('.customer-detail').forEach((row, i) => customerRows.set(row, visible[i]));
+  }
+  paintCustomers(users);
+}
+
+function customerDetails(user) {
+  const name = escapeHtml(user.username);
+  const label = key => escapeHtml(t(key));
+  const status = customerAccountStatus(user);
+  const expiry = Number(user.expires_at) || '';
+  const actionButton = (action, key, attrs = '', menu = false) => {
+    const kind = menu ? 'menu-item' : 'icon';
+    return `<button class="button ghost customer-action-${kind} ${action === 'delete' ? 'danger' : ''}" type="button" data-action="${action}" data-user="${name}" title="${label(key)}" aria-label="${label(key)}" ${attrs}>${customerActionIcon(action)}${menu ? `<span>${label(key)}</span>` : `<span class="sr-only">${label(key)}</span>`}</button>`;
+  };
+  return `<div class="customer-expanded">
             <dl class="customer-facts">
               <div><dt>${label('remaining')}</dt><dd><strong class="time-left"></strong>${expiry ? `<small>${escapeHtml(dateText(expiry))}</small><progress class="expiry-meter" aria-label="${label('remaining')}" max="100"></progress>` : ''}</dd></div>
               <div><dt>${label('traffic')}</dt><dd class="traffic-detail">—</dd></div>
@@ -4230,12 +4276,21 @@ function renderUsers(users = []) {
                 </div>
               </div>
             </div>
-          </div>
-        </details>`;
-    }).join('');
-  }
-  paintCustomers(users);
+          </div>`;
 }
+
+// Populate before the native summary activation (including keyboard clicks)
+// so the first expanded frame already contains the latest account details.
+$('#users-body').addEventListener('click', event => {
+  const row = event.target.closest('.customer-summary')?.parentElement;
+  const user = customerRows.get(row);
+  if (user && !row.open) paintCustomerRow(row, user, customerFormats().decimal, true);
+});
+$('#users-body').addEventListener('toggle', event => {
+  const row = event.target;
+  const user = customerRows.get(row);
+  if (user && row.open && !row.querySelector('.customer-expanded')) paintCustomerRow(row, user, customerFormats().decimal);
+}, true);
 
 function showTimestamp(element, epoch) {
   const date = new Date(Number(epoch) * 1000);
@@ -4244,19 +4299,16 @@ function showTimestamp(element, epoch) {
     element.removeAttribute('datetime');
     return;
   }
-  const format = { dateStyle:'medium', timeStyle:'short' };
   element.dateTime = date.toISOString();
-  element.textContent = date.toLocaleString(locale(), format);
+  element.textContent = customerFormats().timestamp.format(date);
 }
 
-function reportedDevices(data, user) {
+function reportedDevices(data, user, summaryOnly = false) {
   const known = device => device && (device.model || device.platform || device.agent || device.server);
   const devices = (data?.devices || []).filter(known);
   const online = Boolean(data?.sessions);
   if (!online && !devices.length && known(data?.last_device)) devices.push(data.last_device);
   const first = devices.find(device => device.model) || devices[0];
-  const lastModel = online && !first?.model ? data?.last_device?.model : '';
-  const remembered = lastModel ? fill('lastReportedModel', { model:lastModel }) : '';
   // The personal setup link describes the browser, never a particular VPN session.
   const needsSetup = devices.some(device => !device.model && /OpenConnect/i.test(device.agent || '')
     && (/^Android\b/i.test(device.platform || '') ||
@@ -4267,6 +4319,9 @@ function reportedDevices(data, user) {
   const showSetup = Boolean(setupModel && !first?.model && devices.length === 1 && !(data.sessions > 1));
   const summary = showSetup ? fill('setupModelLabel', { model:setupModel })
     : first?.model || (first && fallback(first)) || (online ? t('modelNotReported') : '');
+  if (summaryOnly) return { summary, showSetup };
+  const lastModel = online && !first?.model ? data?.last_device?.model : '';
+  const remembered = lastModel ? fill('lastReportedModel', { model:lastModel }) : '';
   const details = devices.map((device, index) => {
     const title = device.model || fallback(device);
     const rest = [
@@ -4281,23 +4336,27 @@ function reportedDevices(data, user) {
 }
 function paintDevices(row, data, user) {
   const summary = row.querySelector('.customer-device');
-  const report = reportedDevices(data,user);
+  const report = reportedDevices(data, user, true);
   summary.classList.toggle('from-setup', report.showSetup);
-  summary.textContent = report.summary;
-  summary.title = report.summary;
+  setCustomerText(summary, report.summary);
+  if (summary.title !== report.summary) summary.title = report.summary;
 }
 
 function paintDashboard(users, speedFormat) {
   const now = Date.now() / 1000 + serverOffset;
-  const options = new Intl.NumberFormat(locale());
-  const active = users.filter(user => customerAccountStatus(user, now) === 'active').length;
-  const online = users.filter(user => connectionFor(user) === 'online');
-  const sessions = online.reduce((sum,user) => sum + (telemetryFor(user)?.sessions || 0),0);
+  const options = customerFormats().integer;
+  let active = 0, online = 0, sessions = 0, keys = 0;
+  for (const user of users) {
+    if (customerAccountStatus(user, now) === 'active') active++;
+    if (user.profile_token || user.profile_url) keys++;
+    const count = telemetry?.available && telemetryFor(user)?.sessions;
+    if (count) { online++; sessions += count; }
+  }
   $('#metric-active').textContent = `${options.format(active)} / ${options.format(users.length)}`;
   const partial = telemetry?.coverage_complete === false ? '≥ ' : '';
-  $('#metric-online').textContent = telemetry?.available ? `${partial}${options.format(online.length)}` : '—';
+  $('#metric-online').textContent = telemetry?.available ? `${partial}${options.format(online)}` : '—';
   $('#metric-sessions').textContent = telemetry?.available ? fill('sessionsCount', { count:`${partial}${options.format(sessions)}` }) : t('telemetryUnavailable');
-  $('#metric-keys').textContent = options.format(users.filter(user => user.profile_token || user.profile_url).length);
+  $('#metric-keys').textContent = options.format(keys);
   const totalRate = trafficMeasurement?.total;
   $('#metric-key-rates').hidden = !totalRate;
   let rateStatus = trafficMeasurement?.status ? t(trafficMeasurement.status) : '—';
@@ -4333,9 +4392,7 @@ function paintDashboard(users, speedFormat) {
   const cpuMeter = $('#cpu-meter');
   cpuMeter.hidden = !Number.isFinite(cpu?.percent);
   cpuMeter.value = Number.isFinite(cpu?.percent) ? cpu.percent : 0;
-  $('#metric-cpu').textContent = cpuMeter.hidden ? '—' : new Intl.NumberFormat(locale(), {
-    style:'percent', maximumFractionDigits:1
-  }).format(cpu.percent / 100);
+  $('#metric-cpu').textContent = cpuMeter.hidden ? '—' : customerFormats().percent.format(cpu.percent / 100);
   const cpuDetails = [];
   if (cpu?.cores) cpuDetails.push(fill('cpuMetricHint', { count:options.format(cpu.cores) }));
   if (cpu?.window_seconds) cpuDetails.push(fill('cpuAverage', { seconds:options.format(cpu.window_seconds) }));
@@ -4343,63 +4400,72 @@ function paintDashboard(users, speedFormat) {
 }
 
 function paintCustomers(users) {
-  const lookup = new Map(users.map(user => [user.username, user]));
-  const speedFormat = new Intl.NumberFormat(locale(), { maximumFractionDigits:2 });
-  const rows = [...$('#users-body').querySelectorAll('.customer-detail')];
-  if (rows.some(row => lookup.has(row.dataset.user) && row.dataset.accountStatus !== customerAccountStatus(lookup.get(row.dataset.user)))) {
-    renderUsers(users);
-    return;
-  }
-  for (const row of rows) {
-    const user = lookup.get(row.dataset.user);
-    if (!user) continue;
-    const state = connectionFor(user);
-    const data = telemetryFor(user);
-    row.dataset.connection = state;
-    if (customerAccountStatus(user) !== 'expired') row.querySelector('.connection-state').textContent = t(state);
-    const count = state === 'unknown' ? '—' : data?.sessions || 0;
-    row.querySelector('.device-count').textContent = fill('sessionLimitLabel', { count, limit:Number(user.max_same_clients) || 1 });
-    const transport = row.querySelector('.session-transport');
-    transport.hidden = state !== 'online' || data?.transport_known === false || !Number.isInteger(data?.dtls)
-      || data.dtls < 0 || data.dtls > data.sessions;
-    transport.textContent = !transport.hidden ? (data.dtls === data.sessions ? 'DTLS/UDP' : data.dtls ? 'DTLS + TLS' : 'TLS/TCP') : '';
-    row.querySelector('.time-left').textContent = remainingTime(user);
-    const meter = row.querySelector('progress');
-    if (meter) {
-      const now = Date.now() / 1000 + serverOffset;
-      const duration = Math.max(1, user.expires_at - (user.created_at || now));
-      meter.value = Math.max(0, Math.min(100, (user.expires_at - now) / duration * 100));
+  const view = document.body.dataset.view;
+  const speedFormat = customerFormats().decimal;
+  if (view === 'customers') {
+    const rows = $('#users-body').querySelectorAll('.customer-detail');
+    for (const row of rows) {
+      const user = customerRows.get(row);
+      if (!user || row.dataset.accountStatus !== customerAccountStatus(user)) return renderUsers(users);
+      paintCustomerRow(row, user, speedFormat);
     }
-    const hasBytes = Boolean(data || telemetry?.recording && telemetry.coverage_complete !== false && telemetry.available);
-    row.querySelector('.traffic-number').textContent = hasBytes
-      ? `${data?.partial ? '≥ ' : ''}${trafficText((data?.upload || 0) + (data?.download || 0))}` : '—';
-    row.querySelector('.traffic-detail').textContent = hasBytes
-      ? `↓ ${trafficText(data?.download)} · ↑ ${trafficText(data?.upload)}` : '—';
-    const rate = state === 'online' ? trafficMeasurement?.users.get(user.username) : null;
-    const download = rate ? speedText(rate.download, speedFormat) : '';
-    const rateSummary = row.querySelector('.traffic-rate');
-    rateSummary.hidden = !rate;
-    rateSummary.textContent = rate ? `↓ ${download}` : '';
-    rateSummary.title = rate ? `${t('speedDownload')} ${download}` : '';
-    const speed = row.querySelector('.customer-speed');
-    speed.hidden = state !== 'online';
-    if (!speed.hidden) {
-      const hasCounters = (data.counter_count ?? Object.keys(data.live_counters || {}).length) === data.sessions;
-      speed.querySelector('.speed-download').textContent = rate
-        ? `↓ ${t('speedDownload')} ${download}`
-        : t(hasCounters ? 'speedSampling' : 'speedUnavailable');
-      const upload = speed.querySelector('.speed-upload');
-      upload.hidden = !rate;
-      upload.textContent = rate ? `↑ ${t('speedUpload')} ${speedText(rate.upload, speedFormat)}` : '';
-      const sampleWindow = speed.querySelector('.speed-window');
-      sampleWindow.hidden = !rate;
-      sampleWindow.textContent = rate ? fill('speedWindow', { seconds:Math.round(rate.seconds) }) : '';
-    }
-    showTimestamp(row.querySelector('.last-disconnect'), data?.disconnected_at);
-    showTimestamp(row.querySelector('.last-connect'), data?.connected_at);
-    paintDevices(row, data, user);
   }
-  paintDashboard(users, speedFormat);
+  if (view === 'customers' || view === 'overview') paintDashboard(users, speedFormat);
+}
+
+function setCustomerText(element, value) {
+  if (element.textContent !== value) element.textContent = value;
+}
+
+function paintCustomerRow(row, user, speedFormat, opening = false) {
+  const state = connectionFor(user);
+  const data = telemetryFor(user);
+  if (row.dataset.connection !== state) row.dataset.connection = state;
+  if (row.dataset.accountStatus !== 'expired') setCustomerText(row.querySelector('.connection-state'), t(state));
+  const hasBytes = Boolean(data || telemetry?.recording && telemetry.coverage_complete !== false && telemetry.available);
+  setCustomerText(row.querySelector('.traffic-number'), hasBytes
+    ? `${data?.partial ? '≥ ' : ''}${trafficText((data?.upload || 0) + (data?.download || 0))}` : '—');
+  const rate = state === 'online' ? trafficMeasurement?.users.get(user.username) : null;
+  const download = rate ? speedText(rate.download, speedFormat) : '';
+  const rateSummary = row.querySelector('.traffic-rate');
+  if (rateSummary.hidden !== !rate) rateSummary.hidden = !rate;
+  setCustomerText(rateSummary, rate ? `↓ ${download}` : '');
+  const title = rate ? `${t('speedDownload')} ${download}` : '';
+  if (rateSummary.title !== title) rateSummary.title = title;
+  paintDevices(row, data, user);
+  if (!row.open && !opening) return;
+  if (!row.querySelector('.customer-expanded')) row.insertAdjacentHTML('beforeend', customerDetails(user));
+  const count = state === 'unknown' ? '—' : data?.sessions || 0;
+  row.querySelector('.device-count').textContent = fill('sessionLimitLabel', { count, limit:Number(user.max_same_clients) || 1 });
+  const transport = row.querySelector('.session-transport');
+  transport.hidden = state !== 'online' || data?.transport_known === false || !Number.isInteger(data?.dtls)
+    || data.dtls < 0 || data.dtls > data.sessions;
+  transport.textContent = !transport.hidden ? (data.dtls === data.sessions ? 'DTLS/UDP' : data.dtls ? 'DTLS + TLS' : 'TLS/TCP') : '';
+  row.querySelector('.time-left').textContent = remainingTime(user);
+  const meter = row.querySelector('progress');
+  if (meter) {
+    const now = Date.now() / 1000 + serverOffset;
+    const duration = Math.max(1, user.expires_at - (user.created_at || now));
+    meter.value = Math.max(0, Math.min(100, (user.expires_at - now) / duration * 100));
+  }
+  row.querySelector('.traffic-detail').textContent = hasBytes
+    ? `↓ ${trafficText(data?.download)} · ↑ ${trafficText(data?.upload)}` : '—';
+  const speed = row.querySelector('.customer-speed');
+  speed.hidden = state !== 'online';
+  if (!speed.hidden) {
+    const hasCounters = (data.counter_count ?? Object.keys(data.live_counters || {}).length) === data.sessions;
+    speed.querySelector('.speed-download').textContent = rate
+      ? `↓ ${t('speedDownload')} ${download}`
+      : t(hasCounters ? 'speedSampling' : 'speedUnavailable');
+    const upload = speed.querySelector('.speed-upload');
+    upload.hidden = !rate;
+    upload.textContent = rate ? `↑ ${t('speedUpload')} ${speedText(rate.upload, speedFormat)}` : '';
+    const sampleWindow = speed.querySelector('.speed-window');
+    sampleWindow.hidden = !rate;
+    sampleWindow.textContent = rate ? fill('speedWindow', { seconds:Math.round(rate.seconds) }) : '';
+  }
+  showTimestamp(row.querySelector('.last-disconnect'), data?.disconnected_at);
+  showTimestamp(row.querySelector('.last-connect'), data?.connected_at);
 }
 
 let telemetryRequest = null;
@@ -4414,6 +4480,7 @@ function resetChangedAccounts(users) {
 
   // A reused username must never inherit a previous response or its speed sample.
   accountRevision++;
+  if (document.body.dataset.view !== 'customers') $('#users-body').replaceChildren();
   telemetry = telemetryRequest = trafficMeasurement = null;
   rateSources.clear();
   return true;
@@ -4441,16 +4508,23 @@ async function loadTelemetry(revision) {
     trafficMeasurement = null;
     rateSources.clear();
   }
-  finally {
-    const users = cachedState?.users || [];
-    const inView = [...$('#users-body').querySelectorAll('.customer-detail')].map(row => row.dataset.user);
-    const info = currentCustomerPage(users);
-    const expected = info.rows.map(user => user.username);
-    if (inView.length !== expected.length || inView.some((name, index) => name !== expected[index])) renderUsers(users);
-    else { renderCustomerPager(info); paintCustomers(users); }
-    if (clientHistoryUser && $('#client-history-dialog').open) renderClientHistory(clientHistoryUser);
-  }
+  refreshCustomerRows();
+  if (clientHistoryUser && $('#client-history-dialog').open) renderClientHistory(clientHistoryUser);
   return Boolean(telemetry?.available);
+}
+
+function refreshCustomerRows() {
+  const users = cachedState?.users || [];
+  // Only live/expiry filters can change the page membership between customer snapshots.
+  if (document.body.dataset.view === 'customers' && $('#customer-filter').value !== 'all') {
+    const info = currentCustomerPage(users);
+    const rows = $('#users-body').querySelectorAll('.customer-detail');
+    if (rows.length !== info.rows.length || info.rows.some((user, i) => customerRows.get(rows[i]) !== user)) {
+      return renderUsers(users, info);
+    }
+    renderCustomerPager(info);
+  }
+  paintCustomers(users);
 }
 
 let cachedState = null;
@@ -4518,7 +4592,7 @@ async function load({ waitForTelemetry = false } = {}) {
     const data = await api('/api/state');
     if (version !== tunnelRecheckVersion) return false;
     renderState(data);
-    loadSnapshots();
+    if (document.body.dataset.view === 'settings') void loadSnapshots();
     const request = refreshTelemetry();
     if (waitForTelemetry) return Boolean(await request);
   } catch (error) {
@@ -4529,6 +4603,21 @@ async function load({ waitForTelemetry = false } = {}) {
 }
 
 let customerSyncRequest = null;
+// Customer records are flat JSON. Compare every field without serializing two
+// full copies of the profile URLs. A future nested value forces a refresh.
+function sameCustomerRecords(previous, next) {
+  if (previous.length !== next.length) return false;
+  for (let i = 0; i < next.length; i++) {
+    const before = previous[i], after = next[i];
+    const keys = Object.keys(after);
+    if (keys.length !== Object.keys(before).length) return false;
+    for (const key of keys) {
+      if (!Object.hasOwn(before, key) || before[key] !== after[key]) return false;
+    }
+  }
+  return true;
+}
+
 async function syncCustomers({ force = false, reportError = false } = {}) {
   if (customerSyncRequest) return customerSyncRequest;
   if (document.hidden || !cachedState || !['customers','overview','nodes'].includes(document.body.dataset.view)) return false;
@@ -4539,7 +4628,7 @@ async function syncCustomers({ force = false, reportError = false } = {}) {
       const result = await api('/api/customers');
       if (before !== cachedState) return false;
       const users = result.users || [];
-      if (JSON.stringify(cachedState.users || []) !== JSON.stringify(users)
+      if (!sameCustomerRecords(cachedState.users || [], users)
           || JSON.stringify(cachedState.tunnel_policy) !== JSON.stringify(result.tunnel_policy)) {
         const replaced = resetChangedAccounts(users);
         reconcileTunnelProbes(cachedState.tunnel_policy, result.tunnel_policy);
@@ -4621,10 +4710,15 @@ function showView(name, updateHash = true) {
   document.body.dataset.view = name;
   $('#view-title').textContent = t(viewTitles[name]);
   document.querySelectorAll('.nav-link').forEach((link) => link.classList.toggle('active', link.hash === `#${name}`));
-  if (['customers','overview'].includes(name) && cachedState && customerRefreshSeconds) void runCustomerRefresh(false);
+  if (['customers','overview'].includes(name) && cachedState) {
+    if (name === 'customers' && customerListDirty) renderUsers(cachedState.users || []);
+    else refreshCustomerRows();
+    if (customerRefreshSeconds) void runCustomerRefresh(false);
+  }
   if (name === 'nodes') void loadNodes();
   if (name === 'settings') {
     void loadDiagnosticTargets();
+    if (cachedState) void loadSnapshots();
     if ($('#telegram-backups').open && cachedState) void refreshBackupSummary();
   }
   $('#panel-menu').open = false;
@@ -5466,6 +5560,12 @@ function renderNewTunnel(reset = false) {
   tunnelTargetOptions(select, policy, selected, !policy.default, true);
   renderNewTunnelIssue();
 }
+function timeoutDiagnosis(report) {
+  if (report?.error !== 'public_timeout' || report.probe_retry) return '';
+  const keys = {ok:'probeHubOk', cert:'probeHubCert', tcp:'probeHubTcp', timeout:'probeHubTimeout', tls:'probeHubTls'};
+  if (typeof report.tls_local !== 'string' || !Object.hasOwn(keys, report.tls_local)) return '';
+  return t('probeExternalTimeout') + ' ' + t(keys[report.tls_local]);
+}
 function renderNewTunnelIssue() {
   const select = $('#new-tunnel');
   const policy = newTunnelPolicy;
@@ -5475,40 +5575,60 @@ function renderNewTunnelIssue() {
     : gateway && (!gateway.ready || !gateway.managed) ? probeLabels[gateway.error] || tunnelErrors[gateway.error] || 'tunnel_unavailable' : '';
   const issue = $('#new-tunnel-issue');
   const retry = reason === 'probeTimeout' && gateway.probe_retry === true;
+  const diagnosis = reason === 'probeTimeout' && timeoutDiagnosis(gateway);
   issue.hidden = !reason;
   issue.dataset.level = retry ? 'retry' : 'error';
-  issue.textContent = retry ? t('probeTimeoutRetry') + ' ' + t('probePaused') : reason ? t(reason) : '';
+  issue.textContent = retry || diagnosis ? (diagnosis || t('probeTimeoutRetry')) + ' ' + t('probePaused') : reason ? t(reason) : '';
   select.setCustomValidity(issue.textContent);
   $('#new-tunnel-recheck').hidden = stale || !policy?.hook_ready || !gateway?.managed || gateway.ready || !gateway.recheck;
 }
 $('#new-tunnel').onchange = renderNewTunnelIssue;
-$('#new-tunnel-recheck').onclick = async event => {
+$('#new-tunnel-recheck').onclick = event => {
   const button = event.currentTarget;
-  const gateway = $('#new-tunnel').value;
-  const revision = newTunnelPolicy?.revision;
-  if (button.disabled || button.hidden || !revision || revision !== cachedState?.tunnel_policy?.revision) return;
-  setBusy(button, true);
+  if (!button.disabled && !button.hidden) return recheckTunnel($('#new-tunnel').value, newTunnelPolicy?.revision);
+};
+function syncRecheckButtons() {
+  for (const button of document.querySelectorAll('#new-tunnel-recheck, [data-recheck-id]')) {
+    const active = checkingTunnel !== null && (button.dataset.recheckId || $('#new-tunnel').value) === checkingTunnel;
+    setBusy(button, active);
+    button.disabled = checkingTunnel !== null;
+    button.setAttribute('aria-busy', String(active));
+  }
+}
+async function recheckTunnel(gateway, revision, fromCard = false) {
+  if (checkingTunnel !== null) return;
+  const original = managedTunnels().find(row => row.id === gateway);
+  if (!revision || revision !== cachedState?.tunnel_policy?.revision || !original?.recheck || original.ready) {
+    return toast(t('tunnel_changed'), true);
+  }
+  checkingTunnel = gateway;
+  syncRecheckButtons();
   try {
     const policy = await api('/api/tunnel-recheck', 'POST', {gateway, revision});
-    if (revision !== cachedState?.tunnel_policy?.revision || revision !== policy.revision) {
-      throw new Error(t('tunnel_changed'));
+    const result = managedTunnels(policy).find(row => row.id === gateway);
+    if (revision !== cachedState?.tunnel_policy?.revision || revision !== policy.revision || result?.domain !== original.domain) {
+      return toast(t('tunnel_changed'), true);
     }
+    if (policy.recheck_status === 'busy') return toast(t('probeBusy'));
+    if (policy.recheck_status === 'cooldown') return toast(t('probeCooldown'));
     // Older background reads must not restore an error after this verification.
     tunnelRecheckVersion++;
     reconcileTunnelProbes(cachedState.tunnel_policy, policy, gateway);
     cachedState = {...cachedState, tunnel_policy:policy};
     renderTunnelAccess();
-    if ($('#new-tunnel').value === gateway && !$('#add-form-wrap').classList.contains('hidden')) {
-      const issue = $('#new-tunnel-issue');
-      if (policy.recheck_status === 'busy') toast(t('probeBusy'));
-      else if (policy.recheck_status === 'cooldown') toast(t('probeCooldown'));
-      else if (issue.textContent) toast(issue.textContent, issue.dataset.level !== 'retry');
-      else if (policy.gateways?.some(row => row.id === gateway && row.managed && row.ready)) toast(t('probeReady'));
-      else toast(t('tunnel_unavailable'), true);
-    }
-  } catch (error) { toast(error.message, true); }
-  finally { setBusy(button, false); }
-};
+    if (!fromCard && ($('#new-tunnel').value !== gateway || $('#add-form-wrap').classList.contains('hidden'))) return;
+    if (!policy.hook_ready) return toast(t('tunnel_hook'), true);
+    if (result.ready) return toast(t('probeReady'));
+    const retry = result.probe_retry && result.error === 'public_timeout';
+    const label = Object.hasOwn(probeLabels, result.error) ? probeLabels[result.error] : 'tunnel_unavailable';
+    toast(timeoutDiagnosis(result) || t(retry ? 'probeTimeoutRetry' : label), !retry);
+  } catch (error) {
+    toast(t(Object.hasOwn(tunnelDiagnosticWords, error.code) ? error.code : 'probeNetwork'), true);
+  } finally {
+    checkingTunnel = null;
+    syncRecheckButtons();
+  }
+}
 $('#manage-tunnels').onclick = event => {
   event.preventDefault();
   $('#add-form-wrap').classList.add('hidden');
@@ -5541,15 +5661,16 @@ const probeLabels = {dns:'probeDns', public_tcp:'probeTcp', public_tls:'probeTls
 function reconcileTunnelProbes(previous, policy, checked = null) {
   if (!policy?.revision || previous?.revision !== policy.revision) return;
   for (const gateway of policy?.gateways || []) {
-    if (!gateway.managed || (!gateway.ready && !gateway.recheck)) continue;
+    // An expired or missing local certificate may also disable rechecks.
+    if (!gateway.managed || (!gateway.ready && !gateway.recheck && gateway.error !== 'hub_cert')) continue;
     const before = previous.gateways.find(item => item.id === gateway.id);
     if (gateway.id !== checked && before?.error !== 'public_timeout') continue;
     const update = report => {
       if (!report?.connected || report.phase !== 'failed'
           || (gateway.id !== checked && report.error !== 'public_timeout')
           || !(report.error === 'dns' || report.error?.startsWith('public'))) return report;
-      return gateway.ready ? {...report, phase:'complete', error:null, probe_retry:false}
-        : {...report, error:gateway.error, probe_retry:gateway.probe_retry};
+      return gateway.ready ? {...report, phase:'complete', error:null, probe_retry:false, tls_local:null}
+        : {...report, error:gateway.error, probe_retry:gateway.probe_retry, tls_local:gateway.tls_local};
     };
     if (tunnelMetrics.has(gateway.id)) tunnelMetrics.set(gateway.id, update(tunnelMetrics.get(gateway.id)));
     if (tunnel?.domain === gateway.id && tunnel.mode === 'automatic' && !tunnel.removing
@@ -5576,7 +5697,7 @@ function gatewayIssue(metric) {
     : metric.wireguard && tunnelStages.includes(metric.phase) ? 'tunnelAwaiting' : '';
   if (!label) return '';
   const retryTimeout = retry && metric.error === 'public_timeout';
-  const parts = [t(retryTimeout ? 'probeTimeoutRetry' : label)];
+  const parts = [(label === 'probeTimeout' && timeoutDiagnosis(metric)) || t(retryTimeout ? 'probeTimeoutRetry' : label)];
   if (retry && !retryTimeout) parts.push(t('probeRetry'));
   return `<div class="gateway-probe" data-level="${retry || metric.phase !== 'failed' ? 'retry' : 'error'}">${escapeHtml(parts.join(' · '))}</div>`;
 }
@@ -5593,6 +5714,8 @@ function renderTunnelCards() {
   const markup = (policy?.gateways || []).map(gateway => {
     const metric = tunnelMetrics.get(gateway.id);
     const [health, label] = gatewayHealth(gateway, metric);
+    const recheck = policy.revision && gateway.managed && !gateway.ready && gateway.recheck
+      && metric?.connected && metric.phase === 'failed' && health !== 'down';
     const disabled = !policy.hook_ready || (!gateway.managed && (!gateway.ready || health === 'down' || metric?.phase === 'failed'));
     const id = escapeHtml(gateway.id);
     return `<article class="access-card">
@@ -5604,6 +5727,8 @@ function renderTunnelCards() {
         ${policy.default === gateway.id ? `<span class="gateway-default">${escapeHtml(t('tunnelDefault'))}</span>` : ''}
       </header>
       ${gatewayIssue(metric)}
+      ${recheck ? `<button type="button" class="button ghost" data-recheck-id="${id}" data-revision="${escapeHtml(policy.revision)}"
+        aria-label="${escapeHtml(t('probeAgain') + ' · ' + gateway.domain)}">${escapeHtml(t('probeAgain'))}</button>` : ''}
       <dl class="gateway-stats">
         ${stat('tunnelAssignedCount',gateway.count)}
         ${stat('tunnelOnlineCount',metric?.online,gateway.id)}
@@ -5626,11 +5751,14 @@ function renderTunnelCards() {
   const focus = list.contains(document.activeElement) && document.activeElement;
   const id = focus && focus.closest('article')?.querySelector('[data-tunnel-id]').dataset.tunnelId;
   list.innerHTML = markup;
+  syncRecheckButtons();
   for (const button of list.querySelectorAll('[data-tunnel-id]')) {
     const article = button.closest('article');
     if (expanded.has(button.dataset.tunnelId)) article.querySelector('details').open = true;
     if (id === button.dataset.tunnelId) {
-      article.querySelector(focus.matches('summary') ? 'summary' : focus.dataset.presenceGateway ? '[data-presence-gateway]' : focus.dataset.accessId ? '[data-access-id]' : '[data-tunnel-id]').focus({preventScroll:true});
+      const selector = focus.matches('summary') ? 'summary' : focus.dataset.presenceGateway ? '[data-presence-gateway]'
+        : focus.dataset.accessId ? '[data-access-id]' : focus.dataset.recheckId ? '[data-recheck-id]' : '[data-tunnel-id]';
+      (article.querySelector(selector) || button).focus({preventScroll:true});
     }
   }
 }
@@ -5653,6 +5781,8 @@ async function loadTunnelMetrics() {
 }
 
 $('#tunnel-access-list').onclick = event => {
+  const recheck = event.target.closest('button[data-recheck-id]');
+  if (recheck && !recheck.disabled) return recheckTunnel(recheck.dataset.recheckId, recheck.dataset.revision, true);
   const online = event.target.closest('button[data-presence-gateway]');
   if (online) return openPresence('online', online.dataset.presenceGateway);
   const settings = event.target.closest('button[data-tunnel-id]');
@@ -5935,13 +6065,15 @@ function renderTunnelFeedback() {
   const desired = tunnel?.desired;
   const retrying = phase === 'failed' && !tunnelError && tunnel?.probe_retry && tunnel.connected;
   const probe = !tunnelError && phase === 'failed' && tunnel?.mode === 'automatic' && probeLabels[tunnel.error];
-  const title = retrying ? 'probeRetry' : probe ? probe : offline && phase === 'unconfirmed' ? (metric?.wireguard === false ? 'tunnelWgDown' : 'tunnelSyncOff')
+  const diagnosis = probe === 'probeTimeout' && timeoutDiagnosis(tunnel);
+  const title = retrying ? 'probeRetry' : diagnosis ? 'probeTimeoutBadge' : probe ? probe : offline && phase === 'unconfirmed' ? (metric?.wireguard === false ? 'tunnelWgDown' : 'tunnelSyncOff')
     : tunnel?.removing && failed ? 'tunnelRemoveFailed' : tunnel?.removing && pending ? 'tunnelRemoving'
     : { saving:'tunnelSaving', queued:'tunnelQueued', gateway:'tunnelGatewayCheck', public:'tunnelPublicCheck', certificate:'tunnelCertificatePending',
     complete:route?.target ? 'tunnelDone' : 'tunnelOffDone', failed:'tunnelFailed', unconfirmed:'tunnelUnconfirmed',
     idle:!tunnel ? 'loading' : !tunnel.domain ? 'tunnelNotConfigured' : tunnel.connected ? 'tunnelReady' : 'tunnelWaiting' }[phase];
   const detail = tunnelError || (tunnel?.error && phase === 'failed'
     ? (retrying ? t(tunnel.error === 'public_timeout' ? 'probeTimeoutRetry' : probe || 'probeNetwork') + ' · ' + t('probePaused')
+      : diagnosis ? diagnosis + ' ' + t('probePaused')
       : t(tunnel.error === 'dns' && tunnel.mode === 'automatic' ? 'probeDnsDetail' : tunnelErrors[tunnel.error] || 'tunnelFailed'))
     : tunnel?.removing && phase === 'unconfirmed' ? t('tunnelRemoveWait')
     : phase === 'complete' && route?.target ? t(selectedPrivate() ? 'tunnelAccessHint'
@@ -7696,7 +7828,7 @@ $('#customer-search').oninput = $('#customer-filter').onchange = $('#tunnel-filt
 };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && customerRefreshSeconds) void runCustomerRefresh(false); });
 startCustomerRefresh();
-setInterval(() => { if (cachedState && !document.hidden) paintCustomers(cachedState.users || []); }, 30000);
+setInterval(() => { if (cachedState && !document.hidden && ['customers','overview'].includes(document.body.dataset.view)) refreshCustomerRows(); }, 30000);
 setInterval(() => { if (!document.hidden) void refreshUpdate(); }, 300000);
 
 applyLanguage();

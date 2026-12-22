@@ -553,8 +553,9 @@ def validate_subscription_url(value):
     return f'https://{hostname_url}' + (f':{port}' if port else '')
 
 
-def network_settings():
-    local = get_settings()
+def network_settings(*, local=None):
+    if local is None:
+        local = get_settings()
     default = {
         'primary_host': local.get('domain', ''),
         'primary_port': int(local.get('port', '443')),
@@ -606,10 +607,11 @@ def configured_profile_endpoints(config, reserved):
             if candidates[key]['host'] and candidates[key]['host'].lower() not in reserved]
 
 
-def profile_endpoints(config=None, *, meta=None, assigned=''):
+def profile_endpoints(config=None, *, meta=None, assigned='', registry=None, local=None):
     if config is None:
         config = network_settings()
-    registry = load_tunnels()
+    if registry is None:
+        registry = load_tunnels()
     relays = published_tunnels(registry)
     if meta is None:
         meta = load_meta()
@@ -623,9 +625,9 @@ def profile_endpoints(config=None, *, meta=None, assigned=''):
     endpoints = configured_profile_endpoints(config, reserved)
     routing = load_nodes()
     selection = active_vpn_selection(routing, registry, relays)
-    local = local_vpn_endpoint() if 'local' in (selection, routing['standby']) else None
-    active = local if selection == 'local' else relays.get(selection) or routing['nodes'].get(selection)
-    standby = local if routing['standby'] == 'local' else relays.get(routing['standby']) or routing['nodes'].get(routing['standby'])
+    endpoint = local_vpn_endpoint(local) if 'local' in (selection, routing['standby']) else None
+    active = endpoint if selection == 'local' else relays.get(selection) or routing['nodes'].get(selection)
+    standby = endpoint if routing['standby'] == 'local' else relays.get(routing['standby']) or routing['nodes'].get(routing['standby'])
     if active and active['host'].lower() in reserved:
         active = None
     if standby and standby['host'].lower() in reserved:
@@ -865,6 +867,8 @@ def tunnel_policy_view(meta, gateways):
         issue = {}
         if error in (*TUNNEL_GATEWAY_ERRORS, *TUNNEL_STATUS_ERRORS):
             issue['error'] = error
+            if current:
+                issue.update(tunnel_tls_detail(gateway))
             if current and retrying_public_probe(gateway):
                 issue['probe_retry'] = True
             if (current and key in members and error in PUBLIC_PROBE_ERRORS
@@ -1133,8 +1137,9 @@ def active_vpn_selection(routing, registry, relays):
     return active
 
 
-def local_vpn_endpoint():
-    local = get_settings()
+def local_vpn_endpoint(local=None):
+    if local is None:
+        local = get_settings()
     if not local.get('domain'):
         return None
     return {'name': 'UserrTM Servers', 'host': validate_endpoint_host(local['domain']),
@@ -1261,6 +1266,7 @@ def hub_gateway_sync(state, request, now):
             if state.get('error') in TUNNEL_STATUS_ERRORS:
                 state['progress']['prior_error'] = state['error']
             state.pop('probe_retry', None)
+            state.pop('tls_local', None)
             state['error'] = 'wireguard'
     if isinstance(request.get('speed_result'), dict):
         completed_speed(state, request['speed_result'], now)
@@ -1283,6 +1289,15 @@ def tunnel_registration(state):
 def retrying_public_probe(state):
     return bool(state.get('probe_retry') is True and state.get('error') in PUBLIC_PROBE_ERRORS
                 and state.get('applied') and state.get('applied') == state.get('desired'))
+
+
+def tunnel_tls_detail(state):
+    observed = state.get('tls_local')
+    if (state.get('error') == 'public_timeout' and state.get('applied')
+            and state['applied'] == state.get('desired') and not state.get('removing')
+            and observed in ('ok', 'cert', 'timeout', 'tcp', 'tls')):
+        return {'tls_local': observed}
+    return {}
 
 
 def tunnel_status(state, now):
@@ -1310,6 +1325,7 @@ def tunnel_status(state, now):
     return {**{key: state.get(key) for key in ('domain', 'last_seen', 'desired', 'applied', 'error', 'addresses')},
             **({'registration': tunnel_registration(state)} if state else {}),
             **({'probe_retry': True} if retrying_public_probe(state) else {}),
+            **(tunnel_tls_detail(state) if connected else {}),
             'connected': connected, 'phase': phase, 'progress': progress,
             'removing': bool(state.get('removing')), 'peer_config': state.get('peer_config', False),
             'mode': 'automatic' if state.get('hub_address') else 'manual',
@@ -1318,6 +1334,7 @@ def tunnel_status(state, now):
 
 def set_tunnel_request(state, route, now):
     state.pop('probe_retry', None)
+    state.pop('tls_local', None)
     state.update(desired={**route, 'id': secrets.token_hex(12)}, error=None, progress={'requested_at': now})
 
 
@@ -1482,6 +1499,8 @@ def tunnel_metrics(gateways, now):
         issue = {}
         if phase == 'failed' and reason in (*TUNNEL_GATEWAY_ERRORS, *TUNNEL_STATUS_ERRORS):
             issue['error'] = reason
+            if connected and wireguard is not False:
+                issue.update(tunnel_tls_detail(gateway))
             if retrying_public_probe(gateway):
                 issue['probe_retry'] = True
         metrics.append({'id': key, 'connected': connected, 'phase': phase, 'online': online, **issue,
@@ -2953,10 +2972,16 @@ def get_auth_passwd_path(content=None):
 
 
 def service_status():
-    p = run(['systemctl', 'is-active', 'ocserv'])
-    active = p.stdout.strip() or 'unknown'
-    q = run(['systemctl', 'show', 'ocserv', '--property=ActiveEnterTimestamp', '--value'])
-    return {'active': active, 'since': q.stdout.strip()}
+    # Read both values from the same observation, even during a service restart.
+    try:
+        status = run(['systemctl', 'show', '-p', 'ActiveState', '-p', 'ActiveEnterTimestamp', 'ocserv.service'],
+                     timeout=5)
+        if not status.returncode:
+            fields = dict(line.split('=', 1) for line in status.stdout.splitlines() if '=' in line)
+            return {'active': fields.get('ActiveState') or 'unknown', 'since': fields.get('ActiveEnterTimestamp', '')}
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return {'active': 'unknown', 'since': ''}
 
 
 def config_check(path=None):
@@ -3023,9 +3048,12 @@ def extended_expiry(record, req):
     return expiry_from_request({'expires_at': max(expiry, int(time.time())) + days * 86400})
 
 
-def snapshot(meta):
+def snapshot(meta, *, gateways=None):
     active_entries = users_list()
-    gateways = load_tunnels()['gateways'] if meta.get('tunnel_policy') else {}
+    if not meta.get('tunnel_policy'):
+        gateways = {}
+    elif gateways is None:
+        gateways = load_tunnels()['gateways']
     users = []
     changed = False
     names = set(active_entries) | set(meta['users'])
@@ -5402,10 +5430,17 @@ def gateway_tls_check(host, port, address):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
+        retry_timeout = result.get('endpoint_error') == 'public_timeout'
+        if retry_timeout and ssl.HAS_ALPN:
+            # Advertise the VPN HTTPS application protocol on the second
+            # ClientHello. Keep the same SNI, trust roots and TLS policy.
+            context.set_alpn_protocols(['http/1.1'])
+        # A later TCP refusal must not be reported as the first TLS timeout.
+        result = {'endpoint_dns': True, 'endpoint_tcp': False, 'endpoint_tls': False}
         tcp = False
         try:
             with gateway_probe_socket(address, port, min(remaining, 2.0),
-                                      small_segments=result.get('endpoint_error') == 'public_timeout') as connection:
+                                      small_segments=retry_timeout) as connection:
                 tcp = result['endpoint_tcp'] = True
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -5508,6 +5543,21 @@ def gateway_session_diagnostics(gateways, key, host, traffic):
     return result
 
 
+def gateway_endpoint_checks(host, gateway):
+    """Use the same DNS, registered address and TLS retry as the periodic check."""
+    unavailable = {'endpoint_dns': False, 'endpoint_tcp': None, 'endpoint_tls': None}
+    if gateway.get('removing') or (gateway.get('applied') or {}).get('domain') != host:
+        return unavailable
+    try:
+        address = check_gateway_ip(gateway.get('public_ip'), {})
+        answers = {row[4][0] for row in socket.getaddrinfo(host, 80, type=socket.SOCK_STREAM)}
+    except (OSError, ValueError):
+        return unavailable
+    if answers != {address}:
+        return unavailable
+    return public_endpoint_checks(host, 443, ipv4_only=True, verified_ipv4=address)
+
+
 def diagnose_target(identifier):
     target = diagnostic_targets().get(identifier)
     if not target:
@@ -5563,7 +5613,10 @@ def diagnose_target(identifier):
                     internal.update({k: checks[k] for k in ('mtu_config', 'mtu_config_values', 'mtu_policy_ok')
                                      if k in checks})
         internal['mtu_compatible'] = mtu_comparison(internal)
-    return {**internal, **public_endpoint_checks(target['host'], target['port']),
+    checks = (gateway_endpoint_checks(target['host'], gateway)
+              if identifier.startswith('tunnel:') and gateway.get('hub_address')
+              else public_endpoint_checks(target['host'], target['port']))
+    return {**internal, **checks,
             'target': identifier, 'host': target['host'], 'port': target['port']}
 
 
@@ -5863,9 +5916,14 @@ def service_logs():
 
 def add_service_state(result):
     """Service and firewall checks are independent of the customer snapshot."""
-    result['settings'].update(maintenance_state())
-    result['service'] = service_status()
-    result.update(service_logs())
+    # The caller released CUSTOMER_LOCK. Keep the two firewall readers
+    # together, but don't serialize systemd and journal I/O behind them.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        service = pool.submit(service_status)
+        logs = pool.submit(service_logs)
+        result['settings'].update(maintenance_state())
+        result['service'] = service.result()
+        result.update(logs.result())
     return result
 
 
@@ -6115,22 +6173,24 @@ def action(req, *, include_service=True):
         return network_settings()
     if op == 'maintenance_state':
         return maintenance_state()
-    if op == 'state':
+    if op in ('state', 'customers'):
+        # expire_users and snapshot update this object in place under the
+        # account lock. Never reuse data across requests or login checks.
         meta = load_meta()
         expire_users(meta)
-        meta = load_meta()
+        registry = load_tunnels()
+        gateways = registry['gateways']
         result = {
-            'users': snapshot(meta),
-            'tunnel_policy': tunnel_policy_view(meta, load_tunnels()['gateways']),
-            'settings': {**get_settings(), **network_settings(), 'endpoints': profile_endpoints(meta=meta)},
+            'users': snapshot(meta, gateways=gateways),
+            'tunnel_policy': tunnel_policy_view(meta, gateways),
         }
+        local = get_settings()
+        network = network_settings(local=local)
+        if op == 'customers':
+            return {**result, 'settings': network}
+        endpoints = profile_endpoints(config=network, meta=meta, registry=registry, local=local)
+        result['settings'] = {**local, **network, 'endpoints': endpoints}
         return add_service_state(result) if include_service else result
-    if op == 'customers':
-        meta = load_meta()
-        expire_users(meta)
-        meta = load_meta()
-        return {'users': snapshot(meta), 'settings': network_settings(),
-                'tunnel_policy': tunnel_policy_view(meta, load_tunnels()['gateways'])}
     if op == 'profile':
         return profile_details()
     if op == 'customer_profile':

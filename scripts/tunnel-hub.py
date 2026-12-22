@@ -229,6 +229,16 @@ def valid_cert(domain):
         '-untrusted', str(cert), str(cert), check=False).returncode == 0
 
 
+def certificate_files(domain):
+    """Identify both targets of the renewal symlinks for just one sync pass."""
+    directory = lineage(domain)
+    try:
+        files = [(directory / name).stat() for name in ('fullchain.pem', 'privkey.pem')]
+        return tuple((f.st_dev, f.st_ino, f.st_ctime_ns, f.st_size) for f in files)
+    except OSError:
+        return None
+
+
 def dns_matches(domain, expected):
     try:
         hosts = {record[4][0] for record in socket.getaddrinfo(domain, 80, type=socket.SOCK_STREAM)}
@@ -500,6 +510,39 @@ def public_probe_error(helper, state):
     return error
 
 
+def local_tls_status(helper, domain, port):
+    """Compare the local SNI listener to the installed leaf. Diagnostic only."""
+    try:
+        leaf = (lineage(domain) / 'fullchain.pem').read_text().partition('-----END CERTIFICATE-----')
+        expected = ssl.PEM_cert_to_DER_cert(leaf[0] + leaf[1])
+        context = ssl.create_default_context()
+        if port is None:
+            port = vpn_ports(helper)[0]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    connected = False
+    try:
+        with socket.create_connection((HUB, port), timeout=1.5) as conn:
+            connected = True
+            conn.settimeout(2)
+            with context.wrap_socket(conn, server_hostname=domain) as tls:
+                return 'ok' if tls.getpeercert(binary_form=True) == expected else 'cert'
+    except ssl.SSLCertVerificationError:
+        return 'cert'
+    except TimeoutError:
+        return 'timeout'
+    except OSError:
+        return 'tls' if connected else 'tcp'
+
+
+def probe_gateway(helper, state, port=None):
+    error = public_probe_error(helper, state)
+    detail = None
+    if error == 'public_timeout' and state.get('applied') == state['desired']:
+        detail = local_tls_status(helper, state['desired']['domain'], port)
+    return error, detail
+
+
 def forwarding_since(state):
     seen = state.get('last_seen')
     if type(seen) is int and 0 <= time.time() - seen < 65:
@@ -556,7 +599,7 @@ def refresh_renewed_certificate(helper, state, port, retries):
         return False
 
 
-def update_results(helper, results, *, observed=None):
+def update_results(helper, results, *, observed=None, details=None):
     with helper['CUSTOMER_LOCK'].open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         registry = helper['load_tunnels']()
@@ -571,6 +614,12 @@ def update_results(helper, results, *, observed=None):
                 continue
             if observed is not None and not same_forwarding(observed[domain], state):
                 continue
+            detail = (details or {}).get(domain) if error == 'public_timeout' and state.get('applied') == expected else None
+            changed |= state.get('tls_local') != detail
+            if detail:
+                state['tls_local'] = detail
+            else:
+                state.pop('tls_local', None)
             # Flag the first miss only for an already verified name. Keep the
             # underlying error immediately, so no new assignments are admitted.
             retry = (error in ('dns', 'public_tcp', 'public_tls', 'public_timeout', 'public_handshake')
@@ -620,16 +669,17 @@ def recheck_gateway(helper, req):
             state['progress']['manual_check_at'] = now
             helper['save_tunnels'](registry)
         domain = state['applied']['domain']
+        detail = None
         try:
             if not dns_matches(domain, state['public_ip']):
                 error = 'dns'
             elif not valid_cert(domain):
                 error = 'hub_cert'
             else:
-                error = public_probe_error(helper, state)
+                error, detail = probe_gateway(helper, state)
         except (OSError, ValueError, subprocess.SubprocessError):
             error = 'public'
-        update_results(helper, {key: (state['desired'], error)}, observed={key: state})
+        update_results(helper, {key: (state['desired'], error)}, observed={key: state}, details={key: detail})
         return helper['locked_action']({'op': 'tunnel_policy'})
 
 
@@ -661,13 +711,16 @@ def synchronize_hub(helper):
         ready = {domain: state for domain, state in gateways.items() if forwarding_since(state)}
         retries = json.loads(RETRIES.read_text()) if RETRIES.is_file() else {}
         errors = {}
+        verified_files = {}
         attempted = False
         for registration, state in ready.items():
             domain = state['desired']['domain']
             if not dns_matches(domain, state['public_ip']):
                 errors[registration] = 'dns'
                 continue
+            identity = certificate_files(domain)
             if valid_cert(domain):
+                verified_files[domain] = identity
                 continue
             errors[registration] = 'hub_cert'
             if attempted or time.time() < retries.get(domain, 0):
@@ -695,9 +748,13 @@ def synchronize_hub(helper):
             if live:
                 valid.add(live)
             expected = (ready.get(registration) or {}).get('desired')
-            if (expected and state.get('desired') == expected and registration not in errors
-                    and valid_cert(expected['domain'])):
-                valid.add(expected['domain'])
+            if expected and state.get('desired') == expected and registration not in errors:
+                domain = expected['domain']
+                identity = verified_files.get(domain)
+                if (identity and identity == certificate_files(domain)) or valid_cert(domain):
+                    valid.add(domain)
+                else:
+                    errors[registration] = 'hub_cert'
         published = {(state.get('applied') or {}).get('domain') for state in current.values()}
         changed = False
         try:
@@ -714,13 +771,22 @@ def synchronize_hub(helper):
         results = {key: (ready[key]['desired'], error) for key, error in errors.items()}
         # Independent slow gateways should not cumulatively age out other
         # heartbeats. Keep the pool small and all I/O outside CUSTOMER_LOCK.
+        details = {}
         with ThreadPoolExecutor(max_workers=4) as pool:
-            probes = {pool.submit(public_probe_error, helper, state): key
-                      for key, state in ready.items() if key not in errors and state['desired']['domain'] in valid}
+            probes = {}
+            for key, state in ready.items():
+                if key in errors or state['desired']['domain'] not in valid:
+                    continue
+                # All public entries forward to the same TLS listener. Avoid a
+                # burst at each timer tick without serializing slow handshakes.
+                if probes:
+                    time.sleep(0.15)
+                probes[pool.submit(probe_gateway, helper, state, tcp)] = key
             for probe in as_completed(probes):
                 key = probes[probe]
                 state = ready[key]
-                result = state['desired'], probe.result()
+                error, details[key] = probe.result()
+                result = state['desired'], error
                 if (not result[1] and state.get('error') == 'public_timeout'
                         and state.get('applied') == state['desired']):
                     # A different slow gateway must not keep this verified
@@ -732,7 +798,8 @@ def synchronize_hub(helper):
             if (error in ('public_expired', 'public_name')
                     and refresh_renewed_certificate(helper, ready[key], tcp, retries)):
                 # Local verification alone never makes a public gateway available.
-                results[key] = desired, public_probe_error(helper, ready[key])
+                error, details[key] = probe_gateway(helper, ready[key], tcp)
+                results[key] = desired, error
         if changed is True:
             # A failed public probe must not leave an unverified extra hostname
             # installed. Keep all previously published names and successful peers.
@@ -746,7 +813,7 @@ def synchronize_hub(helper):
                         if expected['domain'] in failed:
                             results[name] = expected, 'hub_install'
         if results:
-            update_results(helper, results, observed=ready)
+            update_results(helper, results, observed=ready, details=details)
 
 
 def main():

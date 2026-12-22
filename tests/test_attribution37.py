@@ -24,6 +24,7 @@ def diagnose(h, key, rows):
     h.vpn_service_checks = lambda: {}
     h.check_whatsapp_media = lambda *args: {}
     h.public_endpoint_checks = lambda *args: {}
+    h.gateway_endpoint_checks = lambda *args: {}
     return h.diagnose_target('tunnel:' + key)
 
 
