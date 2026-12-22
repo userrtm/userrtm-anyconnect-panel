@@ -309,6 +309,8 @@ def test_customer_forms_keep_original_profile_when_name_is_reused(panel):
     dashboard(page)
     row = page.locator("details[data-user=member00]")
     row.locator("summary").click()
+    # Exercise increasing here. Decreases require a dedicated session preview.
+    page.evaluate("cachedState.users.find(u => u.username === 'member00').max_same_clients = 1; renderUsers(cachedState.users)")
     edits = []
 
     def reject_stale(route):
@@ -336,7 +338,8 @@ def test_customer_forms_keep_original_profile_when_name_is_reused(panel):
         with page.expect_response(BASE + "/api/users/member00/" + action):
             page.click(submit)
         pw.expect(page.locator(feedback)).to_have_text(page.evaluate("t('deleteRefresh')"))
-        assert edits[-1] == (action, {"expected_profile": old, field: value})
+        extra = {"expected_limit": 1} if action == "limit" else {}
+        assert edits[-1] == (action, {"expected_profile": old, field: value, **extra})
     assert len(edits) == 3
 
 

@@ -3563,6 +3563,17 @@ const tunnelDiagnosticWords = {
   expiryThree: ['3 gün içinde bitecekler','Expiring within 3 days','Истекают за 3 дня','3 günüň içinde möhleti dolýanlar'],
   expirySeven: ['7 gün içinde bitecekler','Expiring within 7 days','Истекают за 7 дней','7 günüň içinde möhleti dolýanlar'],
   renewMonth: ['+30 gün uzat','Extend by 30 days','Продлить на 30 дней','30 gün uzalt'],
+  extendDays: ['Gün ekle','Add days','Добавить дни','Gün goş'],
+  daysFromNow: ['Bugünden itibaren gün belirle','Set days from now','Задать срок с сегодняшнего дня','Şu günden başlap möhlet belle'],
+  currentExpiry: ['Mevcut bitiş','Current expiry','Текущий срок','Häzirki möhlet'],
+  newExpiry: ['Yeni bitiş','New expiry','Новый срок','Täze möhlet'],
+  extendActiveHint: ['Günler mevcut bitişe eklenir. Kalan süre korunur.','Days are added to the current expiry, keeping the remaining time.','Дни добавятся к текущему сроку. Остаток сохранится.','Günler häzirki möhletiň üstüne goşular. Galan wagt saklanar.'],
+  extendExpiredHint: ['Süre dolduğu için yeni süre kaydettiğinde başlar.','The subscription has expired. The new term begins when you save.','Срок истёк. Новый срок начнётся при сохранении.','Möhlet doldy. Täze möhlet ýatda saklanyňyzda başlar.'],
+  replaceDaysHint: ['Yeni süre bugünden başlar ve kalan sürenin yerini alır.','The new term starts now and replaces any time left.','Новый срок начнётся сейчас и заменит оставшееся время.','Täze möhlet şu günden başlap, galan wagtyň ýerini tutar.'],
+  unlimitedDaysHint: ['Bu hesap süresiz. Gün eklemek için önce bir bitiş tarihi belirle.','This account has no expiry. Set an expiry before adding days.','Срок не ограничен. Чтобы добавлять дни, сначала задайте срок.','Bu hasabyň möhleti çäksiz. Gün goşmak üçin ilki gutarýan senesini belläň.'],
+  disabledExpiryHint: ['Hesap durdurulmuş olarak kalır.','The account will remain disabled.','Аккаунт останется отключённым.','Hasap ýapyk galar.'],
+  expiryChanged: ['Süre değişti. Listeyi yenileyip müşteriyi tekrar seç.','The expiry changed. Refresh the list and select the customer again.','Срок изменился. Обновите список и снова выберите клиента.','Möhlet üýtgedi. Sanawy täzeläp, müşderini gaýtadan saýlaň.'],
+  expiryRange: ['Yeni bitiş bugünden sonraki 3.650 gün içinde olmalı.','The new expiry must be within the next 3,650 days.','Дата окончания должна быть в пределах следующих 3650 дней.','Täze möhlet indiki 3650 günüň içinde bolmaly.'],
   gatewayTraffic: ['Gateway trafiğini ölç','Measure gateway traffic','Измерить трафик шлюза','Şlýuzyň traffigini ölçe'],
   trafficWaiting: ['Gateway raporları bekleniyor. Bu giriş üzerinden VPN kullanırken ölçüm yapabilirsin.','Waiting for gateway reports. Use the VPN through this gateway during measurement.','Ожидание отчётов. Во время замера используйте VPN через этот шлюз.','Şlýuzyň hasabatlaryna garaşylýar. Ölçeg wagtynda şu şlýuz arkaly VPN ulanyň.'],
   trafficMissing: ['Karşılaştırılabilir iki güncel sayaç raporu alınamadı.','Two comparable recent counter samples are unavailable.','Нет двух сопоставимых свежих отчётов.','Deňeşdirmek üçin iki sany täze hasabat ýok.'],
@@ -3729,6 +3740,52 @@ const tunnelDiagnosticWords = {
   dtlsStatus: ['DTLS 443', 'DTLS 443', 'DTLS 443', 'DTLS 443'],
   ufwNotManaged: ['UFW yönetmiyor', 'UFW not managing', 'UFW не управляет', 'UFW dolandyrmaýar'],
 };
+const sessionWords = {
+  liveDevices: ['Açık oturumlar', 'Active sessions', 'Активные сеансы', 'Işjeň sessiýalar'],
+  noLiveDevices: ['Açık oturum yok.', 'No active sessions.', 'Нет активных сеансов.', 'Işjeň sessiýa ýok.'],
+  sessionGateway: ['VPN giriş tüneli', 'VPN gateway', 'Входной туннель VPN', 'VPN giriş tuneli'],
+  limitReview: ['Oturumları incele', 'Review sessions', 'Проверить сеансы', 'Sessiýalary barla'],
+  limitAccount: ['{user} · Cihaz sınırı', '{user} · Device limit', '{user} · Лимит устройств', '{user} · Enjam çägi'],
+  limitReviewLoading: ['Açık oturumlar kontrol ediliyor…', 'Checking active sessions…', 'Проверяем активные сеансы…', 'Işjeň sessiýalar barlanýar…'],
+  limitChoose: [
+    'Kapatılacak oturumları seç. İşaretlemediğin oturumlar açık kalır.',
+    'Select the sessions to disconnect. Unchecked sessions will stay connected.',
+    'Выберите сеансы для отключения. Остальные останутся активными.',
+    'Ýapyljak sessiýalary saýla. Saýlamadyk sessiýalaryň işjeň galar.'
+  ],
+  limitCount: ['{chosen} / {required} seçildi', '{chosen} / {required} selected', 'Выбрано {chosen} из {required}', '{chosen} / {required} saýlandy'],
+  limitNoDisconnect: ['Bu değişiklik için oturum kapatmak gerekmiyor.', 'No sessions need to be disconnected.', 'Отключать сеансы не требуется.', 'Sessiýalary ýapmak gerek däl.'],
+  limitDisconnect: ['Seçilenleri kapat ve kaydet', 'Disconnect selected and save', 'Отключить выбранные и сохранить', 'Saýlananlary ýap we ýatda sakla'],
+  limit_changed: [
+    'Oturumlar veya sınır değişti. Güncel listeyi alıp tekrar seç.',
+    'Sessions or the limit changed. Refresh the list and choose again.',
+    'Сеансы или лимит изменились. Обновите список и повторите выбор.',
+    'Sessiýalar ýa-da çäk üýtgedi. Sanawy täzeläp, gaýtadan saýla.'
+  ],
+  limit_unavailable: [
+    'Oturumlar doğrulanamadı. Yeni bağlantılar için bir dakika bekleyip yenile.',
+    'Could not verify sessions. For new connections, wait a minute and refresh.',
+    'Не удалось проверить сеансы. Для новых подключений подождите минуту и обновите список.',
+    'Sessiýalar barlanyp bilinmedi. Täze birikmeler üçin bir minut garaşyp, sanawy täzele.'
+  ],
+  limit_pending: [
+    'Önceki kapatma işlemi sürüyor. Biraz sonra yenile.',
+    'A previous disconnect is still pending. Refresh in a moment.',
+    'Предыдущее отключение ещё выполняется. Обновите список позже.',
+    'Öňki ýapmak amaly dowam edýär. Birazdan täzele.'
+  ],
+  limit_selection: ['Seçim doğrulanamadı. Tekrar seç.', 'Could not verify your selection. Choose again.', 'Не удалось проверить выбор. Выберите снова.', 'Saýlawy barlap bolmady. Gaýtadan saýla.'],
+  limitExpired: ['Listenin süresi doldu. Yenileyip tekrar seç.', 'This list expired. Refresh and choose again.', 'Список устарел. Обновите и выберите снова.', 'Sanawyň möhleti gutardy. Täzeläp, gaýtadan saýla.'],
+  limitCheckResult: [
+    'İşlem sonucu doğrulanamadı. Tekrar denemeden önce müşteri listesini yenile.',
+    'Could not confirm the result. Refresh the customer list before trying again.',
+    'Результат не подтверждён. Перед повтором обновите список клиентов.',
+    'Netije tassyklanmady. Gaýtadan synanyşmazdan öň müşderileriň sanawyny täzele.'
+  ],
+  limitClosed: ['Kapatılan oturumlar', 'Disconnected sessions', 'Завершённые сеансы', 'Ýapylan sessiýalar'],
+  limitQueued: ['Sunucu onayı bekleyenler', 'Awaiting server confirmation', 'Ждут подтверждения сервера', 'Serweriň tassyklamagyna garaşylýar'],
+  limitUnconfirmed: ['Kapanışı doğrulanamayanlar', 'Disconnects not confirmed', 'Отключение не подтверждено', 'Ýapylmagy tassyklanmady'],
+};
 const backupSummaryWords = {
   backupSummaryTitle: ['Yedekleme durumu', 'Backup status', 'Статус копирования', 'Ätiýaçlyk nusgalary'],
   backupLastSuccess: ['Son başarılı yedek', 'Last successful backup', 'Последняя успешная копия', 'Soňky üstünlikli nusga'],
@@ -3764,6 +3821,7 @@ const adguardWords = {
 for (const [index, code] of ['tr', 'en', 'ru', 'tk'].entries()) {
   words[code] ||= {};
   for (const [key, translations] of Object.entries(adguardWords)) words[code][key] = translations[index];
+  for (const [key, translations] of Object.entries(sessionWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(backupSummaryWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(tunnelDiagnosticWords)) words[code][key] = translations[index];
 }
@@ -3838,8 +3896,13 @@ async function api(path, method = 'GET', body) {
   if (response.status === 400 && data.code === 'invalid_csrf') { location.reload(); throw new Error(t('sessionRefreshed')); }
   if (response.status === 401) { location.href = '/login'; throw new Error(data.error || 'Session expired.'); }
   if (!response.ok && data.code === 'node_usage_unreadable') throw new Error(t('nodeUsageUnreadable'));
-  if (!response.ok && data.code === 'customer_changed') throw new Error(t('deleteRefresh'));
+  if (!response.ok && data.code === 'customer_changed') throw Object.assign(new Error(t('deleteRefresh')), {code:data.code});
+  if (!response.ok && data.code === 'expiry_changed') throw new Error(t('expiryChanged'));
+  if (!response.ok && data.code === 'expiry_range') throw new Error(t('expiryRange'));
   const reason = data.code || data.error;
+  if (!response.ok && typeof reason === 'string' && reason.startsWith('limit_') && Object.hasOwn(sessionWords, reason)) {
+    throw Object.assign(new Error(t(reason)), {code:reason});
+  }
   if (!response.ok && typeof reason === 'string' && reason.startsWith('tunnel_') && Object.hasOwn(tunnelDiagnosticWords, reason)) {
     throw Object.assign(new Error(t(reason)), {code:reason});
   }
@@ -4162,7 +4225,7 @@ function showTimestamp(element, epoch) {
 }
 
 function reportedDevices(data, user) {
-  const known = device => device && (device.model || device.platform || device.agent);
+  const known = device => device && (device.model || device.platform || device.agent || device.server);
   const devices = (data?.devices || []).filter(known);
   const online = Boolean(data?.sessions);
   if (!online && !devices.length && known(data?.last_device)) devices.push(data.last_device);
@@ -4185,7 +4248,7 @@ function reportedDevices(data, user) {
       online && devices.length > 1 && fill('sessionIndex', {n:index + 1}),
       device.platform !== title && device.platform, device.agent,
     ].filter(Boolean).join(' · ');
-    return { title, rest };
+    return { title, rest, live:online ? device : null };
   });
   if (setupModel) details.push({title:setupModel,rest:t('deviceModelFromSetup')});
   if (remembered) details.push({title:remembered,rest:''});
@@ -4360,6 +4423,7 @@ async function loadTelemetry(revision) {
     const expected = info.rows.map(user => user.username);
     if (inView.length !== expected.length || inView.some((name, index) => name !== expected[index])) renderUsers(users);
     else { renderCustomerPager(info); paintCustomers(users); }
+    if (clientHistoryUser && $('#client-history-dialog').open) renderClientHistory(clientHistoryUser);
   }
   return Boolean(telemetry?.available);
 }
@@ -4468,9 +4532,12 @@ async function syncCustomers({ force = false, reportError = false } = {}) {
 
 function setExpiryInputs(modeSelect, daysWrap, dateWrap, daysInput, dateInput) {
   const mode = modeSelect.value;
-  daysWrap.classList.toggle('hidden', mode !== 'days');
+  const takesDays = mode === 'days' || mode === 'extend';
+  daysWrap.classList.toggle('hidden', !takesDays);
   dateWrap.classList.toggle('hidden', mode !== 'date');
-  daysInput.required = mode === 'days';
+  daysInput.disabled = !takesDays;
+  dateInput.disabled = mode !== 'date';
+  daysInput.required = takesDays;
   dateInput.required = mode === 'date';
 }
 
@@ -4592,7 +4659,8 @@ async function closeModal(dialog) {
 }
 
 for (const dialog of document.querySelectorAll('dialog.modal')) {
-  const canDismiss = () => !dialog.querySelector('[type="submit"]:disabled') && !dialog.classList.contains('is-closing');
+  const canDismiss = () => !dialog.classList.contains('is-closing') && (dialog.id === 'limit-dialog'
+    ? !dialog.querySelector('#limit-cancel').disabled : !dialog.querySelector('[type="submit"]:disabled'));
   const outside = event => {
     const rect = dialog.getBoundingClientRect();
     return event.target === dialog && (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom);
@@ -5021,6 +5089,9 @@ function askAction({ title, message, confirmLabel = 'save', danger = false, fiel
   input.max = isLimit ? '10' : '';
   input.maxLength = title === 'gatewayRename' ? 253 : 128;
   input.value = field?.value || '';
+  input.oninput = isLimit ? () => {
+    submit.textContent = t(input.valueAsNumber < Number(field.value) ? 'limitReview' : confirmLabel);
+  } : null;
   copyBox.hidden = !isCopy;
   copyBox.value = copy ?? '';
 
@@ -5034,6 +5105,7 @@ function askAction({ title, message, confirmLabel = 'save', danger = false, fiel
     };
     dialog.addEventListener('close', () => {
       input.value = copyBox.value = '';
+      input.oninput = null;
       form.onsubmit = null;
       resolve(result);
     }, { once:true });
@@ -5102,8 +5174,31 @@ $('#share-profile-qr').onclick = async () => {
 for (const id of ['profile-qr-dialog','client-history-dialog']) {
   $(`#${id} form`).onsubmit = event => { event.preventDefault(); void closeModal($(`#${id}`)); };
 }
+// Only show a gateway observed on this live session. A customer's assigned
+// tunnel, setup browser or remembered model cannot establish a connection.
+function deviceServer(server) {
+  const host = server?.host || '';
+  const label = server?.kind === 'local' ? t('presenceLocal')
+    : server?.kind === 'node' ? server.name || t('presenceNode')
+    : server?.kind === 'tunnel' ? t('sessionGateway') : '';
+  return label ? [label, host !== label && host].filter(Boolean).join(' · ') : t('presenceUnknown');
+}
+function sessionTime(device) {
+  const transport = String(device.transport || '').toUpperCase();
+  const start = device.connected_at > 0 && dateText(device.connected_at, {dateStyle:'short', timeStyle:'medium'});
+  return [transport === 'DTLS' || transport === 'TLS' ? transport : '', start].filter(Boolean).join(' · ');
+}
+let clientHistoryUser = null;
+$('#client-history-dialog').addEventListener('close', () => {
+  clientHistoryUser = null;
+  $('#client-history-list').replaceChildren();
+});
 function renderClientHistory(user) {
   const box = $('#client-history-list');
+  if (!cachedState?.users.some(item => item.username === user.username && item.profile_token === user.profile_token)) {
+    box.textContent = t('deleteRefresh');
+    return;
+  }
   const data = telemetryFor(user);
   const created = Number(user.created_at) || 0;
   let records = (data?.device_history || []).filter(device => Number(device.last_seen) >= created);
@@ -5114,26 +5209,174 @@ function renderClientHistory(user) {
   const stamp = value => value ? dateText(value,{dateStyle:'medium',timeStyle:'short'}) : t('unknown');
   const { details:reported, suggestSetup } = reportedDevices(data,user);
   const hint = suggestSetup ? `<p class="muted">${escapeHtml(t('openConnectModelHint'))}</p>` : '';
-  const current = `<strong class="client-section-title">${escapeHtml(t('currentDevices'))}</strong>` + (reported.length ? reported.map(device => `<article class="client-history-row"><strong>${escapeHtml(device.title)}</strong><small>${escapeHtml(device.rest)}</small></article>`).join('') : `<p class="muted">${escapeHtml(t('modelNotReported'))}</p>`);
+  const live = reported.filter(item => item.live && telemetry?.available);
+  const extra = reported.filter(item => !item.live && data?.sessions);
+  const unknown = connectionFor(user) === 'unknown';
+  const current = `<strong class="client-section-title">${escapeHtml(t('liveDevices'))}</strong>` +
+    (live.length ? live.map(({title, rest, live:device}) => {
+      const info = [rest, sessionTime(device)].filter(Boolean).join(' · ');
+      return `<article class="client-history-row client-live"><strong>${escapeHtml(title)}</strong>
+        <span class="device-endpoint">${escapeHtml(deviceServer(device.server))}</span>
+        <small>${escapeHtml(info)}</small></article>`;
+    }).join('') : `<p class="muted">${escapeHtml(t(unknown ? 'telemetryUnavailable' : data?.sessions ? 'modelNotReported' : 'noLiveDevices'))}</p>`) +
+    (telemetry?.coverage_complete === false ? `<p class="muted">${escapeHtml(t('presencePartial'))}</p>` : '');
+  const notes = extra.length ? `<strong class="client-section-title">${escapeHtml(t('currentDevices'))}</strong>` +
+    extra.map(item => `<article class="client-history-row"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.rest)}</small></article>`).join('') : '';
   const history = records.length ? records.map(device => {
     const model = device.model || t('modelNotReported');
     const client = [device.platform,device.agent].filter(Boolean).join(' · ');
     const first = Number(device.first_seen) >= created ? device.first_seen : 0;
     return `<article class="client-history-row"><strong>${escapeHtml(model)}</strong><small>${escapeHtml(client)}</small><span>${escapeHtml(t('firstSeen'))}: ${escapeHtml(stamp(first))}</span><span>${escapeHtml(t('lastSeen'))}: ${escapeHtml(stamp(device.last_seen))}</span></article>`;
   }).join('') : `<p class="muted">${escapeHtml(t('noClientHistory'))}</p>`;
-  box.innerHTML = current + hint + `<strong class="client-section-title">${escapeHtml(t('historyDevices'))}</strong>` + history;
+  box.innerHTML = current + notes + hint + `<strong class="client-section-title">${escapeHtml(t('historyDevices'))}</strong>` + history;
 }
-let clientHistoryRequest = 0;
 async function openClientHistory(username) {
   const user = cachedState?.users?.find(item => item.username === username);
   const dialog = $('#client-history-dialog');
   if (!user || dialog.open) return;
-  const request = ++clientHistoryRequest;
+  clientHistoryUser = {...user};
   $('#client-history-title').textContent = fill('clientHistoryTitle',{ user:username });
   renderClientHistory(user); dialog.showModal();
   await refreshTelemetry();
-  if (dialog.open && request === clientHistoryRequest) renderClientHistory(user);
 }
+// A reduction is a two-step operation. Keep opaque server-issued identifiers
+// in this dialog only, and never carry a choice across a refreshed snapshot.
+const limitDialog = $('#limit-dialog');
+let limitReview = null;
+
+function clearLimitPreview(message = '', retry = false) {
+  const view = limitReview;
+  clearTimeout(view.timer);
+  view.snapshot = null;
+  $('#limit-sessions').replaceChildren();
+  $('#limit-count').textContent = '';
+  $('#limit-hint').textContent = '';
+  $('#limit-error').hidden = !message;
+  $('#limit-error').textContent = message;
+  $('#limit-refresh').hidden = !retry;
+  const save = $('#limit-save');
+  save.disabled = true;
+  save.hidden = Boolean(message);
+  save.classList.remove('danger','is-loading');
+  save.classList.add('primary');
+  save.textContent = t('save');
+}
+function selectedLimitSessions(snapshot) {
+  return [...$('#limit-sessions').querySelectorAll('input:checked')].map(input => snapshot.sessions[Number(input.value)].id);
+}
+function paintLimitSelection() {
+  const snap = limitReview?.snapshot;
+  if (!snap || limitReview.saving) return;
+  const chosen = selectedLimitSessions(snap).length;
+  $('#limit-count').textContent = snap.required ? fill('limitCount', {chosen, required:snap.required}) : '';
+  $('#limit-save').disabled = chosen !== snap.required;
+  for (const input of $('#limit-sessions').querySelectorAll('input')) {
+    input.disabled = !input.checked && chosen >= snap.required;
+  }
+}
+function limitSessionRow(item, index, selectable) {
+  const server = deviceServer({kind:item.kind, name:item.server, host:item.host});
+  const details = [fill('sessionIndex', {n:index+1}), item.platform, item.agent, sessionTime(item)].filter(Boolean);
+  const label = `<span class="limit-choice-details"><strong>${escapeHtml(item.model || t('modelNotReported'))}</strong>
+    <span class="device-endpoint">${escapeHtml(server)}</span><small>${escapeHtml(details.join(' · '))}</small></span>`;
+  return selectable ? `<label class="limit-choice"><input type="checkbox" value="${index}">${label}</label>`
+    : `<div class="limit-choice">${label}</div>`;
+}
+function limitAccountMatches(view) {
+  return cachedState?.users.some(item => item.username === view.user && item.profile_token === view.change.expected_profile
+    && Number(item.max_same_clients || 1) === view.change.expected_limit);
+}
+async function previewLimit() {
+  const view = limitReview;
+  if (!view || view.loading || view.saving) return;
+  clearLimitPreview();
+  if (!limitAccountMatches(view)) return clearLimitPreview(t('deleteRefresh'));
+  view.loading = true;
+  $('#limit-hint').textContent = t('limitReviewLoading');
+  try {
+    const snap = await api(`${view.path}/limit/preview`, 'POST', view.change);
+    if (limitReview !== view || !limitDialog.open) return;
+    if (!limitAccountMatches(view)) return clearLimitPreview(t('deleteRefresh'));
+    const token = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+    if (!token(snap.revision) || !Array.isArray(snap.sessions) || !snap.sessions.every(item => token(item?.id))
+        || new Set(snap.sessions.map(item => item.id)).size !== snap.sessions.length
+        || snap.required !== Math.max(0, snap.sessions.length - view.change.max_same_clients)
+        || !Number.isFinite(snap.expires_at)) return clearLimitPreview(t('limit_unavailable'), true);
+    const remaining = snap.expires_at * 1000 - Date.now() - serverOffset * 1000;
+    if (remaining <= 0) return clearLimitPreview(t('limitExpired'), true);
+    view.snapshot = snap;
+    view.timer = setTimeout(() => {
+      if (limitReview === view && !view.saving && view.snapshot === snap) clearLimitPreview(t('limitExpired'), true);
+    }, remaining);
+    $('#limit-sessions').innerHTML = snap.sessions.map((session, i) => limitSessionRow(session, i, snap.required > 0)).join('');
+    $('#limit-hint').textContent = t(snap.required ? 'limitChoose' : 'limitNoDisconnect');
+    const save = $('#limit-save');
+    save.classList.toggle('danger', snap.required > 0);
+    save.classList.toggle('primary', !snap.required);
+    save.textContent = t(snap.required ? 'limitDisconnect' : 'save');
+    paintLimitSelection();
+  } catch (error) {
+    if (limitReview === view) clearLimitPreview(error.code ? error.message : t('limit_unavailable'), error.code !== 'customer_changed');
+  } finally { view.loading = false; }
+}
+function openLimitReview(user, path, change) {
+  if (limitReview || limitDialog.open) return;
+  limitReview = {user, path, change};
+  $('#limit-title').textContent = fill('limitAccount', {user});
+  $('#limit-change').textContent = t('device' + change.expected_limit) + ' → ' + t('device' + change.max_same_clients);
+  $('#limit-cancel').disabled = false;
+  limitDialog.showModal();
+  void previewLimit();
+}
+$('#limit-cancel').onclick = () => closeModal(limitDialog);
+$('#limit-refresh').onclick = previewLimit;
+$('#limit-sessions').onchange = paintLimitSelection;
+limitDialog.addEventListener('close', () => {
+  if (limitReview) clearLimitPreview();
+  limitReview = null;
+  $('#limit-title').textContent = '';
+});
+$('#limit-form').onsubmit = async event => {
+  event.preventDefault();
+  const view = limitReview;
+  const snap = view?.snapshot;
+  if (!snap || view.saving || limitDialog.classList.contains('is-closing')) return;
+  if (!limitAccountMatches(view)) return clearLimitPreview(t('deleteRefresh'));
+  if (snap.expires_at <= Date.now()/1000 + serverOffset) return clearLimitPreview(t('limitExpired'), true);
+  const disconnect = selectedLimitSessions(snap);
+  if (disconnect.length !== snap.required) return;
+  view.saving = true;
+  clearTimeout(view.timer);
+  setBusy($('#limit-save'), true);
+  $('#limit-cancel').disabled = true;
+  for (const input of $('#limit-sessions').querySelectorAll('input')) input.disabled = true;
+  try {
+    const result = await api(`${view.path}/limit/apply`, 'POST', {...view.change, revision:snap.revision, disconnect});
+    const counts = [result.disconnected, result.queued, result.unavailable];
+    if (result.max_same_clients !== view.change.max_same_clients
+        || !counts.every(value => Number.isInteger(value) && value >= 0)
+        || counts.reduce((total, value) => total + value, 0) !== snap.required) throw new Error(t('limitCheckResult'));
+    const messages = [t('limitUpdated')];
+    for (const [field, label] of [['disconnected','limitClosed'],['queued','limitQueued'],['unavailable','limitUnconfirmed']]) {
+      if (result[field]) messages.push(t(label) + ' ' + result[field]);
+    }
+    await closeModal(limitDialog);
+    toast(messages.join(' · '), Boolean(result.unavailable));
+    await load();
+  } catch (error) {
+    // A lost response might mean the write succeeded. Don't replay it.
+    if (limitReview === view) {
+      clearLimitPreview(error.code ? error.message : t('limitCheckResult'), Boolean(error.code && error.code !== 'customer_changed'));
+      if (!error.code || error.code === 'customer_changed') void load();
+    }
+  } finally {
+    view.saving = false;
+    if (!limitReview || limitReview === view) {
+      $('#limit-cancel').disabled = false;
+      $('#limit-save').classList.remove('is-loading');
+    }
+  }
+};
 function isNodeUpdateAvailable(current, latest) {
   if (!current || !latest) return false;
   const installed = current.split('.').map(Number);
@@ -6180,22 +6423,56 @@ $('#add-form').onsubmit = async (event) => {
   finally { setBusy(submit, false); }
 };
 
+function previewExpiry() {
+  const {expiresAt, disabled} = expiryTarget;
+  const mode = $('#expiry-mode').value;
+  const now = Math.floor(Date.now()/1000 + serverOffset);
+  const format = seconds => dateText(seconds, {dateStyle:'medium', timeStyle:'short'});
+  const notes = [];
+  let preview = '—';
+  if (mode === 'extend') notes.push(t(expiresAt > now ? 'extendActiveHint' : 'extendExpiredHint'));
+  if (mode === 'days' && expiresAt > now) notes.push(t('replaceDaysHint'));
+  if (mode === 'unlimited' && !expiresAt) notes.push(t('unlimitedDaysHint'));
+  if (disabled) notes.push(t('disabledExpiryHint'));
+  if (mode === 'unlimited') preview = t('unlimitedDate');
+  else if (mode === 'date') {
+    if ($('#expiry-date').value) preview = format(toLocalExpiryTimestamp($('#expiry-date').value));
+  } else {
+    const days = $('#expiry-days').valueAsNumber;
+    if (Number.isInteger(days) && days > 0 && days <= 3650) {
+      const base = mode === 'extend' ? Math.max(now, expiresAt) : now;
+      preview = format(base + days * 86400);
+    }
+  }
+  $('#expiry-current').textContent = format(expiresAt);
+  $('#expiry-preview').textContent = preview;
+  $('#expiry-hint').textContent = notes.join(' ');
+  $('#expiry-hint').hidden = !notes.length;
+  $('#expiry-error').hidden = true;
+}
+function setExpiryMode() {
+  setExpiryInputs($('#expiry-mode'), $('#expiry-days-wrap'), $('#expiry-date-wrap'), $('#expiry-days'), $('#expiry-date'));
+  previewExpiry();
+}
 function openExpiryDialog(user, expiresAt, expectedProfile) {
   if ($('#expiry-dialog').open) return;
-  expiryTarget = {user, expectedProfile};
-  $('#expiry-error').hidden = true;
+  const disabled = cachedState?.users?.find(item => item.username === user)?.status === 'disabled';
+  expiryTarget = {user, expectedProfile, expiresAt, disabled};
   $('#expiry-title').textContent = fill('expiryTitle', { user });
-  $('#expiry-mode').value = expiresAt ? 'date' : 'unlimited';
+  $('#expiry-mode option[value=extend]').disabled = !expiresAt;
+  $('#expiry-mode').value = expiresAt ? 'extend' : 'unlimited';
   $('#expiry-days').value = '';
   if (expiresAt) {
     const d = new Date(expiresAt * 1000);
     const localDate = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0,10);
     $('#expiry-date').value = localDate;
   } else $('#expiry-date').value = '';
-  setExpiryInputs($('#expiry-mode'), $('#expiry-days-wrap'), $('#expiry-date-wrap'), $('#expiry-days'), $('#expiry-date'));
+  setExpiryMode();
   $('#expiry-dialog').showModal();
 }
-$('#expiry-mode').onchange = () => setExpiryInputs($('#expiry-mode'), $('#expiry-days-wrap'), $('#expiry-date-wrap'), $('#expiry-days'), $('#expiry-date'));
+$('#expiry-mode').onchange = setExpiryMode;
+$('#expiry-days').oninput = previewExpiry;
+$('#expiry-date').oninput = previewExpiry;
 $('#cancel-expiry').onclick = () => {
   if (!$('#expiry-form [type="submit"]').disabled) void closeModal($('#expiry-dialog'));
 };
@@ -6209,9 +6486,12 @@ $('#expiry-form').onsubmit = async (event) => {
   $('#cancel-expiry').disabled = true;
   setBusy(submit, true);
   try {
-    const payload = expiryPayload($('#expiry-mode').value, $('#expiry-days').value, $('#expiry-date').value);
-    const {user, expectedProfile} = expiryTarget;
-    await api(`/api/users/${encodeURIComponent(user)}/expiry`, 'POST', {...payload, expected_profile:expectedProfile});
+    const mode = $('#expiry-mode').value;
+    const payload = expiryPayload(mode, $('#expiry-days').value, $('#expiry-date').value);
+    const {user, expectedProfile, expiresAt} = expiryTarget;
+    const change = mode === 'extend' ? {renew_from:expiresAt, add_days:payload.days} : payload;
+    const action = mode === 'extend' ? 'extend' : 'expiry';
+    await api(`/api/users/${encodeURIComponent(user)}/${action}`, 'POST', {...change, expected_profile:expectedProfile});
     await closeModal(dialog);
     await load();
     toast(t('expiryUpdated'));
@@ -6343,12 +6623,15 @@ $('#users-body').onclick = async (event) => {
   }
   try {
     if (action === 'limit') {
-      const value = await askAction({ title:'deviceLimitAction', message:t('daysPrompt'),
+      const value = await askAction({ title:'deviceLimitAction', message:user + ' · ' + t('daysPrompt'),
         field:{ type:'number', value:button.dataset.limit || '1' } });
       if (value === null) return;
       const limit = Number(value);
       if (!Number.isInteger(limit) || limit < 1 || limit > 10) throw new Error(t('limitInvalid'));
-      await api(`${path}/limit`, 'POST', { max_same_clients:limit, expected_profile:expectedProfile });
+      const before = Number(button.dataset.limit) || 1;
+      const change = {max_same_clients:limit, expected_limit:before, expected_profile:expectedProfile};
+      if (limit < before) return openLimitReview(user, path, change);
+      await api(`${path}/limit`, 'POST', change);
       toast(t('limitUpdated'));
     } else if (action === 'delete') {
       const message = `${fill('confirmDelete', { user })} ${t('deleteConsequences')}`;

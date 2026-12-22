@@ -227,7 +227,7 @@ SETUP_CLIENT_COPY = {
         "openconnect_add": "Profil ekle",
         "openconnect_steps": "Profili ekledikten sonra OpenConnect’te bu sunucuyu seç ve güç düğmesine dokun. İlk bağlantıda istenirse VPN kullanıcı adını ve parolanı gir.",
         "openconnect_download": "Google Play’den indir",
-        "openconnect_note": "Eski profil seçili kaldıysa bağlanmadan önce bu adresi seç.",
+        "openconnect_note": "Eski adres görünüyorsa OpenConnect’te Selected server satırına dokun. Listeden yukarıdaki adresi seç.",
         "backup_servers": "Yedek sunucular",
         "backup_steps": "Bir yedek adresi şimdi OpenConnect’e ekleyebilirsin. Ana sunucuya yeniden bağlanamazsan uygulamanın sunucu listesinden yedeği seç ve aynı VPN hesabıyla bağlan.",
         "loopback_help": "Bağlantı günlüğünde 127.0.0.1 görünüyorsa başka bir ağda yeniden dene. Sorun sürerse sağlayıcından bir yedek sunucu adresi iste.",
@@ -243,7 +243,7 @@ SETUP_CLIENT_COPY = {
         "openconnect_add": "Profil goş",
         "openconnect_steps": "Profili goşanyňdan soň OpenConnect-de şu serweri saýla we birikmek düwmesine bas. Ilkinji gezek soralsa, VPN ulanyjy adyňy we parolyňy giriz.",
         "openconnect_download": "Google Play-den ýükläp al",
-        "openconnect_note": "Köne profil saýlanan bolsa, birikmezden öň şu salgyny saýla.",
+        "openconnect_note": "Köne salgy görünýän bolsa, OpenConnect-de Selected server setirine bas. Sanawdan ýokardaky salgyny saýla.",
         "backup_servers": "Ätiýaçlyk serwerler",
         "backup_steps": "Ätiýaçlyk salgyny häzir OpenConnect-e goşup bilersiň. Esasy serwere täzeden birigip bilmeseň, programmanyň serwer sanawyndan ätiýaçlyk serweri saýla we şol bir VPN hasaby bilen birik.",
         "loopback_help": "Birikme ýazgylarynda 127.0.0.1 görünse, başga torda gaýtadan synanyş. Mesele dowam etse, hyzmat üpjün edijiňden ätiýaçlyk serwer salgysyny sora.",
@@ -259,7 +259,7 @@ SETUP_CLIENT_COPY = {
         "openconnect_add": "Добавить",
         "openconnect_steps": "Добавьте профиль, выберите этот сервер в OpenConnect и нажмите кнопку подключения. При первом входе укажите логин и пароль VPN, если приложение их запросит.",
         "openconnect_download": "Скачать в Google Play",
-        "openconnect_note": "Если выбран старый профиль, перед подключением выберите этот адрес.",
+        "openconnect_note": "Если в OpenConnect остался старый адрес, нажмите Selected server и выберите в списке адрес, указанный выше.",
         "backup_servers": "Резервные серверы",
         "backup_steps": "Добавьте резервный адрес в OpenConnect заранее. Если не удастся снова подключиться к основному серверу, выберите резервный в списке серверов приложения и войдите с теми же данными VPN.",
         "loopback_help": "Если в журнале подключения виден адрес 127.0.0.1, попробуйте другую сеть. Если проблема сохранится, запросите резервный адрес у поставщика VPN.",
@@ -275,7 +275,7 @@ SETUP_CLIENT_COPY = {
         "openconnect_add": "Add server",
         "openconnect_steps": "Add the profile, select this server in OpenConnect and tap the power button. Enter your VPN username and password if prompted on the first connection.",
         "openconnect_download": "Get it on Google Play",
-        "openconnect_note": "If the old profile is still selected, choose this address before connecting.",
+        "openconnect_note": "If you still see the old address, tap Selected server in OpenConnect and choose the address shown above.",
         "backup_servers": "Backup servers",
         "backup_steps": "You can add a backup address to OpenConnect now. If you can’t reconnect to the main server, select the backup from the app’s server list and use the same VPN account.",
         "loopback_help": "If the connection log shows 127.0.0.1, try another network. If the problem continues, ask your VPN provider for a backup server address.",
@@ -330,8 +330,10 @@ EVENT_LABELS = {
     "delete_user": "Müşteri silindi",
     "disable_user": "Müşteri durduruldu",
     "disconnect_user_sessions": "Müşteri oturumunu kapatma istendi",
+    "set_limit": "Müşteri cihaz sınırı güncellendi",
     "enable_user": "Müşteri etkinleştirildi",
     "set_expiry": "Abonelik süresi güncellendi",
+    "extend_expiry": "Abonelik süresi güncellendi",
     "reset_password": "VPN parolası yenilendi",
     "save_dns": "DNS ayarları değiştirildi",
     "repair_dns": "VPN DNS ayarları düzeltildi",
@@ -362,14 +364,16 @@ def record_event(payload):
         return
     username = payload.get("username", "")
     detail = f"Kullanıcı: {username}" if username else ""
+    if op == "set_limit":
+        detail += f" · Sınır {payload['max_same_clients']} · Kapatılması istenen {len(payload.get('disconnect', []))}"
     if op == "queue_node_update":
         detail = f"VPN sunucusu {payload['id']} · v{payload['version']}"
     if op == "set_tunnel_policy":
         detail = f"{payload['gateway']} · {len(payload['members'])} müşteri · Varsayılan: {payload['default'] or '—'}"
     if op == "set_user_tunnel":
         detail += f" · {payload['tunnel'] or 'Atama kaldırıldı'}"
-    if op == "set_expiry" and "renew_from" in payload:
-        detail += " · +30 gün"
+    if op == "extend_expiry" or (op == "set_expiry" and "renew_from" in payload):
+        detail += f" · +{payload.get('add_days', 30)} gün"
     elif op == "set_expiry" and payload.get("expires_at"):
         detail += f" · Bitiş (UTC): {time.strftime('%Y-%m-%d %H:%M', time.gmtime(payload['expires_at']))}"
     elif op == "set_expiry":
@@ -592,6 +596,12 @@ TUNNEL_ERRORS = {
 
 def operation_error(exc):
     code = str(exc)
+    if code == "Subscription changed. Refresh the customer list.":
+        return jsonify(error=code, code="expiry_changed"), 409
+    if code == "Expiry date must be in the future and within 10 years.":
+        return jsonify(error=code, code="expiry_range"), 400
+    if code in {"limit_changed", "limit_selection", "limit_pending", "limit_unavailable"}:
+        return jsonify(error=code, code=code), 400 if code == "limit_selection" else 409
     if code == "Customer changed. Refresh the customer list.":
         return jsonify(error=code, code="customer_changed"), 409
     if (request.endpoint == "api_remove_node" and
@@ -1698,15 +1708,68 @@ def api_user_disconnect(username):
         return jsonify(error=str(exc)), 400
 
 
+@app.post("/api/users/<username>/limit/preview")
+@login_required
+def api_user_limit_preview(username):
+    return customer_limit_request(username, "preview")
+
+
+@app.post("/api/users/<username>/limit/apply")
+@login_required
+def api_user_limit_apply(username):
+    # A cached page must never silently reduce the limit on an older panel
+    # that does not understand the selected workers.
+    return customer_limit_request(username, "apply")
+
+
 @app.post("/api/users/<username>/limit")
 @login_required
 def api_user_limit(username):
+    return customer_limit_request(username, "edit")
+
+
+def customer_limit_request(username, mode):
     try:
         body = json_body()
         limit = body.get("max_same_clients")
-        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 10:
+        if type(limit) is not int or not 1 <= limit <= 10:
             raise ValueError("Eşzamanlı cihaz sınırı 1–10 arasında olmalı.")
-        return panel_customer_edit(body, username, "set_limit", max_same_clients=limit)
+        options = {"max_same_clients": limit}
+        if mode != "edit" or "expected_limit" in body:
+            previous = body.get("expected_limit")
+            if type(previous) is not int or not 1 <= previous <= 10:
+                return operation_error(ValueError("limit_changed"))
+            options["expected_limit"] = previous
+        if mode == "apply":
+            revision, ids = body.get("revision"), body.get("disconnect")
+            if not isinstance(revision, str) or not re.fullmatch("[a-f0-9]{64}", revision):
+                return operation_error(ValueError("limit_changed"))
+            if (not isinstance(ids, list) or len(ids) > 1024
+                    or any(not isinstance(item, str) or not re.fullmatch("[a-f0-9]{64}", item) for item in ids)
+                    or len(ids) != len(set(ids))):
+                return operation_error(ValueError("limit_selection"))
+            options.update(revision=revision, disconnect=ids)
+        elif "revision" in body or "disconnect" in body:
+            return operation_error(ValueError("limit_selection"))
+        op = "limit_preview" if mode == "preview" else "set_limit"
+        return panel_customer_edit(body, username, op, **options)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+
+
+@app.post("/api/users/<username>/extend")
+@login_required
+def api_user_extend(username):
+    # A separate endpoint keeps a cached page from triggering a fixed +30
+    # renewal on a server that has reverted to the previous version.
+    try:
+        body = json_body()
+        expiry, days = body.get("renew_from"), body.get("add_days")
+        if (set(body) - {"renew_from", "add_days", "expected_profile"}
+                or type(expiry) is not int or expiry <= 0
+                or type(days) is not int or not 1 <= days <= 3650):
+            raise ValueError("Provide the original expiry and 1 to 3650 additional days.")
+        return panel_customer_edit(body, username, "extend_expiry", renew_from=expiry, add_days=days)
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
 
@@ -1716,6 +1779,8 @@ def api_user_limit(username):
 def api_user_expiry(username):
     try:
         body = json_body()
+        if "add_days" in body:
+            raise ValueError("Use the extension endpoint to add days.")
         if "renew_from" in body:
             expiry = body["renew_from"]
             if type(expiry) is not int or expiry <= 0:

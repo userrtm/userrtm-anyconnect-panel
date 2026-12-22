@@ -1,8 +1,14 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.43](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.43)**
+**[Kararlı sürüm v1.8.44](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.44)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.44
+
+[Gün ekleme, cihazların bağlı olduğu sunucular ve oturum seçimi](RELEASE-1.8.44.md)
+
+**Müşteriler** bölümünde müşteriyi açın. **Süre → Gün ekle** ile kalan süreyi koruyarak aboneliği uzatın. **Cihaz geçmişi (Clients) → Açık oturumlar** altında her bağlantının sunucusunu kontrol edin. **⋯ → Cihaz sınırı** ile sınırı düşürürken yalnızca kapatmak istediğiniz fazla oturumları işaretleyin.
 
 ## Sürüm 1.8.43
 
@@ -382,7 +388,7 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te şu komutu çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.43 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.43/install.sh)
+USERRTM_INSTALL_REF=v1.8.44 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.44/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.

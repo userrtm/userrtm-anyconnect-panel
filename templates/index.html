@@ -510,9 +510,23 @@
     <dialog id="expiry-dialog" class="modal" aria-labelledby="expiry-title">
       <form id="expiry-form" method="dialog">
         <div class="modal-head"><h2 id="expiry-title"></h2></div>
-        <label><span data-i18n="chooseExpiry">Süreyi nasıl belirlemek istiyorsun?</span><select id="expiry-mode" autofocus><option value="days" data-i18n="byDays">Gün sayısı</option><option value="date" data-i18n="specificDate">Bitiş tarihi</option><option value="unlimited" data-i18n="unlimited">Sınırsız</option></select></label>
+        <label><span data-i18n="chooseExpiry">Süreyi nasıl belirlemek istiyorsun?</span>
+          <select id="expiry-mode" autofocus>
+            <option value="extend" data-i18n="extendDays">Gün ekle</option>
+            <option value="days" data-i18n="daysFromNow">Bugünden itibaren gün belirle</option>
+            <option value="date" data-i18n="specificDate">Bitiş tarihi</option>
+            <option value="unlimited" data-i18n="unlimited">Sınırsız</option>
+          </select>
+        </label>
         <label id="expiry-days-wrap"><span data-i18n="days">Gün</span><input id="expiry-days" type="number" min="1" max="3650" inputmode="numeric"></label>
         <label id="expiry-date-wrap" class="hidden"><span data-i18n="expiryDate">Bitiş tarihi</span><input id="expiry-date" type="date"></label>
+        <div class="expiry-review">
+          <dl>
+            <div><dt data-i18n="currentExpiry">Mevcut bitiş</dt><dd id="expiry-current"></dd></div>
+            <div><dt data-i18n="newExpiry">Yeni bitiş</dt><dd id="expiry-preview" aria-live="polite"></dd></div>
+          </dl>
+          <p id="expiry-hint" hidden></p>
+        </div>
         <p id="expiry-error" class="modal-error" role="alert" hidden></p>
         <div class="modal-actions">
           <button type="button" class="button ghost" id="cancel-expiry" data-i18n="cancel">Vazgeç</button>
@@ -544,6 +558,22 @@
           <button type="button" class="button ghost" id="share-profile-qr" data-i18n="qrShare">Paylaş</button>
         </div>
         <div class="modal-actions"><button type="submit" class="button primary" data-i18n="closeModal">Kapat</button></div>
+      </form>
+    </dialog>
+    <dialog id="limit-dialog" class="modal" aria-labelledby="limit-title" aria-describedby="limit-hint">
+      <form id="limit-form" method="dialog">
+        <div class="modal-head">
+          <h2 id="limit-title"></h2>
+          <div class="limit-review-bar"><span id="limit-change"></span><strong id="limit-count" aria-live="polite"></strong></div>
+        </div>
+        <p id="limit-hint" class="muted" role="status"></p>
+        <div id="limit-sessions" role="group" aria-labelledby="limit-hint"></div>
+        <p id="limit-error" class="modal-error" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="button ghost" id="limit-cancel" data-i18n="cancel" autofocus>Vazgeç</button>
+          <button type="button" class="button ghost" id="limit-refresh" data-i18n="refresh" hidden>Yenile</button>
+          <button type="submit" class="button primary" id="limit-save" data-i18n="save" disabled>Kaydet</button>
+        </div>
       </form>
     </dialog>
     <dialog id="client-history-dialog" class="modal" aria-labelledby="client-history-title">

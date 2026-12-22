@@ -74,6 +74,7 @@ def install_candidate(old):
 
 @pytest.mark.parametrize('previous,revision', [
     ('1.8.39', PRIOR), ('1.8.42', '1d6222392e82785901fb7530395c39759cde50d3'),
+    ('1.8.43', '1d070a88913ca30a06b5cb597c2439241758b4e1'),
 ])
 def test_online_upgrade_preserves_live_settings_and_rollback(installation, previous, revision):
     old, before = prior_updater(previous, revision)
