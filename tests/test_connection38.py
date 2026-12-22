@@ -28,11 +28,11 @@ def test_slow_dashboard_checks_do_not_refuse_a_simultaneous_login(hub, slow):
     setattr(h, slow, check)
     snapshot = h.snapshot
 
-    def protected(meta):
+    def protected(meta, **kwargs):
         # Account provisioning and tunnel policy must still see a consistent snapshot.
         with h.CUSTOMER_LOCK.open('a') as lock, pytest.raises(BlockingIOError):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return snapshot(meta)
+        return snapshot(meta, **kwargs)
 
     h.snapshot = protected
     with ThreadPoolExecutor(max_workers=1) as pool:

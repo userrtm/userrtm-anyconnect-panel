@@ -116,9 +116,10 @@ def test_unavailable_is_distinct_from_empty(installed, response):
 def test_state_reads_journal_outside_account_lock(installed):
     h = installed
     h.expire_users = lambda meta: None
-    h.snapshot = lambda meta: []
-    h.get_settings = h.network_settings = h.maintenance_state = lambda: {}
-    h.profile_endpoints = lambda meta: []
+    h.snapshot = lambda meta, **kwargs: []
+    h.get_settings = h.maintenance_state = lambda: {}
+    h.network_settings = lambda **kwargs: {}
+    h.profile_endpoints = lambda **kwargs: []
     h.service_status = lambda: 'active'
 
     def checked_read(args, **kw):

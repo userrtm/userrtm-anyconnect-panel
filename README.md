@@ -1,8 +1,14 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.45](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.45)**
+**[Kararlı sürüm v1.8.46](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.46)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.46
+
+[Panel performansı ve tünel bağlantı kontrolü](RELEASE-1.8.46.md)
+
+Müşteri listesi kapalı kartların ayrıntılarını açıldıklarında hazırlar. **VPN sunucuları** bölümünde hata veren yönetilen girişin kartından **Yeniden kontrol et** düğmesini kullanabilirsiniz. Tekrarlanan TLS zaman aşımında panel, dış giriş sonucuyla birlikte ana sunucudaki yerel kontrol sonucunu da gösterir. Yeni müşteri ataması için dış bağlantının doğrulanması gerekir.
 
 ## Sürüm 1.8.45
 
@@ -394,7 +400,7 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te şu komutu çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.45 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.45/install.sh)
+USERRTM_INSTALL_REF=v1.8.46 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.46/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.
@@ -658,13 +664,13 @@ Takvimde seçilen tarih, paneli açan yöneticinin yerel saatine göre o günün
 
 Web panelinde **Ayarlar → Sabit abonelik ve VPN sunucuları** bölümünde şunları gir:
 
-- Ana abonelik adresi, örneğin `https://userrtm.sub.com:8443`
+- Ana abonelik adresi, örneğin `https://subscription.example.org:8443`
 - Birincil ve yedek VPN domain/IP ve portları
 - Profilde önce gösterilecek aktif uç
 
 Sabit abonelik adresi, doğrudan paneli veya geçerli HTTPS sertifikası olan bir ters proxy’yi gösterebilir. Proxy, `/setup`, `/setup/<anahtar>`, `/profile.xml` ve `/customer-profile/<anahtar>.xml` isteklerini aynı panele iletmelidir. Panel, `/profile.xml` üzerindeki sorgu parametresiyle yönlendirmeyi doğrular. Doğrudan bu VPS’e yönlenen yeni bir alan adı için `sudo any` menüsünden yerel sertifika almayı seçebilirsin.
 
-Panel **Ortak kurulum linki** alanında kayıtlı ana abonelik adresine `/setup` ekler. Örneğin `https://userrtm.sub.com:8443/setup` bütün müşterilere verilir. Adres kaydedilene kadar yeni müşteri oluşturulamaz.
+Panel **Ortak kurulum linki** alanında kayıtlı ana abonelik adresine `/setup` ekler. Örneğin `https://subscription.example.org:8443/setup` bütün müşterilere verilir. Adres kaydedilene kadar yeni müşteri oluşturulamaz.
 
 Abonelik alan adını değiştirdiğinde paneldeki ortak ve kişisel bağlantıların alan adı güncellenir. Daha önce müşteriye gönderilmiş bağlantının yeni alan adını kullanması için güncel bağlantıyı paylaş.
 
@@ -674,15 +680,9 @@ Bu bölümde IP veya alan adıyla elle verilen uçlar kendi müşteri hesapları
 
 ## Satıcı/bayi API'si
 
-API tokenı yerel terminalde yönetilir:
+API, HTTPS üzerinden Bearer kimlik doğrulaması kullanır. Erişim anahtarını yalnızca güvenilir bayi sunucusunun gizli ayarlarında saklayın. Anahtarı URL, tarayıcı kodu, GitHub veya müşteri profiline eklemeyin.
 
-```bash
-sudo any
-```
-
-Menüden **Seller API tokenını göster** seçeneği tokenı ekrana verir; **yenile** eski tokenı hemen geçersiz kılar. Tokenı yalnızca bayi panelinin gizli sunucu ayarına kaydet; URL, tarayıcı kodu, GitHub veya müşteri profil linkine koyma. API isteklerinde `Authorization: Bearer TOKEN` başlığını kullan.
-
-Temel adres: `https://PANEL-DOMAIN:8443/api/v1`
+Örneklerdeki alan adları ve hesap alanları yer tutucudur. Bayi API’si panelin HTTPS adresi altında `/api/v1` yolunu kullanır.
 
 | İşlem | Yöntem ve uç |
 |---|---|
@@ -697,19 +697,13 @@ Temel adres: `https://PANEL-DOMAIN:8443/api/v1`
 | Cihaz limiti (1–10) | `POST /customers/{username}/limit` |
 | VPN parolası | `POST /customers/{username}/password` |
 
-Müşteri oluşturma örnek gövdesi:
+Müşteri oluştururken JSON gövdesinde `username`, `password`, `days` ve `max_same_clients` alanlarını gönderin. Her hesap için benzersiz bir parola belirleyin. Yanıttaki `profile_url` kişiye özeldir.
 
-```json
-{"username":"musteri01","password":"vpn-secret","days":30,"max_same_clients":1}
-```
-
-`days: null` sınırsız süre demektir. Müşteri oluşturma cevabı `profile_url` döndürür. Tokenı yalnızca TLS üzerinden, güvenilir bayi paneli sunucusunda sakla; bayi panelindeki AnyConnect panel adresi olarak `https://PANEL-DOMAIN:8443`, token olarak `sudo any` menüsünden aldığın değeri kullan.
-
-Müşteri ekleme veya süre güncelleme isteğinde gün yerine `expires_at` alanıyla Unix zaman damgası gönderilebilir; `expires_at: null` süresiz erişim verir.
+Müşteri eklerken veya süreyi güncellerken gün sayısı yerine `expires_at` alanında Unix zaman damgası gönderebilirsiniz. `days: null` veya `expires_at: null` süresiz erişim verir.
 
 ## Terminal menüsü
 
-`sudo any` seçenekleri panel/VPN durumunu gösterir; primary/backup VPN uçlarını ve sabit abonelik URL'sini ayarlar; panel kullanıcı adı/şifresi ile web portunu değiştirir; API tokenını gösterir veya yeniler. Kaldırma seçeneği ayrıca `DELETE ANYCONNECT PANEL` yazılı onayı ister ve bu VPS'teki paneli, `ocserv` yapılandırmasını ve VPN hesap verilerini siler.
+`sudo any` seçenekleri panel/VPN durumunu gösterir; primary/backup VPN uçlarını ve sabit abonelik URL'sini ayarlar; panel kullanıcı adı/şifresi ile web portunu değiştirir; bayi erişim ayarlarını yönetir. Kaldırma seçeneği ayrıca `DELETE ANYCONNECT PANEL` yazılı onayı ister ve bu VPS'teki paneli, `ocserv` yapılandırmasını ve VPN hesap verilerini siler.
 
 ## Profil ve oturum limiti
 
@@ -719,7 +713,7 @@ Kurulum sayfasındaki düğmelerle Cisco Secure Client’ı aç. Uygulama izin i
 
 ## Güvenlik
 
-Web servisi ayrı, yetkileri sınırlı kullanıcıyla çalışır; root işlemleri sabit izinli helper üzerinden yapılır. API tokenı `/etc/ocserv-panel/api-token` içinde `root:ocserv-panel`, `0640` izinleriyle tutulur. Paneli yalnızca güvendiğin yöneticiler ve bayi sistemleriyle kullan. Mümkünse 8443/TCP'yi sağlayıcı güvenlik duvarında yönetici IP'lerine sınırla.
+Web servisi ayrı, yetkileri sınırlı kullanıcıyla çalışır; root işlemleri sabit izinli helper üzerinden yapılır. Bayi erişim anahtarı kısıtlı dosya izinleriyle korunur. Paneli yalnızca güvendiğin yöneticiler ve bayi sistemleriyle kullan. Mümkünse 8443/TCP'yi sağlayıcı güvenlik duvarında yönetici IP'lerine sınırla.
 
 ## Geliştirme
 
