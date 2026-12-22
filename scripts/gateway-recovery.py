@@ -1,19 +1,26 @@
 #!/usr/bin/python3 -I
 """One registered panel ingress only. Read-only unless an operator explicitly chooses trial or undo."""
 import argparse
+from contextlib import contextmanager
 import fcntl
+import hashlib
 import ipaddress
 import os
+from pathlib import Path
+import re
 import runpy
 import socket
 import ssl
 import subprocess
+import sys
 import time
 
 HELPER = '/usr/local/sbin/ocserv-panel-helper'
 HUB = '10.78.0.1'
 WG = 'userrtm-hub'
 DURATION = 600
+LE = Path('/etc/letsencrypt/live')
+VERSION = Path('/opt/ocserv-panel/VERSION')
 
 
 def command(*args, check=True, data=None):
@@ -87,16 +94,71 @@ def registered(helper, domain):
     return matches[0][1]
 
 
+def local_tls_status(helper, domain, port):
+    """Keep the same CA, SNI and leaf checks with a pre-1.8.46 hub."""
+    lineage = LE / ('userrtm-ingress-' + hashlib.sha256(domain.encode()).hexdigest()[:20])
+    try:
+        leaf = (lineage / 'fullchain.pem').read_text().partition('-----END CERTIFICATE-----')
+        expected = ssl.PEM_cert_to_DER_cert(leaf[0] + leaf[1])
+        context = ssl.create_default_context()
+    except (OSError, ValueError):
+        return None
+    connected = False
+    try:
+        with socket.create_connection((HUB, port), timeout=1.5) as conn:
+            connected = True
+            conn.settimeout(2)
+            with context.wrap_socket(conn, server_hostname=domain) as tls:
+                return 'ok' if tls.getpeercert(binary_form=True) == expected else 'cert'
+    except ssl.SSLCertVerificationError:
+        return 'cert'
+    except TimeoutError:
+        return 'timeout'
+    except OSError:
+        return 'tls' if connected else 'tcp'
+
+
+def maxseg_option():
+    # Linux UAPI <linux/tcp.h>. Some Python builds omit the symbolic name.
+    # Confirm the setting on the connected socket before counting a small probe.
+    return getattr(socket, 'TCP_MAXSEG', 2 if sys.platform == 'linux' else None)
+
+
+@contextmanager
+def probe_socket(address, small):
+    if not small:
+        with socket.create_connection((address, 443), timeout=3) as conn:
+            yield conn
+        return
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as conn:
+        conn.settimeout(3)
+        option = maxseg_option()
+        if option is None:
+            yield None
+            return
+        try:
+            conn.setsockopt(socket.IPPROTO_TCP, option, 1160)
+        except OSError:
+            yield None
+            return
+        conn.connect((address, 443))
+        try:
+            size = conn.getsockopt(socket.IPPROTO_TCP, option)
+        except OSError:
+            size = 0
+        yield conn if 0 < size <= 1160 else None
+
+
 def attempt(helper, domain, address, small):
     # Isolate TCP size as the only variable. Use the same SNI and trust roots
     # for both attempts, with no ALPN change, automatic fallback or HTTP login.
     context = ssl.create_default_context()
     connected = False
     try:
-        with helper['gateway_probe_socket'](address, 443, 3, small_segments=small) as conn:
-            connected = True
-            if small and not 0 < conn.getsockopt(socket.IPPROTO_TCP, socket.TCP_MAXSEG) <= 1160:
+        with probe_socket(address, small) as conn:
+            if conn is None:
                 return 'MSS_UNAVAILABLE'
+            connected = True
             conn.settimeout(5)
             with context.wrap_socket(conn, server_hostname=domain):
                 return 'OK'
@@ -137,7 +199,7 @@ def diagnose(helper, hub, domain, mode):
     if status != 'OK':
         return status
     print('Kayıt ve DNS doğrulandı. Ana sunucunun TLS yanıtı kontrol ediliyor.', flush=True)
-    local = hub['local_tls_status'](helper, domain, port)
+    local = hub.get('local_tls_status', local_tls_status)(helper, domain, port)
     if local != 'ok':
         return 'LOCAL_' + (local or 'UNKNOWN').upper()
     if active_trial(peer, port):
@@ -186,6 +248,12 @@ MESSAGES = {
     'TRIAL_ACTIVE': 'Geçici deneme zaten etkin. Süre uzatılmadı.',
     'RECHECK_FAILED': 'Son kontrol başarısız oldu. Deneme geri alındı.',
     'UNDO_OK': 'Bu girişin geçici denemesi kapalı.',
+    'REDUCED_MSS_UNAVAILABLE': 'Küçük TCP boyutu doğrulanamadı. Deneme uygulanmadı.',
+    'LOCAL_UNKNOWN': 'Ana sunucuda kurulu giriş sertifikası okunamadı.',
+    'LOCAL_CERT': 'Ana sunucunun sunduğu sertifika doğrulanamadı.',
+    'LOCAL_TCP': 'Ana sunucuda VPN servisine TCP bağlantısı kurulamadı.',
+    'LOCAL_TLS': 'Ana sunucuda TLS görüşmesi başarısız oldu.',
+    'LOCAL_TIMEOUT': 'Ana sunucunun yerel bağlantısı zaman aşımına uğradı.',
 }
 
 
@@ -201,11 +269,32 @@ def main():
         helper = runpy.run_path(HELPER)
         hub = runpy.run_path(str(helper['HUB_PROGRAM']))
         domain = helper['validate_endpoint_host'](args.domain)
-        if not hasattr(socket, 'TCP_MAXSEG') or 'local_tls_status' not in hub:
-            raise SystemExit('Bu araç v1.8.46 ana panelini gerektirir.')
+        try:
+            version = VERSION.read_text().strip()
+        except OSError:
+            version = ''
+        label = version if re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version) else '?'
+        source = 'panel' if 'local_tls_status' in hub else 'araç'
+        option = 'Python' if hasattr(socket, 'TCP_MAXSEG') else 'sistem'
+        print(f'Panel {label} · TLS kontrolü {source} · MSS {option}', flush=True)
+        if not all(name in helper for name in ('load_tunnels', 'verified_ingress', 'check_gateway_ip', 'gateway_health')) or not all(
+                name in hub for name in ('LOCK', 'vpn_ports', 'same_forwarding', 'dns_matches', 'gateway_banned')):
+            raise SystemExit('Ana sunucunun tünel denetimleri eksik. Ağ ayarları değiştirilmedi.')
         with hub['LOCK'].open('a') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            deadline = time.monotonic() + 16
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.25)
             result = diagnose(helper, hub, domain, args.mode)
+    except FileNotFoundError as error:
+        if error.filename == HELPER or error.filename == '/usr/local/sbin/userrtm-tunnel-hub':
+            raise SystemExit('Ana panel veya tünel bileşeni bulunamadı. Ana panel VPS’inde çalıştırın.') from None
+        raise SystemExit('Kontrol için gereken bir dosya veya komut bulunamadı.') from None
     except BlockingIOError:
         raise SystemExit('Panelde kontrol sürüyor. Biraz sonra tekrar deneyin.') from None
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError) as error:
