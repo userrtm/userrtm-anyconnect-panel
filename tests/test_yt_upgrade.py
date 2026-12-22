@@ -72,8 +72,11 @@ def install_candidate(old):
         old['main']()
 
 
-def test_online_1839_upgrade_preserves_live_settings_and_rollback(installation):
-    old, before = prior_updater('1.8.39', PRIOR)
+@pytest.mark.parametrize('previous,revision', [
+    ('1.8.39', PRIOR), ('1.8.42', '1d6222392e82785901fb7530395c39759cde50d3'),
+])
+def test_online_upgrade_preserves_live_settings_and_rollback(installation, previous, revision):
+    old, before = prior_updater(previous, revision)
     retained = installation.retained
     install_candidate(old)
     assert json.loads(updater.STATUS.read_text())['phase']=='installed'

@@ -2413,9 +2413,9 @@ const words = {
     updateBanner: "↑ v{version} hazır",
     updateRunning: "Güncelleme yükleniyor. Panel kısa süreliğine yeniden başlayabilir.",
     updateFailed: "v{version} güncellemesi tamamlanamadı.",
-    releaseInfo: "Kurulu v{current} · Yeni v{latest}",
+    releaseInfo: "Kurulu v{current} · Test edilmiş kararlı sürüm v{latest}",
     upToDate: "Panel güncel · v{version}",
-    releaseUnavailable: "Kurulu v{version} · Yayın bilgisi alınamadı.",
+    releaseUnavailable: "Kurulu v{version} · Kararlı sürüm doğrulanamadı.",
     updateTimeout: "Güncelleme sonucu henüz alınamadı. Ayarlar’dan tekrar kontrol et.",
     diagnostics: "VPN bağlantı teşhisi",
     diagnosticsHint: "Bu bölüm rota, NAT, DNS ve boşta mobil bağlantı ayarlarını sunucuda kontrol eder; telefondaki gerçek hızı ölçmez.",
@@ -2539,9 +2539,9 @@ const words = {
     updateBanner: "↑ Доступна v{version}",
     updateRunning: "Установка обновления. Панель может ненадолго перезапуститься.",
     updateFailed: "Не удалось завершить обновление до v{version}.",
-    releaseInfo: "Установлена v{current} · Новая v{latest}",
+    releaseInfo: "Установлена v{current} · Проверенная стабильная версия v{latest}",
     upToDate: "Установлена актуальная версия · v{version}",
-    releaseUnavailable: "Установлена v{version} · Информация о релизах недоступна.",
+    releaseUnavailable: "Установлена v{version} · Не удалось проверить стабильную версию.",
     updateTimeout: "Результат ещё недоступен. Проверьте позже в настройках.",
     diagnostics: "Диагностика VPN",
     diagnosticsHint: "Проверяются маршрутизация, NAT, DNS и поддержание мобильного VPN при простое на VPS; скорость телефона не измеряется.",
@@ -2665,9 +2665,9 @@ const words = {
     updateBanner: "↑ v{version} available",
     updateRunning: "Installing the update. The panel may briefly restart.",
     updateFailed: "The update to v{version} did not complete.",
-    releaseInfo: "Installed v{current} · New v{latest}",
+    releaseInfo: "Installed v{current} · Tested stable release v{latest}",
     upToDate: "Panel is up to date · v{version}",
-    releaseUnavailable: "Installed v{version} · Release information unavailable.",
+    releaseUnavailable: "Installed v{version} · Could not verify the stable release.",
     updateTimeout: "The update result is still pending. Check again in Settings.",
     diagnostics: "VPN connection diagnostics",
     diagnosticsHint: "Checks server routing, NAT, DNS, and idle mobile VPN recovery. It does not measure phone speeds.",
@@ -2711,7 +2711,7 @@ const nodeWords = {
     nodeCertificate:'SSL bekleniyor', nodeVpn:'VPN kontrolü gerekli', nodeSyncing:'Hesaplar eşitleniyor',
     nodeLastSeen:'Son iletişim', nodeCertExpiry:'SSL bitişi', nodeRoutingSaved:'VPN sunucusu seçimi güncellendi.',
     nodeConfirmFailover:'Etkin VPN adresi {name} olarak değişsin mi? Müşteriler aynı linkten yeniden bağlanabilir.',
-    nodeConfirmRemove:'{name} node’u panelden kaldırılsın mı? Bu node’un hesap eşitleme erişimi iptal edilir.',
+    nodeConfirmRemove:'{name} node’u panelden kaldırılsın mı? Hesap eşitlemesi durur. Son bildirilen müşteri trafiği korunur.',
     nodeRemoved:'Node kaldırıldı.',
   },
   en: {
@@ -2726,7 +2726,7 @@ const nodeWords = {
     nodeCertificate:'Awaiting SSL', nodeVpn:'Check VPN service', nodeSyncing:'Synchronizing accounts',
     nodeLastSeen:'Last contact', nodeCertExpiry:'Certificate expiry', nodeRoutingSaved:'VPN server selection updated.',
     nodeConfirmFailover:'Switch the active VPN server to {name}? Customers can reconnect using the same link.',
-    nodeConfirmRemove:'Remove {name} from the panel? Its account sync access will be revoked.',
+    nodeConfirmRemove:'Remove {name} from the panel? Account sync stops. The last reported customer traffic totals are kept.',
     nodeRemoved:'Node removed.',
   },
   ru: {
@@ -2741,7 +2741,7 @@ const nodeWords = {
     nodeCertificate:'Ожидает SSL', nodeVpn:'Проверьте службу VPN', nodeSyncing:'Синхронизация аккаунтов',
     nodeLastSeen:'Последняя связь', nodeCertExpiry:'Срок действия сертификата', nodeRoutingSaved:'Выбор серверов VPN обновлён.',
     nodeConfirmFailover:'Сделать {name} активным сервером VPN? Клиенты могут подключиться по прежней ссылке.',
-    nodeConfirmRemove:'Удалить {name} из панели? Доступ к синхронизации аккаунтов будет отозван.',
+    nodeConfirmRemove:'Удалить {name} из панели? Синхронизация аккаунтов прекратится. Последние данные о трафике клиентов сохранятся.',
     nodeRemoved:'Узел удалён.',
   },
 };
@@ -3125,9 +3125,9 @@ words.tk = {
   updateBanner: "↑ v{version} elýeterli",
   updateRunning: "Täzelenme gurnalýar. Panel gysga wagtlyk gaýtadan işe girizilip biler.",
   updateFailed: "v{version} wersiýasyna täzelenme tamamlanmady.",
-  releaseInfo: "Gurnalan v{current} · Täze v{latest}",
+  releaseInfo: "Gurnalan v{current} · Synagdan geçen durnukly wersiýa v{latest}",
   upToDate: "Panel täzelendi · v{version}",
-  releaseUnavailable: "Gurnalan v{version} · Täze wersiýa barada maglumat ýok.",
+  releaseUnavailable: "Gurnalan v{version} · Durnukly wersiýany barlap bolmady.",
   updateTimeout: "Täzelenmäniň netijesine garaşylýar. Sazlamalarda gaýtadan barlaň.",
   diagnostics: "VPN birikmesini barlamak",
   diagnosticsHint: "Serweriň ugrukdyrylyşyny, NAT, DNS we boş duran mobil birikmäniň dikeldilişini barlaýar. Telefonyň tizligini ölçemeýär.",
@@ -3310,7 +3310,7 @@ words.tk = {
   nodeCertExpiry: "Sertifikatyň gutarýan senesi",
   nodeRoutingSaved: "VPN serweriniň saýlawy täzelendi.",
   nodeConfirmFailover: "Işjeň VPN serweri {name} serwerine çalşyrylsynmy? Müşderiler şol bir salgy bilen gaýtadan birigip bilerler.",
-  nodeConfirmRemove: "{name} panelden aýrylsynmy? Hasaplary deňleşdirmäge bolan rugsady ýatyrylar.",
+  nodeConfirmRemove: "{name} panelden aýrylsynmy? Hasaplary deňleşdirmek bes ediler. Müşderileriň soňky hasaba alnan trafik maglumatlary saklanar.",
   nodeRemoved: "Node aýryldy.",
   panelMenu: "Menýu",
   copySharedSetup: "Umumy gurnama salgysyny göçür",
@@ -3546,6 +3546,7 @@ const tunnelDiagnosticWords = {
   tunnel_update_nodes: ['Önce eski VPN node’larını güncelle ve eşitle.','Update and sync the older VPN nodes first.','Сначала обновите и синхронизируйте устаревшие VPN-узлы.','Ilki köne VPN düwünlerini täzeläň we sinhronlaň.'],
   tunnel_invalid: ['Tünel ve müşteri seçimini kontrol et.','Check the tunnel and customer selection.','Проверьте выбор туннеля и клиентов.','Tunel we müşderi saýlawyňyzy barlaň.'],
   tunnel_sessions: ['Açık bağlantılar doğrulanamadı. Listeyi yenileyip tekrar dene.','Active sessions could not be verified. Refresh and retry.','Не удалось проверить активные сеансы. Обновите список и повторите.','Açyk birikmeleri barlap bolmady. Sanawy täzeläp gaýtadan synanyşyň.'],
+  nodeUsageUnreadable: ['Kayıtlı trafik doğrulanamadı. Sunucu kaldırılmadı. Trafik kaydını kontrol edip tekrar dene.', 'Saved traffic could not be verified. The server was kept. Check the traffic file and try again.', 'Не удалось проверить сохранённый трафик. Сервер не удалён. Проверьте файл трафика и повторите попытку.', 'Saklanan trafik barlanyp bilinmedi. Serwer aýrylmady. Trafik faýlyny barlap, gaýtadan synanyşyň.'],
   nodeUsagePending: ['Node trafik eşitlemesi bekleniyor. Eski bir sürüm kullanıyorsan node’u güncelle.', 'Waiting for node traffic to sync. Update the node if it runs an older version.', 'Ожидание синхронизации трафика узла. Обновите узел, если используется старая версия.', 'Node traffiginiň deňleşdirilmegine garaşylýar. Köne wersiýa ulanylýan bolsa, node serwerini täzeläň.'],
   gatewayRename: ['Gateway domainini değiştir', 'Change gateway domain', 'Сменить домен шлюза', 'Gateway domenini üýtget'],
   gatewayRenameHint: ['Yeni domaini önce aynı gateway IP adresine yönlendir. DNS ve TLS doğrulanana kadar mevcut adres yayımlanır. Sertifika kurulumu VPN bağlantılarını kesebilir.', 'Point the new domain to the same gateway IP first. The current address stays published until DNS and TLS pass. Certificate installation may interrupt VPN sessions.', 'Сначала направьте новый домен на тот же IP шлюза. До проверки DNS и TLS сохраняется прежний адрес. Установка сертификата может прервать VPN-сеансы.', 'Täze domeni ilki şol gateway IP salgysyna ugrukdyryň. DNS we TLS barlanýança öňki salgy ulanylýar. Sertifikat gurnalan wagty VPN birikmeleri kesilip biler.'],
@@ -3728,6 +3729,28 @@ const tunnelDiagnosticWords = {
   dtlsStatus: ['DTLS 443', 'DTLS 443', 'DTLS 443', 'DTLS 443'],
   ufwNotManaged: ['UFW yönetmiyor', 'UFW not managing', 'UFW не управляет', 'UFW dolandyrmaýar'],
 };
+const backupSummaryWords = {
+  backupSummaryTitle: ['Yedekleme durumu', 'Backup status', 'Статус копирования', 'Ätiýaçlyk nusgalary'],
+  backupLastSuccess: ['Son başarılı yedek', 'Last successful backup', 'Последняя успешная копия', 'Soňky üstünlikli nusga'],
+  backupNextRun: ['Sonraki otomatik yedek', 'Next automatic backup', 'Следующая автокопия', 'Indiki awtomatik nusga'],
+  backupLastFailure: ['Son hata', 'Last failure', 'Последняя ошибка', 'Soňky ýalňyşlyk'],
+  backupNoneSent: ['Henüz gönderilmedi', 'None sent yet', 'Ещё не отправлялись', 'Entek iberilmedi'],
+  backupNoFailure: ['Kayıtlı hata yok', 'No recorded failures', 'Ошибок нет', 'Ýalňyşlyk ýok'],
+  backupManualKind: ['Manuel', 'Manual', 'Вручную', 'El bilen'],
+  backupAutoKind: ['Otomatik', 'Automatic', 'Автоматически', 'Awtomatik'],
+  backupPaused: ['Parola bekleniyor', 'Passphrase needed', 'Требуется пароль', 'Parol gerek'],
+  backupDue: ['Saatlik kontrol bekleniyor', 'Awaiting the hourly check', 'Ожидает ежечасной проверки', 'Sagatlyk barlaga garaşýar'],
+  backupOverdue: ['Gecikti', 'Overdue', 'Задерживается', 'Gijikdi'],
+  backupWorkerFailed: ['Yedekleme başlatılamadı.', 'Backup could not start.', 'Не удалось запустить копирование.', 'Nusga almak başartmady.'],
+  backupDeliveryFailed: ['Yedek oluşturulamadı veya Telegram’a gönderilemedi.', 'Could not create or send the backup to Telegram.', 'Не удалось создать копию или отправить её в Telegram.', 'Nusgany döretmek ýa-da Telegram-a ibermek başartmady.'],
+  backupRefreshFailed: ['Durum yenilenemedi. Bilgiler güncel olmayabilir.', 'Refresh failed. Details may be outdated.', 'Не удалось обновить статус. Данные могут устареть.', 'Ýagdaý täzelenmedi. Maglumatlar könelişen bolup biler.'],
+  backupScheduleNote: [
+    'Saatler cihazının yerel saatine göredir. Sunucu otomatik yedekleme zamanını saatte bir kontrol eder.',
+    'Times are local to your device. The server checks for due backups once an hour.',
+    'Время указано по часам устройства. Сервер проверяет расписание раз в час.',
+    'Wagt enjamyň ýerli wagty bilen görkezilýär. Serwer tertibi her sagatda bir gezek barlaýar.'
+  ],
+};
 const adguardWords = {
   aghPublic: ["AdGuard DNS adreslerini doldur", "Fill in AdGuard DNS addresses", "Подставить адреса AdGuard DNS", "AdGuard DNS salgylaryny doldur"],
   aghPublicHint: [
@@ -3741,6 +3764,7 @@ const adguardWords = {
 for (const [index, code] of ['tr', 'en', 'ru', 'tk'].entries()) {
   words[code] ||= {};
   for (const [key, translations] of Object.entries(adguardWords)) words[code][key] = translations[index];
+  for (const [key, translations] of Object.entries(backupSummaryWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(tunnelDiagnosticWords)) words[code][key] = translations[index];
 }
 let nodeRouting = null;
@@ -3813,6 +3837,7 @@ async function api(path, method = 'GET', body) {
   const data = await response.json().catch(() => ({ error: 'Unexpected server response.' }));
   if (response.status === 400 && data.code === 'invalid_csrf') { location.reload(); throw new Error(t('sessionRefreshed')); }
   if (response.status === 401) { location.href = '/login'; throw new Error(data.error || 'Session expired.'); }
+  if (!response.ok && data.code === 'node_usage_unreadable') throw new Error(t('nodeUsageUnreadable'));
   if (!response.ok && data.code === 'customer_changed') throw new Error(t('deleteRefresh'));
   const reason = data.code || data.error;
   if (!response.ok && typeof reason === 'string' && reason.startsWith('tunnel_') && Object.hasOwn(tunnelDiagnosticWords, reason)) {
@@ -4503,6 +4528,7 @@ function showView(name, updateHash = true) {
   if (name === 'nodes') void loadNodes();
   if (name === 'settings') {
     void loadDiagnosticTargets();
+    if ($('#telegram-backups').open && cachedState) void refreshBackupSummary();
   }
   $('#panel-menu').open = false;
   if (updateHash && location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
@@ -5824,8 +5850,10 @@ $('#tunnel-enroll').elements.mode.onchange = renderTunnel;
 $('#tunnel-hub-refresh').onclick = () => loadTunnel(true);
 
 async function copyTunnelInstaller(option, title) {
+  if (!/^\d+\.\d+\.\d+$/.test(shownVersion)) return toast(t('nodeUpdateNoRelease'), true);
+  const ref = 'v' + shownVersion;
   const script = '/root/userrtm-install.sh';
-  const command = `curl -fsSLo ${script} https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/main/install.sh && bash ${script} ${option}`;
+  const command = `curl -fsSLo ${script} https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/${ref}/install.sh && USERRTM_INSTALL_REF=${ref} bash ${script} ${option}`;
   try { await copyText(command); toast(t('tunnelInstallerCopied')); }
   catch { await askAction({title, confirmLabel:'done', copy:command}); }
 }
@@ -6433,6 +6461,79 @@ $('#disable-smart-dns').onclick = async (event) => {
 const backupFields = ['#telegram-token', '#backup-passphrase', '#backup-confirm'];
 const backupButtons = ['#save-backup-settings', '#send-backup-now', '#restore-backup'];
 let backupBusy = false;
+let backupSummary = null;
+let backupRevision = 0;
+const backupErrors = new Map([
+  ['encryption_required', 'backupPaused'], ['worker_start_failed', 'backupWorkerFailed'],
+  ['delivery_failed', 'backupDeliveryFailed']
+]);
+
+function readBackupSummary(backup) {
+  // Keep only timestamps and display keys. Never show raw worker messages.
+  const info = backup.summary || {};
+  const time = value => Number.isSafeInteger(value) && value > 0 && value <= 253402300799 ? value : null;
+  const kind = value => value === 'manual' ? 'backupManualKind' : value === 'automatic' ? 'backupAutoKind' : '';
+  return {
+    success:time(info.last_success_at), successKind:kind(info.last_success_kind),
+    failure:time(info.last_failure_at), failureKind:kind(info.last_failure_kind),
+    noSuccess:info.last_success_at === null,
+    noFailure:info.last_failure_at === null && !info.error_code,
+    error:backupErrors.get(info.error_code) || 'backupFailed',
+    due:time(info.next_run_at), configured:backup.configured, ready:backup.encryption_ready,
+    interval:String(backup.interval_hours)
+  };
+}
+function renderBackupSummary(backup) {
+  if (backup) {
+    backupSummary = readBackupSummary(backup);
+    backupRevision++;
+    $('#backup-summary-error').hidden = true;
+  }
+  const info = backupSummary;
+  if (!info) return;
+  const date = epoch => dateText(epoch, {dateStyle:'medium', timeStyle:'short'});
+  const row = (selector, value, note = '', tone = '') => {
+    const el = $(selector);
+    el.dataset.tone = tone;
+    for (const [field, text] of [['.backup-value',value],['small',note]]) {
+      const target = el.querySelector(field);
+      if (target.textContent !== text) target.textContent = text;
+    }
+  };
+  if (info.success) row('#backup-last-success', date(info.success), info.successKind && t(info.successKind), 'success');
+  else row('#backup-last-success', t(info.noSuccess ? 'backupNoneSent' : 'unknown'));
+  if (info.configured === false) row('#backup-next-run', t('backupNotConfigured'));
+  else if (info.interval === 'off') row('#backup-next-run', t('backupOff'));
+  else if (info.ready === false) row('#backup-next-run', t('backupPaused'));
+  else if (info.due) {
+    const delay = Date.now()/1000 + serverOffset - info.due;
+    const note = delay < 0 ? '' : t(delay < 3600 ? 'backupDue' : 'backupOverdue');
+    row('#backup-next-run', date(info.due), note, delay >= 3600 ? 'late' : 'scheduled');
+  } else row('#backup-next-run', t('unknown'));
+  if (info.failure) {
+    const note = [info.failureKind && t(info.failureKind), t(info.error)].filter(Boolean).join(' · ');
+    row('#backup-last-failure', date(info.failure), note, info.failure >= (info.success || 0) ? 'failure' : '');
+  } else row('#backup-last-failure', t(info.noFailure ? 'backupNoFailure' : 'unknown'));
+}
+async function refreshBackupSummary() {
+  const button = $('#backup-summary-refresh');
+  if (document.hidden || document.body.dataset.view !== 'settings' || !$('#telegram-backups').open
+      || button.disabled || backupBusy || !cachedState) return;
+  const revision = backupRevision;
+  setBusy(button, true);
+  try {
+    const {telegram_backup: backup} = await api('/api/maintenance');
+    if (!backup?.summary) throw new Error();
+    if (revision === backupRevision) renderBackupSummary(backup);
+  } catch {
+    if (revision === backupRevision) $('#backup-summary-error').hidden = false;
+  } finally { setBusy(button, false); }
+}
+$('#backup-summary-refresh').onclick = refreshBackupSummary;
+$('#telegram-backups').addEventListener('toggle', refreshBackupSummary);
+document.addEventListener('visibilitychange', refreshBackupSummary);
+setInterval(refreshBackupSummary, 60000);
+
 function clearBackupSecrets() {
   for (const id of [...backupFields, '#restore-passphrase']) $(id).value = '';
 }
@@ -6443,11 +6544,13 @@ function backupReady() {
 }
 function setBackupBusy(button, busy) {
   backupBusy = busy;
+  if (busy) backupRevision++; // Ignore a background request started before a change.
   setBusy(button, busy);
   for (const id of backupButtons) $(id).disabled = busy;
   $('#send-backup-now').disabled = busy || !backupReady();
 }
 function renderBackupSettings(backup, refresh) {
+  renderBackupSummary(refresh ? backup : null);
   if (refresh) {
     $('#telegram-chat-id').value = backup.chat_id || '';
     $('#backup-interval').value = backup.interval_hours || 'off';
@@ -6492,7 +6595,7 @@ $('#save-backup-settings').onclick = async (event) => {
     // Never cache the plaintext fields or copy arbitrary worker output into state.
     const settings = { configured:true, chat_id, interval_hours:interval, encryption_ready:saved.encryption_ready === true };
     cachedState.settings.telegram_backup = settings;
-    renderBackupSettings(settings, true);
+    renderBackupSettings({...settings, summary:saved.summary}, true);
     $('#backup-status').textContent = t('backupSettingsSaved');
     toast(t('backupSettingsSaved'));
   } catch { toast(t('backupSaveFailed'), true); }
@@ -6510,9 +6613,10 @@ $('#send-backup-now').onclick = async (event) => {
     if (!result.started || !result.backup_id) throw new Error();
     $('#backup-status').textContent = t('backupSending');
     toast(t('backupStarted'));
-    await pollBackupJob('backup', result.backup_id);
+    return await pollBackupJob('backup', result.backup_id);
   } catch { toast(t('backupFailed'), true); }
   finally { setBackupBusy(button, false); }
+  void refreshBackupSummary(); // A worker startup failure may have been recorded.
 };
 $('#restore-backup-file').onchange = event => {
   const name = event.target.files?.[0]?.name || '';
@@ -6610,10 +6714,11 @@ async function pollBackupJob(kind, id) {
     try {
       const state = await api('/api/maintenance');
       const status = state[kind + '_status'];
+      if (state.telegram_backup?.summary) renderBackupSummary(state.telegram_backup);
       if (status?.id !== id) continue;  // Ignore a different worker's result.
       if (status.phase === 'failed') {
         const reason = { restore_rolled_back:'restoreRolledBack', rollback_failed:'restoreNeedsHelp',
-          encryption_required:'backupKeyNeeded' }[status.error_code];
+          encryption_required:'backupKeyNeeded' }[status.error_code] || backupErrors.get(status.error_code);
         display.textContent = t(reason || (restore ? 'backupRestoreFailed' : 'backupFailed'));
         toast(display.textContent, true);
         return;
@@ -6805,7 +6910,7 @@ function renderUpdateJob() {
 function renderUpdate() {
   const running = requestingUpdate || updateJob?.phase === 'running';
   $('#refresh-customers').classList.toggle('panel-updating', running && updateConnection !== 'updateTimeout');
-  const available = updateInfo?.available && !running;
+  const available = updateInfo?.available && !running && !checkingRelease;
   const banner = $('#update-banner');
   const install = $('#install-update');
   banner.classList.toggle('hidden', !available);
@@ -6844,7 +6949,13 @@ async function refreshUpdate(manual = false, showResult = true) {
       const key = result.available ? 'releaseInfo' : result.latest ? 'upToDate' : 'releaseUnavailable';
       toast(fill(key, { current:result.current, latest:result.latest, version:result.current }), !result.latest);
     }
-  } catch (failure) { error = failure.message; if (manual) toast(error, true); }
+  } catch (failure) {
+    // A previous offer is stale after a failed verification.
+    updateInfo = { current:shownVersion, latest:null, available:false };
+    if (document.body.dataset.view === 'nodes') renderNodes();
+    error = failure.message;
+    if (manual) toast(error, true);
+  }
   finally {
     checkingRelease = false;
     renderUpdate();
@@ -6898,7 +7009,7 @@ $('#update-banner').onclick = () => {
 };
 $('#check-update').onclick = () => refreshUpdate(true);
 $('#install-update').onclick = async () => {
-  if (!updateInfo?.available || requestingUpdate || monitoringUpdate) return;
+  if (!updateInfo?.available || checkingRelease || requestingUpdate || monitoringUpdate) return;
   const previous = updateJob || {};
   requestingUpdate = true;
   updateConnection = '';

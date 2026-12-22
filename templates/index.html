@@ -235,6 +235,28 @@
         <details id="telegram-backups" class="setting-block maintenance-block compact-setting">
           <summary><span data-i18n="telegramBackupTitle">Telegram yedekleme ve geri yükleme</span><i class="history-chevron" aria-hidden="true"></i></summary>
           <div class="compact-setting-body">
+          <section id="backup-summary" aria-labelledby="backup-summary-title">
+            <header>
+              <h3 id="backup-summary-title" data-i18n="backupSummaryTitle">Yedekleme durumu</h3>
+              <button id="backup-summary-refresh" type="button" class="button ghost" data-i18n="refresh">Yenile</button>
+            </header>
+            <dl aria-live="polite">
+              <div id="backup-last-success">
+                <dt><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span data-i18n="backupLastSuccess">Son başarılı yedek</span></dt>
+                <dd><span class="backup-value">—</span><small></small></dd>
+              </div>
+              <div id="backup-next-run">
+                <dt><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span data-i18n="backupNextRun">Sonraki otomatik yedek</span></dt>
+                <dd><span class="backup-value">—</span><small></small></dd>
+              </div>
+              <div id="backup-last-failure">
+                <dt><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v.2"/></svg><span data-i18n="backupLastFailure">Son hata</span></dt>
+                <dd><span class="backup-value">—</span><small></small></dd>
+              </div>
+            </dl>
+            <p id="backup-summary-error" data-i18n="backupRefreshFailed" role="status" hidden></p>
+            <p class="muted" data-i18n="backupScheduleNote"></p>
+          </section>
           <p id="backup-key-status" class="notice warning" role="status"></p>
           <p class="muted" data-i18n="telegramBackupHint">Telegram yedeğini yalnızca güvendiğin özel bir sohbete veya gruba gönder.</p>
           <label><span data-i18n="telegramTokenLabel">Telegram Bot Token</span><input id="telegram-token" type="password" autocomplete="off" spellcheck="false" aria-describedby="backup-key-rules"></label>

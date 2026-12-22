@@ -54,6 +54,7 @@ def ready(host):
     h = host
     response = h.action(dict(op='configure_telegram_backup', token=TOKEN, chat_id='-77',
                              interval='off', passphrase=SECRET))
+    assert response.pop('summary')['next_run_at'] is None
     assert response == {'configured': True, 'encryption_ready': True, 'interval_hours': 'off'}
     return h
 

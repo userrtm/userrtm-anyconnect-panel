@@ -1834,15 +1834,85 @@ def node_usage_path(node_id):
     return NODES.parent / 'node-usage' / f'{node_id}.json'
 
 
-def read_node_usage(node_id):
+def read_node_usage(node_id, *, strict=False):
+    """Only absence means no prior sample when retiring or replacing a ledger."""
     try:
-        return json.loads(node_usage_path(node_id).read_bytes())
-    except (OSError, ValueError):
+        data = node_usage_path(node_id).read_bytes()
+        if not strict:
+            return json.loads(data)
+        report = backup_json(data)
+        if (not isinstance(report, dict) or type(report.get('received_at')) is not int
+                or bounded_number(report.get('sample_time'), 2**53 - 1) is None):
+            raise ValueError('Invalid usage sample.')
+        for rows in (report.get('users'), report.get('restored_users', {})):
+            if not isinstance(rows, dict) or any(
+                    not USERNAME_RE.fullmatch(name) or not isinstance(row, dict)
+                    or any(type(row.get(k)) is not int or usage_integer(row[k]) != row[k]
+                           for k in ('upload', 'download'))
+                    for name, row in rows.items()):
+                raise ValueError('Invalid usage counters.')
+        return report
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        if strict:
+            raise ValueError('Cannot verify saved node traffic. Check the usage file and retry.') from exc
         return {}
 
 
 def usage_integer(value, maximum=2**53 - 1):
     return value if type(value) is int and 0 <= value <= maximum else 0
+
+
+def node_usage_fresh(report, now):
+    received, sampled = report.get('received_at', 0), report.get('sampled_at', 0)
+    return (type(received) in (int, float) and 0 <= now - received <= NODE_HEARTBEAT_MAX_AGE
+            and (not sampled or type(sampled) is int and -5 <= now - sampled <= NODE_HEARTBEAT_MAX_AGE))
+
+
+def retire_node_usage(registry, node_id, now):
+    """Transfer the last cumulative sample in the same commit that revokes the node."""
+    # Keep the empty map as a fence even after deleting the last account. A
+    # re-enrolled machine may still have the old, per-username SQLite ledger.
+    retired = registry.setdefault('retired_usage', {})
+    report = read_node_usage(node_id, strict=True)
+    last_seen = registry['nodes'][node_id].get('last_seen', 0)
+    if not report and not last_seen:
+        return
+    records = load_meta()['users']
+    known = set(users_list()) | set(records)
+    incomplete = (not report.get('available') or not report.get('recording')
+                  or not node_usage_fresh(report, now))
+    for name in known:
+        row = report.get('users', {}).get(name)
+        if row is None:
+            # No sample is not a measured zero. A new customer created after
+            # the last account sync could not have used this server.
+            created = records.get(name, {}).get('created_at')
+            if not incomplete or (isinstance(created, (int, float)) and int(created) > last_seen):
+                continue
+            row = {}
+        # "users" already includes restored totals and live bytes. Never
+        # copy sessions, credentials, device information or node identities.
+        saved = retired.setdefault(name, {'upload': 0, 'download': 0, 'partial': False})
+        for field in ('upload', 'download'):
+            saved[field] += usage_integer(row.get(field))
+        saved['partial'] |= incomplete or bool(row.get('partial') or row.get('sessions'))
+
+
+def keep_cumulative_usage(usage, previous, known):
+    """An incomplete OCCTL sample can temporarily omit previously counted live bytes."""
+    for name, saved in previous.get('users', {}).items():
+        if name not in known:
+            continue
+        row = usage['users'].get(name, {'upload': 0, 'download': 0, 'sessions': 0, 'dtls': 0})
+        for field in ('upload', 'download'):
+            minimum = usage_integer(saved.get(field))
+            if row.get(field, 0) < minimum:
+                # Do not keep old sessions or add the old sample to the new one.
+                row[field] = minimum
+                row['partial'] = True
+                usage['users'][name] = row
 
 
 def usage_device(value):
@@ -1898,7 +1968,9 @@ def normalize_usage(report, now):
         entry = {
             'upload': usage_integer(row.get('upload')), 'download': usage_integer(row.get('download')),
             'sessions': sessions, 'dtls': min(sessions, usage_integer(row.get('dtls'), 1024)),
-            'live_counters': dict(list(counters.items())[:sessions]), 'partial': row.get('partial') is True,
+            'live_counters': dict(list(counters.items())[:sessions]),
+            'partial': row.get('partial') is True or any(
+                type(row.get(k)) is not int or usage_integer(row[k]) != row[k] for k in ('upload', 'download')),
             'connected_at': usage_integer(row.get('connected_at'), now + 300),
             'disconnected_at': usage_integer(row.get('disconnected_at'), now + 300),
             'last_device': usage_device(row.get('last_device')),
@@ -1933,19 +2005,22 @@ def isolate_restored_nodes(staged, restored_meta):
     if not path.is_file():
         return
     registry = json.loads(path.read_bytes())
+    if 'retired_usage' in registry:
+        registry['retired_usage'] = {name: row for name, row in registry['retired_usage'].items()
+                                     if name in restored_meta['users']}
     registry['usage_epoch'] = secrets.token_hex(16)
     registry['usage_resets'] = {}
     for node_id, node in registry['nodes'].items():
         node['usage_pending'] = True
         # A restore never resumes a queued operation or a pre-restore heartbeat.
-        for key in ('usage_ticket', 'pending_disconnects', 'last_seen', 'revision', 'update_job',
+        for key in ('usage_ticket', 'usage_epoch', 'pending_disconnects', 'last_seen', 'revision', 'update_job',
                     'telemetry', 'checks', 'vpn_ready', 'certificate_expires'):
             node.pop(key, None)
         target = staged / (BACKUP_NODE_USAGE_PREFIX + node_id + '.json')
         if not target.is_file():
             continue
         usage = normalize_usage(json.loads(target.read_bytes()), int(time.time()))
-        frozen = {name: {key: row[key] for key in ('upload', 'download', 'connected_at', 'disconnected_at',
+        frozen = {name: {key: row[key] for key in ('upload', 'download', 'partial', 'connected_at', 'disconnected_at',
                                                    'last_device', 'device_history') if key in row}
                   for name, row in usage['users'].items() if name in restored_meta['users']}
         target.write_text(json.dumps({'sample_time': 0, 'received_at': 0, 'available': False,
@@ -1957,7 +2032,10 @@ def reset_node_customer_usage(username, *, registry=None):
     """Called under CUSTOMER_LOCK. Do not retain a deleted user's counters under a reused name."""
     if registry is None:
         registry = load_nodes()
+    retired = registry.get('retired_usage', {}).pop(username, None)
     if not registry['nodes']:
+        if retired is not None:
+            save_nodes(registry)
         return
     # A deletion must reach offline nodes too. Keep this reset until every
     # enrolled agent has confirmed a clean sample or the name is reused.
@@ -1970,7 +2048,7 @@ def reset_node_customer_usage(username, *, registry=None):
         node['usage_pending'] = True
         node.get('pending_disconnects', {}).pop(username, None)
         path = node_usage_path(node_id)
-        report = read_node_usage(node_id)
+        report = read_node_usage(node_id, strict=True)
         if not report:
             path.unlink(missing_ok=True)
         elif username in report.get('users', {}) or username in report.get('restored_users', {}):
@@ -2004,6 +2082,7 @@ def include_restored_totals(usage, previous, known):
     usage['restored_users'] = base
     for name, saved in base.items():
         row = usage['users'].setdefault(name, {})
+        row['partial'] = bool(row.get('partial') or saved.get('partial'))
         for key in ('upload', 'download'):
             row[key] = row.get(key, 0) + saved.get(key, 0)
         for key in ('connected_at', 'disconnected_at'):
@@ -2015,7 +2094,7 @@ def include_restored_totals(usage, previous, known):
 
 def customer_telemetry(telemetry, usage, now):
     rows = usage.get('users', {}).values()
-    fresh = 0 <= now - usage.get('received_at', 0) <= NODE_HEARTBEAT_MAX_AGE
+    fresh = node_usage_fresh(usage, now)
     telemetry['traffic'] = (sum(row.get('upload', 0) + row.get('download', 0) for row in rows)
                             if usage.get('recording') or usage.get('restored_users') else None)
     telemetry['sessions'] = (sum(row.get('sessions', 0) for row in rows)
@@ -2025,7 +2104,7 @@ def customer_telemetry(telemetry, usage, now):
 def receive_node_usage(registry, node_id, report, now):
     node = registry['nodes'][node_id]
     usage = normalize_usage(report, now)
-    previous = read_node_usage(node_id)
+    previous = read_node_usage(node_id, strict=True)
     ticket = report.get('usage_ticket')
     known = set(users_list()) | set(load_meta()['users'])
     if ticket is not None:
@@ -2043,7 +2122,7 @@ def receive_node_usage(registry, node_id, report, now):
     else:
         # Legacy agents can keep syncing credentials. Never accept their old
         # account data after restore or for a reused name while awaiting upgrade.
-        if node.get('usage_scoped') or registry.get('usage_epoch'):
+        if node.get('usage_scoped') or registry.get('usage_epoch') or node.get('usage_epoch'):
             return {'received': False}
         if usage['sample_time'] <= previous.get('sample_time', -1):
             # Monotonic time may restart at boot. Permit a lower stamp only
@@ -2061,6 +2140,7 @@ def receive_node_usage(registry, node_id, report, now):
         reconcile_node_admissions(registry, node_id, usage, now)
     if registry.get('usage_epoch'):
         include_restored_totals(usage, previous, known)
+    keep_cumulative_usage(usage, previous, known)
     if node.get('pending_disconnects'):
         node['pending_disconnects'] = pending_disconnects(node, now, usage)
     if node.get('telemetry') and (registry.get('usage_epoch') or registry.get('usage_resets') or ticket):
@@ -2215,7 +2295,8 @@ def session_admission(registry, source, request):
     if source != 'local':
         node = registry['nodes'][source]
         generation = registry.get('usage_resets', {}).get(name, '')
-        proof = hashlib.sha256(f"{state['epoch']}\0{generation}\0{credential}".encode()).hexdigest()
+        epoch = node.get('usage_epoch', state['epoch'])
+        proof = hashlib.sha256(f"{epoch}\0{generation}\0{credential}".encode()).hexdigest()
         supplied = request.get('proof')
         if (not node.get('admission') or not isinstance(supplied, str)
                 or not re.fullmatch(r'[0-9a-f]{64}', supplied) or not secrets.compare_digest(proof, supplied)):
@@ -2463,6 +2544,10 @@ def node_action(req):
             registry.pop('admission', None)
         node_id, token = secrets.token_hex(12), secrets.token_urlsafe(32)
         nodes[node_id] = {'name': name.strip(), 'host': host, 'port': port}
+        if 'retired_usage' in registry:
+            # Only the new enrollment resets its local accounting. A previously
+            # enrolled VPS may return with a different domain or a restored DB.
+            nodes[node_id]['usage_epoch'] = secrets.token_hex(16)
         save_node_token(nodes[node_id], token)
         save_nodes(registry)
         return {'id': node_id, 'key': f'{node_id}.{token}'}
@@ -2501,7 +2586,8 @@ def node_action(req):
         reported = req.get('revision', '')
         cert = req.get('certificate_expires')
         telemetry, checks = node_report(req)
-        epoch, resets = registry.get('usage_epoch', ''), registry.get('usage_resets', {})
+        epoch = node.get('usage_epoch', registry.get('usage_epoch', ''))
+        resets = registry.get('usage_resets', {})
         if isinstance(req.get('checks'), dict) and req['checks'].get('admission') is True:
             if admission_state(registry) is None:
                 try:
@@ -2569,6 +2655,7 @@ def node_action(req):
             raise ValueError('Switch to another active VPN server before removing this node.')
         if node_id == registry['standby']:
             registry['standby'] = ''
+        retire_node_usage(registry, node_id, now)
         del nodes[node_id]
         if admission_state(registry) is not None:
             registry['admission']['slots'].pop(node_id, None)
@@ -2787,14 +2874,19 @@ def setup_usage(username):
     # Each node already includes its live bytes in the last cumulative sample.
     try:
         now = time.time()
-        for node_id, node in load_nodes()['nodes'].items():
+        registry = load_nodes()
+        retired = registry.get('retired_usage', {}).get(username)
+        if retired:
+            total += retired['upload'] + retired['download']
+            partial |= retired['partial']
+        for node_id, node in registry['nodes'].items():
             if not node.get('last_seen') and not node_usage_path(node_id).is_file():
                 continue
             report = read_node_usage(node_id)
             row = report.get('users', {}).get(username, {})
             total += row.get('upload', 0) + row.get('download', 0)
             if (not report.get('recording') or not report.get('available') or row.get('partial')
-                    or not 0 <= now - report.get('received_at', 0) <= NODE_HEARTBEAT_MAX_AGE):
+                    or not node_usage_fresh(report, now)):
                 partial = True
     except (OSError, ValueError, TypeError, AttributeError, KeyError, RuntimeError):
         partial = True
@@ -3219,16 +3311,16 @@ def maintenance_state():
                         'chat_id': backup.get('chat_id', ''),
                         'interval_hours': backup.get('interval_hours', 'off')}
     except (OSError, ValueError, TypeError):
+        backup = {}
         backup_state = {'configured': False, 'encryption_ready': False, 'chat_id': '', 'interval_hours': 'off'}
+    backup_job = telegram_job()
+    backup_state['summary'] = telegram_summary(backup, backup_job)
+    backup_job = telegram_progress(backup_job)
     controls = Path('/proc/sys/net/ipv4/tcp_available_congestion_control')
     try:
         congestion = Path('/proc/sys/net/ipv4/tcp_congestion_control').read_text().strip()
     except OSError:
         congestion = ''
-    try:
-        backup_job = json.loads(BACKUP_STATUS.read_text(encoding='utf-8')) if BACKUP_STATUS.is_file() else {'phase': 'idle'}
-    except (OSError, ValueError, TypeError):
-        backup_job = {'phase': 'idle'}
     try:
         restore_job = json.loads(RESTORE_STATUS.read_text(encoding='utf-8')) if RESTORE_STATUS.is_file() else {'phase': 'idle'}
     except (OSError, ValueError, TypeError):
@@ -3440,7 +3532,7 @@ def runtime_backup_path(name):
                      'etc/ocserv-panel/update-status.json', BACKUP_YT_RUNTIME,
                      'etc/ocserv-panel/users.restore.lock', 'etc/ocserv-panel/telegram-backup.json',
                      'etc/ocserv-panel/telegram-backup.send.lock', 'etc/ocserv-panel/telegram-backup.kdf.lock')
-            or name.startswith('etc/ocserv-panel/.telegram-backup.json-')
+            or name.startswith(('etc/ocserv-panel/.telegram-backup.json-', 'etc/ocserv-panel/.backup-status.json-'))
             or name.startswith(('etc/ocserv-panel/.youtube-runtime.json-', 'etc/ocserv-panel/.youtube.json-',
                                 BACKUP_YT_RUNTIME + '/', BACKUP_YOUTUBE + '/'))
             or name in PROBE_RUNTIME_FILES
@@ -3589,6 +3681,13 @@ def backup_node_ids(names, read):
         raise ValueError('Invalid node registry in backup.') from exc
     if not isinstance(registry, dict) or not isinstance(registry.get('nodes'), dict):
         raise ValueError('Invalid node registry in backup.')
+    retired = registry.get('retired_usage', {})
+    if not isinstance(retired, dict) or any(
+            not USERNAME_RE.fullmatch(name) or not isinstance(row, dict)
+            or set(row) != {'upload', 'download', 'partial'} or type(row['partial']) is not bool
+            or any(type(row[k]) is not int or not 0 <= row[k] <= 2**63 - 1 for k in ('upload', 'download'))
+            for name, row in retired.items()):
+        raise ValueError('Invalid retired node traffic in backup.')
     nodes = registry['nodes']
     for node_id, node in nodes.items():
         if (not NODE_ID.fullmatch(node_id) or not isinstance(node, dict)
@@ -4072,6 +4171,98 @@ def telegram_settings():
     return settings
 
 
+TELEGRAM_FAILURES = ('encryption_required', 'delivery_failed', 'worker_start_failed')
+
+
+def telegram_epoch(value):
+    # Older helpers used numeric timestamps. Reject booleans and invalid JS dates.
+    if isinstance(value, str) and re.fullmatch(r'[0-9]{1,12}', value):
+        value = int(value)
+    return int(value) if type(value) in (int, float) and 1 <= value <= 253402300799 else None
+
+
+def telegram_due_at(settings):
+    """First eligible send time. The existing hourly timer may dispatch later."""
+    interval = settings.get('interval_hours')
+    if interval not in ('5', '10', '24'):
+        return None
+    base = telegram_epoch(settings.get('last_sent_at')) or telegram_epoch(settings.get('configured_at'))
+    if not base:
+        try:
+            base = math.ceil(TELEGRAM_BACKUP.stat().st_mtime)
+        except OSError:
+            return None
+    return telegram_epoch(base + int(interval) * 3600)
+
+
+def telegram_job():
+    try:
+        if BACKUP_STATUS.is_file() and not BACKUP_STATUS.is_symlink() and BACKUP_STATUS.stat().st_size <= 65536:
+            job = backup_json(BACKUP_STATUS.read_bytes())
+            if isinstance(job, dict) and job.get('phase') in ('queued', 'running', 'sent', 'failed'):
+                return job
+    except (OSError, ValueError, TypeError):
+        pass
+    return {'phase': 'idle'}
+
+
+def telegram_progress(job):
+    """Never expose arbitrary legacy worker output as progress data."""
+    progress = {'phase': job['phase']}
+    if isinstance(job.get('id'), str) and re.fullmatch('[a-f0-9]{16}', job['id']):
+        progress['id'] = job['id']
+    if (stamp := telegram_epoch(job.get('updated_at'))) is not None:
+        progress['updated_at'] = stamp
+    if job.get('error_code') in TELEGRAM_FAILURES:
+        progress['error_code'] = job['error_code']
+    if isinstance(job.get('name'), str) and re.fullmatch(
+            r'userrtm-panel-[0-9]{8}-[0-9]{6}-[a-f0-9]{8}\.(?:ugbackup|zip)', job['name']):
+        progress['name'] = job['name']
+    if type(job.get('bytes')) is int and 0 <= job['bytes'] <= MAX_TELEGRAM_BYTES:
+        progress['bytes'] = job['bytes']
+    if type(job.get('encrypted')) is bool:
+        progress['encrypted'] = job['encrypted']
+    return progress
+
+
+def telegram_history(job):
+    """Compact local delivery history, including pre-upgrade terminal jobs."""
+    prior = job.get('history')
+    prior = prior if isinstance(prior, dict) else {}
+    outcome = {'sent': 'success', 'failed': 'failure'}.get(job.get('phase'))
+    history = {}
+    for kind in ('success', 'failure'):
+        latest = kind == outcome and telegram_epoch(job.get('updated_at')) is not None
+        timestamp = telegram_epoch(job['updated_at'] if latest else prior.get('last_' + kind + '_at'))
+        origin = job.get('kind') if latest else prior.get('last_' + kind + '_kind')
+        history['last_' + kind + '_at'] = timestamp
+        history['last_' + kind + '_kind'] = origin if timestamp and origin in ('manual', 'automatic') else None
+        if kind == 'failure':
+            code = (job if latest else prior).get('error_code')
+            history['error_code'] = (code if code in TELEGRAM_FAILURES else 'delivery_failed') if timestamp else None
+    return history
+
+
+def telegram_summary(settings, job):
+    history = telegram_history(job)
+    # Existing successful backups have a last_sent_at but no kind or history.
+    sent = telegram_epoch(settings.get('last_sent_at'))
+    if sent and sent > (history['last_success_at'] or 0):
+        history.update(last_success_at=sent, last_success_kind=None)
+    history['next_run_at'] = telegram_due_at(settings) if telegram_key(settings) is not None else None
+    return history
+
+
+def write_telegram_job(job):
+    # Manual queue admission and timer completion may race. Serialize only
+    # this short read/modify/write, never the network send or archive creation.
+    with TELEGRAM_BACKUP.with_suffix('.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        job = dict(job, history=telegram_history(telegram_job()))
+        job['history'] = telegram_history(job)
+        write_config_file(BACKUP_STATUS, json.dumps(job).encode(), 0o600)
+
+
 def save_telegram_settings(settings):
     # Older helpers expect "token" and would otherwise transmit plaintext after a downgrade.
     # Only root reads this settings file, excluded along with its atomic staging files.
@@ -4139,7 +4330,8 @@ def _configure_telegram_backup(token, chat_id, interval, passphrase):
         else:
             write_config_file(TELEGRAM_BACKUP, previous_bytes, 0o600)
         raise
-    return {'configured': True, 'interval_hours': interval, 'encryption_ready': ready}
+    return {'configured': True, 'interval_hours': interval, 'encryption_ready': ready,
+            'summary': telegram_summary(data, telegram_job())}
 
 
 def send_panel_backup():
@@ -4159,16 +4351,20 @@ def send_panel_backup():
 
 
 def start_backup_worker(status, job_id, command):
-    write_config_file(status, json.dumps({'phase': 'queued', 'id': job_id,
-                                          'updated_at': int(time.time())}).encode(), 0o600)
+    def record(phase, **detail):
+        job = {'phase': phase, 'id': job_id, 'updated_at': int(time.time()), **detail}
+        if status == BACKUP_STATUS:
+            write_telegram_job(dict(job, kind='manual'))
+        else:
+            write_config_file(status, json.dumps(job).encode(), 0o600)
+
+    record('queued')
     try:
         result = run(command, timeout=10)
         if result.returncode:
             raise RuntimeError((result.stderr or 'Could not start the backup or restore worker.').strip()[:300])
     except (OSError, RuntimeError, subprocess.SubprocessError):
-        write_config_file(status, json.dumps({'phase': 'failed', 'id': job_id, 'error_code': 'worker_start_failed',
-                                               'error': 'Could not start the backup or restore worker.',
-                                               'updated_at': int(time.time())}).encode(), 0o600)
+        record('failed', error_code='worker_start_failed', error='Could not start the backup or restore worker.')
         raise
 
 
@@ -5099,13 +5295,14 @@ def diagnose_target(identifier):
             'target': identifier, 'host': target['host'], 'port': target['port']}
 
 
-def merge_usage(local, nodes, now):
+def merge_usage(local, nodes, now, retired=None):
     sources = {}
-    users = {}
+    users = {name: {**row, 'sessions': 0, 'dtls': 0, 'counter_count': 0, 'devices': []}
+             for name, row in (retired or {}).items()}
     live = {'upload': 0, 'download': 0, 'partial': False}
     complete = True
     for source, report in [('local', local), *nodes.items()]:
-        fresh = source == 'local' or 0 <= now - report.get('received_at', 0) <= NODE_HEARTBEAT_MAX_AGE
+        fresh = source == 'local' or node_usage_fresh(report, now)
         available = fresh and report.get('available', False)
         complete = complete and available
         active = {}
@@ -5114,7 +5311,8 @@ def merge_usage(local, nodes, now):
                                               'counter_count': 0, 'devices': []})
             for key in ('upload', 'download'):
                 row[key] += item.get(key, 0)
-            row['partial'] = row.get('partial', False) or item.get('partial', False) or not fresh
+            row['partial'] = (row.get('partial', False) or item.get('partial', False) or not available
+                              or report.get('recording') is False)
             last_seen = max(item.get('connected_at') or 0, item.get('disconnected_at') or 0)
             previous = max(row.get('connected_at', 0), row.get('disconnected_at', 0))
             if item.get('last_device') and (last_seen >= previous or not row.get('last_device')):
@@ -5146,6 +5344,8 @@ def merge_usage(local, nodes, now):
             live['partial'] = live['partial'] or totals.get('partial', False)
     if not complete:
         live['partial'] = True
+        for row in users.values():
+            row['partial'] = True
     return {**local, 'users': users, 'sources': sources, 'available': bool(sources),
             'coverage_complete': complete, 'live_traffic': live}
 
@@ -5219,16 +5419,37 @@ def server_presence():
             'coverage_complete': all(row['available'] and row['kind'] != 'unknown' for row in servers)}
 
 
+def usage_account_version():
+    # Both files are replaced atomically by the panel. A slow --live call
+    # spanning account recreation must not disclose a previous owner's data.
+    stamps = []
+    for path in (META, PASSWD):
+        try:
+            info = path.stat()
+            stamps.append((info.st_dev, info.st_ino, info.st_ctime_ns, info.st_size))
+        except FileNotFoundError:
+            stamps.append(None)
+    return stamps
+
+
 def fleet_usage():
+    before = usage_account_version()
     try:
         report = run([TRAFFIC, '--live'], timeout=12)
         local = json.loads(report.stdout) if report.returncode == 0 else None
     except (OSError, ValueError, subprocess.SubprocessError):
         local = None
-    nodes = {node_id: read_node_usage(node_id) for node_id, node in load_nodes()['nodes'].items()
-             if node.get('last_seen') or node_usage_path(node_id).is_file()}
+    # Do not hold the customer lock while the local OCCTL call runs. Read
+    # registry + accepted reports together so removal cannot race this sample.
+    with CUSTOMER_LOCK.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        if before != usage_account_version():
+            local = None
+        registry = load_nodes()
+        nodes = {node_id: read_node_usage(node_id) for node_id, node in registry['nodes'].items()
+                 if node.get('last_seen') or node_usage_path(node_id).is_file()}
     now = time.time()
-    return merge_usage(local or {'server_time': now, 'available': False}, nodes, now)
+    return merge_usage(local or {'server_time': now, 'available': False}, nodes, now, registry.get('retired_usage'))
 
 
 _VHOST_UDP_WARNING = re.compile(r'warning: udp-port is ignored on ([a-zA-Z0-9._-]{1,253}) virtual host')
@@ -5854,7 +6075,7 @@ def acme_email(value=None):
 
 
 def run_telegram_backup(*, force, job_id=None):
-    status = {'id': job_id or secrets.token_hex(8)}
+    status = {'id': job_id or secrets.token_hex(8), 'kind': 'manual' if force else 'automatic'}
     try:
         settings = telegram_settings()
         interval = settings.get('interval_hours', 'off')
@@ -5864,28 +6085,30 @@ def run_telegram_backup(*, force, job_id=None):
                 return
             if interval not in ('5', '10', '24'):
                 raise RuntimeError('Telegram backup interval is invalid.')
-            last_sent = settings.get('last_sent_at') or settings.get('configured_at') or TELEGRAM_BACKUP.stat().st_mtime
-            if time.time() - float(last_sent) < int(interval) * 3600:
+            due = telegram_due_at(settings)
+            if due is None:
+                raise RuntimeError('Telegram backup time is invalid.')
+            if time.time() < due:
                 print(json.dumps({'ok': True, 'data': {'skipped': True}}))
                 return
-        write_config_file(BACKUP_STATUS, json.dumps({**status, 'phase': 'running', 'updated_at': int(time.time())}).encode(), 0o600)
+        write_telegram_job({**status, 'phase': 'running', 'updated_at': int(time.time())})
         result = send_panel_backup()
+        sent_at = int(time.time())
         with TELEGRAM_BACKUP.with_suffix('.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             current = telegram_settings()
             # Preserve edits made during the send; don't mark a different destination as sent.
             if current and all(current.get(key) == settings.get(key) for key in ('token', 'chat_id', 'encryption')):
-                current['last_sent_at'] = int(time.time())
+                current['last_sent_at'] = sent_at
                 save_telegram_settings(current)
-        write_config_file(BACKUP_STATUS, json.dumps({**status, 'phase': 'sent', **result,
-                                                    'updated_at': int(time.time())}).encode(), 0o600)
+        write_telegram_job({**status, 'phase': 'sent', **result, 'updated_at': sent_at})
         print(json.dumps({'ok': True, 'data': result}))
     except Exception as exc:
         missing_key = str(exc) == ENCRYPTION_REQUIRED
         message = ENCRYPTION_REQUIRED if missing_key else 'Could not create or deliver the encrypted Telegram backup.'
         code = 'encryption_required' if missing_key else 'delivery_failed'
-        write_config_file(BACKUP_STATUS, json.dumps({**status, 'phase': 'failed', 'error': message, 'error_code': code,
-                                                     'updated_at': int(time.time())}).encode(), 0o600)
+        write_telegram_job({**status, 'phase': 'failed', 'error': message, 'error_code': code,
+                            'updated_at': int(time.time())})
         print(json.dumps({'ok': False, 'error': message}))
         sys.exit(1)
 

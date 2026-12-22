@@ -21,6 +21,26 @@ jobs:
         with:
           python-version: '3.12'
       - run: python3 -m pip install Flask==3.1.3 cryptography pytest playwright
+      - name: Check the updater against the published stable release
+        if: github.event_name == 'pull_request' && github.repository == 'userrtm/userrtm-anyconnect-panel'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet "$BASE_SHA" HEAD -- update_panel.py; then exit 0; fi
+          # Only read public metadata and the previous release's VERSION. No install or token.
+          python3 - <<'PY'
+          import time
+          from update_panel import update_candidate
+          for attempt in range(3):
+              try:
+                  version, sha = update_candidate()
+                  print("Verified published stable release", version, sha)
+                  break
+              except OSError:
+                  if attempt == 2:
+                      raise
+                  time.sleep(5)
+          PY
       - name: Test database recovery, upgrades and browser interactions
         run: |
           export USERRTM_PRIOR_RELEASE="$RUNNER_TEMP/previous-panel"
@@ -70,8 +90,8 @@ jobs:
           sudo ip -n userrtm-fleet-test link set lo up
           sudo ip netns exec userrtm-fleet-test /usr/bin/python3 tests/check-fleet.py
 
-  release-1842:
-    name: Publish v1.8.42 after main checks
+  release-1843:
+    name: Publish v1.8.43 after main checks
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'userrtm/userrtm-anyconnect-panel'
     needs: [ubuntu, multi-server, youtube-linux]
     runs-on: ubuntu-24.04
@@ -86,10 +106,10 @@ jobs:
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
           value=$(gh api "$repo/contents/VERSION?ref=$GITHUB_SHA" --jq .content | base64 -d)
-          [[ "$value" == 1.8.42 ]] || exit 0
+          [[ "$value" == 1.8.43 ]] || exit 0
           [[ "$(gh api "$repo/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
-          if gh release view v1.8.42 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
-          gh api "$repo/contents/RELEASE-1.8.42.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
+          if gh release view v1.8.43 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh api "$repo/contents/RELEASE-1.8.43.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
           test -s "$RUNNER_TEMP/notes.md"
-          gh release create v1.8.42 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "UserrTM AnyConnect Panel v1.8.42 · DNS ayarları" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create v1.8.43 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "UserrTM AnyConnect Panel v1.8.43 · Trafik geçmişi, Telegram yedekleri ve kararlı güncellemeler" --notes-file "$RUNNER_TEMP/notes.md"

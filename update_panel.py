@@ -132,22 +132,68 @@ def version_number(version):
     return tuple(map(int, version.split(".")))
 
 
-def api_json(path):
-    request = Request(f"https://api.github.com/repos/{REPO}/{path}", headers={
+def github_read(url, limit):
+    request = Request(url, headers={
         "Accept": "application/vnd.github+json", "User-Agent": "UserrTM-panel-updater",
     })
-    with urlopen(request, timeout=6) as response:
-        return json.loads(response.read(1024 * 1024))
+    try:
+        with urlopen(request, timeout=5) as response:
+            if response.geturl() != url:
+                raise ValueError("Unexpected release metadata origin.")
+            data = response.read(limit + 1)
+    except http.client.HTTPException as exc:
+        raise ValueError("Incomplete response while checking the release.") from exc
+    if len(data) > limit:
+        raise ValueError("Release metadata is too large.")
+    return data
+
+
+def api_json(path):
+    result = json.loads(github_read(f"https://api.github.com/repos/{REPO}/{path}", 1024 * 1024))
+    if not isinstance(result, dict):
+        raise ValueError("Invalid GitHub response.")
+    return result
 
 
 def update_candidate():
-    revision = api_json("commits/main").get("sha", "")
-    if not re.fullmatch(r"[0-9a-f]{40}", revision):
-        raise ValueError("GitHub did not identify the update commit.")
-    url = f"https://raw.githubusercontent.com/{REPO}/{revision}/VERSION"
-    with urlopen(url, timeout=6) as response:
-        version = response.read(32).decode("ascii").strip()
+    """Resolve the same tested release for panel checks, installs and managed nodes.
+
+    The release is created in the last job of tunnel-validation. Until that
+    workflow finishes successfully, even a visible GitHub release is ineligible.
+    Never fall back to a branch if any of the checks below is unavailable.
+    """
+    release = api_json("releases/latest")
+    tag = release.get("tag_name")
+    if (release.get("draft") is not False or release.get("prerelease") is not False
+            or not release.get("published_at") or not isinstance(tag, str)
+            or not tag.startswith("v") or not tag.isascii()):
+        raise ValueError("No published stable release was found.")
+    version = tag[1:]
     version_number(version)
+
+    # Our release job creates a lightweight tag at the tested commit.
+    ref = api_json(f"git/ref/tags/{tag}")
+    obj = ref.get("object")
+    if (ref.get("ref") != f"refs/tags/{tag}" or not isinstance(obj, dict)
+            or obj.get("type") != "commit" or not isinstance(obj.get("sha"), str)
+            or not re.fullmatch(r"[0-9a-f]{40}", obj["sha"])
+            or release.get("target_commitish") not in (obj["sha"], "main")):
+        raise ValueError("The release tag does not match the published commit.")
+    revision = obj["sha"]
+    workflow = "tunnel-validation.yml"
+    runs = api_json(f"actions/workflows/{workflow}/runs?branch=main&event=push"
+                    f"&head_sha={revision}&per_page=1").get("workflow_runs")
+    expected = {"event": "push", "head_branch": "main", "head_sha": revision,
+                "status": "completed", "conclusion": "success"}
+    path = f".github/workflows/{workflow}"
+    paths = (path, path + "@main", path + "@refs/heads/main", path + "@" + revision)
+    if (not isinstance(runs, list) or not runs or not isinstance(runs[0], dict)
+            or runs[0].get("path") not in paths
+            or any(runs[0].get(k) != v for k, v in expected.items())):
+        raise ValueError("The release has no verified successful main workflow.")
+    declared = github_read(f"https://raw.githubusercontent.com/{REPO}/{revision}/VERSION", 32)
+    if declared.decode("ascii").strip() != version:
+        raise ValueError("The package version does not match its release tag.")
     return version, revision
 
 
