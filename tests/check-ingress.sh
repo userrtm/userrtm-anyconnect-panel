@@ -290,6 +290,30 @@ kill -0 "$first"
 ip link show probe1 >/dev/null
 echo 'Both assigned gateways carried DTLS. Wrong peer, wrong SNI, direct and unassigned logins refused. Second account reconnected while first stayed up.'
 
+# Widen access without bouncing either worker. The second account may now
+# also authenticate on the first gateway, but never directly at the hub.
+stage=multi
+python3 - "$lab" <<'PYMULTI'
+from pathlib import Path
+import runpy
+import sys
+h = runpy.run_path(str(Path(sys.argv[1]) / 'helper'))
+action = h['locked_action']
+before = h['load_meta']()
+request = dict(op='set_tunnel_access', mode='add', tunnels=['one.example.test'],
+               members=[dict(username='bob', expected_profile='b'*43)],
+               revision=action(dict(op='tunnel_policy'))['revision'])
+preview = action(dict(request, preview=True))
+assert not preview['disconnect_count'] and h['load_meta']() == before
+assert preview['changes'][0]['after'] == ['two.example.test', 'one.example.test']
+view = action(dict(request, preview=False))
+assert [row['count'] for row in view['gateways']] == [2, 1]
+PYMULTI
+probe 11 bob one.example.test 192.0.2.2 10.78.0.2 True
+probe 12 bob two.example.test 10.78.0.1 10.78.0.1 False
+kill -0 "$first"
+kill -0 "$second"
+
 # Commit a real account transfer and verify only its previous live worker leaves.
 stage=transfer
 verify_presence two.example.test

@@ -315,7 +315,8 @@ def local_admission_required():
     if not isinstance(meta, dict) or not isinstance(meta.get("users"), dict):
         raise ValueError("Invalid customer metadata.")
     if "tunnel_policy" in meta or any(
-            isinstance(row, dict) and "tunnel" in row for row in meta["users"].values()):
+            isinstance(row, dict) and any(k in row for k in ("tunnel", "tunnels", "tunnel_all"))
+            for row in meta["users"].values()):
         return True
     return bool(admission_document(NODE_REGISTRY).get("nodes"))
 

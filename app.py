@@ -355,6 +355,7 @@ EVENT_LABELS = {
     "tunnel_route": "VPN tünel çıkışı değiştirildi",
     "set_tunnel_policy": "Tünel müşteri listesi güncellendi",
     "set_user_tunnel": "Müşterinin VPN tüneli değiştirildi",
+    "set_tunnel_access": "Müşteri tünel izinleri güncellendi",
     "route_nodes": "Aktif ve yedek VPN sunucuları güncellendi",
 }
 
@@ -377,6 +378,12 @@ def record_event(payload):
         detail = f"{payload['gateway']} · {mode[payload['mode']]}"
     if op == "set_tunnel_policy":
         detail = f"{payload['gateway']} · {len(payload['members'])} müşteri · Varsayılan: {payload['default'] or '—'}"
+    if op == "set_tunnel_access":
+        if payload["preview"]:
+            return
+        action = {"all": "Tüm tüneller", "general": "Genel erişim", "selected": "Seçilen tüneller",
+                  "add": "İzin ekle", "remove": "İzni kaldır"}[payload["mode"]]
+        detail = f"{action} · {len(payload['members'])} müşteri · {len(payload['tunnels'])} tünel"
     if op == "set_user_tunnel":
         detail += f" · {payload['tunnel'] or 'Atama kaldırıldı'}"
     if op == "extend_expiry" or (op == "set_expiry" and "renew_from" in payload):
@@ -586,6 +593,7 @@ TUNNEL_ERRORS = {
     "tunnel_changed": "The tunnel or customer changed. Refresh and retry.",
     "tunnel_unavailable": "This VPN tunnel is unavailable.",
     "tunnel_in_use": "This VPN tunnel is still in use.",
+    "tunnel_manage_first": "Restrict the remaining gateways to assigned customers first.",
     "tunnel_required": "Choose a VPN tunnel for this customer.",
     "tunnel_hook": "Check the VPN server connection hook before enabling tunnel assignments.",
     "tunnel_invalid": "Invalid VPN tunnel assignment.",
@@ -702,7 +710,7 @@ def vpn_server_address(endpoint):
     return address if port == 443 else f"{address}:{port}"
 
 
-def build_profile(endpoints):
+def build_profile(endpoints, *, backups=False):
     namespace = "http://schemas.xmlsoap.org/encoding/"
     ET.register_namespace("", namespace)
     root = ET.Element(f"{{{namespace}}}AnyConnectProfile")
@@ -717,23 +725,31 @@ def build_profile(endpoints):
         label = SETUP_CONNECTION_NAME if index == 0 else f"{SETUP_CONNECTION_NAME} · {vpn_server_address(endpoint)}"
         ET.SubElement(entry, f"{{{namespace}}}HostName").text = label
         ET.SubElement(entry, f"{{{namespace}}}HostAddress").text = vpn_server_address(endpoint)
+        if backups and len(endpoints) > 1:
+            standby = ET.SubElement(entry, f"{{{namespace}}}BackupServerList")
+            for other, candidate in enumerate(endpoints):
+                if other != index:
+                    ET.SubElement(standby, f"{{{namespace}}}HostAddress").text = vpn_server_address(candidate)
     return b'<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="utf-8")
 
 
 def profile_servers(details):
-    """Keep XML and both mobile setup links on the same assigned gateway."""
+    """Validate the full private list for XML and both mobile setup links."""
     endpoints = details["endpoints"]
     if not endpoints:
         raise ValueError("No VPN endpoint is available.")
-    if details.get("tunnel") or details.get("tunnel_domain"):
-        if (len(endpoints) != 1 or not details.get("tunnel_domain")
-                or vpn_server_address(endpoints[0]) != details["tunnel_domain"]):
+    if details.get("tunnel") or details.get("tunnel_domain") or "tunnel_domains" in details:
+        expected = details.get("tunnel_domains", [details.get("tunnel_domain")])
+        if (not isinstance(expected, list) or not 1 <= len(expected) <= 16
+                or not all(isinstance(host, str) and host for host in expected)
+                or len(set(expected)) != len(expected) or expected[0] != details.get("tunnel_domain")
+                or [vpn_server_address(item) for item in endpoints] != expected):
             raise ValueError("Assigned VPN endpoint is unavailable.")
     return endpoints
 
 
 def profile_response(details, filename, *, cache_control):
-    body = build_profile(profile_servers(details))
+    body = build_profile(profile_servers(details), backups=bool(details.get("tunnel_domains")))
     disposition = "attachment" if request.args.get("download") == "1" else "inline"
     return Response(body, mimetype="application/xml", headers={
         "Cache-Control": cache_control,
@@ -1514,7 +1530,7 @@ def api_v1_customers():
         users = []
         for user in state.get("users", []):
             item = {key: user.get(key) for key in fields}
-            for key in ("profile_url", "tunnel", "tunnel_domain"):
+            for key in ("profile_url", "tunnel", "tunnel_domain", "tunnels", "tunnel_all"):
                 if user.get(key):
                     item[key] = user[key]
             users.append(item)
@@ -1533,13 +1549,21 @@ def valid_tunnel_revision(value):
     return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value)
 
 
+def valid_tunnel_list(keys):
+    return (isinstance(keys, list) and len(keys) <= 16
+            and all(key and valid_tunnel_id(key) for key in keys) and len(keys) == len(set(keys)))
+
+
 def customer_tunnel_options(body):
     # Omission delegates default selection to the helper under the customer lock.
-    if "tunnel" in body and not valid_tunnel_id(body["tunnel"]):
+    if (sum(key in body for key in ("tunnel", "tunnels", "tunnel_all")) > 1
+            or ("tunnel_all" in body and body["tunnel_all"] is not True)
+            or ("tunnels" in body and (not body["tunnels"] or not valid_tunnel_list(body["tunnels"])))
+            or ("tunnel" in body and not valid_tunnel_id(body["tunnel"]))):
         raise ValueError("tunnel_invalid")
     if "tunnel_revision" in body and not valid_tunnel_revision(body["tunnel_revision"]):
         raise ValueError("tunnel_invalid")
-    return {key: body[key] for key in ("tunnel", "tunnel_revision") if key in body}
+    return {key: body[key] for key in ("tunnel", "tunnels", "tunnel_all", "tunnel_revision") if key in body}
 
 
 @app.post("/api/v1/customers")
@@ -1566,7 +1590,7 @@ def api_v1_add_customer():
             "message": created.get("message", "Customer added."),
             "profile_url": customer_profile_url(created["profile_token"], base),
             "profile_token": created["profile_token"],
-            **{key: created[key] for key in ("tunnel", "tunnel_domain") if created.get(key)},
+            **{key: created[key] for key in ("tunnel", "tunnel_domain", "tunnels", "tunnel_all") if created.get(key)},
         }), 201
     except SubscriptionNotConfigured:
         return jsonify(error="Set the primary subscription URL before creating a customer.", code="subscription_not_configured"), 409
@@ -1918,6 +1942,32 @@ def api_tunnel_recover():
                 or body["confirm"] != "restart_ocserv"):
             raise ValueError("tunnel_invalid")
         return api_operation({"op": "tunnel_recover", **body})
+    except ValueError as exc:
+        return operation_error(exc)
+
+
+@app.post("/api/tunnel-access")
+@login_required
+def api_tunnel_access():
+    if not request.is_secure:
+        return jsonify(error="Tunnel administration requires HTTPS."), 403
+    try:
+        body = json_body()
+        if (set(body) != {"members", "revision", "mode", "tunnels", "preview"}
+                or body["mode"] not in ("selected", "all", "add", "remove", "general")
+                or not valid_tunnel_revision(body["revision"]) or type(body["preview"]) is not bool
+                or not valid_tunnel_list(body["tunnels"])
+                or bool(body["tunnels"]) != (body["mode"] in ("add", "remove", "selected"))
+                or not isinstance(body["members"], list) or not body["members"]):
+            raise ValueError("tunnel_invalid")
+        names = set()
+        for member in body["members"]:
+            if (not isinstance(member, dict) or set(member) != {"username", "expected_profile"}
+                    or not valid_tunnel_member(member["username"], member["expected_profile"])
+                    or member["username"] in names):
+                raise ValueError("tunnel_invalid")
+            names.add(member["username"])
+        return api_operation({"op": "set_tunnel_access", **body})
     except ValueError as exc:
         return operation_error(exc)
 

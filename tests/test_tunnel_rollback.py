@@ -129,3 +129,33 @@ def test_missing_config_cannot_be_replaced_by_a_legacy_snapshot_without_hooks(in
     with pytest.raises(RuntimeError, match='active tunnel policy'):
         updater.apply_release({updater.CONFIG: (b'tcp-port = 443\n', 0o600, (0, 0))})
     assert not updater.CONFIG.exists()
+
+
+@pytest.mark.parametrize('file', ['helper/ocserv-panel-helper', 'update_panel.py'])
+@pytest.mark.parametrize('all_tunnels', [False, True])
+def test_single_only_release_cannot_rollback_multi_accounts(installation, file, all_tunnels):
+    installation.cli('--local', str(ROOT))
+    users = managed_users()
+    target = updater.FILES[file]
+    original = target.read_bytes()
+    previous = original.replace(b'MULTI_TUNNEL_ACCESS = 1\n', b'')
+    assert original != previous
+    staged = {target: (previous, 0o755, (0, 0))}
+    assert updater.check_tunnel_compatibility(staged) is True
+    metadata = json.loads(users.read_bytes())
+    domains = metadata['tunnel_policy']['managed']
+    domains.append('second.example.test')
+    alice = metadata['users']['alice']
+    if all_tunnels:
+        alice.update(tunnel='*', tunnel_all=True)
+    else:
+        alice.update(tunnels=domains)
+    users.write_text(json.dumps(metadata))
+    before = users.read_bytes()
+    assert updater.check_tunnel_compatibility({}) is True
+    installation.commands.clear()
+    with pytest.raises(RuntimeError, match='multi-tunnel'):
+        updater.apply_release(staged)
+    assert not installation.commands
+    assert users.read_bytes() == before
+    assert target.read_bytes() == original

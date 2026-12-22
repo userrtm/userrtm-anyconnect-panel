@@ -136,6 +136,8 @@
         <div id="new-tunnel-field" hidden>
           <div><label for="new-tunnel" data-i18n="customerTunnel">Müşteri tüneli</label><a id="manage-tunnels" href="#nodes" data-i18n="nodesTitle">VPN sunucuları</a></div>
           <select id="new-tunnel" name="tunnel" aria-describedby="new-tunnel-issue" disabled></select>
+          <section id="new-tunnel-list" class="tunnel-checks" role="group" aria-labelledby="new-tunnel" hidden></section>
+          <small id="new-tunnel-hint" class="muted" hidden></small>
           <small id="new-tunnel-issue" class="gateway-probe" role="status" hidden></small>
           <button type="button" class="button ghost" id="new-tunnel-recheck" data-i18n="probeAgain" hidden>Yeniden kontrol et</button>
         </div>
@@ -148,6 +150,7 @@
         <label><span data-i18n="searchCustomers">Müşteri ara</span><input id="customer-search" type="search" autocomplete="off"></label>
         <label><span data-i18n="customerFilter">Müşterileri filtrele</span><select id="customer-filter"><option value="all" data-i18n="allCustomers">Tüm müşteriler</option><option value="online" data-i18n="online">Çevrimiçi</option><option value="offline" data-i18n="offline">Çevrimdışı</option><option value="expired" data-i18n="expired">Süresi doldu</option><option value="expiry1" data-i18n="expiryToday">Bugün bitecekler</option><option value="expiry3" data-i18n="expiryThree">3 gün içinde bitecekler</option><option value="expiry7" data-i18n="expirySeven">7 gün içinde bitecekler</option></select></label>
         <label id="tunnel-filter-field" hidden><span data-i18n="customerTunnel">Müşteri tüneli</span><select id="tunnel-filter"></select></label>
+        <button id="customer-bulk-access" type="button" class="button ghost" data-i18n="accessBulk" aria-haspopup="dialog" hidden></button>
       </div>
         <div class="customer-register-head" aria-hidden="true"><span data-i18n="username">Kullanıcı adı</span><span data-i18n="connection">Bağlantı</span><span data-i18n="dataUsage">Veri kullanımı</span><span></span></div>
       </div>
@@ -402,7 +405,10 @@
         </div>
       </details>
       <section id="tunnel-access" hidden aria-labelledby="access-heading">
-        <h3 id="access-heading" data-i18n="tunnelMembers">Tünel müşterileri</h3>
+        <div class="access-heading-row">
+          <h3 id="access-heading" data-i18n="tunnelMembers">Tünel müşterileri</h3>
+          <button id="gateway-bulk-access" type="button" class="button ghost" data-i18n="accessBulk" aria-haspopup="dialog" hidden></button>
+        </div>
         <p id="access-unavailable" class="notice warning" role="status" data-i18n="tunnel_hook" hidden></p>
         <div id="tunnel-access-list"></div>
         <p class="muted" data-i18n="tunnelAccessHint">Atananlar yalnızca seçtiğin tüneli kullanır. Ortak bağlantı yerine kişisel kurulum bağlantılarını paylaş.</p>
@@ -517,11 +523,26 @@
             <summary id="access-preview-count"></summary>
             <p id="access-preview-list"></p>
           </details>
-          <p class="muted" data-i18n="tunnelMoveHint"></p>
+          <p class="muted" id="access-move-hint" data-i18n="tunnelMoveHint"></p>
           <label class="access-check"><input id="access-default" type="checkbox"><span data-i18n="tunnelNewDefault"></span></label>
           <button type="button" class="button danger" id="access-disable" data-i18n="tunnelUnprotect" hidden></button>
         </div>
         <label id="access-customer" hidden><span data-i18n="customerTunnel">Müşteri tüneli</span><select id="access-target"></select></label>
+        <label id="access-mode-field" hidden><span data-i18n="accessAction"></span>
+          <select id="access-mode">
+            <option value="add" data-i18n="accessAdd"></option>
+            <option value="remove" data-i18n="accessRemove"></option>
+            <option value="selected" data-i18n="accessReplace"></option>
+            <option value="all" data-i18n="accessAll"></option>
+            <option value="general" data-i18n="tunnelReleased"></option>
+          </select>
+        </label>
+        <section id="access-tunnels" class="tunnel-checks" role="group" aria-labelledby="access-title" hidden></section>
+        <p id="access-hint" class="muted" hidden></p>
+        <section id="access-changes" aria-live="polite" hidden>
+          <strong id="access-impact"></strong>
+          <ul id="access-change-list"></ul>
+        </section>
         <p class="muted" data-i18n="tunnelReconnect"></p>
         <label class="access-check" id="access-consent"><input id="access-confirm" type="checkbox"><span id="access-notice"></span></label>
         <p id="access-error" class="modal-error" role="alert" hidden></p>

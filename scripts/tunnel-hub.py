@@ -706,6 +706,9 @@ def recovery_target(helper, req):
     """Called under CUSTOMER_LOCK. Do not recover from the first missed probe."""
     key = req['gateway']
     gateways = helper['load_tunnels']()['gateways']
+    # A pending removal changes eligibility. It can never authorize a restart.
+    if gateways.get(key, {}).get('removing'):
+        return None
     policy = helper['tunnel_policy_view'](helper['load_meta'](), gateways)
     if req['revision'] != policy['revision']:
         raise ValueError('tunnel_changed')
