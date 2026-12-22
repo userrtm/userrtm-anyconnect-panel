@@ -344,6 +344,7 @@ EVENT_LABELS = {
     "send_panel_backup": "Telegram yedeği gönderim sırasına alındı",
     "restore_panel_backup": "Panel yedeği geri yükleme sırasına alındı",
     "restart": "VPN servisi yeniden başlatıldı",
+    "tunnel_recover": "VPN hizmeti için kurtarma istendi",
     "save_network": "Abonelik ve VPN uçları güncellendi",
     "add_node": "VPN sunucusu kaydedildi",
     "remove_node": "VPN sunucusu kaldırıldı",
@@ -368,6 +369,8 @@ def record_event(payload):
         detail += f" · Sınır {payload['max_same_clients']} · Kapatılması istenen {len(payload.get('disconnect', []))}"
     if op == "queue_node_update":
         detail = f"VPN sunucusu {payload['id']} · v{payload['version']}"
+    if op == "tunnel_recover":
+        detail = payload["gateway"]
     if op == "set_tunnel_policy":
         detail = f"{payload['gateway']} · {len(payload['members'])} müşteri · Varsayılan: {payload['default'] or '—'}"
     if op == "set_user_tunnel":
@@ -1893,6 +1896,22 @@ def api_tunnel_recheck():
                 or not valid_tunnel_id(body["gateway"]) or not valid_tunnel_revision(body["revision"])):
             raise ValueError("tunnel_invalid")
         return api_operation({"op": "tunnel_recheck", **body})
+    except ValueError as exc:
+        return operation_error(exc)
+
+
+@app.post("/api/tunnel-recover")
+@login_required
+def api_tunnel_recover():
+    if not request.is_secure:
+        return jsonify(error="Tunnel administration requires HTTPS."), 403
+    try:
+        body = json_body()
+        if (set(body) != {"gateway", "revision", "confirm"} or not body["gateway"]
+                or not valid_tunnel_id(body["gateway"]) or not valid_tunnel_revision(body["revision"])
+                or body["confirm"] != "restart_ocserv"):
+            raise ValueError("tunnel_invalid")
+        return api_operation({"op": "tunnel_recover", **body})
     except ValueError as exc:
         return operation_error(exc)
 

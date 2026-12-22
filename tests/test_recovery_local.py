@@ -72,8 +72,8 @@ def test_missing_certificate_does_not_dial_or_modify_services(recovery, hub_conf
 
 @pytest.mark.parametrize('connect_error,handshake_error,expected', [
     (ConnectionRefusedError(), None, 'tcp'),
-    (TimeoutError(), None, 'timeout'),
-    (None, TimeoutError(), 'timeout'),
+    (TimeoutError(), None, 'tcp_timeout'),
+    (None, TimeoutError(), 'tls_timeout'),
     (None, ssl.SSLError('bad handshake'), 'tls'),
     (None, ssl.SSLCertVerificationError('bad chain'), 'cert'),
 ])

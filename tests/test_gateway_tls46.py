@@ -95,7 +95,7 @@ def test_real_local_sni_does_not_clear_public_failure(verified, monkeypatch):
 
 @pytest.mark.parametrize('failure, expected', [
     (ConnectionRefusedError, 'tcp'), (ssl.SSLCertVerificationError, 'cert'),
-    (ssl.SSLError, 'tls'), (TimeoutError, 'timeout'), (None, 'cert')
+    (ssl.SSLError, 'tls'), (TimeoutError, 'tls_timeout'), (None, 'cert')
 ])
 def test_local_status_never_reloads_or_publishes(verified, failure, expected):
     h, hub, checks, _, call, _, sync = verified

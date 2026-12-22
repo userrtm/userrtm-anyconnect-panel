@@ -113,7 +113,7 @@ def local_tls_status(helper, domain, port):
     except ssl.SSLCertVerificationError:
         return 'cert'
     except TimeoutError:
-        return 'timeout'
+        return 'tls_timeout' if connected else 'tcp_timeout'
     except OSError:
         return 'tls' if connected else 'tcp'
 
@@ -200,6 +200,10 @@ def diagnose(helper, hub, domain, mode):
         return status
     print('Kayıt ve DNS doğrulandı. Ana sunucunun TLS yanıtı kontrol ediliyor.', flush=True)
     local = hub.get('local_tls_status', local_tls_status)(helper, domain, port)
+    if local in ('timeout', 'tcp_timeout', 'tls_timeout'):
+        # Older hubs return a single code. Retry the same address and SNI
+        # with this script's stage-aware probe before suggesting any action.
+        local = local_tls_status(helper, domain, port)
     if local != 'ok':
         return 'LOCAL_' + (local or 'UNKNOWN').upper()
     if active_trial(peer, port):
@@ -253,6 +257,8 @@ MESSAGES = {
     'LOCAL_CERT': 'Ana sunucunun sunduğu sertifika doğrulanamadı.',
     'LOCAL_TCP': 'Ana sunucuda VPN servisine TCP bağlantısı kurulamadı.',
     'LOCAL_TLS': 'Ana sunucuda TLS görüşmesi başarısız oldu.',
+    'LOCAL_TCP_TIMEOUT': 'Ana sunucunun VPN portu yerel TCP bağlantısına yanıt vermedi.',
+    'LOCAL_TLS_TIMEOUT': 'Yerel TCP bağlantısı açıldı ancak VPN servisinin TLS yanıtı gecikti.',
     'LOCAL_TIMEOUT': 'Ana sunucunun yerel bağlantısı zaman aşımına uğradı.',
 }
 

@@ -3513,6 +3513,34 @@ const tunnelDiagnosticWords = {
   probeHubTcp: ['Ana sunucuda VPN servisine TCP bağlantısı kurulamadı.','The main server could not connect to its VPN service over TCP.','На основном сервере не удалось подключиться к службе VPN по TCP.','Esasy serwerde VPN hyzmatyna TCP arkaly birigip bolmady.'],
   probeHubTimeout: ['Ana sunucudaki yerel kontrol de zaman aşımına uğradı.','The local check on the main server also timed out.','На основном сервере время локальной проверки тоже истекло.','Esasy serwerdäki ýerli barlagyň hem wagty gutardy.'],
   probeHubTls: ['Ana sunucuda yerel TLS bağlantısı kurulamadı.','Local TLS negotiation failed on the main server.','На основном сервере не удалось установить локальное соединение TLS.','Esasy serwerde ýerli TLS birikmesini gurup bolmady.'],
+  probeHubTcpTimeout: ['Ana sunucuda VPN servisine TCP bağlantısı zaman aşımına uğradı.', 'The TCP connection to the VPN service timed out on the main server.', 'На основном сервере истекло время подключения к VPN по TCP.', 'Esasy serwerde VPN hyzmatyna TCP arkaly birigmegiň wagty gutardy.'],
+  probeHubTlsTimeout: ['Ana sunucuda TCP bağlantısı kuruldu ancak TLS yanıtı zamanında gelmedi.', 'TCP connected on the main server, but the TLS handshake timed out.', 'На основном сервере TCP подключился, но время ожидания TLS истекло.', 'Esasy serwerde TCP birikdi, ýöne TLS jogaby wagtynda gelmedi.'],
+  recoverMain: ['Ana VPN servisini yeniden başlat', 'Restart main VPN service', 'Перезапустить основной VPN', 'Esasy VPN hyzmatyny täzeden başlat'],
+  recoverWarning: [
+    'Ana sunucudaki tüm VPN oturumları kesilebilir. Bu işlem diğer tünellerdeki müşterileri de etkileyebilir.',
+    'All VPN sessions on the main server may disconnect, including customers on other tunnels.',
+    'Могут прерваться все VPN-сеансы на основном сервере, включая клиентов других туннелей.',
+    'Esasy serwerdäki ähli VPN sessiýalary kesilip biler. Bu beýleki tunnellerdäki müşderilere hem täsir edip biler.'
+  ],
+  recoverConfirm: [
+    '{domain} için yerel kontrol tekrarlansın ve gerekirse ana sunucudaki ocserv yeniden başlatılsın mı?',
+    'Repeat the local check for {domain} and restart ocserv on the main server if needed?',
+    'Повторить локальную проверку для {domain} и при необходимости перезапустить ocserv на основном сервере?',
+    '{domain} üçin ýerli barlagy gaýtalap, zerur bolsa esasy serwerde ocserv hyzmatyny täzeden başlatmalymy?'
+  ],
+  recoverBusy: ['Sunucu meşgul. Yeniden başlatılmadı.', 'Server busy. No restart.', 'Сервер занят. Перезапуска не было.', 'Serwer meşgul. Täzeden başladylmady.'],
+  recoverCooldown: ['Yakın zamanda işlem yapıldı. Yeniden başlatılmadı.', 'A recent operation is still in its cooldown period. No restart.', 'После недавней операции нужно подождать. Перезапуска не было.', 'Ýakynda amal geçirildi. Täzeden başladylmady.'],
+  recoverUnsafe: ['Güvenli yeniden başlatma koşulları sağlanmadı. Servis değiştirilmedi.', 'Restart conditions were not met. The service was left unchanged.', 'Условия безопасного перезапуска не выполнены. Служба не изменена.', 'Howpsuz başlatmak üçin şertler ýerine ýetmedi. Hyzmat üýtgedilmedi.'],
+  recoverHealthy: ['Yerel TLS yanıt verdi. Servis yeniden başlatılmadı.', 'Local TLS responded. No restart was needed.', 'Локальная проверка TLS прошла. Перезапуск не потребовался.', 'Ýerli TLS jogap berdi. Hyzmat täzeden başladylmady.'],
+  recoverRestarted: ['Ana VPN servisi yeniden başlatıldı. Yerel TLS doğrulandı.', 'The main VPN service restarted. Local TLS was verified.', 'Основной VPN перезапущен. Локальная проверка TLS прошла.', 'Esasy VPN hyzmaty täzeden başlady. Ýerli TLS tassyklandy.'],
+  recoverPublic: ['Dış TLS henüz doğrulanmadı.', 'Public TLS has not been verified yet.', 'Внешняя проверка TLS пока не пройдена.', 'Daşarky TLS entek tassyklanmady.'],
+  recoverPending: [
+    'Yeniden başlatma istendi. Yerel TLS henüz doğrulanmadı. İşlemi tekrarlama. «Yeniden kontrol et» düğmesini kullan.',
+    'Restart requested. Local TLS is unverified. Do not restart again. Use “Check again”.',
+    'Перезапуск запрошен. Локальный TLS пока не подтверждён. Не повторяйте перезапуск. Нажмите «Проверить ещё раз».',
+    'Täzeden başlatmak soraldy. Ýerli TLS entek tassyklanmady. Amaly gaýtalama. «Täzeden barla» düwmesine bas.'
+  ],
+  recoverFailed: ['İşlem sonucu doğrulanamadı. Yeniden başlatmayı tekrarlamadan bağlantıyı kontrol et.', 'The outcome could not be confirmed. Check connectivity before retrying a restart.', 'Результат не подтверждён. Проверьте подключение перед новым перезапуском.', 'Netije tassyklanmady. Täzeden başlatmazdan öň birikmäni barla.'],
   probeTimeoutRetry: [
     'Yeni bağlantılar için TLS yeniden kontrol ediliyor.',
     'Rechecking TLS for new connections.',
@@ -3859,6 +3887,8 @@ let nodeRouting = null;
 let tunnelMetrics = new Map();
 let tunnelRecheckVersion = 0;
 let checkingTunnel = null;
+let recoveringTunnel = null;
+let recoveryReceipt = null;
 let previousCards = '';
 let keyBusy = false;
 let nodeRequest = null;
@@ -5560,11 +5590,14 @@ function renderNewTunnel(reset = false) {
   tunnelTargetOptions(select, policy, selected, !policy.default, true);
   renderNewTunnelIssue();
 }
+const localProbeLabels = {
+  ok:'probeHubOk', cert:'probeHubCert', tcp:'probeHubTcp', timeout:'probeHubTimeout', tls:'probeHubTls',
+  tcp_timeout:'probeHubTcpTimeout', tls_timeout:'probeHubTlsTimeout',
+};
 function timeoutDiagnosis(report) {
   if (report?.error !== 'public_timeout' || report.probe_retry) return '';
-  const keys = {ok:'probeHubOk', cert:'probeHubCert', tcp:'probeHubTcp', timeout:'probeHubTimeout', tls:'probeHubTls'};
-  if (typeof report.tls_local !== 'string' || !Object.hasOwn(keys, report.tls_local)) return '';
-  return t('probeExternalTimeout') + ' ' + t(keys[report.tls_local]);
+  if (typeof report.tls_local !== 'string' || !Object.hasOwn(localProbeLabels, report.tls_local)) return '';
+  return t('probeExternalTimeout') + ' ' + t(localProbeLabels[report.tls_local]);
 }
 function renderNewTunnelIssue() {
   const select = $('#new-tunnel');
@@ -5588,15 +5621,75 @@ $('#new-tunnel-recheck').onclick = event => {
   if (!button.disabled && !button.hidden) return recheckTunnel($('#new-tunnel').value, newTunnelPolicy?.revision);
 };
 function syncRecheckButtons() {
-  for (const button of document.querySelectorAll('#new-tunnel-recheck, [data-recheck-id]')) {
-    const active = checkingTunnel !== null && (button.dataset.recheckId || $('#new-tunnel').value) === checkingTunnel;
+  for (const button of document.querySelectorAll('#new-tunnel-recheck, [data-recheck-id], [data-recover-id]')) {
+    const active = button.dataset.recoverId ? button.dataset.recoverId === recoveringTunnel
+      : checkingTunnel !== null && (button.dataset.recheckId || $('#new-tunnel').value) === checkingTunnel;
     setBusy(button, active);
-    button.disabled = checkingTunnel !== null;
+    button.disabled = checkingTunnel !== null || recoveringTunnel !== null;
     button.setAttribute('aria-busy', String(active));
   }
 }
+
+const recoveryLabels = {
+  busy:'recoverBusy', cooldown:'recoverCooldown', unsafe:'recoverUnsafe', healthy:'recoverHealthy',
+  pending:'recoverPending', restarted:'recoverRestarted', failed:'recoverFailed',
+};
+function canRecoverTunnel(row, metric) {
+  const timeouts = ['timeout', 'tcp_timeout', 'tls_timeout'];
+  return row?.managed && row.recheck && !row.ready && !row.probe_retry && row.error === 'public_timeout'
+    && timeouts.includes(row.tls_local) && metric?.connected && metric.wireguard === true
+    && metric.phase === 'failed' && metric.error === 'public_timeout' && !metric.probe_retry
+    && (!metric.tls_local || timeouts.includes(metric.tls_local))
+    && !recoveryReceipt?.blocked;
+}
+
+async function recoverTunnel(gateway, revision) {
+  if (checkingTunnel !== null || recoveringTunnel !== null) return;
+  const original = managedTunnels().find(row => row.id === gateway);
+  const current = () => revision && revision === cachedState?.tunnel_policy?.revision &&
+    managedTunnels().find(row => row.id === gateway && row.domain === original?.domain);
+  if (!canRecoverTunnel(current(), tunnelMetrics.get(gateway))) return toast(t('tunnel_changed'), true);
+  recoveringTunnel = gateway;
+  syncRecheckButtons();
+  let verify = false;
+  try {
+    const message = fill('recoverConfirm', {domain:original.domain}) + '\n\n' + t('recoverWarning');
+    if (!await askAction({title:'recoverMain', message, confirmLabel:'recoverMain', danger:true})) return;
+    if (!canRecoverTunnel(current(), tunnelMetrics.get(gateway))) return toast(t('tunnel_changed'), true);
+    let status = 'failed', local = null;
+    try {
+      const result = await api('/api/tunnel-recover', 'POST', {gateway, revision, confirm:'restart_ocserv'});
+      const key = result?.recovery_status;
+      if (typeof key === 'string' && Object.hasOwn(recoveryLabels, key)) status = key;
+      if (['pending','unsafe'].includes(status) && typeof result.tls_local === 'string'
+          && Object.hasOwn(localProbeLabels, result.tls_local)) local = result.tls_local;
+    } catch {
+      // The service may already have restarted. Never repeat a lost request.
+    }
+    const row = current();
+    if (!row) return toast(t('tunnel_changed'), true);
+    verify = ['healthy','restarted'].includes(status) && row.recheck && !row.ready;
+    // A restart affects every gateway. After an uncertain response require a
+    // fresh public check before offering another restart on any card.
+    recoveryReceipt = {gateway, revision, domain:row.domain, status, blocked:verify || ['pending','failed'].includes(status)};
+    if (recoveryReceipt.blocked || local) {
+      tunnelRecheckVersion++;
+      const before = cachedState.tunnel_policy;
+      const policy = {...before, gateways:before.gateways.map(item =>
+        item === row && item.error === 'public_timeout' ? {...item, tls_local:verify ? 'ok' : local} : item)};
+      cachedState = {...cachedState, tunnel_policy:policy};
+      reconcileTunnelProbes(before, policy, gateway);
+      renderTunnelAccess();
+    } else renderTunnelCards();
+    toast(t(recoveryLabels[status]), ['unsafe','failed'].includes(status));
+  } finally {
+    recoveringTunnel = null;
+    syncRecheckButtons();
+  }
+  if (verify) await recheckTunnel(gateway, revision, true);
+}
 async function recheckTunnel(gateway, revision, fromCard = false) {
-  if (checkingTunnel !== null) return;
+  if (checkingTunnel !== null || recoveringTunnel !== null) return;
   const original = managedTunnels().find(row => row.id === gateway);
   if (!revision || revision !== cachedState?.tunnel_policy?.revision || !original?.recheck || original.ready) {
     return toast(t('tunnel_changed'), true);
@@ -5611,6 +5704,10 @@ async function recheckTunnel(gateway, revision, fromCard = false) {
     }
     if (policy.recheck_status === 'busy') return toast(t('probeBusy'));
     if (policy.recheck_status === 'cooldown') return toast(t('probeCooldown'));
+    if (recoveryReceipt?.gateway === gateway && recoveryReceipt.revision === revision) {
+      recoveryReceipt.blocked = false;
+      if (!['healthy','restarted'].includes(recoveryReceipt.status)) recoveryReceipt = null;
+    }
     // Older background reads must not restore an error after this verification.
     tunnelRecheckVersion++;
     reconcileTunnelProbes(cachedState.tunnel_policy, policy, gateway);
@@ -5704,6 +5801,14 @@ function gatewayIssue(metric) {
 
 function renderTunnelCards() {
   const policy = cachedState?.tunnel_policy;
+  if (recoveryReceipt) {
+    const target = managedTunnels(policy).find(row => row.id === recoveryReceipt.gateway && row.domain === recoveryReceipt.domain);
+    if (!target || recoveryReceipt.revision !== policy.revision) recoveryReceipt = null;
+    else if (target.ready) {
+      recoveryReceipt.blocked = false;
+      if (!['healthy','restarted'].includes(recoveryReceipt.status)) recoveryReceipt = null;
+    }
+  }
   const list = $('#tunnel-access-list');
   $('#tunnel-access').hidden = !policy?.gateways?.length;
   $('#access-unavailable').hidden = Boolean(policy?.hook_ready);
@@ -5716,6 +5821,9 @@ function renderTunnelCards() {
     const [health, label] = gatewayHealth(gateway, metric);
     const recheck = policy.revision && gateway.managed && !gateway.ready && gateway.recheck
       && metric?.connected && metric.phase === 'failed' && health !== 'down';
+    const recover = recheck && canRecoverTunnel(gateway, metric);
+    const receipt = recoveryReceipt?.gateway === gateway.id ? recoveryReceipt.status : null;
+    const publicPending = !gateway.ready && ['healthy', 'restarted'].includes(receipt);
     const disabled = !policy.hook_ready || (!gateway.managed && (!gateway.ready || health === 'down' || metric?.phase === 'failed'));
     const id = escapeHtml(gateway.id);
     return `<article class="access-card">
@@ -5729,6 +5837,10 @@ function renderTunnelCards() {
       ${gatewayIssue(metric)}
       ${recheck ? `<button type="button" class="button ghost" data-recheck-id="${id}" data-revision="${escapeHtml(policy.revision)}"
         aria-label="${escapeHtml(t('probeAgain') + ' · ' + gateway.domain)}">${escapeHtml(t('probeAgain'))}</button>` : ''}
+      ${receipt ? `<small data-recovery-status="${receipt}" role="status">${escapeHtml(t(recoveryLabels[receipt]) + (publicPending ? ' ' + t('recoverPublic') : ''))}</small>` : ''}
+      ${recover ? `<small>${escapeHtml(t('recoverWarning'))}</small>
+        <button type="button" class="button danger" data-recover-id="${id}" data-revision="${escapeHtml(policy.revision)}"
+          aria-haspopup="dialog" aria-label="${escapeHtml(t('recoverMain') + ' · ' + gateway.domain)}">${escapeHtml(t('recoverMain'))}</button>` : ''}
       <dl class="gateway-stats">
         ${stat('tunnelAssignedCount',gateway.count)}
         ${stat('tunnelOnlineCount',metric?.online,gateway.id)}
@@ -5757,7 +5869,8 @@ function renderTunnelCards() {
     if (expanded.has(button.dataset.tunnelId)) article.querySelector('details').open = true;
     if (id === button.dataset.tunnelId) {
       const selector = focus.matches('summary') ? 'summary' : focus.dataset.presenceGateway ? '[data-presence-gateway]'
-        : focus.dataset.accessId ? '[data-access-id]' : focus.dataset.recheckId ? '[data-recheck-id]' : '[data-tunnel-id]';
+        : focus.dataset.accessId ? '[data-access-id]' : focus.dataset.recheckId ? '[data-recheck-id]'
+        : focus.dataset.recoverId ? '[data-recover-id]' : '[data-tunnel-id]';
       (article.querySelector(selector) || button).focus({preventScroll:true});
     }
   }
@@ -5781,6 +5894,8 @@ async function loadTunnelMetrics() {
 }
 
 $('#tunnel-access-list').onclick = event => {
+  const recover = event.target.closest('button[data-recover-id]');
+  if (recover && !recover.disabled) return recoverTunnel(recover.dataset.recoverId, recover.dataset.revision);
   const recheck = event.target.closest('button[data-recheck-id]');
   if (recheck && !recheck.disabled) return recheckTunnel(recheck.dataset.recheckId, recheck.dataset.revision, true);
   const online = event.target.closest('button[data-presence-gateway]');
