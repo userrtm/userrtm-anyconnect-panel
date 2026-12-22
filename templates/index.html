@@ -93,7 +93,12 @@
     </section>
 
     <section id="overview" class="stats-grid">
-      <article class="stat-card"><span class="stat-label" data-i18n="serverStatus">SUNUCU DURUMU</span><div class="stat-row"><span id="service-dot" class="status-dot"></span><strong id="service-status" data-i18n="loading">Yükleniyor</strong></div><small id="service-since" class="muted" data-i18n="checkingService">Servis kontrol ediliyor</small></article>
+      <article class="stat-card">
+        <span class="stat-label" data-i18n="serverStatus">SUNUCU DURUMU</span>
+        <div class="stat-row"><span id="service-dot" class="status-dot"></span><strong id="service-status" data-i18n="loading">Yükleniyor</strong></div>
+        <small id="service-since" class="muted" data-i18n="checkingService">Servis kontrol ediliyor</small>
+        <button id="open-vpn-health" type="button" class="text-button" aria-controls="vpn-health"><span data-i18n="monitorTitle">VPN sağlık takibi</span> <span aria-hidden="true">→</span></button>
+      </article>
       <article class="stat-card"><span class="stat-label" data-i18n="customerAccounts">MÜŞTERİ HESAPLARI</span><div class="stat-row"><strong id="user-count">—</strong></div><small class="muted" data-i18n="activeAndDisabled">Aktif ve devre dışı hesaplar</small></article>
     </section>
     <div id="domain-warning" class="overview-notice notice warning hidden" role="status" data-i18n="domainWarning">VPN alan adı sertifika ayarlarından bulunamadı. Profil URL’leri çalışmayabilir; kurulum betiğini aynı VPN alan adıyla güncelle.</div>
@@ -194,6 +199,44 @@
           </div>
           <div id="device-probe-result" role="status" class="quality-results"></div>
         </article>
+        <details id="vpn-health" class="setting-block compact-setting">
+          <summary>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>
+            <span data-i18n="monitorTitle">VPN sağlık takibi</span>
+            <small data-i18n="monitorWindow">Son 24 saat</small>
+            <i class="history-chevron" aria-hidden="true"></i>
+          </summary>
+          <div class="compact-setting-body">
+            <p class="muted" data-i18n="monitorHint"></p>
+            <div class="monitor-toolbar">
+              <span id="monitor-status" role="status"></span>
+              <button id="monitor-refresh" type="button" class="button ghost" data-i18n="refresh">Yenile</button>
+            </div>
+            <div id="monitor-data" hidden>
+              <dl id="monitor-metrics"></dl>
+              <section id="monitor-alerts" hidden>
+                <h3 data-i18n="monitorAlerts">Açık uyarılar</h3>
+                <ul id="monitor-warnings"></ul>
+              </section>
+              <section class="monitor-toolbar monitor-notifications">
+                <div>
+                  <h3 data-i18n="monitorTelegram">Telegram bildirimleri</h3>
+                  <p id="monitor-delivery" role="status"></p>
+                </div>
+                <button id="monitor-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
+              </section>
+              <section>
+                <h3 data-i18n="monitorGateways">Tünel girişleri</h3>
+                <ul id="monitor-gateways"></ul>
+              </section>
+              <section>
+                <h3 data-i18n="monitorEvents">Uyarı geçmişi</h3>
+                <ol id="monitor-events"></ol>
+                <button id="monitor-more" type="button" class="text-button" aria-controls="monitor-events" data-i18n="monitorMore" hidden>Daha fazla göster</button>
+              </section>
+            </div>
+          </div>
+        </details>
         <article class="setting-block panel-tool">
           <h3 data-i18n="diagnostics">VPN bağlantı teşhisi</h3>
           <p class="muted" data-i18n="diagnosticsHint">Kontroller VPS üzerinde çalışır. Telefonda uygulama hızını ölçmez.</p>

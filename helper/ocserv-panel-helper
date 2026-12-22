@@ -4207,7 +4207,8 @@ def save_dns_routing(payload):
 
 def runtime_backup_path(name):
     # Runtime coordination files and prior update archives are not customer data.
-    return (name in ('etc/ocserv-panel/users.lock', 'etc/ocserv-panel/telegram-backup.lock',
+    return (name.startswith('etc/ocserv-panel/vpn-health.sqlite3')
+            or name in ('etc/ocserv-panel/users.lock', 'etc/ocserv-panel/telegram-backup.lock',
                      'etc/ocserv-panel/backup-status.json', 'etc/ocserv-panel/restore-status.json',
                      'etc/ocserv-panel/update-status.json', BACKUP_YT_RUNTIME,
                      'etc/ocserv-panel/users.restore.lock', 'etc/ocserv-panel/telegram-backup.json',
@@ -4859,6 +4860,96 @@ def telegram_epoch(value):
     if isinstance(value, str) and re.fullmatch(r'[0-9]{1,12}', value):
         value = int(value)
     return int(value) if type(value) in (int, float) and 1 <= value <= 253402300799 else None
+
+
+def _health_bot():
+    """Bind the alert opt-in to a specific protected backup bot and chat."""
+    try:
+        # Older backup settings have no encryption field or permission checks.
+        original = TELEGRAM_BACKUP.lstat()
+        if (not filemode.S_ISREG(original.st_mode) or original.st_uid != os.getuid()
+                or original.st_mode & 0o077):
+            return None, None, None
+        settings = telegram_settings()
+        current = TELEGRAM_BACKUP.lstat()
+        if not os.path.samestat(original, current) or current.st_ctime_ns != original.st_ctime_ns:
+            return None, None, None
+        token, chat = settings['token'], settings['chat_id']
+        if (re.fullmatch(r'[0-9]{6,12}:[A-Za-z0-9_-]{30,128}', token)
+                and re.fullmatch(r'-?[1-9][0-9]{0,19}', chat)
+                and ('encryption' not in settings or telegram_key(settings) is not None)):
+            destination = hmac.digest(token.encode(), b'vpn-health-v1\0' + chat.encode(), 'sha256').hex()
+            return destination, token, chat
+    except Exception:
+        # A corrupt file must neither expose credentials nor block the monitor.
+        pass
+    return None, None, None
+
+
+def health_destination():
+    return _health_bot()[0]
+
+
+def _health_message(events):
+    if not isinstance(events, list) or not 1 <= len(events) <= 10:
+        return None
+    labels = {'gateway': 'VPN girişi', 'latency': 'TLS gecikmesi', 'certificate': 'Sertifika süresi',
+              'cpu': 'İşlemci yükü', 'ram': 'Bellek kullanımı', 'queue': 'TCP kuyruğu',
+              'sessions': 'Oturum sınırı', 'service': 'Ana VPN servisi'}
+    reasons = {'dns': 'DNS hatası', 'public_tcp': 'TCP hatası', 'public_timeout': 'TLS zaman aşımı',
+               'public_handshake': 'TLS bağlantı hatası', 'public_name': 'Sertifika adı uyuşmuyor',
+               'public_expired': 'Sertifika süresi doldu', 'public_tls': 'TLS doğrulama hatası',
+               'wireguard': 'WireGuard bağlantı hatası', 'hub_cert': 'Sertifika hatası'}
+    lines = ['UserrTM · VPN sağlık takibi']
+    for event in events:
+        label = labels[event['kind']]
+        state = {'open': 'Uyarı', 'resolved': 'Düzeldi'}[event['state']]
+        stamp = telegram_epoch(event.get('at'))
+        if not stamp:
+            return None
+        parts = [time.strftime('%d.%m %H:%M UTC', time.gmtime(stamp)), state, label]
+        domain = event.get('domain')
+        if domain is not None:
+            if (domain != validate_endpoint_host(domain) or '.' not in domain
+                    or ':' in domain or re.fullmatch(r'[0-9.]+', domain)):
+                return None
+            parts.append(domain)
+        # Only send allowlisted descriptions. Never forward a raw error, user name or IP.
+        if event['state'] == 'open':
+            reason = reasons.get(event.get('reason'))
+            if reason:
+                parts.append(reason)
+            if event.get('local') == 'tls_timeout':
+                parts.append('Ana sunucuda da zaman aşımı')
+        lines.append(' · '.join(parts))
+    return '\n'.join(lines)
+
+
+def send_health_alerts(destination, events):
+    """Send one bounded batch to the opted-in chat, without redirects or backup data."""
+    try:
+        text = _health_message(events)
+        if not text or len(text) > 4000:
+            return False
+        current, token, chat = _health_bot()
+        if not current or not isinstance(destination, str) or not hmac.compare_digest(current, destination):
+            return False
+        data = json.dumps({'chat_id': chat, 'text': text, 'link_preview_options': {'is_disabled': True}},
+                          ensure_ascii=False).encode()
+        with closing(http.client.HTTPSConnection('api.telegram.org', timeout=3,
+                                                 context=ssl.create_default_context())) as client:
+            client.request('POST', f'/bot{token}/sendMessage', data, {'Content-Type': 'application/json'})
+            response = client.getresponse()
+            if response.status != 200:
+                return False
+            body = response.read(16385)
+            if len(body) > 16384:
+                return False
+            result = json.loads(body)
+            return isinstance(result, dict) and result.get('ok') is True
+    except Exception:
+        # HTTP exceptions may contain the bot token in the URL or echoed request.
+        return False
 
 
 def telegram_due_at(settings):
@@ -5725,7 +5816,7 @@ def client_probe(req):
 
 
 def vpn_accept_queue(pid):
-    # Manual diagnostics only. A successful TCP handshake is also possible
+    # A successful TCP handshake is also possible
     # while the server hasn't accepted the socket yet. Never return addresses,
     # other services' queue data or a synthetic zero on missing information.
     if not re.fullmatch(r'[1-9][0-9]{0,9}', pid):
@@ -5802,10 +5893,10 @@ def vpn_file_limits(pid):
     return result
 
 
-def vpn_service_checks():
+def vpn_service_checks(*, timeout=5):
     try:
         values = run(['systemctl', 'show', '-p', 'ActiveState', '-p', 'NRestarts', '-p', 'MainPID',
-                      '-p', 'TasksCurrent', '-p', 'TasksMax', 'ocserv.service'], timeout=5)
+                      '-p', 'TasksCurrent', '-p', 'TasksMax', 'ocserv.service'], timeout=timeout)
         if values.returncode:
             return {}
     except (OSError, subprocess.SubprocessError):
@@ -5826,6 +5917,319 @@ def vpn_service_checks():
         result.update(vpn_file_limits(pid))
         result.update(vpn_accept_queue(pid))
     return result
+
+
+# The hub timer owns sampling. No TLS probes, systemctl calls or notifications
+# are started by viewing a report. A DB outage cannot block gateway forwarding.
+HEALTH_DB = Path('/etc/ocserv-panel/vpn-health.sqlite3')
+HEALTH_WINDOW = 86400
+HEALTH_GAP = 180
+HEALTH_COOLDOWN = 900
+HEALTH_FIELDS = ('cpu', 'ram', 'queue', 'sessions', 'other', 'limit')
+
+
+@contextmanager
+def health_database():
+    # Keep both the database and any temporary journals in the root-owned
+    # settings directory. The web service never opens the database itself.
+    fd = os.open(HEALTH_DB, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if (not filemode.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_mode & 0o077 or info.st_nlink != 1):
+            raise OSError('health_unavailable')
+    finally:
+        os.close(fd)
+    with closing(sqlite3.connect(HEALTH_DB, timeout=1)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute('PRAGMA trusted_schema = OFF')
+        db.executescript("""
+            CREATE TABLE IF NOT EXISTS summary (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS samples (
+                at INTEGER, domain TEXT, ms INTEGER, attempts INTEGER,
+                expires INTEGER, error TEXT, local TEXT);
+            CREATE INDEX IF NOT EXISTS by_sample_time ON samples(at);
+            CREATE INDEX IF NOT EXISTS by_domain ON samples(domain,at);
+            CREATE TABLE IF NOT EXISTS events (
+                id INTEGER PRIMARY KEY, at INTEGER, data TEXT, pending INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS by_event_time ON events(at);
+            CREATE INDEX IF NOT EXISTS mail_queue ON events(pending,id);
+        """)
+        with db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT data FROM summary WHERE id=1').fetchone()
+            state = json.loads(row[0]) if row else {}
+            previous = json.dumps(state)
+            yield db, state
+            if previous != json.dumps(state):
+                db.execute('INSERT OR REPLACE INTO summary VALUES(1,?)', (json.dumps(state),))
+
+
+def health_host_usage(previous):
+    """Use successive CPU counter readings rather than a blocking sleep."""
+    cpu = ram = counters = None
+    try:
+        parts = Path('/proc/stat').read_text('ascii').splitlines()[0].split()
+        values = list(map(int, parts[1:9]))
+        if parts[0] == 'cpu' and len(values) >= 5:
+            counters = [sum(values), values[3] + values[4]]
+            if previous:
+                total, idle = (cur - old for cur, old in zip(counters, previous))
+                if 0 <= idle <= total and total > 0:
+                    cpu = round(100 * (total - idle) / total, 1)
+    except (OSError, ValueError, IndexError, TypeError):
+        pass
+    try:
+        memory = dict(re.findall(r'(?m)^(MemTotal|MemAvailable):\s+(\d+) kB', Path('/proc/meminfo').read_text('ascii')))
+        total, available = int(memory['MemTotal']), int(memory['MemAvailable'])
+        if total > 0 and 0 <= available <= total:
+            ram = round(100 * (total - available) / total, 1)
+    except (OSError, ValueError, KeyError):
+        pass
+    return cpu, ram, counters
+
+
+def health_metrics():
+    # Keep privileged command output out of storage. Never infer zero
+    # occupancy or a stopped service from an unavailable measurement.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        inventory = pool.submit(read_tunnel_sessions, timeout=1.5)
+        status = vpn_service_checks(timeout=1.5)
+        metrics = {'queue': status.get('ocserv_queue'), 'limit': status.get('ocserv_max_clients'),
+                   'sessions': None, 'other': None, 'service': status.get('ocserv_active')}
+        try:
+            rows = inventory.result()
+            if all(isinstance(row.get('State'), str) and row['State'].strip() for row in rows):
+                metrics['sessions'] = sum(row['State'] == 'connected' for row in rows)
+                metrics['other'] = len(rows) - metrics['sessions']
+        except (ValueError, OSError, subprocess.SubprocessError):
+            pass
+    return metrics
+
+
+def health_value(value, maximum):
+    return value if type(value) is int and 0 <= value <= maximum else None
+
+
+def health_gateways():
+    registered = {}
+    for key, gateway in load_tunnels()['gateways'].items():
+        if not gateway.get('hub_key') or gateway.get('removing'):
+            continue
+        try:
+            domain = validate_endpoint_host((gateway.get('desired') or {}).get('domain'))
+            if '.' in domain and ':' not in domain and not re.fullmatch(r'[0-9.]+', domain):
+                registered[key] = domain
+        except ValueError:
+            continue
+    return registered
+
+
+def health_transition(db, state, now, kind, problem, *, sample=None, confirm=2):
+    if problem is None:
+        return
+    sample = sample or {}
+    domain = sample.get('domain')
+    key = kind + ':' + (domain or '')
+    track = state.setdefault('tracks', {}).setdefault(key, {'kind': kind, 'domain': domain})
+    if now - track.get('at', 0) > HEALTH_GAP or track.get('at', 0) > now:
+        track['count'] = 0
+    track['at'] = now
+    active = bool(track.get('since'))
+    if active == problem:
+        track['count'] = 0
+        # A second outage during the cooldown may continue indefinitely.
+        # Only a fresh bad observation can release the deferred alert.
+        if (active and track.get('deferred') and state.get('destination')
+                and now - track.get('notified', 0) >= HEALTH_COOLDOWN):
+            queued = db.execute('UPDATE events SET pending=1 WHERE id=? AND at=?',
+                                (track.pop('deferred'), track['since']))
+            if queued.rowcount:
+                track.update(notified=now, paired=True)
+        return
+    track['count'] = track.get('count', 0) + 1
+    if track['count'] < (confirm if problem else 2):
+        if not problem or kind not in ('gateway', 'latency') or track['count'] != 1:
+            return
+        phase = 'observed'
+    else:
+        phase = 'open' if problem else 'resolved'
+        track['since'] = now if problem else None
+        track['count'] = 0
+    payload = {field: state['metrics'].get(field) for field in HEALTH_FIELDS}
+    payload.update(kind=kind, domain=domain, state=phase, at=now, reason=sample.get('error'),
+                   local=sample.get('local'), ms=sample.get('ms'), expires=sample.get('expires'))
+    pending = False
+    if state.get('destination') and phase != 'observed':
+        if problem:
+            # At most one new incident per category and host per cooldown.
+            pending = now - track.get('notified', 0) >= HEALTH_COOLDOWN
+            track['paired'] = pending
+            if pending:
+                track['notified'] = now
+        else:
+            pending = track.pop('paired', False)
+            track.pop('deferred', None)
+    row = db.execute('INSERT INTO events(at,data,pending) VALUES(?,?,?)', (now, json.dumps(payload), int(pending)))
+    if state.get('destination') and phase == 'open' and not pending:
+        track['deferred'] = row.lastrowid
+
+
+def health_sample(db, state, now, domain, raw):
+    error = raw.get('error')
+    if 'error' not in raw or error not in (None, *TUNNEL_STATUS_ERRORS, 'wireguard', 'stale'):
+        return
+    local = raw.get('local')
+    if local not in ('ok', 'cert', 'timeout', 'tcp_timeout', 'tls_timeout', 'tcp', 'tls'):
+        local = None
+    ms = health_value(raw.get('ms'), 300000)
+    attempts = health_value(raw.get('attempts'), 2) or None
+    expiry = health_value(raw.get('expires'), 2**40) if not error else None
+    if not error and (ms is None or attempts is None):
+        return
+    sample = dict(domain=domain, error=error, local=local, ms=ms, attempts=attempts, expires=expiry)
+    db.execute('INSERT INTO samples VALUES(?,?,?,?,?,?,?)', (now, domain, ms, attempts, expiry, error, local))
+    health_transition(db, state, now, 'gateway', bool(error), sample=sample)
+    if not error:
+        health_transition(db, state, now, 'latency', ms >= 2000 or attempts > 1, sample=sample)
+    if expiry or error == 'public_expired':
+        health_transition(db, state, now, 'certificate', error == 'public_expired' or expiry <= now + 14 * 86400,
+                          sample=sample, confirm=1)
+
+
+def health_reset_delivery(db, state, destination):
+    db.execute('UPDATE events SET pending=0 WHERE pending=1')
+    state.update(destination=destination, delivery=None, retry_at=0)
+    for track in state.get('tracks', {}).values():
+        track.pop('notified', None)
+        track.pop('paired', None)
+        track.pop('deferred', None)
+
+
+def health_prune(db, state, now, domains):
+    # Do not deliver old messages for retired domains, or a resolution
+    # whose matching alert expired in the queue before it was delivered.
+    expired = set()
+    for row in db.execute('SELECT id,at,data FROM events WHERE pending=1 ORDER BY id').fetchall():
+        event = json.loads(row['data'])
+        key = event['kind'] + ':' + (event['domain'] or '')
+        if event['domain'] and event['domain'] not in domains:
+            db.execute('UPDATE events SET pending=0 WHERE id=?', (row['id'],))
+        elif event['state'] == 'open':
+            if not now - HEALTH_WINDOW < row['at'] <= now:
+                expired.add(key)
+            else:
+                expired.discard(key)
+        elif key in expired:
+            db.execute('UPDATE events SET pending=0 WHERE id=?', (row['id'],))
+            expired.discard(key)
+    for key in expired:
+        state.get('tracks', {}).get(key, {}).pop('paired', None)
+    for table in ('samples', 'events'):
+        db.execute(f'DELETE FROM {table} WHERE at<=? OR at>?', (now - HEALTH_WINDOW, now))
+
+
+def health_dispatch(db, state, now):
+    destination = state.get('destination')
+    if not destination or now < state.get('retry_at', 0):
+        return
+    batch = db.execute('SELECT id,data FROM events WHERE pending=1 ORDER BY id LIMIT 10').fetchall()
+    if not batch:
+        if state.get('delivery') == 'failed':
+            state['delivery'] = None
+        return
+    if send_health_alerts(destination, [json.loads(row['data']) for row in batch]):
+        db.execute('UPDATE events SET pending=0 WHERE pending=1 AND id<=?', (batch[-1]['id'],))
+        state.update(delivery='ok', retry_at=now + 30)
+    else:
+        state.update(delivery='failed', retry_at=now + 300)
+
+
+def record_vpn_health(samples):
+    registered = health_gateways()
+    now = int(time.time())
+    metrics = health_metrics()
+    with health_database() as (db, state):
+        if state.get('destination') and state['destination'] != health_destination():
+            health_reset_delivery(db, state, None)
+        # Never resolve a removed ingress by manufacturing a good measurement.
+        domains = set(registered.values())
+        health_prune(db, state, now, domains)
+        state['tracks'] = {key: t for key, t in state.get('tracks', {}).items()
+                           if (not t['domain'] or t['domain'] in domains) and t['at'] <= now}
+        cpu, ram, counters = health_host_usage(state.get('counters'))
+        metrics.update(cpu=cpu, ram=ram)
+        state.update(last_sample=now, counters=counters, metrics=metrics)
+        for field in ('cpu', 'ram'):
+            percent = metrics[field]
+            if percent is not None:
+                health_transition(db, state, now, field, percent >= 90, confirm=3)
+        if metrics['service'] is not None:
+            health_transition(db, state, now, 'service', not metrics['service'])
+        if metrics['queue'] is not None:
+            health_transition(db, state, now, 'queue', metrics['queue'] >= 8)
+        if metrics['sessions'] is not None and metrics['limit']:
+            total = metrics['sessions'] + metrics['other']
+            health_transition(db, state, now, 'sessions', total * 100 >= 80 * metrics['limit'])
+        measured = set()
+        for raw in samples:
+            domain = registered.get(raw.get('gateway'))
+            if domain and domain == raw.get('domain') and domain not in measured:
+                measured.add(domain)
+                health_sample(db, state, now, domain, raw)
+    # Store incident history before the first network attempt. Dispatch uses
+    # a separate short transaction and never holds hub/customer/config locks.
+    if state.get('destination') and now >= state.get('retry_at', 0):
+        with health_database() as (db, state):
+            health_dispatch(db, state, now)
+
+
+def health_report(db, state, now, destination, registered):
+    after = now - HEALTH_WINDOW
+    summaries = []
+    for domain in sorted(set(registered.values())):
+        latest = db.execute('SELECT * FROM samples WHERE domain=? AND at>? AND at<=? ORDER BY at DESC LIMIT 1',
+                            (domain, after, now)).fetchone()
+        if not latest:
+            summaries.append(dict(domain=domain, at=None, ms=None, attempts=None, expires=None,
+                                  error=None, local=None, checks=0, failures=0))
+            continue
+        info = dict(latest)
+        checks, failures, expiry = db.execute("""
+            SELECT count(*), count(error),
+              (SELECT expires FROM samples WHERE domain=? AND expires IS NOT NULL AND at>? AND at<=?
+               ORDER BY at DESC LIMIT 1)
+            FROM samples WHERE domain=? AND at>? AND at<=?""", (domain, after, now, domain, after, now)).fetchone()
+        summaries.append(dict(info, checks=checks, failures=failures, expires=expiry))
+    enabled = bool(destination and state.get('destination') == destination)
+    delivery = state.get('delivery') if enabled else None
+    if enabled and delivery != 'failed' and db.execute('SELECT 1 FROM events WHERE pending=1 LIMIT 1').fetchone():
+        delivery = 'pending'
+    alerts = [{k: row[k] for k in ('kind', 'domain', 'since')} for row in state.get('tracks', {}).values()
+              if row.get('since') and (not row['domain'] or row['domain'] in registered.values())]
+    events = [json.loads(row[0]) for row in db.execute(
+        'SELECT data FROM events WHERE at>? AND at<=? ORDER BY at DESC,id DESC LIMIT 100', (after, now))]
+    return {'now': now, 'last_sample': state.get('last_sample'), 'configured': bool(destination),
+            'enabled': enabled, 'delivery': delivery, 'gateways': summaries,
+            'metrics': {k: state.get('metrics', {}).get(k) for k in HEALTH_FIELDS},
+            'alerts': alerts, 'events': events}
+
+
+def vpn_health_request(req):
+    change = req.get('op') == 'vpn_health_telegram'
+    if (change and (set(req) != {'op', 'enabled'} or type(req['enabled']) is not bool)
+            or not change and req != {'op': 'vpn_health'}):
+        raise ValueError('health_invalid')
+    destination = health_destination()
+    if change and req['enabled'] and not destination:
+        raise ValueError('health_telegram_required')
+    registered = health_gateways()
+    with health_database() as (db, state):
+        if change:
+            requested = destination if req['enabled'] else None
+            if requested != state.get('destination'):
+                health_reset_delivery(db, state, requested)
+        return health_report(db, state, int(time.time()), destination, registered)
 
 
 def restart_with_mtu():
@@ -5955,8 +6359,15 @@ def gateway_tls_check(host, port, address, *, measure=False):
                 if remaining <= 0:
                     raise TimeoutError
                 connection.settimeout(min(remaining, handshake_timeout))
-                with context.wrap_socket(connection, server_hostname=host):
-                    pass
+                with context.wrap_socket(connection, server_hostname=host) as tls:
+                    if measure:
+                        # Reuse the verified leaf, without another network connection.
+                        try:
+                            expiry = tls.getpeercert().get('notAfter')
+                            if isinstance(expiry, str):
+                                result['gateway_cert_expires'] = int(ssl.cert_time_to_seconds(expiry))
+                        except (AttributeError, OSError, TypeError, ValueError, OverflowError):
+                            pass
             result['endpoint_tls'] = True
             break
         except ssl.SSLCertVerificationError as exc:
@@ -6692,6 +7103,8 @@ def action(req, *, include_service=True):
         return client_probe(req)
     if op == 'diagnostic_targets':
         return diagnostic_targets()
+    if op in ('vpn_health', 'vpn_health_telegram'):
+        return vpn_health_request(req)
     if op == 'raise_capacity':
         return raise_capacity(req)
     if op == 'repair_nat':

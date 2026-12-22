@@ -494,16 +494,23 @@ def gateway_banned(address):
     return False
 
 
-def public_probe_error(helper, state):
+def public_probe_error(helper, state, *, measurement=None):
     domain = state['desired']['domain']
     try:
         # dns_matches established an exact match. A second resolver call here
         # could select a different endpoint during a DNS change.
         # A standalone --tunnel-hub upgrade can precede the panel update.
         options = {'verified_ipv4': state['public_ip']} if 'gateway_tls_check' in helper else {}
+        if measurement is not None:
+            options['measure'] = True
         checks = helper['public_endpoint_checks'](domain, 443, ipv4_only=True, **options)
     except (OSError, ValueError, subprocess.SubprocessError):
         return 'public'
+    if measurement is not None:
+        # Only the public TCP/TLS exchange, including retries. In particular,
+        # don't charge the gateway for the separate local timeout check.
+        measurement.update(ms=checks.get('gateway_probe_ms'), attempts=checks.get('gateway_probe_attempts'),
+                           expires=checks.get('gateway_cert_expires'))
     if checks.get('endpoint_dns') is False:
         return 'dns'
     if checks.get('endpoint_tcp') is False:
@@ -541,8 +548,8 @@ def local_tls_status(helper, domain, port, *, address=HUB, handshake_timeout=2):
         return 'tls' if connected else 'tcp'
 
 
-def probe_gateway(helper, state, port=None):
-    error = public_probe_error(helper, state)
+def probe_gateway(helper, state, port=None, *, measurement=None):
+    error = public_probe_error(helper, state, measurement=measurement)
     detail = None
     if error == 'public_timeout' and state.get('applied') == state['desired']:
         detail = local_tls_status(helper, state['desired']['domain'], port)
@@ -847,7 +854,7 @@ def read_probe_times(path):
     return times if isinstance(times, dict) else {}
 
 
-def synchronize_hub(helper):
+def synchronize_hub(helper, *, observations=None):
     with LOCK.open('a') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -944,7 +951,15 @@ def synchronize_hub(helper):
         started = time.monotonic_ns()
         # Independent slow gateways should not cumulatively age out other
         # heartbeats. Keep the pool small and all I/O outside CUSTOMER_LOCK.
-        details = {}
+        details, measurements = {}, {}
+
+        def measure(key):
+            # Each worker owns a separate dictionary. Certificate recovery's
+            # second public verification supersedes the first result.
+            if observations is not None:
+                measurements[key] = {}
+                return measurements[key]
+
         with ThreadPoolExecutor(max_workers=4) as pool:
             probes = {}
             for key, state in ready.items():
@@ -960,7 +975,7 @@ def synchronize_hub(helper):
                 # burst at each timer tick without serializing slow handshakes.
                 if probes:
                     time.sleep(0.15)
-                probes[pool.submit(probe_gateway, helper, state, tcp)] = key
+                probes[pool.submit(probe_gateway, helper, state, tcp, measurement=measure(key))] = key
             for probe in as_completed(probes):
                 key = probes[probe]
                 state = ready[key]
@@ -975,13 +990,15 @@ def synchronize_hub(helper):
                     # A different slow gateway must not keep this verified
                     # route blocked. Still check identity and forwarding epoch.
                     update_results(helper, {key: result}, observed=ready)
+                    if observations is not None:
+                        observations[key] = (state, None, None, measurements[key])
                 else:
                     results[key] = result
         for key, (desired, error) in list(results.items()):
             if (error in ('public_expired', 'public_name')
                     and refresh_renewed_certificate(helper, ready[key], tcp, retries)):
                 # Local verification alone never makes a public gateway available.
-                error, details[key] = probe_gateway(helper, ready[key], tcp)
+                error, details[key] = probe_gateway(helper, ready[key], tcp, measurement=measure(key))
                 results[key] = desired, error
         if changed is True:
             # A failed public probe must not leave an unverified extra hostname
@@ -997,12 +1014,57 @@ def synchronize_hub(helper):
                             results[name] = expected, 'hub_install'
         if results:
             update_results(helper, results, observed=ready, details=details)
+            if observations is not None:
+                for key, (_, error) in results.items():
+                    observations[key] = (ready[key], error, details.get(key), measurements.get(key, {}))
         if upcoming != previous:
             try:
                 helper['write_config_file'](schedule, json.dumps(upcoming).encode(), 0o600)
             except OSError:
                 # The next pass may probe more often. Do not lose actual results.
                 print('Could not save the automatic TLS check schedule.', file=sys.stderr)
+
+
+def timer_samples(helper, observations):
+    """Discard late observations if the verified forwarding path has since changed."""
+    samples = []
+    now = int(time.time())
+    for key, live in helper['load_tunnels']()['gateways'].items():
+        if not live.get('hub_key') or live.get('removing') or not live.get('desired'):
+            continue
+        local, metrics = None, {}
+        seen = live.get('last_seen')
+        if live.get('applied') and (type(seen) is not int or not 0 <= now - seen < 65):
+            error = 'stale'
+        elif live.get('error') == 'wireguard':
+            error = 'wireguard'
+        elif key in observations:
+            before, error, local, metrics = observations[key]
+            if not same_forwarding(before, live) or live.get('error') != error:
+                continue
+        else:
+            # A quiet tick between probes is not evidence of recovery.
+            continue
+        samples.append({'gateway': key, 'domain': live['desired']['domain'], 'error': error, 'local': local,
+                        'ms': metrics.get('ms'), 'attempts': metrics.get('attempts'), 'expires': metrics.get('expires')})
+    return samples
+
+
+def timer_sync(helper):
+    """Report only after releasing synchronization locks, even on a quiet tick."""
+    if 'record_vpn_health' not in helper:
+        return synchronize_hub(helper)
+    observations = {}
+    try:
+        synchronize_hub(helper, observations=observations)
+    finally:
+        try:
+            if helper['read_tunnel_hub']():
+                helper['record_vpn_health'](timer_samples(helper, observations))
+        except Exception:
+            # Neither a monitor failure nor private error details belong in
+            # the path that controls forwarding or in the service journal.
+            print('Could not record VPN health.', file=sys.stderr)
 
 
 def main():
@@ -1017,7 +1079,7 @@ def main():
     elif options.action == 'speed':
         speed_job(helper, options.endpoint, options.job_id)
     else:
-        synchronize_hub(helper)
+        timer_sync(helper)
 
 
 if __name__ == '__main__':

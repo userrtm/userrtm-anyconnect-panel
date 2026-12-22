@@ -358,6 +358,7 @@ EVENT_LABELS = {
     "set_tunnel_access": "Müşteri tünel izinleri güncellendi",
     "route_nodes": "Aktif ve yedek VPN sunucuları güncellendi",
     "raise_capacity": "Ana VPN sunucusunun ortak bağlantı sınırı için işlem yapıldı",
+    "vpn_health_telegram": "VPN sağlık bildirimleri güncellendi",
 }
 
 
@@ -370,6 +371,8 @@ def record_event(payload):
     detail = f"Kullanıcı: {username}" if username else ""
     if op == "raise_capacity":
         detail = payload["confirm"].replace("-to-", " → ")
+    if op == "vpn_health_telegram":
+        detail = "Telegram açık" if payload["enabled"] else "Telegram kapalı"
     if op == "set_limit":
         detail += f" · Sınır {payload['max_same_clients']} · Kapatılması istenen {len(payload.get('disconnect', []))}"
     if op == "queue_node_update":
@@ -1415,6 +1418,39 @@ def api_tunnel_speed():
         return jsonify(error="Choose a VPN gateway."), 400
     return api_operation({"op": "tunnel_speed_start" if request.method == "POST" else "tunnel_speed_status",
                           "gateway": gateway})
+
+
+def health_confirmation(pairs):
+    if len(pairs) != 1 or pairs[0][0] != "enabled" or type(pairs[0][1]) is not bool:
+        raise ValueError("health_invalid")
+    return dict(pairs)
+
+
+@app.get("/api/diagnostics/health")
+@app.post("/api/diagnostics/health/telegram")
+@login_required
+def api_vpn_health():
+    if not request.is_secure:
+        return jsonify(error="HTTPS required."), 403
+    try:
+        if request.args:
+            raise ValueError("health_invalid")
+        payload = {"op": "vpn_health"}
+        if request.method == "POST":
+            body = agent_json(64, object_pairs_hook=health_confirmation)
+            payload = {"op": "vpn_health_telegram", "enabled": body["enabled"]}
+    except (ValueError, RecursionError):
+        return jsonify(error="health_invalid", code="health_invalid"), 400
+    try:
+        result = helper(payload)
+        if not isinstance(result, dict):
+            raise RuntimeError("health_unavailable")
+        return jsonify({key: result[key] for key in ("now", "last_sample", "enabled", "configured",
+                                                     "delivery", "metrics", "gateways", "alerts", "events")})
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError, AttributeError) as exc:
+        statuses = {"health_invalid": 400, "health_telegram_required": 409, "health_unavailable": 503}
+        code = str(exc) if str(exc) in statuses else "health_unavailable"
+        return jsonify(error=code, code=code), statuses[code]
 
 
 CAPACITY_TARGETS = {"16-to-64": 64, "16-to-100": 100, "64-to-100": 100}

@@ -3945,12 +3945,69 @@ const adguardWords = {
   ],
 };
 
+const monitorWords = {
+  monitorTitle:['VPN sağlık takibi','VPN health','Состояние VPN','VPN ýagdaýy'],
+  monitorWindow:['Son 24 saat','Last 24 hours','Последние 24 часа','Soňky 24 sagat'],
+  monitorHint:[
+    'Ana sunucu tünel girişlerini otomatik kontrol eder. Sorunlu giriş ancak doğrulama başarılı olduğunda yeniden müşteri atamasına açılır. VPN servisi yeniden başlatılmaz.',
+    'The main server checks gateways automatically. A failed gateway accepts new assignments again only after a successful check. The VPN service is never restarted by this monitor.',
+    'Основной сервер автоматически проверяет шлюзы. После сбоя шлюз снова доступен для назначения только после успешной проверки. Мониторинг не перезапускает VPN.',
+    'Esasy serwer girişleri awtomatik barlaýar. Näsaz giriş diňe üstünlikli barlagdan soň täze müşderileri kabul edýär. Gözegçilik VPN hyzmatyny täzeden başlatmaýar.'
+  ],
+  monitorLatest:['Son ölçüm','Last sample','Последний замер','Soňky ölçeg'],
+  monitorWaiting:['Henüz ölçüm yok','No samples yet','Замеров пока нет','Entek ölçeg ýok'],
+  monitorStale:['Ölçüm güncel değil','Sample out of date','Замер устарел','Ölçeg köneldi'],
+  monitorQueue:['TCP kuyruğu','TCP queue','Очередь TCP','TCP nobaty'],
+  monitorSessions:['Bağlı / sınır','Connected / limit','Подключено / лимит','Birikdirilen / çäk'],
+  monitorOther:['Diğer oturumlar','Other sessions','Прочие сеансы','Beýleki sessiýalar'],
+  monitorAlerts:['Açık uyarılar','Open alerts','Активные оповещения','Açyk duýduryşlar'],
+  monitorGateways:['Tünel girişleri','Gateways','Шлюзы','Tunel girişleri'],
+  monitorEvents:['Uyarı geçmişi','Alert history','История оповещений','Duýduryşlaryň taryhy'],
+  monitorNoEvents:['Bu dönemde kayıtlı uyarı yok','No alerts recorded in this period','За этот период нет записанных оповещений','Bu döwürde duýduryş ýazylmady'],
+  monitorMore:['Daha fazla göster','Show more','Показать ещё','Has köp görkez'],
+  monitorOpen:['Uyarı başladı','Alert opened','Начало','Duýduryş başlandy'],
+  monitorObserved:['İlk belirti','First sign','Первый признак','Ilkinji alamat'],
+  monitorResolved:['Düzeldi','Resolved','Устранено','Düzedildi'],
+  monitorGateway:['Girişe erişim','Gateway access','Доступ к шлюзу','Giriş elýeterliligi'],
+  monitorLatency:['Bağlantı gecikmesi','Connection delay','Задержка подключения','Birikme gijikmesi'],
+  monitorCertificate:['Sertifika süresi','Certificate expiry','Срок сертификата','Şahadatnamanyň möhleti'],
+  monitorService:['VPN servisi','VPN service','Служба VPN','VPN hyzmaty'],
+  monitorCapacity:['Oturum sınırı','Session limit','Лимит сеансов','Sessiýa çägi'],
+  monitorChecks:['Kontrol','Checks','Проверки','Barlaglar'],
+  monitorFailures:['Başarısız','Failed','Ошибки','Şowsuz'],
+  monitorAttempts:['Deneme','Attempts','Попытки','Synanyşyklar'],
+  monitorValidUntil:['Sertifika bitişi','Certificate expires','Сертификат истекает','Şahadatnamanyň gutarýan wagty'],
+  monitorTelegram:['Telegram bildirimleri','Telegram notifications','Уведомления Telegram','Telegram habarnamalary'],
+  monitorEnable:['Bildirimleri aç','Enable alerts','Включить уведомления','Habarnamalary aç'],
+  monitorDisable:['Bildirimleri kapat','Disable alerts','Выключить уведомления','Habarnamalary öçür'],
+  monitorOn:['Açık','On','Включены','Açyk'],
+  monitorOff:['Kapalı','Off','Выключены','Öçük'],
+  monitorSent:['Son bildirim gönderildi','Last notification sent','Последнее уведомление отправлено','Soňky habarnama iberildi'],
+  monitorPending:['Gönderim bekliyor','Delivery pending','Ожидает отправки','Iberilmegine garaşylýar'],
+  monitorFailed:['Son bildirim gönderilemedi','Last notification failed','Последнее уведомление не отправлено','Soňky habarnama iberilmedi'],
+  monitorConfirm:[
+    'Uyarılar ve düzelme bildirimleri Telegram yedekleri için kayıtlı sohbete gönderilir. Mesajlar etkilenen alan adını ve uyarı türünü içerir. Müşteri bilgisi paylaşılmaz. VPN servisi yeniden başlatılmaz.',
+    'Alerts and recovery notices go to the chat configured for Telegram backups. Messages include the affected domain and alert type. No customer data is shared. The VPN service is not restarted.',
+    'Оповещения о сбоях и восстановлении будут отправлены в чат резервных копий Telegram. В сообщении указываются домен и тип оповещения. Данные клиентов не передаются. Перезапуска VPN не будет.',
+    'Duýduryşlar we düzelme habarlary Telegram ätiýaçlyk nusgalary üçin saýlanan söhbetdeşlige iberiler. Habarda degişli domen we duýduryşyň görnüşi görkeziler. Müşderi maglumaty paýlaşylmaz. VPN täzeden açylmaz.'
+  ],
+  monitorStop:[
+    'VPN takibi ve yedekleme devam eder. Telegram’a yeni VPN uyarıları ve düzelme bildirimleri gönderilmez.',
+    'Monitoring and backups keep their settings. New VPN alerts and recovery notices will no longer go to Telegram.',
+    'Настройки мониторинга и резервирования сохранятся. Новые уведомления о сбоях и восстановлении VPN отправляться не будут.',
+    'Gözegçilik we ätiýaçlyk nusgalarynyň sazlamalary saklanar. Täze VPN duýduryşlary we düzelme habarlary Telegram arkaly iberilmez.'
+  ],
+  health_telegram_required:['Önce Telegram yedeklerinde bot ve sohbeti ayarla.','Set up a bot and chat in Telegram backups first.','Сначала настройте бота и чат в разделе резервных копий Telegram.','Ilki Telegram ätiýaçlyk nusgalary üçin bot we söhbetdeşlik saýla.'],
+  health_unavailable:['Durum alınamadı. Yenile ve tekrar kontrol et.','Status unavailable. Refresh to check again.','Данные недоступны. Обновите для повторной проверки.','Ýagdaý alynmady. Täzeläp barla.'],
+  health_invalid:['Ayar doğrulanamadı. Durumu yenile.','Setting not confirmed. Refresh the status.','Настройка не подтверждена. Обновите статус.','Sazlama tassyklanmady. Ýagdaýy täzele.']
+};
 for (const [index, code] of ['tr', 'en', 'ru', 'tk'].entries()) {
   words[code] ||= {};
   for (const [key, translations] of Object.entries(adguardWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(sessionWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(backupSummaryWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(tunnelDiagnosticWords)) words[code][key] = translations[index];
+  for (const [key, translations] of Object.entries(monitorWords)) words[code][key] = translations[index];
 }
 let nodeRouting = null;
 let tunnelMetrics = new Map();
@@ -4004,6 +4061,7 @@ function applyLanguage() {
   labelPresenceButtons();
   renderUpdate();
   renderDiagnostics();
+  renderHealth();
   renderDiagnosticTargets();
   renderNodes();
   renderTunnel();
@@ -4032,6 +4090,9 @@ async function api(path, method = 'GET', body) {
   if (!response.ok && data.code === 'expiry_changed') throw new Error(t('expiryChanged'));
   if (!response.ok && data.code === 'expiry_range') throw new Error(t('expiryRange'));
   const reason = data.code || data.error;
+  if (!response.ok && typeof reason === 'string' && reason.startsWith('health_') && Object.hasOwn(monitorWords, reason)) {
+    throw Object.assign(new Error(t(reason)), {code:reason});
+  }
   if (!response.ok && typeof reason === 'string' && reason.startsWith('limit_') && Object.hasOwn(sessionWords, reason)) {
     throw Object.assign(new Error(t(reason)), {code:reason});
   }
@@ -4806,6 +4867,7 @@ function showView(name, updateHash = true) {
   if (!Object.hasOwn(viewTitles, name)) name = 'customers';
   if (document.body.dataset.view === 'settings' && name !== 'settings') {
     clearBackupSecrets();
+    $('#vpn-health').open = false;
     deviceMeasurement?.abort('stopped');
   }
 
@@ -7598,6 +7660,7 @@ $('#save-backup-settings').onclick = async (event) => {
     const settings = { configured:true, chat_id, interval_hours:interval, encryption_ready:saved.encryption_ready === true };
     cachedState.settings.telegram_backup = settings;
     renderBackupSettings({...settings, summary:saved.summary}, true);
+    if (healthPanel.open) void loadHealth();
     $('#backup-status').textContent = t('backupSettingsSaved');
     toast(t('backupSettingsSaved'));
   } catch { toast(t('backupSaveFailed'), true); }
@@ -8066,6 +8129,164 @@ function clearDiagnostics() {
   gatewayMeasurement = null;
   renderDiagnostics();
 }
+
+// Read the hub's existing samples only on demand. No browser probes or background requests.
+const healthPanel = $('#vpn-health');
+const healthRefresh = $('#monitor-refresh');
+const healthToggle = $('#monitor-toggle');
+let healthReport = null;
+let healthError = '';
+let healthPageSize = 6;
+let healthLoadedAt = 0;
+let healthExpiry;
+
+const healthKinds = {gateway:'monitorGateway', latency:'monitorLatency', certificate:'monitorCertificate',
+  cpu:'cpuUsage', ram:'memoryUsage', queue:'monitorQueue', sessions:'monitorCapacity', service:'monitorService'};
+const healthStates = {observed:'monitorObserved', open:'monitorOpen', resolved:'monitorResolved'};
+const healthReasons = {...probeLabels, public_timeout:'probeTimeoutBadge', stale:'monitorStale'};
+const healthDelivery = {pending:'monitorPending', ok:'monitorSent', failed:'monitorFailed'};
+const healthStamp = epoch => Number.isSafeInteger(epoch) && epoch > 0 && epoch <= 253402300799;
+const healthDate = epoch => healthStamp(epoch) ? dateText(epoch, {dateStyle:'short',timeStyle:'medium'}) : '—';
+const healthValue = (x, unit = '') => Number.isFinite(x) && x >= 0 ? x.toLocaleString(locale(), {maximumFractionDigits:1}) + unit : '—';
+
+function healthMetrics(sample) {
+  return [['CPU',healthValue(sample?.cpu,'%')], ['RAM',healthValue(sample?.ram,'%')],
+    [t('monitorQueue'),healthValue(sample?.queue)],
+    [t('monitorSessions'),healthValue(sample?.sessions) + ' / ' + healthValue(sample?.limit)],
+    [t('monitorOther'),healthValue(sample?.other)]];
+}
+function healthText(node, text, tone = '') {
+  node.textContent = text;
+  node.dataset.tone = tone;
+  return node;
+}
+function healthRow(parent, tag, text, tone) {
+  return healthText(parent.appendChild(document.createElement(tag)), text, tone);
+}
+function healthReason(row, reason, local) {
+  if (reason) healthRow(row, 'span', t(Object.hasOwn(healthReasons, reason) ? healthReasons[reason] : 'probeNetwork'), 'bad');
+  if (Object.hasOwn(localProbeLabels, local)) healthRow(row, 'small', t(localProbeLabels[local]));
+}
+function healthIncident(entry, warning = false) {
+  const row = document.createElement('li');
+  const kind = t(Object.hasOwn(healthKinds, entry.kind) ? healthKinds[entry.kind] : 'unknown');
+  const tone = warning || entry.state === 'open' ? 'bad' : entry.state === 'resolved' ? 'good' : 'warn';
+  const label = warning ? kind : t(Object.hasOwn(healthStates, entry.state) ? healthStates[entry.state] : 'unknown') + ' · ' + kind;
+  healthRow(row, 'b', label, tone);
+  healthRow(row, 'time', healthDate(warning ? entry.since : entry.at));
+  if (entry.domain) healthRow(row, 'strong', entry.domain);
+  if (!warning) {
+    healthReason(row, entry.reason, entry.local);
+    const metrics = healthMetrics(entry).map(([name,value]) => name + ' ' + value);
+    if (entry.kind === 'certificate' && healthStamp(entry.expires)) metrics.unshift(t('monitorValidUntil') + ' ' + healthDate(entry.expires));
+    if (Number.isFinite(entry.ms)) metrics.unshift('TCP/TLS ' + healthValue(entry.ms, ' ms'));
+    healthRow(row, 'small', metrics.join(' · '));
+  }
+  return row;
+}
+function renderHealth() {
+  clearTimeout(healthExpiry);
+  const data = healthReport;
+  const status = $('#monitor-status');
+  $('#monitor-data').hidden = !data;
+  healthToggle.disabled = healthRefresh.disabled || !data || (!data.enabled && !data.configured);
+  if (!data) return healthText(status, t(healthError || 'loading'), healthError ? 'bad' : '');
+
+  // Use the server clock even when the administrator's device clock is skewed.
+  const now = data.now + Math.floor((Date.now() - healthLoadedAt) / 1000);
+  const stale = epoch => !healthStamp(epoch) || epoch > now || now - epoch > 180;
+  const current = !stale(data.last_sample);
+  const label = data.last_sample ? t(current ? 'monitorLatest' : 'monitorStale') + ' · ' + healthDate(data.last_sample) : t('monitorWaiting');
+  healthText(status, label, current ? '' : 'warn');
+  const deadlines = [data.last_sample, ...data.gateways.map(item => item.at)].filter(epoch => !stale(epoch));
+  if (healthPanel.open && deadlines.length) {
+    healthExpiry = setTimeout(renderHealth, (Math.min(...deadlines) + 181 - now) * 1000);
+  }
+
+  const metrics = $('#monitor-metrics');
+  metrics.replaceChildren();
+  for (const [name,value] of healthMetrics(data.metrics)) {
+    const pair = metrics.appendChild(document.createElement('div'));
+    healthRow(pair, 'dt', name);
+    healthRow(pair, 'dd', value);
+  }
+  $('#monitor-alerts').hidden = !data.alerts.length;
+  $('#monitor-warnings').replaceChildren(...data.alerts.map(item => healthIncident(item, true)));
+  const note = [t(data.enabled ? 'monitorOn' : 'monitorOff')];
+  if (!data.configured) note.push(t('health_telegram_required'));
+  else if (data.enabled && Object.hasOwn(healthDelivery, data.delivery)) note.push(t(healthDelivery[data.delivery]));
+  healthText($('#monitor-delivery'), note.join(' · '), data.enabled && data.delivery === 'failed' ? 'bad' : '');
+  healthToggle.textContent = t(data.enabled ? 'monitorDisable' : 'monitorEnable');
+
+  const gateways = $('#monitor-gateways');
+  gateways.replaceChildren();
+  if (!data.gateways.length) healthRow(gateways, 'li', t('monitorWaiting'));
+  for (const gateway of data.gateways) {
+    const row = gateways.appendChild(document.createElement('li'));
+    healthRow(row, 'strong', gateway.domain || '—');
+    healthRow(row, 'time', healthDate(gateway.at));
+    if (!gateway.at) healthRow(row, 'span', t('monitorWaiting'), 'warn');
+    else if (!current || stale(gateway.at)) healthRow(row, 'span', t('monitorStale'), 'warn');
+    else if (gateway.error === null && Number.isFinite(gateway.ms) && gateway.checks > 0) {
+      healthRow(row, 'span', 'TCP/TLS · ' + t('testOk'), gateway.attempts > 1 || gateway.ms >= 2000 ? 'warn' : 'good');
+    }
+    healthReason(row, gateway.error, gateway.local);
+    healthRow(row, 'b', [healthValue(gateway.ms, ' ms'), t('monitorAttempts') + ' ' + healthValue(gateway.attempts)].join(' · '));
+    healthRow(row, 'small', t('monitorChecks') + ' ' + healthValue(gateway.checks) + ' · ' + t('monitorFailures') + ' ' + healthValue(gateway.failures));
+    const remaining = healthStamp(gateway.expires) ? gateway.expires - now : Infinity;
+    healthRow(row, 'small', t('monitorValidUntil') + ' · ' + healthDate(gateway.expires),
+      remaining <= 0 ? 'bad' : remaining <= 14 * 86400 ? 'warn' : '');
+  }
+  const events = $('#monitor-events');
+  events.replaceChildren(...data.events.slice(0, healthPageSize).map(item => healthIncident(item)));
+  if (!data.events.length) healthRow(events, 'li', t(data.last_sample ? 'monitorNoEvents' : 'monitorWaiting'));
+  $('#monitor-more').hidden = data.events.length <= healthPageSize;
+}
+
+async function loadHealth(change = false) {
+  if (healthRefresh.disabled || !healthPanel.open || document.body.dataset.view !== 'settings') return;
+  const enabled = !healthReport?.enabled;
+  if (change && (healthToggle.disabled || !healthReport || (enabled && !healthReport.configured))) return;
+  setBusy(healthRefresh, true);
+  healthToggle.disabled = true;
+  try {
+    if (change) {
+      const title = enabled ? 'monitorEnable' : 'monitorDisable';
+      if (!await askAction({title, message:t(enabled ? 'monitorConfirm' : 'monitorStop'), confirmLabel:title})) return;
+      if (!healthPanel.open || document.body.dataset.view !== 'settings') return;
+    }
+    healthError = '';
+    healthReport = null;
+    renderHealth();
+    const data = change ? await api('/api/diagnostics/health/telegram', 'POST', {enabled})
+      : await api('/api/diagnostics/health');
+    if (!healthStamp(data?.now) || typeof data.enabled !== 'boolean' || typeof data.configured !== 'boolean'
+        || ![data.gateways, data.alerts, data.events].every(rows => Array.isArray(rows) && rows.every(item => item && typeof item === 'object'))
+        || (change && data.enabled !== enabled)) throw new Error();
+    healthPageSize = 6;
+    healthLoadedAt = Date.now();
+    healthReport = data;
+  } catch (error) {
+    healthReport = null;
+    healthError = ['health_invalid','health_telegram_required'].includes(error.code) ? error.code : 'health_unavailable';
+  } finally {
+    setBusy(healthRefresh, false);
+    renderHealth();
+  }
+}
+healthRefresh.onclick = () => loadHealth();
+healthToggle.onclick = () => loadHealth(true);
+$('#monitor-more').onclick = () => { healthPageSize += 10; renderHealth(); };
+healthPanel.ontoggle = () => {
+  if (healthPanel.open) void loadHealth();
+  else clearTimeout(healthExpiry);
+};
+$('#open-vpn-health').onclick = () => {
+  showView('settings');
+  healthPanel.open = true;
+  healthPanel.querySelector('summary').focus();
+  healthPanel.scrollIntoView({block:'start'});
+};
 
 function capacityConfirmation(after) {
   const report = diagnosticsReport;
