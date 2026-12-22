@@ -10,6 +10,9 @@ permissions:
 
 jobs:
   ubuntu:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -25,21 +28,39 @@ jobs:
         if: github.event_name == 'pull_request' && github.repository == 'userrtm/userrtm-anyconnect-panel'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           if git diff --quiet "$BASE_SHA" HEAD -- update_panel.py; then exit 0; fi
-          # Only read public metadata and the previous release's VERSION. No install or token.
-          python3 - <<'PY'
-          import time
-          from update_panel import update_candidate
-          for attempt in range(3):
-              try:
-                  version, sha = update_candidate()
-                  print("Verified published stable release", version, sha)
-                  break
-              except OSError:
-                  if attempt == 2:
-                      raise
-                  time.sleep(5)
+          # Hosted runners share the anonymous API quota. Fetch public records
+          # with read-only CI access, then exercise the resolver without credentials.
+          repo="repos/$GITHUB_REPOSITORY"
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          gh api "$repo/releases/latest" > "$dir/release"
+          tag=$(jq -er .tag_name "$dir/release")
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh api "$repo/git/ref/tags/$tag" > "$dir/ref"
+          sha=$(jq -er .object.sha "$dir/ref")
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          gh api "$repo/actions/workflows/tunnel-validation.yml/runs?branch=main&event=push&head_sha=$sha&per_page=1" > "$dir/run"
+          unset GH_TOKEN
+          python3 - "$dir" "$tag" "$sha" <<'PY'
+          from pathlib import Path
+          import sys
+          import update_panel as updater
+          root, tag, sha = sys.argv[1:]
+          prefix = f"https://api.github.com/repos/{updater.REPO}/"
+          inputs = {prefix + "releases/latest": "release", prefix + f"git/ref/tags/{tag}": "ref",
+                    prefix + f"actions/workflows/tunnel-validation.yml/runs?branch=main&event=push&head_sha={sha}&per_page=1": "run"}
+          read = updater.github_read
+          def from_ci(url, limit):
+              if url.startswith(prefix):
+                  return (Path(root) / inputs[url]).read_bytes()
+              return read(url, limit)
+          updater.github_read = from_ci
+          assert updater.update_candidate() == (tag[1:], sha)
+          print("Verified published stable release", tag, sha)
           PY
       - name: Test database recovery, upgrades and browser interactions
         run: |
