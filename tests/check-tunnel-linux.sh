@@ -54,6 +54,9 @@ hub python3 - <<'PY'
 import runpy
 module = runpy.run_path('scripts/tunnel-hub.py')
 module['reconcile_firewall'](443, 443, [])
+# Simulate an existing v2 installation for the next reconciliation.
+old = module['access_rules'](443, 443).replace(module['HEALTH_REPLY'], '')
+module['command']('nft', '-f', '-', data='delete table ip userrtm_hub\n' + old)
 PY
 relay python3 - <<'PY'
 import runpy
@@ -69,9 +72,15 @@ fi
 hub python3 - <<'PY'
 import runpy
 module = runpy.run_path('scripts/tunnel-hub.py')
-module['reconcile_firewall'](443, 443, ['10.78.0.2'])
+assert not module['reconcile_firewall'](443, 443, ['10.78.0.2'])
 PY
 relay ping -n -W 1 -c 2 10.78.0.1
+hub python3 - <<'PYLOSS'
+import runpy
+helper = runpy.run_path('helper/ocserv-panel-helper')
+assert helper['health_echo']('10.78.0.2') == (5, 5)
+print('WireGuard health probe received 5/5 replies through the restricted hub firewall.')
+PYLOSS
 # Exercise the production peer reconciler after loss of runtime state.
 hub wg set userrtm-hub peer "$relay_pub" remove
 hub python3 - "$relay_pub" <<'PYWG'

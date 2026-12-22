@@ -4213,7 +4213,9 @@ def runtime_backup_path(name):
                      'etc/ocserv-panel/update-status.json', BACKUP_YT_RUNTIME,
                      'etc/ocserv-panel/users.restore.lock', 'etc/ocserv-panel/telegram-backup.json',
                      'etc/ocserv-panel/telegram-backup.send.lock', 'etc/ocserv-panel/telegram-backup.kdf.lock')
-            or name.startswith(('etc/ocserv-panel/.telegram-backup.json-', 'etc/ocserv-panel/.backup-status.json-'))
+            or name == 'etc/ocserv-panel/standby-status.json'
+            or name.startswith(('etc/ocserv-panel/.telegram-backup.json-', 'etc/ocserv-panel/.backup-status.json-',
+                                'etc/ocserv-panel/.standby-status.json-'))
             or name.startswith(('etc/ocserv-panel/.youtube-runtime.json-', 'etc/ocserv-panel/.youtube.json-',
                                 BACKUP_YT_RUNTIME + '/', BACKUP_YOUTUBE + '/'))
             or name in PROBE_RUNTIME_FILES
@@ -4718,6 +4720,164 @@ def create_backup(destination=None, *, telegram_encryption=None):
     return backup_path, content
 
 
+# A recovery copy is separate from the rolling "userrtm-panel-*" history.
+# Its only consumer is the normal authenticated .ugbackup restore flow.
+STANDBY_FILE = 'standby.ugbackup'
+
+
+@contextmanager
+def _standby_directory():
+    # The panel may own the parent. Pin the root-only child directory for
+    # the whole operation, including the final atomic rename.
+    fd = os.open(BACKUP_DIR, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        if info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise ValueError('Unsafe backup directory.')
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def _standby_info(info, limit, *, private=True):
+    if (not filemode.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid()
+            or info.st_mode & (0o077 if private else 0o022) or not 0 < info.st_size <= limit):
+        raise ValueError('Unsafe backup file.')
+    return info
+
+
+def _standby_read(name, limit, *, directory=None, private=True):
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    with os.fdopen(fd, 'rb') as source:
+        info = _standby_info(os.fstat(fd), limit, private=private)
+        raw = source.read(limit + 1)
+        if len(raw) != info.st_size or os.fstat(fd).st_ctime_ns != info.st_ctime_ns:
+            raise ValueError('Backup file changed during verification.')
+        return raw
+
+
+def _standby_hub():
+    try:
+        current = backup_json(_standby_read(HUB_CONFIG, 65536, private=False))
+    except FileNotFoundError:
+        return ''
+    key = current.get('public_key') if isinstance(current, dict) else None
+    if not isinstance(key, str) or not WIREGUARD_PUBLIC_KEY.fullmatch(key):
+        raise ValueError('Invalid hub identity.')
+    return key
+
+
+def _standby_record():
+    try:
+        data = backup_json(_standby_read(TELEGRAM_BACKUP.with_name('standby-status.json'), 4096))
+        if isinstance(data, dict) and type(data.get('ok')) is bool and telegram_epoch(data.get('at')):
+            identity = data.get('identity')
+            return dict(at=telegram_epoch(data['at']), ok=data['ok'], created_at=telegram_epoch(data.get('created_at')),
+                        identity=identity if isinstance(identity, str) and re.fullmatch('[a-f0-9]{64}', identity) else None)
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def _standby_identity(info, hub, encryption):
+    # Avoid decrypting or hashing the entire archive on every dashboard poll.
+    # Bind this verification to the file, the local hub and the public KDF salt.
+    _standby_info(info, MAX_TELEGRAM_BYTES)
+    fields = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, hub, encryption[0].hex())
+    return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
+
+
+def standby_status():
+    settings = telegram_settings()
+    encryption = telegram_key(settings)
+    interval = settings.get('interval_hours')
+    record = _standby_record()
+    hub, armed = '', False
+    try:
+        hub = _standby_hub()
+        if encryption and record.get('created_at') and record.get('identity'):
+            with _standby_directory() as directory:
+                info = os.stat(STANDBY_FILE, dir_fd=directory, follow_symlinks=False)
+                armed = _standby_identity(info, hub, encryption) == record['identity']
+    except (OSError, ValueError):
+        pass
+    return {'last_backup_at': telegram_summary(settings, telegram_job())['last_success_at'],
+            'encrypted': bool(encryption), 'interval_hours': int(interval) if interval in ('5', '10', '24') else None,
+            'hub': bool(hub), 'armed': armed,
+            'verify': {k: record[k] for k in ('at', 'ok', 'created_at')} if record else None}
+
+
+def _latest_encrypted_backup(directory):
+    latest = None
+    with os.scandir(directory) as entries:
+        for index, entry in enumerate(entries):
+            if index >= 4096:
+                raise ValueError('Too many local backup entries.')
+            if re.fullmatch(r'userrtm-panel-[0-9]{8}-[0-9]{6}-[a-f0-9]{8}\.ugbackup', entry.name):
+                info = entry.stat(follow_symlinks=False)
+                latest = max(latest or (), (info.st_mtime_ns, entry.name, info.st_ino))
+    if not latest:
+        raise ValueError('No local encrypted backup.')
+    return latest
+
+
+def verify_standby_backup():
+    """Validate the newest encrypted archive, never apply it or send it anywhere."""
+    status = TELEGRAM_BACKUP.with_name('standby-status.json')
+    previous = _standby_record()
+    result = dict(at=int(time.time()), ok=False, created_at=previous.get('created_at'))
+    try:
+        with _standby_directory() as directory:
+            fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            source = _latest_encrypted_backup(directory)
+            ciphertext = _standby_read(source[1], MAX_TELEGRAM_BYTES, directory=directory)
+            encryption = telegram_key(telegram_settings())
+            archive = open_backup_upload(ciphertext, encrypted=True)
+            if not encryption or ciphertext[len(TELEGRAM_MAGIC):len(TELEGRAM_MAGIC)+16] != encryption[0]:
+                raise ValueError('Backup key changed.')
+            bundle, manifest = validate_backup_archive(archive)
+            with bundle:
+                validate_backup_payload(bundle, manifest)
+                hub = (backup_json(bundle.read('root/' + BACKUP_HUB))['public_key']
+                       if BACKUP_HUB in manifest['files'] else '')
+            del archive
+            created = telegram_epoch(manifest.get('created_at'))
+            if not created or created > result['at']:
+                raise ValueError('Missing backup time or key.')
+            try:
+                _standby_info(os.stat(STANDBY_FILE, dir_fd=directory, follow_symlinks=False), MAX_TELEGRAM_BYTES)
+            except FileNotFoundError:
+                pass
+            temp = '.standby-' + secrets.token_hex(16)
+            fd = os.open(temp, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+            try:
+                with os.fdopen(fd, 'w+b') as out:
+                    out.write(ciphertext)
+                    out.flush()
+                    os.fsync(fd)
+                    out.seek(0)
+                    if out.read(len(ciphertext) + 1) != ciphertext:
+                        raise ValueError('Staged copy failed read-back.')
+                    identity = _standby_identity(os.fstat(fd), hub, encryption)
+                if (hub != _standby_hub() or encryption != telegram_key(telegram_settings())
+                        or source != _latest_encrypted_backup(directory)):
+                    raise ValueError('Hub, backup or key changed.')
+                success = dict(result, ok=True, created_at=created)
+                write_config_file(status, json.dumps(dict(success, identity=identity)).encode(), 0o600)
+                os.replace(temp, STANDBY_FILE, src_dir_fd=directory, dst_dir_fd=directory)
+                return success
+            finally:
+                try:
+                    os.unlink(temp, dir_fd=directory)
+                except FileNotFoundError:
+                    pass
+    except Exception:
+        # Preserve the last known-good copy and never surface archive contents,
+        # customer information, paths or exceptions in the API or status file.
+        write_config_file(status, json.dumps(dict(result, identity=previous.get('identity'))).encode(), 0o600)
+        return result
+
+
 # Format v1, suite 1: the KDF parameters are fixed here, never supplied by an uploaded file.
 # The 54-byte header is authenticated as AAD. AES-GCM appends a 16-byte tag.
 TELEGRAM_MAGIC = b'UGBACKUP\x01\x01'
@@ -4834,11 +4994,15 @@ def telegram_send_document(token, chat_id, path, content):
 
 def telegram_settings():
     try:
-        if TELEGRAM_BACKUP.is_symlink():
-            return {}
-        with TELEGRAM_BACKUP.open('rb') as source:
+        fd = os.open(TELEGRAM_BACKUP, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as source:
             metadata = os.fstat(source.fileno())
-            settings = backup_json(source.read())
+            if not filemode.S_ISREG(metadata.st_mode) or metadata.st_size > 65536:
+                return {}
+            raw = source.read(65537)
+            if len(raw) != metadata.st_size:
+                return {}
+            settings = backup_json(raw)
     except (OSError, ValueError):
         return {}
     if isinstance(settings, dict) and 'encryption' in settings:
@@ -4893,6 +5057,8 @@ def health_destination():
 def _health_message(events):
     if not isinstance(events, list) or not 1 <= len(events) <= 10:
         return None
+    if events == [{'kind': 'test'}]:
+        return 'UserrTM · VPN sağlık takibi · Test bildirimi. Bu bir arıza uyarısı değildir.'
     labels = {'gateway': 'VPN girişi', 'latency': 'TLS gecikmesi', 'certificate': 'Sertifika süresi',
               'cpu': 'İşlemci yükü', 'ram': 'Bellek kullanımı', 'queue': 'TCP kuyruğu',
               'sessions': 'Oturum sınırı', 'service': 'Ana VPN servisi'}
@@ -5926,6 +6092,9 @@ HEALTH_WINDOW = 86400
 HEALTH_GAP = 180
 HEALTH_COOLDOWN = 900
 HEALTH_FIELDS = ('cpu', 'ram', 'queue', 'sessions', 'other', 'limit')
+HEALTH_HOURS = 7 * 24
+HEALTH_ECHO_INTERVAL = 60
+HEALTH_ECHO_BATCH = 4
 
 
 @contextmanager
@@ -5950,6 +6119,13 @@ def health_database():
                 expires INTEGER, error TEXT, local TEXT);
             CREATE INDEX IF NOT EXISTS by_sample_time ON samples(at);
             CREATE INDEX IF NOT EXISTS by_domain ON samples(domain,at);
+            CREATE TABLE IF NOT EXISTS hourly (
+                domain TEXT, at INTEGER,
+                checks INTEGER DEFAULT 0, failures INTEGER DEFAULT 0, ms INTEGER DEFAULT 0,
+                rx REAL DEFAULT 0, tx REAL DEFAULT 0, seconds INTEGER DEFAULT 0,
+                sent INTEGER DEFAULT 0, received INTEGER DEFAULT 0,
+                PRIMARY KEY(domain,at));
+            CREATE INDEX IF NOT EXISTS by_hour ON hourly(at);
             CREATE TABLE IF NOT EXISTS events (
                 id INTEGER PRIMARY KEY, at INTEGER, data TEXT, pending INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS by_event_time ON events(at);
@@ -6011,9 +6187,11 @@ def health_value(value, maximum):
     return value if type(value) is int and 0 <= value <= maximum else None
 
 
-def health_gateways():
+def health_gateways(gateways=None):
     registered = {}
-    for key, gateway in load_tunnels()['gateways'].items():
+    if gateways is None:
+        gateways = load_tunnels()['gateways']
+    for key, gateway in gateways.items():
         if not gateway.get('hub_key') or gateway.get('removing'):
             continue
         try:
@@ -6023,6 +6201,131 @@ def health_gateways():
         except ValueError:
             continue
     return registered
+
+
+def health_hour(stamp):
+    return stamp - stamp % 3600
+
+
+def health_add_hour(db, domain, at, *, checks=0, failures=0, ms=0, rx=0, tx=0, seconds=0, sent=0, received=0):
+    db.execute("""
+        INSERT INTO hourly(domain,at,checks,failures,ms,rx,tx,seconds,sent,received) VALUES(?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(domain,at) DO UPDATE SET
+            checks=checks+excluded.checks, failures=failures+excluded.failures, ms=ms+excluded.ms,
+            rx=rx+excluded.rx, tx=tx+excluded.tx, seconds=seconds+excluded.seconds,
+            sent=sent+excluded.sent, received=received+excluded.received""",
+        (domain, health_hour(at), checks, failures, ms, rx, tx, seconds, sent, received))
+
+
+def health_link_identity(gateways, key, domain):
+    # Never carry a baseline or a pending probe across a peer replacement or rename.
+    if not verified_ingress(gateways, key):
+        return None
+    gateway = gateways[key]
+    if gateway['applied']['domain'] != domain or (gateway.get('desired') or {}).get('domain') != domain:
+        return None
+    path = (key, gateway['hub_key'], gateway['hub_address'], gateway.get('registered_at'),
+            (gateway.get('progress') or {}).get('forwarding_id'))
+    return hashlib.sha256(json.dumps(path).encode()).hexdigest()
+
+
+def health_rate(db, domain, link, stamp, checks):
+    # Counters are from the registered gateway's authenticated WireGuard heartbeat.
+    # One sample can span several timer ticks. Never count that interval twice.
+    rx = health_value(checks.get('wg_rx'), 10**18)
+    tx = health_value(checks.get('wg_tx'), 10**18)
+    if stamp is None or rx is None or tx is None:
+        for field in ('baseline', 'rate_at', 'rx_mbps', 'tx_mbps'):
+            link.pop(field, None)
+        return
+    previous = link.get('baseline')
+    if previous and stamp == previous[0]:
+        return
+    link['baseline'] = [stamp, rx, tx]
+    if not previous:
+        return
+    elapsed, down, up = stamp - previous[0], rx - previous[1], tx - previous[2]
+    if not 0 < elapsed <= HEALTH_GAP or min(down, up) < 0:
+        link.update(rate_at=None, rx_mbps=None, tx_mbps=None)
+        return
+    link.update(rate_at=stamp, rx_mbps=round(down * 8 / elapsed / 1e6, 3),
+                tx_mbps=round(up * 8 / elapsed / 1e6, 3))
+    # Split an interval crossing the top of an hour by time, preserving total bytes.
+    start = previous[0]
+    while start < stamp:
+        seconds = min(stamp, health_hour(start) + 3600) - start
+        health_add_hour(db, domain, start, rx=down * seconds / elapsed, tx=up * seconds / elapsed, seconds=seconds)
+        start += seconds
+
+
+def health_plan_links(db, state, now, registered, gateways):
+    links, due = {}, []
+    for key, domain in registered.items():
+        identity = health_link_identity(gateways, key, domain)
+        if not identity:
+            continue
+        link = state.get('links', {}).get(domain, {})
+        if link.get('identity') != identity or link.get('probe_at', 0) > now:
+            link = {'identity': identity}
+        links[domain] = link
+        connected, stamp, wg, checks = gateway_health(gateways[key], now)
+        health_rate(db, domain, link, stamp if wg is not False else None, checks)
+        if not connected or wg is False:
+            link.update(loss_at=None, loss_pct=None)
+        elif now - link.get('probe_at', 0) >= HEALTH_ECHO_INTERVAL:
+            due.append((link.get('probe_at', 0), key, domain, gateways[key]['hub_address'], identity))
+    state['links'] = links
+    tasks = sorted(due)[:HEALTH_ECHO_BATCH]
+    for _, _, domain, _, _ in tasks:
+        links[domain]['probe_at'] = now
+    return tasks
+
+
+def health_echo(address):
+    try:
+        peer = ipaddress.IPv4Address(address)
+        if not isinstance(address, str) or peer not in HUB_NET or not 2 <= peer.packed[-1] <= 254:
+            return None
+        result = probe_echo(('userrtm-hub', str(peer), None))
+        if result['received']:
+            return result['sent'], result['received']
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        pass
+    # ICMP may be filtered. No replies is not a measured loss rate.
+    return None
+
+
+def health_collect_loss(tasks, now):
+    # Bounded parallel probes run with no DB, configuration or admission locks.
+    with ThreadPoolExecutor(max_workers=HEALTH_ECHO_BATCH) as pool:
+        results = list(pool.map(health_echo, [task[3] for task in tasks]))
+    current = load_tunnels()['gateways']
+    with health_database() as (db, state):
+        for (_, key, domain, _, identity), result in zip(tasks, results):
+            link = state.get('links', {}).get(domain, {})
+            if (link.get('probe_at') != now or link.get('identity') != identity
+                    or health_link_identity(current, key, domain) != identity):
+                continue
+            if result is None:
+                link.update(loss_at=None, loss_pct=None)
+                continue
+            sent, received = result
+            link.update(loss_at=now, loss_pct=round(100 * (sent - received) / sent, 2))
+            health_add_hour(db, domain, now, sent=sent, received=received)
+
+
+def health_performance(db, state, now, domain):
+    link = state.get('links', {}).get(domain, {})
+    summary = {k: link.get(k) for k in ('rate_at', 'rx_mbps', 'tx_mbps', 'loss_at', 'loss_pct')}
+    end = health_hour(now)
+    start = end - (HEALTH_HOURS - 1) * 3600
+    summary['history'] = [dict(row) for row in db.execute("""
+        SELECT at, checks, failures, round(1.0 * ms / nullif(checks - failures, 0), 1) AS ms,
+            round(rx * 8 / nullif(seconds, 0) / 1e6, 3) AS rx_mbps,
+            round(tx * 8 / nullif(seconds, 0) / 1e6, 3) AS tx_mbps,
+            round(100.0 * (sent - received) / nullif(sent, 0), 2) AS loss_pct
+        FROM hourly WHERE domain=? AND at BETWEEN ? AND ? ORDER BY at""", (domain, start, end))]
+    return summary
 
 
 def health_transition(db, state, now, kind, problem, *, sample=None, confirm=2):
@@ -6089,6 +6392,7 @@ def health_sample(db, state, now, domain, raw):
         return
     sample = dict(domain=domain, error=error, local=local, ms=ms, attempts=attempts, expires=expiry)
     db.execute('INSERT INTO samples VALUES(?,?,?,?,?,?,?)', (now, domain, ms, attempts, expiry, error, local))
+    health_add_hour(db, domain, now, checks=1, failures=int(bool(error)), ms=0 if error else ms)
     health_transition(db, state, now, 'gateway', bool(error), sample=sample)
     if not error:
         health_transition(db, state, now, 'latency', ms >= 2000 or attempts > 1, sample=sample)
@@ -6099,6 +6403,7 @@ def health_sample(db, state, now, domain, raw):
 
 def health_reset_delivery(db, state, destination):
     db.execute('UPDATE events SET pending=0 WHERE pending=1')
+    state.pop('last_test', None)
     state.update(destination=destination, delivery=None, retry_at=0)
     for track in state.get('tracks', {}).values():
         track.pop('notified', None)
@@ -6127,6 +6432,15 @@ def health_prune(db, state, now, domains):
         state.get('tracks', {}).get(key, {}).pop('paired', None)
     for table in ('samples', 'events'):
         db.execute(f'DELETE FROM {table} WHERE at<=? OR at>?', (now - HEALTH_WINDOW, now))
+    if not state.get('hourly_ready'):
+        # Carry forward the v1.8.53 records still in the 24-hour window exactly once.
+        db.execute("""INSERT OR IGNORE INTO hourly(domain,at,checks,failures,ms)
+                      SELECT domain, at-at%3600, count(*), count(error),
+                             sum(CASE WHEN error IS NULL THEN ms ELSE 0 END)
+                      FROM samples GROUP BY domain, at-at%3600""")
+        state['hourly_ready'] = True
+    end = health_hour(now)
+    db.execute('DELETE FROM hourly WHERE at<=? OR at>?', (end - HEALTH_HOURS * 3600, end))
 
 
 def health_dispatch(db, state, now):
@@ -6146,7 +6460,8 @@ def health_dispatch(db, state, now):
 
 
 def record_vpn_health(samples):
-    registered = health_gateways()
+    gateways = load_tunnels()['gateways']
+    registered = health_gateways(gateways)
     now = int(time.time())
     metrics = health_metrics()
     with health_database() as (db, state):
@@ -6177,22 +6492,37 @@ def record_vpn_health(samples):
             if domain and domain == raw.get('domain') and domain not in measured:
                 measured.add(domain)
                 health_sample(db, state, now, domain, raw)
+        # Re-arm only after all ingress alerts have cleared with real successes.
+        # Neither a service restart nor disabling/re-enabling the option clears the latch.
+        if (state.get('auto_latched') and domains and all(
+                (track := state['tracks'].get('gateway:' + domain))
+                and not track.get('since') and track.get('at', 0) > state['auto_attempt']
+                and track.get('count') == 0 for domain in domains)):
+            state['auto_latched'] = False
+        candidate = (state.get('auto_enabled') is True and not state.get('auto_latched')
+                     and any(x.get('error') == 'public_timeout' and x.get('local') == 'tls_timeout'
+                             for x in samples))
+        probes = health_plan_links(db, state, now, registered, gateways)
     # Store incident history before the first network attempt. Dispatch uses
     # a separate short transaction and never holds hub/customer/config locks.
     if state.get('destination') and now >= state.get('retry_at', 0):
         with health_database() as (db, state):
             health_dispatch(db, state, now)
+    if probes:
+        health_collect_loss(probes, now)
+    return candidate
 
 
 def health_report(db, state, now, destination, registered):
     after = now - HEALTH_WINDOW
     summaries = []
     for domain in sorted(set(registered.values())):
+        performance = health_performance(db, state, now, domain)
         latest = db.execute('SELECT * FROM samples WHERE domain=? AND at>? AND at<=? ORDER BY at DESC LIMIT 1',
                             (domain, after, now)).fetchone()
         if not latest:
             summaries.append(dict(domain=domain, at=None, ms=None, attempts=None, expires=None,
-                                  error=None, local=None, checks=0, failures=0))
+                                  error=None, local=None, checks=0, failures=0, **performance))
             continue
         info = dict(latest)
         checks, failures, expiry = db.execute("""
@@ -6200,7 +6530,7 @@ def health_report(db, state, now, destination, registered):
               (SELECT expires FROM samples WHERE domain=? AND expires IS NOT NULL AND at>? AND at<=?
                ORDER BY at DESC LIMIT 1)
             FROM samples WHERE domain=? AND at>? AND at<=?""", (domain, after, now, domain, after, now)).fetchone()
-        summaries.append(dict(info, checks=checks, failures=failures, expires=expiry))
+        summaries.append(dict(info, checks=checks, failures=failures, expires=expiry, **performance))
     enabled = bool(destination and state.get('destination') == destination)
     delivery = state.get('delivery') if enabled else None
     if enabled and delivery != 'failed' and db.execute('SELECT 1 FROM events WHERE pending=1 LIMIT 1').fetchone():
@@ -6211,25 +6541,64 @@ def health_report(db, state, now, destination, registered):
         'SELECT data FROM events WHERE at>? AND at<=? ORDER BY at DESC,id DESC LIMIT 100', (after, now))]
     return {'now': now, 'last_sample': state.get('last_sample'), 'configured': bool(destination),
             'enabled': enabled, 'delivery': delivery, 'gateways': summaries,
+            'test': state.get('last_test') if enabled else None,
+            'recovery': {'enabled': state.get('auto_enabled') is True, 'at': state.get('auto_at'),
+                         'status': state.get('auto_status')},
+            'standby': standby_status(),
             'metrics': {k: state.get('metrics', {}).get(k) for k in HEALTH_FIELDS},
             'alerts': alerts, 'events': events}
 
 
 def vpn_health_request(req):
-    change = req.get('op') == 'vpn_health_telegram'
-    if (change and (set(req) != {'op', 'enabled'} or type(req['enabled']) is not bool)
-            or not change and req != {'op': 'vpn_health'}):
+    op = req.get('op')
+    if op in ('vpn_health_telegram', 'vpn_health_recovery'):
+        valid = set(req) == {'op', 'enabled'} and type(req['enabled']) is bool
+    elif op == 'vpn_health_verify':
+        valid = req == {'op': 'vpn_health_verify', 'confirm': 'verify_backup'}
+    elif op == 'vpn_health_test':
+        valid = req == {'op': 'vpn_health_test', 'confirm': 'send_test'}
+    else:
+        valid = req == {'op': 'vpn_health'}
+    if not valid:
         raise ValueError('health_invalid')
     destination = health_destination()
-    if change and req['enabled'] and not destination:
-        raise ValueError('health_telegram_required')
     registered = health_gateways()
     with health_database() as (db, state):
-        if change:
+        now = int(time.time())
+        if op == 'vpn_health_telegram':
+            if req['enabled'] and not destination:
+                raise ValueError('health_telegram_required')
             requested = destination if req['enabled'] else None
             if requested != state.get('destination'):
                 health_reset_delivery(db, state, requested)
-        return health_report(db, state, int(time.time()), destination, registered)
+        elif op == 'vpn_health_recovery':
+            # Only observations collected after opt-in can authorize recovery.
+            if req['enabled'] != state.get('auto_enabled', False):
+                state.update(auto_enabled=req['enabled'], auto_since=now)
+        elif op == 'vpn_health_verify':
+            if now - state.get('verify_at', 0) < 60:
+                raise ValueError('health_cooldown')
+            state['verify_at'] = now
+        elif op == 'vpn_health_test':
+            if not destination or state.get('destination') != destination:
+                raise ValueError('health_telegram_required')
+            if now - state.get('test_at', 0) < 60:
+                raise ValueError('health_cooldown')
+            # Reserve the slot before contacting Telegram. An interrupted or
+            # failed send must not affect the alarm queue or trigger a retry.
+            state.update(test_at=now, last_test={'at': now, 'ok': False})
+        if op not in ('vpn_health_test', 'vpn_health_verify'):
+            return health_report(db, state, now, destination, registered)
+    if op == 'vpn_health_verify':
+        verify_standby_backup()
+        return vpn_health_request({'op': 'vpn_health'})
+    sent = send_health_alerts(destination, [{'kind': 'test'}])
+    with health_database() as (db, state):
+        current = health_destination()
+        if (destination == current == state.get('destination') and state.get('test_at') == now
+                and state.get('last_test', {}).get('at') == now):
+            state['last_test']['ok'] = sent is True
+        return health_report(db, state, int(time.time()), current, registered)
 
 
 def restart_with_mtu():
@@ -7103,7 +7472,7 @@ def action(req, *, include_service=True):
         return client_probe(req)
     if op == 'diagnostic_targets':
         return diagnostic_targets()
-    if op in ('vpn_health', 'vpn_health_telegram'):
+    if op in ('vpn_health', 'vpn_health_telegram', 'vpn_health_test', 'vpn_health_recovery', 'vpn_health_verify'):
         return vpn_health_request(req)
     if op == 'raise_capacity':
         return raise_capacity(req)
