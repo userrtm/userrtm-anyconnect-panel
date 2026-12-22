@@ -23,6 +23,7 @@ import shutil
 import sqlite3
 import socket
 import ssl
+import stat as filemode
 import subprocess
 import sys
 import tarfile
@@ -3805,25 +3806,89 @@ def mirror_ingress_values(config, name, values):
     return INGRESS_VHOST_BLOCK.sub(replace_section, config)
 
 
-def apply_reloaded_config(original, updated):
+class CapacityApplyError(RuntimeError):
+    """A fixed error code, safe to return without privileged command output."""
+
+
+def apply_reloaded_config(original, updated, *, expected_stat=None):
     if original == updated:
         return False
     with tempfile.NamedTemporaryFile(dir=CONFIG.parent, prefix='.network-') as staged:
         staged.write(updated.encode())
         staged.flush()
         config_check(Path(staged.name))
-    stat = CONFIG.stat()
+    stat = CONFIG.lstat() if expected_stat is not None else CONFIG.stat()
+    if expected_stat is not None and (not os.path.samestat(expected_stat, stat)
+                                      or expected_stat.st_ctime_ns != stat.st_ctime_ns):
+        raise CapacityApplyError('capacity_changed')
     mode, owner = stat.st_mode & 0o777, (stat.st_uid, stat.st_gid)
     backup = CONFIG.with_name(f'{CONFIG.name}.backup.{time.time_ns()}')
     write_config_file(backup, original.encode(), 0o600, owner)
+    if expected_stat is not None and (backup.read_bytes() != original.encode()
+                                      or CONFIG.lstat().st_ctime_ns != stat.st_ctime_ns):
+        raise CapacityApplyError('capacity_failed')
     write_config_file(CONFIG, updated.encode(), mode, owner)
     try:
         reload_vpn_settings()
     except (RuntimeError, OSError, subprocess.SubprocessError):
-        write_config_file(CONFIG, original.encode(), mode, owner)
-        reload_vpn_settings()
+        try:
+            write_config_file(CONFIG, original.encode(), mode, owner)
+            reload_vpn_settings()
+        except (RuntimeError, OSError, subprocess.SubprocessError):
+            if expected_stat is not None:
+                raise CapacityApplyError('capacity_rollback_failed') from None
+            raise
         raise
     return True
+
+
+def capacity_candidate(original, before, target):
+    """Only replace the single global limit when it matches the confirmed change."""
+    header, sections = global_config_lines(original)
+    indexes = [i for i, line in enumerate(header) if re.match(r'^\s*max-clients\b', line, re.I)]
+    if len(indexes) != 1 or '\x00' in original:
+        raise ValueError('capacity_changed')
+    index = indexes[0]
+    line = header[index]
+    match = re.fullmatch(r'[ \t]*max-clients[ \t]*=[ \t]*(16|64|100)[ \t]*(?:[#;][^\r\n]*)?(?:\r?\n)?', line)
+    if not match or int(match[1]) not in (before, target):
+        raise ValueError('capacity_changed')
+    header[index] = line[:match.start(1)] + str(target) + line[match.end(1):]
+    return ''.join(header + sections)
+
+
+def raise_capacity(req):
+    """Explicit admin action only. Keep the listener, users and per-device policies intact."""
+    changes = {'16-to-64': (16, 64), '16-to-100': (16, 100), '64-to-100': (64, 100)}
+    if (not isinstance(req, dict) or set(req) != {'op', 'confirm'} or req['op'] != 'raise_capacity'
+            or not isinstance(req['confirm'], str) or req['confirm'] not in changes):
+        raise ValueError('capacity_invalid')
+    before, target = changes[req['confirm']]
+    try:
+        fd = os.open(CONFIG_LOCK, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        with os.fdopen(fd, 'w') as lock:
+            if not filemode.S_ISREG(os.fstat(lock.fileno()).st_mode):
+                raise CapacityApplyError('capacity_failed')
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise CapacityApplyError('capacity_busy') from None
+            metadata = CONFIG.lstat()
+            if (not filemode.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1
+                    or metadata.st_uid != os.getuid() or metadata.st_mode & 0o7022):
+                raise CapacityApplyError('capacity_failed')
+            original = CONFIG.read_bytes().decode('utf-8')
+            updated = capacity_candidate(original, before, target)
+            if updated == original:
+                return {'changed': False, 'ocserv_max_clients': target}
+            if run(['systemctl', 'is-active', '--quiet', 'ocserv.service'], timeout=5).returncode:
+                raise CapacityApplyError('capacity_failed')
+            apply_reloaded_config(original, updated, expected_stat=metadata)
+            return {'changed': True, 'ocserv_max_clients': target}
+    except CapacityApplyError:
+        raise
+    except (OSError, UnicodeError, RuntimeError, subprocess.SubprocessError):
+        raise RuntimeError('capacity_failed') from None
 
 
 def repair_resolvers(current, probe):
@@ -5720,7 +5785,7 @@ def vpn_file_limits(pid):
     process = Path('/proc') / pid
     try:
         identity = process.stat()
-        if (process / 'comm').read_bytes().rstrip(b'\n') != b'ocserv':
+        if (process / 'comm').read_bytes().rstrip(b'\n') not in (b'ocserv', b'ocserv-main'):
             return {}
         limits = (process / 'limits').read_text(encoding='ascii')
         with os.scandir(process / 'fd') as entries:
@@ -6069,6 +6134,7 @@ def diagnose_target(identifier):
                 pass
         exit_id = (gateway.get('applied') or {}).get('target')
         if exit_id == 'local':
+            internal['local_exit'] = True
             content = CONFIG.read_text(encoding='utf-8')
             section = gateway_vhost_section(content, target['host'])
             mtu_source = section if config_values(section, 'mtu') else ''.join(global_config_lines(content)[0])
@@ -6626,6 +6692,8 @@ def action(req, *, include_service=True):
         return client_probe(req)
     if op == 'diagnostic_targets':
         return diagnostic_targets()
+    if op == 'raise_capacity':
+        return raise_capacity(req)
     if op == 'repair_nat':
         return repair_connection()
     if op == 'repair_dns':

@@ -357,6 +357,7 @@ EVENT_LABELS = {
     "set_user_tunnel": "Müşterinin VPN tüneli değiştirildi",
     "set_tunnel_access": "Müşteri tünel izinleri güncellendi",
     "route_nodes": "Aktif ve yedek VPN sunucuları güncellendi",
+    "raise_capacity": "Ana VPN sunucusunun ortak bağlantı sınırı için işlem yapıldı",
 }
 
 
@@ -367,6 +368,8 @@ def record_event(payload):
         return
     username = payload.get("username", "")
     detail = f"Kullanıcı: {username}" if username else ""
+    if op == "raise_capacity":
+        detail = payload["confirm"].replace("-to-", " → ")
     if op == "set_limit":
         detail += f" · Sınır {payload['max_same_clients']} · Kapatılması istenen {len(payload.get('disconnect', []))}"
     if op == "queue_node_update":
@@ -575,7 +578,7 @@ def json_body():
     return body
 
 
-def agent_json(limit):
+def agent_json(limit, *, object_pairs_hook=None):
     """Bound the read as well as the declared length, including on Ubuntu Flask 3.0."""
     length = request.content_length
     if not request.is_json or not length or length > limit:
@@ -583,7 +586,7 @@ def agent_json(limit):
     payload = request.stream.read(length + 1)
     if len(payload) != length:
         raise ValueError("Inconsistent agent payload length.")
-    body = json.loads(payload)
+    body = json.loads(payload, object_pairs_hook=object_pairs_hook)
     if not isinstance(body, dict):
         raise ValueError("Invalid agent payload.")
     return body
@@ -1412,6 +1415,41 @@ def api_tunnel_speed():
         return jsonify(error="Choose a VPN gateway."), 400
     return api_operation({"op": "tunnel_speed_start" if request.method == "POST" else "tunnel_speed_status",
                           "gateway": gateway})
+
+
+CAPACITY_TARGETS = {"16-to-64": 64, "16-to-100": 100, "64-to-100": 100}
+
+
+def capacity_confirmation(pairs):
+    if len(pairs) != 1 or pairs[0][0] != "confirm" or not isinstance(pairs[0][1], str):
+        raise ValueError("capacity_invalid")
+    return dict(pairs)
+
+
+@app.post("/api/diagnostics/raise-capacity")
+@login_required
+def api_raise_capacity():
+    if not request.is_secure:
+        return jsonify(error="HTTPS required."), 403
+    try:
+        body = agent_json(128, object_pairs_hook=capacity_confirmation)
+        change = body["confirm"]
+        if request.args or change not in CAPACITY_TARGETS:
+            raise ValueError("capacity_invalid")
+    except (ValueError, RecursionError):
+        return jsonify(error="capacity_invalid", code="capacity_invalid"), 400
+    try:
+        result = helper({"op": "raise_capacity", "confirm": change})
+        if (not isinstance(result, dict) or type(result.get("changed")) is not bool
+                or type(result.get("ocserv_max_clients")) is not int
+                or result["ocserv_max_clients"] != CAPACITY_TARGETS[change]):
+            raise RuntimeError("capacity_failed")
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError, AttributeError) as exc:
+        statuses = {"capacity_invalid": 400, "capacity_changed": 409, "capacity_busy": 409,
+                    "capacity_failed": 500, "capacity_rollback_failed": 500}
+        code = str(exc) if str(exc) in statuses else "capacity_failed"
+        return jsonify(error=code, code=code), statuses[code]
+    return jsonify(changed=result["changed"], ocserv_max_clients=result["ocserv_max_clients"])
 
 
 @app.post("/api/diagnostics/repair")
