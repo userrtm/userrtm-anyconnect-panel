@@ -20,6 +20,7 @@ cleanup_vpn() {
 trap cleanup_vpn EXIT
 password="$(openssl rand -hex 18)"
 printf '%s\n%s\n' "$password" "$password" | ocpasswd -c "$tmp_dir/ocpasswd" -- fixture
+printf '%s\n%s\n' "$password" "$password" | ocpasswd -c "$tmp_dir/ocpasswd" -- capacityfixture
 cat >> "$tmp_dir/session.conf" <<CONF
 auth = "plain[passwd=$tmp_dir/ocpasswd]"
 listen-host = 10.78.0.1
@@ -31,7 +32,7 @@ socket-file = $tmp_dir/ocserv-socket
 server-cert = $tmp_dir/fullchain.pem
 server-key = $tmp_dir/privkey.pem
 device = vpns
-max-clients = 100
+max-clients = 16
 max-same-clients = 1
 config-per-user = $tmp_dir/limits/
 ipv4-network = 10.20.30.0/24
@@ -46,6 +47,7 @@ config = Path(sys.argv[1])
 set_limit = runpy.run_path('helper/ocserv-panel-helper')['set_connection_limit']
 set_limit.__globals__['USER_CONFIG_DIR'] = config.parent / 'limits'
 set_limit('fixture', 10)
+set_limit('capacityfixture', 7)
 config.write_text(runpy.run_path('helper/panel-traffic')['recovery_config'](config.read_text()))
 PY
 # The unprivileged worker has to reach sec-mod's Unix socket through mktemp's 0700 directory.
@@ -60,8 +62,8 @@ for _ in {1..50}; do compgen -G "$tmp_dir/ocserv-socket*" >/dev/null && break; s
 ss -H -ltn 'sport = :443' | grep -q '10.78.0.1:443'
 pin="$(openssl x509 -in "$tmp_dir/fullchain.pem" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)"
 start_vpn_client() {
-    local interface="$1" log="$2"
-    openconnect --protocol=anyconnect --user=fixture --non-inter --passwd-on-stdin \
+    local interface="$1" log="$2" account="${3:-fixture}"
+    openconnect --protocol=anyconnect --user="$account" --non-inter --passwd-on-stdin \
         --servercert="pin-sha256:$pin" --script=/bin/true --interface="$interface" \
         --resolve=relay.example.test:192.0.2.2 https://relay.example.test \
         <<< "$password" > "$log" 2>&1 &
@@ -122,3 +124,18 @@ sleep .5
 start_vpn_client sim11 "$tmp_dir/client-retry.log"
 wait_for_dtls sim11 "$tmp_dir/client-retry.log"
 echo "The refused client successfully connected after releasing a slot."
+
+# Verify the running daemon accepted the new limit, not just the file on disk.
+active+=("$client")
+client=
+for index in {1..7}; do
+    start_vpn_client "cap$index" "$tmp_dir/client-cap-$index.log" capacityfixture
+    wait_for_dtls "cap$index" "$tmp_dir/client-cap-$index.log"
+    active+=("$client")
+    client=
+done
+kill -0 "$server"
+[[ "${#active[@]}" == 17 ]]
+for pid in "${active[@]}"; do kill -0 "$pid"; done
+for interface in sim{1..9} sim11 cap{1..7}; do ip link show "$interface" >/dev/null; done
+echo "17 concurrent OpenConnect DTLS sessions across two accounts exceeded the old global limit of 16."

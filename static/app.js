@@ -3694,6 +3694,19 @@ const tunnelDiagnosticWords = {
   ocservClients: ['Ana sunucu · bağlı oturumlar', 'Main server · connected sessions', 'Основной сервер · активные сеансы', 'Esasy serwer · birikdirilen sessiýalar'],
   ocservOtherStates: ['Ana sunucu · diğer oturumlar', 'Main server · other session states', 'Основной сервер · прочие сеансы', 'Esasy serwer · beýleki sessiýalar'],
   ocservMaxClients: ['Ayarlardaki bağlantı sınırı', 'Configured client limit', 'Лимит клиентов в настройках', 'Sazlamalardaky birikme çägi'],
+  raiseCapacity: ['Bağlantı sınırını 64’e çıkar', 'Raise connection limit to 64', 'Увеличить лимит подключений до 64', 'Birikme çägini 64-e ýetir'],
+  raiseCapacity100: ['Bağlantı sınırını 100’e çıkar', 'Raise connection limit to 100', 'Увеличить лимит подключений до 100', 'Birikme çägini 100-e ýetir'],
+  capacityConfirm: [
+    'Ana sunucuda tüm tünellerin paylaştığı bağlantı sınırı değişecek. Mevcut sınır {before}, yeni sınır {after}. Kaynak kullanımı artabilir. Müşteri başına cihaz sınırları korunur. Panel ayarları yedekler ve VPN servisini yeniden başlatmadan SIGHUP ile yapılandırmayı yeniden okutur.',
+    'Raise the main server’s shared connection limit for all tunnels from {before} to {after}? Resource use may increase. Each customer keeps their device limit. The panel backs up the configuration and reloads it with SIGHUP without restarting the VPN service.',
+    'Увеличить общий лимит подключений всех туннелей на основном сервере с {before} до {after}? Нагрузка может вырасти. Лимиты устройств клиентов сохранятся. Панель создаст резервную копию настроек и применит их по SIGHUP без перезапуска VPN.',
+    'Esasy serwerde ähli tuneller üçin umumy birikme çägi üýtgär. Häzirki çäk {before}, täze çäk {after}. Serweriň ýüküniň artmagy mümkin. Müşderileriň enjam çäkleri üýtgemez. Panel sazlamalaryň ätiýaçlyk nusgasyny alar we VPN hyzmatyny täzeden başlatman SIGHUP arkaly sazlamalary täzeden okadar.'
+  ],
+  capacitySaved: ['Sınır {after} olarak kaydedildi. VPN servisine yeniden okuma isteği gönderildi.', 'Limit saved as {after}. The VPN service was asked to reload.', 'Лимит {after} сохранён. Службе VPN отправлен запрос на обновление настроек.', 'Çäk {after} hökmünde ýatda saklandy. VPN hyzmatyna sazlamalary täzeden okamak haýyşy iberildi.'],
+  capacity_changed: ['Ayar değişti. Bağlantıyı tekrar test et.', 'Settings changed. Test the connection again.', 'Настройки изменились. Повторите проверку.', 'Sazlama üýtgedi. Birikmäni gaýtadan barlaň.'],
+  capacity_busy: ['Sunucu meşgul. Biraz sonra tekrar test et.', 'Server busy. Test again shortly.', 'Сервер занят. Повторите проверку позже.', 'Serwer meşgul. Biraz soň gaýtadan barlaň.'],
+  capacity_failed: ['Değişiklik doğrulanamadı. Tekrar denemeden önce bağlantıyı test et.', 'Change unconfirmed. Test the connection before retrying.', 'Изменение не подтверждено. Перед повтором проверьте подключение.', 'Üýtgeşme tassyklanmady. Gaýtalamazdan öň birikmäni barlaň.'],
+  capacity_rollback_failed: ['Geri alma doğrulanamadı. Ana sunucudaki VPN ayarlarını kontrol et.', 'Rollback unconfirmed. Check the VPN configuration on the main server.', 'Откат не подтверждён. Проверьте конфигурацию VPN на основном сервере.', 'Öňki sazlamalaryň dikeldilendigi tassyklanmady. Esasy serwerdäki VPN sazlamalaryny barlaň.'],
   ocservRate: ['Ayarlardaki bağlantı aralığı (ms)', 'Configured connection interval (ms)', 'Интервал подключений в настройках (мс)', 'Birikme aralygy (ms)'],
   ocservAuthTimeout: ['Kimlik doğrulama süresi (sn)', 'Authentication timeout (s)', 'Тайм-аут авторизации (с)', 'Şahsyýeti barlamak möhleti (sek.)'],
   ocservLimitLog: ['Son bağlantı sınırı uyarısı', 'Last client limit warning', 'Последнее сообщение о лимите клиентов', 'Birikme çägi barada soňky duýduryş'],
@@ -4022,7 +4035,7 @@ async function api(path, method = 'GET', body) {
   if (!response.ok && typeof reason === 'string' && reason.startsWith('limit_') && Object.hasOwn(sessionWords, reason)) {
     throw Object.assign(new Error(t(reason)), {code:reason});
   }
-  if (!response.ok && typeof reason === 'string' && reason.startsWith('tunnel_') && Object.hasOwn(tunnelDiagnosticWords, reason)) {
+  if (!response.ok && typeof reason === 'string' && /^(tunnel|capacity)_/.test(reason) && Object.hasOwn(tunnelDiagnosticWords, reason)) {
     throw Object.assign(new Error(t(reason)), {code:reason});
   }
   if (!response.ok) throw new Error(data.code === 'subscription_not_configured' ? t('subscriptionRequired') : data.error || 'Request failed.');
@@ -8054,8 +8067,21 @@ function clearDiagnostics() {
   renderDiagnostics();
 }
 
+function capacityConfirmation(after) {
+  const report = diagnosticsReport;
+  if (report?.target !== selectedDiagnosticTarget || report.ocserv_active !== true) return null;
+  if (selectedDiagnosticTarget !== 'local' && !(selectedDiagnosticTarget.startsWith('tunnel:')
+      && report.automatic_gateway === true && report.local_exit === true)) return null;
+  if (report.ocserv_max_clients === 16 && after === 64) return '16-to-64';
+  if (report.ocserv_max_clients === 16 && after === 100) return '16-to-100';
+  if (report.ocserv_max_clients === 64 && after === 100) return '64-to-100';
+  return null;
+}
+
 function renderDiagnostics() {
   renderGatewayTraffic();
+  $('#raise-capacity').classList.toggle('hidden', !capacityConfirmation(64));
+  $('#raise-capacity-100').classList.toggle('hidden', !capacityConfirmation(100));
   const note = $('#diagnostic-note');
   note.hidden = !diagnosticsReport || selectedDiagnosticTarget === 'local';
   note.textContent = t('testExternal');
@@ -8299,6 +8325,33 @@ async function testConnection() {
   finally { setBusy(button, false); }
 }
 $('#run-diagnostics').onclick = testConnection;
+$('#raise-capacity').onclick = () => raiseCapacity(64, 'raiseCapacity');
+$('#raise-capacity-100').onclick = () => raiseCapacity(100, 'raiseCapacity100');
+async function raiseCapacity(after, title) {
+  const buttons = [$('#raise-capacity'), $('#raise-capacity-100')];
+  const test = $('#run-diagnostics');
+  const confirm = capacityConfirmation(after);
+  if (!confirm || buttons.some(button => button.disabled) || test.disabled) return;
+  const generation = diagnosticGeneration;
+  const target = selectedDiagnosticTarget;
+  const message = fill('capacityConfirm', {before:diagnosticsReport.ocserv_max_clients, after});
+  for (const button of buttons) setBusy(button, true);
+  try {
+    if (!await askAction({title, message, confirmLabel:title})) return;
+    if (generation !== diagnosticGeneration || test.disabled || capacityConfirmation(after) !== confirm) return toast(t('capacity_changed'), true);
+    // A lost response can mean the limit already changed. Require a new sample before offering it again.
+    clearDiagnostics();
+    test.disabled = true;
+    try {
+      const result = await api('/api/diagnostics/raise-capacity', 'POST', {confirm});
+      if (result?.ocserv_max_clients !== after || result.changed !== true) return toast(t('capacity_changed'), true);
+      toast(fill('capacitySaved', {after}));
+    } finally { test.disabled = false; }
+    if (target === selectedDiagnosticTarget) await testConnection();
+  } catch (error) {
+    toast(error.code?.startsWith('capacity_') ? error.message : t('capacity_failed'), true);
+  } finally { for (const button of buttons) setBusy(button, false); }
+}
 async function applyTestedDns(button, path) {
   const controls = ['#repair-dns', '#repair-whatsapp-dns', '#default-dns', '#save-dns'].map(selector => $(selector));
   for (const control of controls) control.disabled = true;

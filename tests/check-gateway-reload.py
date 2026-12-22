@@ -65,6 +65,42 @@ def gateway_client(directory, domain, cert):
                 client.wait()
 
 
+def check_capacity_reload(helper, fixture_command, server):
+    """Keep the live fixture's workers connected while raising only the global cap."""
+    config = helper['CONFIG']
+    original = config.read_bytes()
+    assert original.count(b'max-clients = 16\n') == 1
+    expected = original.replace(b'max-clients = 16\n', b'max-clients = 100\n')
+    run = helper['run']
+    validated = False
+
+    def fixture_run(args, **kwargs):
+        nonlocal validated
+        if args[0] == 'systemctl':
+            if args[1] == 'kill':
+                assert validated and config.read_bytes() == expected
+                backup, = config.parent.glob(config.name + '.backup.*')
+                assert backup.stat().st_mode & 0o777 == 0o600 and backup.read_bytes() == original
+            return fixture_command(*args, **kwargs)
+        if args[:3] == ['ocserv', '-t', '-c'] and Path(args[3]).read_bytes() == expected:
+            assert config.read_bytes() == original
+            result = run(args, **kwargs)
+            assert result.returncode == 0
+            validated = True
+            return result
+        return run(args, **kwargs)
+
+    helper['run'] = fixture_run
+    try:
+        result = helper['locked_action']({'op': 'raise_capacity', 'confirm': '16-to-100'})
+    finally:
+        helper['run'] = run
+    assert result['changed'] and result['ocserv_max_clients'] == 100
+    assert validated and config.read_bytes() == expected
+    comm = Path(f'/proc/{server}/comm').read_bytes().strip()
+    print('Fixture ocserv process', comm, helper['vpn_file_limits'](str(server)), flush=True)
+
+
 def main():
     directory = Path(sys.argv[1])
     server, client = map(int, sys.argv[2:])
@@ -134,13 +170,20 @@ def main():
     check_primary()
     print('Local TLS stall and recovery verified on ocserv. Active client sockets preserved.', flush=True)
     with gateway_client(directory, domain, path / 'fullchain.pem'):
+        assert signals == [signal.SIGHUP]
+        check_capacity_reload(helper, fixture_command, server)
+        assert signals == [signal.SIGHUP, signal.SIGHUP]
+        check_primary()
+        hub['wait_for_ingress']('192.0.2.2', 443, domain, path / 'fullchain.pem')
         print('Retiring gateway SNI with DTLS clients on both names', flush=True)
         assert hub['reconcile_vhosts'](helper, set())
         check_primary()
     current = helper['CONFIG'].read_text()
-    assert len(signals) == 1 and current.partition(hub['BEGIN'])[0].strip() == original.strip()
+    assert len(signals) == 2
+    assert current.partition(hub['BEGIN'])[0].strip() == original.replace('max-clients = 16', 'max-clients = 100').strip()
     assert hub['managed_names'](current) == (set(), {domain})
     assert str(path / 'fullchain.pem') in current and str(path / 'privkey.pem') in current
+    print('Global capacity 16 to 100 verified with one HUP, backup and preserved client sockets.', flush=True)
     print('Gateway SNI activation and retirement verified over WireGuard. Both clients kept their TLS and DTLS sockets.')
 
 
