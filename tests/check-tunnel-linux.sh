@@ -160,6 +160,62 @@ fi
 export USERRTM_TEST_DIR="$tmp_dir"
 openssl req -x509 -nodes -newkey rsa:2048 -subj /CN=relay.example.test -addext subjectAltName=DNS:relay.example.test -days 1 \
   -keyout "$tmp_dir/privkey.pem" -out "$tmp_dir/fullchain.pem" 2>/dev/null
+hub python3 - <<'PYTLS'
+import os
+import runpy
+import socket
+import ssl
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+root = Path(os.environ['USERRTM_TEST_DIR'])
+os.environ['SSL_CERT_FILE'] = str(root / 'fullchain.pem')
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain(root / 'fullchain.pem', root / 'privkey.pem')
+ctx.num_tickets = 0
+names, sizes = [], []
+ctx.set_servername_callback(lambda sock, name, server: names.append(name))
+domain, relay = 'relay.example.test', '192.0.2.2'
+check = runpy.run_path('helper/ocserv-panel-helper')['gateway_tls_check']
+
+def fixture_ip(value, gateways):
+    # TEST-NET-1 is deliberately rejected by production address validation.
+    assert value == relay and not gateways
+    return relay
+
+check.__globals__['check_gateway_ip'] = fixture_ip
+
+def serve(listener):
+    for _ in range(2):
+        raw, peer = listener.accept()
+        with raw:
+            assert peer[0] == '10.78.0.2', peer
+            raw.settimeout(12)
+            sizes.append(raw.getsockopt(socket.IPPROTO_TCP, socket.TCP_MAXSEG))
+            if sizes[-1] > 1200:
+                # Simulate a return-path black hole after the TCP handshake.
+                # Withhold the TLS flight until the caller closes on timeout.
+                assert raw.recv(1) == b'\x16'
+                while raw.recv(4096):
+                    pass
+                continue
+            with ctx.wrap_socket(raw, server_side=True) as tls:
+                assert tls.recv(1) == b''  # Leave TIME_WAIT on the client.
+
+with socket.socket() as listener:
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(('10.78.0.1', 443))
+    listener.settimeout(12)
+    listener.listen()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        server = pool.submit(serve, listener)
+        result = check(domain, 443, relay)
+        server.result()
+assert result['endpoint_tls'] and names == [domain], (result, names, sizes)
+# Linux subtracts the timestamp option from the negotiated MSS when enabled.
+assert sizes[0] > 1200 and 1148 <= sizes[1] <= 1160, sizes
+print('Public TLS retry passed over the isolated WireGuard relay. Observed TCP MSS', sizes)
+PYTLS
 hub python3 tests/check-dtls.py "$tmp_dir" 10.78.0.1:443 192.0.2.2:443
 touch "$tmp_dir/ocpasswd"
 hub python3 - <<'PY'

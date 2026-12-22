@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """Provision the main VPN exit and reconcile authenticated WireGuard ingress peers."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import fcntl
 import hashlib
 import ipaddress
@@ -597,7 +597,9 @@ def recheck_gateway(helper, req):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            return helper['locked_action']({'op': 'tunnel_policy'})
+            # A timer or another operator is probing. The saved policy is
+            # useful to render, but is not the result of a new manual check.
+            return {**helper['locked_action']({'op': 'tunnel_policy'}), 'recheck_status': 'busy'}
         with helper['CUSTOMER_LOCK'].open('a') as customers:
             fcntl.flock(customers, fcntl.LOCK_EX)
             registry = helper['load_tunnels']()
@@ -611,8 +613,10 @@ def recheck_gateway(helper, req):
                 return policy
             state = registry['gateways'][key]
             now = int(time.time())
-            if not forwarding_since(state) or 0 <= now - state['progress'].get('manual_check_at', 0) < 5:
+            if not forwarding_since(state):
                 return policy
+            if 0 <= now - state['progress'].get('manual_check_at', 0) < 5:
+                return {**policy, 'recheck_status': 'cooldown'}
             state['progress']['manual_check_at'] = now
             helper['save_tunnels'](registry)
         domain = state['applied']['domain']
@@ -711,10 +715,19 @@ def synchronize_hub(helper):
         # Independent slow gateways should not cumulatively age out other
         # heartbeats. Keep the pool small and all I/O outside CUSTOMER_LOCK.
         with ThreadPoolExecutor(max_workers=4) as pool:
-            probes = {key: pool.submit(public_probe_error, helper, state)
+            probes = {pool.submit(public_probe_error, helper, state): key
                       for key, state in ready.items() if key not in errors and state['desired']['domain'] in valid}
-            for key, probe in probes.items():
-                results[key] = ready[key]['desired'], probe.result()
+            for probe in as_completed(probes):
+                key = probes[probe]
+                state = ready[key]
+                result = state['desired'], probe.result()
+                if (not result[1] and state.get('error') == 'public_timeout'
+                        and state.get('applied') == state['desired']):
+                    # A different slow gateway must not keep this verified
+                    # route blocked. Still check identity and forwarding epoch.
+                    update_results(helper, {key: result}, observed=ready)
+                else:
+                    results[key] = result
         for key, (desired, error) in list(results.items()):
             if (error in ('public_expired', 'public_name')
                     and refresh_renewed_certificate(helper, ready[key], tcp, retries)):
@@ -732,7 +745,8 @@ def synchronize_hub(helper):
                     for name, (expected, _) in list(results.items()):
                         if expected['domain'] in failed:
                             results[name] = expected, 'hub_install'
-        update_results(helper, results, observed=ready)
+        if results:
+            update_results(helper, results, observed=ready)
 
 
 def main():

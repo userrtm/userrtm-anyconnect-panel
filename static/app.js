@@ -3500,7 +3500,31 @@ const tunnelDiagnosticWords = {
   probeAgain: ['Yeniden kontrol et','Check again','Проверить ещё раз','Täzeden barla'],
   probeReady: ['Tünel yeni müşteri için hazır.','The tunnel is ready for a new customer.','Туннель готов для нового клиента.','Tunel täze müşderi üçin taýýar.'],
   probeHandshake: ['TLS bağlantısı doğrulama tamamlanmadan kesildi','TLS connection interrupted before verification finished','Соединение TLS прервано до завершения проверки','Barlag tamamlanmanka TLS birikmesi kesildi'],
-  probeTimeout: ['TLS bağlantısı zaman aşımına uğradı','TLS handshake timed out','Время ожидания соединения TLS истекло','TLS birikmesine garaşmak wagty gutardy'],
+  probeTimeout: [
+    'Panelin yeni bağlantılar için yaptığı TLS kontrolü zaman aşımına uğradı. Mevcut oturumlar açık kalabilir.',
+    'The panel’s TLS check for new connections timed out. Existing sessions may still be active.',
+    'Панель не дождалась ответа при проверке TLS для новых подключений. Текущие сеансы могут продолжать работу.',
+    'Panelde täze birikmeleriň TLS barlagy üçin garaşylýan wagt gutardy. Öňki sessiýalar dowam edip biler.'
+  ],
+  probeTimeoutBadge: ['TLS zaman aşımı','TLS timeout','Тайм-аут TLS','TLS wagty gutardy'],
+  probeTimeoutRetry: [
+    'Yeni bağlantılar için TLS yeniden kontrol ediliyor.',
+    'Rechecking TLS for new connections.',
+    'Идёт повторная проверка TLS для новых подключений.',
+    'Täze birikmeler üçin TLS täzeden barlanýar.'
+  ],
+  probeBusy: [
+    'Sunucu başka bir kontrol yapıyor. Biraz sonra tekrar dene.',
+    'The server is running another check. Try again shortly.',
+    'Сервер выполняет другую проверку. Попробуйте чуть позже.',
+    'Serwer başga barlag geçirýär. Birazdan gaýtadan synanyş.'
+  ],
+  probeCooldown: [
+    'İki kontrol arasında 5 saniye bekle.',
+    'Wait 5 seconds between checks.',
+    'Подождите 5 секунд между проверками.',
+    'Barlaglaryň arasynda 5 sekunt garaş.'
+  ],
   probeExpired: ['TLS sertifikasının süresi doldu','TLS certificate expired','Срок действия сертификата TLS истёк','TLS şahadatnamasynyň möhleti gutardy'],
   probeName: ['TLS sertifikası giriş domainiyle eşleşmiyor','TLS certificate does not match the gateway domain','Сертификат TLS не соответствует домену шлюза','TLS şahadatnamasy giriş domenine gabat gelmeýär'],
   probeBanned: ['VPN servisi ortak giriş IP adresini geçici olarak engelledi','VPN service temporarily blocked the shared gateway IP','Служба VPN временно заблокировала общий IP-адрес шлюза','VPN hyzmaty umumy giriş IP salgysyny wagtlaýyn petikledi'],
@@ -3827,6 +3851,7 @@ for (const [index, code] of ['tr', 'en', 'ru', 'tk'].entries()) {
 }
 let nodeRouting = null;
 let tunnelMetrics = new Map();
+let tunnelRecheckVersion = 0;
 let previousCards = '';
 let keyBusy = false;
 let nodeRequest = null;
@@ -4442,6 +4467,7 @@ function compactServiceLogs(logs) {
 function renderState(data) {
   const fresh = data !== cachedState;
   if (fresh) resetChangedAccounts(data.users || []);
+  if (fresh) reconcileTunnelProbes(cachedState?.tunnel_policy, data.tunnel_policy);
   cachedState = data;
   const settings = data.settings || {};
   renderTunnelAccess();
@@ -4487,8 +4513,11 @@ function renderState(data) {
 async function load({ waitForTelemetry = false } = {}) {
   const refreshButton = $('#refresh');
   refreshButton?.classList.add('is-loading');
+  const version = tunnelRecheckVersion;
   try {
-    renderState(await api('/api/state'));
+    const data = await api('/api/state');
+    if (version !== tunnelRecheckVersion) return false;
+    renderState(data);
     loadSnapshots();
     const request = refreshTelemetry();
     if (waitForTelemetry) return Boolean(await request);
@@ -4513,6 +4542,7 @@ async function syncCustomers({ force = false, reportError = false } = {}) {
       if (JSON.stringify(cachedState.users || []) !== JSON.stringify(users)
           || JSON.stringify(cachedState.tunnel_policy) !== JSON.stringify(result.tunnel_policy)) {
         const replaced = resetChangedAccounts(users);
+        reconcileTunnelProbes(cachedState.tunnel_policy, result.tunnel_policy);
         cachedState.users = users;
         cachedState.tunnel_policy = result.tunnel_policy;
         renderTunnelAccess();
@@ -5400,7 +5430,8 @@ function tunnelTargetOptions(select, policy, selected, general, creating = false
   for (const gateway of creating ? policy.gateways : managedTunnels(policy)) {
     const ready = gateway.managed && gateway.ready && policy.hook_ready;
     const count = gateway.managed ? fill('tunnelCount', {count:gateway.count}) : t('tunnelNotManaged');
-    const label = gateway.domain + ' · ' + count + (gateway.managed && !ready ? ' · ' + t('tunnel_unavailable') : '');
+    const status = policy.hook_ready && gateway.probe_retry ? 'probeRetry' : 'tunnel_unavailable';
+    const label = gateway.domain + ' · ' + count + (gateway.managed && !ready ? ' · ' + t(status) : '');
     const option = new Option(label, gateway.id);
     // During creation, a previously verified gateway can be selected to run a
     // fresh check. The form remains invalid until the server confirms readiness.
@@ -5443,8 +5474,10 @@ function renderNewTunnelIssue() {
   const reason = stale ? 'tunnel_changed' : gateway && !policy.hook_ready ? 'tunnel_hook'
     : gateway && (!gateway.ready || !gateway.managed) ? probeLabels[gateway.error] || tunnelErrors[gateway.error] || 'tunnel_unavailable' : '';
   const issue = $('#new-tunnel-issue');
+  const retry = reason === 'probeTimeout' && gateway.probe_retry === true;
   issue.hidden = !reason;
-  issue.textContent = reason ? t(reason) : '';
+  issue.dataset.level = retry ? 'retry' : 'error';
+  issue.textContent = retry ? t('probeTimeoutRetry') + ' ' + t('probePaused') : reason ? t(reason) : '';
   select.setCustomValidity(issue.textContent);
   $('#new-tunnel-recheck').hidden = stale || !policy?.hook_ready || !gateway?.managed || gateway.ready || !gateway.recheck;
 }
@@ -5460,12 +5493,18 @@ $('#new-tunnel-recheck').onclick = async event => {
     if (revision !== cachedState?.tunnel_policy?.revision || revision !== policy.revision) {
       throw new Error(t('tunnel_changed'));
     }
-    // Invalidate any customer poll started before the check. Never resubmit the form.
+    // Older background reads must not restore an error after this verification.
+    tunnelRecheckVersion++;
+    reconcileTunnelProbes(cachedState.tunnel_policy, policy, gateway);
     cachedState = {...cachedState, tunnel_policy:policy};
     renderTunnelAccess();
     if ($('#new-tunnel').value === gateway && !$('#add-form-wrap').classList.contains('hidden')) {
-      const issue = $('#new-tunnel-issue').textContent;
-      toast(issue || t('probeReady'), Boolean(issue));
+      const issue = $('#new-tunnel-issue');
+      if (policy.recheck_status === 'busy') toast(t('probeBusy'));
+      else if (policy.recheck_status === 'cooldown') toast(t('probeCooldown'));
+      else if (issue.textContent) toast(issue.textContent, issue.dataset.level !== 'retry');
+      else if (policy.gateways?.some(row => row.id === gateway && row.managed && row.ready)) toast(t('probeReady'));
+      else toast(t('tunnel_unavailable'), true);
     }
   } catch (error) { toast(error.message, true); }
   finally { setBusy(button, false); }
@@ -5497,6 +5536,29 @@ const probeLabels = {dns:'probeDns', public_tcp:'probeTcp', public_tls:'probeTls
   public_name:'probeName', public_banned:'probeBanned',
   hub_cert:'probeCert', hub_install:'probeInstall', wireguard:'probeForward'};
 
+// A newer policy can supersede an earlier public check without changing the
+// route, WireGuard status, session counts or byte counters.
+function reconcileTunnelProbes(previous, policy, checked = null) {
+  if (!policy?.revision || previous?.revision !== policy.revision) return;
+  for (const gateway of policy?.gateways || []) {
+    if (!gateway.managed || (!gateway.ready && !gateway.recheck)) continue;
+    const before = previous.gateways.find(item => item.id === gateway.id);
+    if (gateway.id !== checked && before?.error !== 'public_timeout') continue;
+    const update = report => {
+      if (!report?.connected || report.phase !== 'failed'
+          || (gateway.id !== checked && report.error !== 'public_timeout')
+          || !(report.error === 'dns' || report.error?.startsWith('public'))) return report;
+      return gateway.ready ? {...report, phase:'complete', error:null, probe_retry:false}
+        : {...report, error:gateway.error, probe_retry:gateway.probe_retry};
+    };
+    if (tunnelMetrics.has(gateway.id)) tunnelMetrics.set(gateway.id, update(tunnelMetrics.get(gateway.id)));
+    if (tunnel?.domain === gateway.id && tunnel.mode === 'automatic' && !tunnel.removing
+        && tunnel.applied?.domain === gateway.domain && tunnel.applied.id === tunnel.desired?.id) {
+      tunnel = update(tunnel);
+    }
+  }
+}
+
 function gatewayHealth(gateway, metric) {
   // A verified handshake does not prove that the public hostname serves TLS.
   if (!metric) return ['', 'tunnelNoStats'];
@@ -5513,8 +5575,9 @@ function gatewayIssue(metric) {
     : metric.phase === 'unconfirmed' ? 'tunnelUnconfirmed'
     : metric.wireguard && tunnelStages.includes(metric.phase) ? 'tunnelAwaiting' : '';
   if (!label) return '';
-  const parts = [t(label)];
-  if (retry) parts.push(t('probeRetry'));
+  const retryTimeout = retry && metric.error === 'public_timeout';
+  const parts = [t(retryTimeout ? 'probeTimeoutRetry' : label)];
+  if (retry && !retryTimeout) parts.push(t('probeRetry'));
   return `<div class="gateway-probe" data-level="${retry || metric.phase !== 'failed' ? 'retry' : 'error'}">${escapeHtml(parts.join(' · '))}</div>`;
 }
 
@@ -5573,10 +5636,15 @@ function renderTunnelCards() {
 }
 
 async function loadTunnelMetrics() {
+  const policy = cachedState?.tunnel_policy;
+  const version = tunnelRecheckVersion;
   try {
     const result = await api('/api/tunnel-metrics');
+    if (version !== tunnelRecheckVersion) return;
     tunnelMetrics = new Map((result.gateways || []).map(row => [row.id, row]));
+    if (policy !== cachedState?.tunnel_policy) reconcileTunnelProbes(policy, cachedState?.tunnel_policy);
   } catch {
+    if (version !== tunnelRecheckVersion) return;
     // The last sample cannot be presented as a live connection after a failed poll.
     tunnelMetrics.clear();
   }
@@ -5873,7 +5941,7 @@ function renderTunnelFeedback() {
     complete:route?.target ? 'tunnelDone' : 'tunnelOffDone', failed:'tunnelFailed', unconfirmed:'tunnelUnconfirmed',
     idle:!tunnel ? 'loading' : !tunnel.domain ? 'tunnelNotConfigured' : tunnel.connected ? 'tunnelReady' : 'tunnelWaiting' }[phase];
   const detail = tunnelError || (tunnel?.error && phase === 'failed'
-    ? (retrying ? t(probe || 'probeNetwork') + ' · ' + t('probePaused')
+    ? (retrying ? t(tunnel.error === 'public_timeout' ? 'probeTimeoutRetry' : probe || 'probeNetwork') + ' · ' + t('probePaused')
       : t(tunnel.error === 'dns' && tunnel.mode === 'automatic' ? 'probeDnsDetail' : tunnelErrors[tunnel.error] || 'tunnelFailed'))
     : tunnel?.removing && phase === 'unconfirmed' ? t('tunnelRemoveWait')
     : phase === 'complete' && route?.target ? t(selectedPrivate() ? 'tunnelAccessHint'
@@ -5892,7 +5960,8 @@ function renderTunnelFeedback() {
   const badge = $('#tunnel-summary-state');
   badge.hidden = !tunnel?.domain;
   badge.dataset.phase = retrying ? 'retry' : failed ? phase : pending || tunnelSaving ? 'pending' : route?.target ? 'active' : 'idle';
-  badge.textContent = t(failed || tunnel?.removing ? title : pending || tunnelSaving ? 'tunnelTesting' : route?.target ? 'active' : 'tunnelDirectNow');
+  badge.textContent = t(title === 'probeTimeout' ? 'probeTimeoutBadge'
+    : failed || tunnel?.removing ? title : pending || tunnelSaving ? 'tunnelTesting' : route?.target ? 'active' : 'tunnelDirectNow');
   $('#tunnel-endpoints').hidden = !tunnel?.domain;
   const live = tunnel?.applied?.domain || tunnel?.domain || '';
   const domainPending = tunnel?.mode === 'automatic' && live && desired?.domain && desired.domain !== live;
@@ -6007,11 +6076,12 @@ async function loadTunnel(manual = false) {
   const button = $('#tunnel-refresh');
   if (manual) setBusy(button, true);
   const gateway = tunnelGateway;
+  const version = tunnelRecheckVersion;
   const path = gateway === null ? '/api/tunnel' : `/api/tunnel?gateway=${encodeURIComponent(gateway)}`;
   tunnelRequest = api(path);
   try {
     const result = await tunnelRequest;
-    if (!tunnelSaving && gateway === tunnelGateway) {
+    if (version === tunnelRecheckVersion && !tunnelSaving && gateway === tunnelGateway) {
       if (gateway !== null && result.domain && result.domain !== gateway) throw new Error(t('tunnel_changed'));
       const previous = tunnel;
       tunnel = result;
@@ -6032,7 +6102,7 @@ async function loadTunnel(manual = false) {
       }
     }
   } catch (error) {
-    if (gateway === tunnelGateway && (manual || !tunnel)) { tunnelError = error.message || t('tunnelLoadingError'); renderTunnel(); }
+    if (version === tunnelRecheckVersion && gateway === tunnelGateway && (manual || !tunnel)) { tunnelError = error.message || t('tunnelLoadingError'); renderTunnel(); }
   } finally {
     tunnelRequest = null;
     if (manual) setBusy(button, false);

@@ -22,20 +22,27 @@ def test_timeout_and_interrupted_handshake_are_not_certificate_failure(hub_confi
     h, panel = hub_config
     state = {'desired': {'domain': OLD}, 'public_ip': '8.8.8.8', 'hub_address': '10.78.0.2'}
     panel['command'].return_value = SimpleNamespace(returncode=0, stdout='10.78.0.20    4m\n')
-    with patch.object(socket, 'create_connection') as tcp, patch.object(ssl, 'create_default_context') as ctx, \
+    with patch.object(socket, 'create_connection') as tcp, patch.object(socket, 'socket') as reduced, \
+            patch.object(ssl, 'create_default_context') as ctx, \
             patch.object(h['time'], 'sleep'), patch.object(socket, 'getaddrinfo', side_effect=AssertionError):
         wrap = ctx.return_value.wrap_socket
         wrap.side_effect = failure
         assert panel['public_probe_error'](h, state) == reason
-        assert tcp.call_count == wrap.call_count == 2
+        small = reduced.return_value.__enter__.return_value
+        assert tcp.call_count + small.connect.call_count == wrap.call_count == 2
+        if reason == 'public_timeout':
+            small.connect.assert_called_once_with(('8.8.8.8', 443))
+            small.setsockopt.assert_called_once_with(socket.IPPROTO_TCP, socket.TCP_MAXSEG, 1160)
+        else:
+            reduced.assert_not_called()
         assert all(c.args[0] == ('8.8.8.8', 443) for c in tcp.call_args_list)
         assert all(c.kwargs.get('server_hostname') == OLD for c in wrap.call_args_list)
         wrap.side_effect = [failure, wrap.return_value]
         assert panel['public_probe_error'](h, state) is None
-        assert tcp.call_count == 4
+        assert tcp.call_count + small.connect.call_count == 4
         tcp.side_effect = ConnectionRefusedError()
         assert panel['public_probe_error'](h, state) == 'public_tcp'
-        assert tcp.call_count == 6
+        assert tcp.call_count + small.connect.call_count == 6
 
 
 @pytest.mark.parametrize('code,reason', [(10, 'public_expired'), (62, 'public_name'), (20, 'public_tls')])
@@ -185,9 +192,11 @@ def test_recheck_failure_stays_closed_without_changing_assignments(failed_gatewa
     panel['dns_matches'].return_value = cause != 'dns'
     panel['valid_cert'].return_value = cause != 'hub_cert'
     h.public_endpoint_checks.return_value = {'endpoint_tls': False, 'endpoint_error': cause}
-    for _ in range(2):
+    for attempt in range(2):
         result = call(h, 'tunnel_recheck', **body)
-        assert result == policy(h)
+        # A local certificate error disables manual checks altogether.
+        cooling_down = attempt == 1 and cause != 'hub_cert'
+        assert result == (dict(policy(h), recheck_status='cooldown') if cooling_down else policy(h))
         assert not card(h, ONE)['ready'] and card(h, ONE)['error'] == cause
         with pytest.raises(ValueError, match='tunnel_unavailable'):
             call(h, 'add_user', username='new', password='fixture')
@@ -202,7 +211,7 @@ def test_manual_probe_cannot_publish_new_domain_or_override_an_outage(failed_gat
         call(h, 'tunnel_recheck', **dict(body, gateway=TWO))
     with panel['LOCK'].open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        assert call(h, 'tunnel_recheck', **body) == policy(h)
+        assert call(h, 'tunnel_recheck', **body) == dict(policy(h), recheck_status='busy')
     h.public_endpoint_checks.assert_not_called()
 
     def outage(*args, **kwargs):

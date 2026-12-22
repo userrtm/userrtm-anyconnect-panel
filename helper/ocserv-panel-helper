@@ -865,6 +865,8 @@ def tunnel_policy_view(meta, gateways):
         issue = {}
         if error in (*TUNNEL_GATEWAY_ERRORS, *TUNNEL_STATUS_ERRORS):
             issue['error'] = error
+            if current and retrying_public_probe(gateway):
+                issue['probe_retry'] = True
             if (current and key in members and error in PUBLIC_PROBE_ERRORS
                     and (gateway.get('progress') or {}).get('gateway_applied_at')):
                 issue['recheck'] = True
@@ -5368,13 +5370,33 @@ def diagnostic_targets():
     return targets
 
 
+@contextmanager
+def gateway_probe_socket(address, port, timeout, *, small_segments):
+    """Dial the validated IPv4 directly. Keep the retry local to this one probe."""
+    if not small_segments or not hasattr(socket, 'TCP_MAXSEG'):
+        with socket.create_connection((address, port), timeout=timeout) as connection:
+            yield connection
+        return
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as connection:
+        connection.settimeout(timeout)
+        try:
+            # Set before the SYN so the server also sees the smaller MSS. A
+            # forwarded certificate chain can stall while the SYNs still fit.
+            connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_MAXSEG, 1160)
+        except OSError:
+            # An unsupported per-socket option must not suppress the TLS retry.
+            pass
+        connection.connect((address, port))
+        yield connection
+
+
 def gateway_tls_check(host, port, address):
     """The hub has already checked all DNS answers. Connect only to that registered public IPv4."""
     address = check_gateway_ip(address, {})
     context = ssl.create_default_context()
-    deadline = time.monotonic() + 7
+    deadline = time.monotonic() + 12
     result = {'endpoint_dns': True, 'endpoint_tcp': False, 'endpoint_tls': False}
-    for attempt in range(2):
+    for attempt, handshake_timeout in enumerate((4.5, 6.0)):
         if attempt:
             time.sleep(0.2)
         remaining = deadline - time.monotonic()
@@ -5382,12 +5404,13 @@ def gateway_tls_check(host, port, address):
             break
         tcp = False
         try:
-            with socket.create_connection((address, port), timeout=min(remaining, 1.5)) as connection:
+            with gateway_probe_socket(address, port, min(remaining, 2.0),
+                                      small_segments=result.get('endpoint_error') == 'public_timeout') as connection:
                 tcp = result['endpoint_tcp'] = True
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError
-                connection.settimeout(min(remaining, 3.5))
+                connection.settimeout(min(remaining, handshake_timeout))
                 with context.wrap_socket(connection, server_hostname=host):
                     return {'endpoint_dns': True, 'endpoint_tcp': True, 'endpoint_tls': True}
         except ssl.SSLCertVerificationError as exc:
