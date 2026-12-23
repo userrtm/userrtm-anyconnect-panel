@@ -57,6 +57,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>
         </button>
         <small id="metric-sessions">—</small>
+        <small id="metric-closing" hidden></small>
       </article>
       <article class="dashboard-metric">
         <span data-i18n="totalKeys">Toplam anahtar</span>
@@ -153,7 +154,7 @@
       </form></div>
       <div class="customer-toolbar">
         <label><span data-i18n="searchCustomers">Müşteri ara</span><input id="customer-search" type="search" autocomplete="off"></label>
-        <label><span data-i18n="customerFilter">Müşterileri filtrele</span><select id="customer-filter"><option value="all" data-i18n="allCustomers">Tüm müşteriler</option><option value="online" data-i18n="online">Çevrimiçi</option><option value="offline" data-i18n="offline">Çevrimdışı</option><option value="expired" data-i18n="expired">Süresi doldu</option><option value="expiry1" data-i18n="expiryToday">Bugün bitecekler</option><option value="expiry3" data-i18n="expiryThree">3 gün içinde bitecekler</option><option value="expiry7" data-i18n="expirySeven">7 gün içinde bitecekler</option></select></label>
+        <label><span data-i18n="customerFilter">Müşterileri filtrele</span><select id="customer-filter"><option value="all" data-i18n="allCustomers">Tüm müşteriler</option><option value="online" data-i18n="online">Çevrimiçi</option><option value="offline" data-i18n="offline">Çevrimdışı</option><option value="expired" data-i18n="expired">Süresi doldu</option><option value="disabled" data-i18n="accountPaused">Durduruldu</option><option value="closing" data-i18n="reviewAccess">Oturumu açık, erişimi kapalı</option><option value="expiry1" data-i18n="expiryToday">Bugün bitecekler</option><option value="expiry3" data-i18n="expiryThree">3 gün içinde bitecekler</option><option value="expiry7" data-i18n="expirySeven">7 gün içinde bitecekler</option></select></label>
         <label id="tunnel-filter-field" hidden><span data-i18n="customerTunnel">Müşteri tüneli</span><select id="tunnel-filter"></select></label>
         <button id="customer-bulk-access" type="button" class="button ghost" data-i18n="accessBulk" aria-haspopup="dialog" hidden></button>
       </div>
@@ -242,6 +243,14 @@
                   <p class="muted" data-i18n="monitorSpeedHint"></p>
                 </div>
                 <button id="monitor-speed-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
+              </section>
+              <section id="monitor-accounts" class="monitor-toolbar monitor-notifications" hidden>
+                <div>
+                  <h3 data-i18n="monitorAccountsAlerts"></h3>
+                  <p id="monitor-accounts-status" role="status"></p>
+                  <p class="muted" data-i18n="monitorAccountsHint"></p>
+                </div>
+                <button id="monitor-accounts-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
               </section>
               <section id="monitor-recovery" class="monitor-toolbar monitor-notifications" hidden>
                 <div>
@@ -533,8 +542,26 @@
           <h3 id="access-heading" data-i18n="tunnelMembers">Tünel müşterileri</h3>
           <button id="gateway-bulk-access" type="button" class="button ghost" data-i18n="accessBulk" aria-haspopup="dialog" hidden></button>
         </div>
+        <div class="gateway-toolbar">
+          <label>
+            <span class="sr-only" data-i18n="cardSearch">Tünel ara</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
+            <input id="gateway-search" type="search" autocomplete="off" spellcheck="false" data-i18n-placeholder="cardSearch">
+          </label>
+          <label>
+            <span class="sr-only" data-i18n="cardSort">Tünelleri sırala</span>
+            <select id="gateway-sort">
+              <option value="recent" data-i18n="cardLatest">En yeni</option>
+              <option value="most" data-i18n="cardMost">En çok müşteri</option>
+              <option value="fewest" data-i18n="cardFewest">En az müşteri</option>
+              <option value="online" data-i18n="cardOnline">En çok çevrimiçi</option>
+              <option value="issues" data-i18n="cardIssues">Önce sorunlular</option>
+            </select>
+          </label>
+        </div>
         <p id="access-unavailable" class="notice warning" role="status" data-i18n="tunnel_hook" hidden></p>
         <div id="tunnel-access-list"></div>
+        <p id="gateway-empty" class="muted" role="status" data-i18n="cardEmpty" hidden></p>
         <p class="muted" data-i18n="tunnelAccessHint">Atananlar yalnızca seçtiğin tüneli kullanır. Ortak bağlantı yerine kişisel kurulum bağlantılarını paylaş.</p>
       </section>
       <form id="node-route-form" class="setting-block node-routing">
@@ -577,7 +604,12 @@
         </div>
       </form>
     </dialog>
-    <section id="logs" class="panel"><div class="panel-head"><div><p class="eyebrow" data-i18n="adminActions">YÖNETİCİ EYLEMLERİ</p><h2 data-i18n="recentActivity">Son hareketler</h2></div><button id="refresh" class="button ghost" type="button" data-i18n="refresh">Yenile</button></div><div id="activity-list" class="activity-list"><p class="muted" data-i18n="activityLoading">Hareketler yükleniyor…</p></div>
+    <section id="logs" class="panel"><div class="panel-head"><div><p class="eyebrow" data-i18n="adminActions">YÖNETİCİ EYLEMLERİ</p><h2 data-i18n="recentActivity">Son hareketler</h2></div><button id="refresh" class="button ghost" type="button" data-i18n="refresh">Yenile</button></div>
+      <div class="activity-toolbar">
+        <label><span data-i18n="activityQuery">Hareketlerde ara</span><input id="activity-search" type="search" autocomplete="off"></label>
+        <label><span data-i18n="activityType">İşlem türü</span><select id="activity-type"><option value="" data-i18n="activityAll">Tüm işlemler</option></select></label>
+      </div>
+      <div id="activity-list" class="activity-list"><p class="muted" data-i18n="activityLoading">Hareketler yükleniyor…</p></div>
       <details id="quality-history" class="server-logs">
         <summary data-i18n="qualityHistory">Bağlantı geçmişi · 24 saat</summary>
         <p class="muted" data-i18n="qualityHistoryHint"></p>
@@ -629,6 +661,28 @@
         <div id="presence-list"></div>
         <p id="presence-hint" class="muted"></p>
       </div>
+    </dialog>
+    <dialog id="gateway-display" class="modal" aria-labelledby="gateway-display-title">
+      <form id="gateway-display-form">
+        <div class="modal-head">
+          <h2 id="gateway-display-title" data-i18n="cardEdit">Kartı düzenle</h2>
+          <p id="gateway-display-host"></p>
+        </div>
+        <label><span data-i18n="cardAlias">Tünel adı (isteğe bağlı)</span>
+          <input name="alias" maxlength="96" autocomplete="off" spellcheck="false" aria-describedby="gateway-alias-hint">
+          <small class="muted" id="gateway-alias-hint" data-i18n="cardAliasHint"></small>
+        </label>
+        <label><span data-i18n="cardTarget">Müşteri hedefi</span>
+          <input name="capacity" type="number" min="0" max="100000" step="1" inputmode="numeric" placeholder="0" aria-describedby="gateway-capacity-hint">
+          <small class="muted" id="gateway-capacity-hint" data-i18n="cardTargetHint"></small>
+        </label>
+        <label class="access-check"><input name="pinned" type="checkbox"><span data-i18n="cardPin">En üste sabitle</span></label>
+        <p id="gateway-display-error" class="modal-error" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="button ghost" id="gateway-display-cancel" data-i18n="cancel">Vazgeç</button>
+          <button type="submit" class="button primary" id="gateway-display-save" data-i18n="save">Kaydet</button>
+        </div>
+      </form>
     </dialog>
     <dialog id="access-dialog" class="modal" aria-labelledby="access-title">
       <form id="access-form">
@@ -699,6 +753,20 @@
         <p id="expiry-error" class="modal-error" role="alert" hidden></p>
         <div class="modal-actions">
           <button type="button" class="button ghost" id="cancel-expiry" data-i18n="cancel">Vazgeç</button>
+          <button type="submit" class="button primary" data-i18n="save">Kaydet</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="customer-note-dialog" class="modal" aria-labelledby="customer-note-title">
+      <form method="dialog" id="customer-note-form">
+        <div class="modal-head"><h2 id="customer-note-title" data-i18n="customerNote">Yönetici notu</h2></div>
+        <label><span id="customer-note-name"></span>
+          <textarea id="customer-note-input" rows="4" autocomplete="off" spellcheck="false" aria-describedby="customer-note-help" autofocus></textarea>
+        </label>
+        <p id="customer-note-help" class="muted" data-i18n="noteHelp"></p>
+        <p id="customer-note-error" class="modal-error" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="button ghost" id="customer-note-cancel" data-i18n="cancel">Vazgeç</button>
           <button type="submit" class="button primary" data-i18n="save">Kaydet</button>
         </div>
       </form>

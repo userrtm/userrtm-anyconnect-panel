@@ -191,3 +191,39 @@ def test_reopening_or_replacing_customer_ignores_late_disconnects(panel):
     row.locator('summary').click()
     pw.expect(box).to_be_empty()
     pw.expect(box).to_be_hidden()
+
+
+def test_subscription_notifications_confirm_destination_and_stay_independent(panel):
+    page, calls = panel
+    data = overview()
+    data.update(enabled=False, accounts_enabled=False)
+    data['events'].insert(0, dict(kind='expiring', at=data['now'], accounts=23, state='reminder', domain=None))
+    visit(page, data)
+    button = page.locator('#monitor-accounts-toggle')
+    pw.expect(button).to_be_disabled()
+    for language in LABELS:
+        set_language(page, language)
+        assert tr(page, 'monitorExpiring') + ' · 23' in page.inner_text('#monitor-events')
+        assert tr(page, 'monitorAccountsOn') == button.inner_text()
+        fits(page)
+    data['enabled'] = True
+    refresh(page)
+    posts = []
+
+    def submit(route):
+        req = route.request
+        posts.append(req.post_data_json)
+        data['accounts_enabled'] = req.post_data_json['enabled']
+        route.fulfill(json=data)
+
+    page.route(URL + '/accounts', submit)
+    button.click()
+    pw.expect(page.locator('#action-message')).to_have_text(tr(page, 'monitorAccountsHint'))
+    page.click('#cancel-action')
+    assert not posts
+    button.click()
+    page.click('#submit-action')
+    pw.expect(button).to_have_text(tr(page, 'monitorAccountsOff'))
+    assert posts == [{'enabled': True}]
+    assert tr(page, 'monitorOff') == page.inner_text('#monitor-recovery-status')
+    assert tr(page, 'monitorOff') == page.inner_text('#monitor-speed-status')

@@ -31,7 +31,7 @@ def test_snapshot_reuses_reads_only_within_one_request(hub, operation):
     assert first['users'][0]['tunnel_domain'] == ONE
     assert first['users'][1]['status'] == 'expired'
     assert first['users'][1]['password_missing']
-    h.revoke_local_sessions.assert_called_once_with({'gone'}, cursor=None)
+    h.revoke_local_sessions.assert_called_once_with({'gone'}, cursor=None, invalidate=['gone'], budget=1.2)
 
     saved = load_meta()
     assert saved['users']['gone']['status'] == 'expired'

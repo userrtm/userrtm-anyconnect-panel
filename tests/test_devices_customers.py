@@ -159,6 +159,8 @@ class CustomerTests(unittest.TestCase):
         self.commands.append(args)
         if args == ['occtl', '--json', 'show', 'users']:
             return SimpleNamespace(returncode=0, stdout='[]')
+        if args[:3] == ['occtl', 'terminate', 'user']:
+            return SimpleNamespace(returncode=1, stdout='', stderr='Unknown command')
         self.assertEqual(args[0], 'ocpasswd')
         path, username = Path(args[2]), args[-1]
         records = {row.partition(':')[0]: row.rsplit(':', 1)[-1] for row in path.read_text().splitlines()}
@@ -219,7 +221,8 @@ class CustomerTests(unittest.TestCase):
         self.assertEqual(panel.PASSWD.stat().st_mode & 0o777, 0o600)
         self.assertEqual(set(panel.load_meta()['users']), {'client2'})
         self.assertFalse((panel.USER_CONFIG_DIR / 'client').exists())
-        self.assertEqual(self.commands, [['occtl', '--json', 'show', 'users']])
+        read = ['occtl', '--json', 'show', 'users']
+        self.assertEqual(self.commands, [read, ['occtl', 'terminate', 'user', 'client'], read])
 
     def test_delete_legacy_limit_only_or_missing_credential(self):
         panel.PASSWD.write_bytes(b'client2:*:safe\n')

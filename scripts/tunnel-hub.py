@@ -1149,6 +1149,13 @@ def timer_sync(helper):
     """Report only after releasing synchronization locks, even on a quiet tick."""
     if 'record_vpn_health' not in helper:
         return synchronize_hub(helper)
+    # Run after startup and on the existing hub timer, even on quiet ticks.
+    # This never restarts the VPN and is independent of TLS recovery.
+    if 'fast_expiry_sweep' in helper:
+        try:
+            helper['fast_expiry_sweep']()
+        except Exception:
+            print('Expiry check unavailable, retrying on the next tick.', file=sys.stderr)
     observations = {}
     completed = False
     try:

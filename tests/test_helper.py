@@ -74,6 +74,8 @@ class HelperTests(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout="valid", stderr="")
         if args[0] == "systemctl":
             return SimpleNamespace(returncode=0, stdout="active\n", stderr="")
+        if args[:3] == ["occtl", "terminate", "user"]:
+            return SimpleNamespace(returncode=1, stdout="", stderr="Unknown command")
         if args == ["occtl", "--json", "show", "users"]:
             return SimpleNamespace(returncode=0, stdout="[]", stderr="")
         if args[0] == "journalctl":
@@ -428,7 +430,7 @@ class HelperTests(unittest.TestCase):
         def run(args, input_text=None, timeout=30):
             if args == ["occtl", "--json", "show", "users"]:
                 return SimpleNamespace(returncode=0, stdout=json.dumps([{"Username": "monthly"}, {"Username": "valid"}]))
-            if args[:4] == ["occtl", "--", "disconnect", "user"]:
+            if args[:3] == ["occtl", "disconnect", "user"]:
                 calls.append(args[-1])
                 return SimpleNamespace(returncode=1 if len(calls) == 1 else 0)
             return self.fake_run(args, input_text, timeout)
@@ -525,7 +527,7 @@ class HelperTests(unittest.TestCase):
         def run(args, input_text=None, timeout=30):
             if args == ["occtl", "--json", "show", "users"]:
                 return SimpleNamespace(returncode=0, stdout=json.dumps([{"Username": name} for name in online]))
-            if args[:4] == ["occtl", "--", "disconnect", "user"]:
+            if args[:3] == ["occtl", "disconnect", "user"]:
                 calls.append(args[-1])
                 return SimpleNamespace(returncode=1 if len(calls) == 1 else 0)
             return self.fake_run(args, input_text, timeout)
@@ -631,9 +633,9 @@ class HelperTests(unittest.TestCase):
             if args == ["occtl", "--json", "show", "users"]:
                 return SimpleNamespace(returncode=0, stdout=json.dumps(
                     [{"Username": name} for name in ("aaa", "bbb", "ccc", "ddd")]))
-            if args[:4] == ["occtl", "--", "disconnect", "user"]:
+            if args[:3] == ["occtl", "disconnect", "user"]:
                 calls.append(args[-1])
-                clock[0] += 3
+                clock[0] += 0.41
                 return SimpleNamespace(returncode=1)
             return self.fake_run(args, input_text, timeout)
         with patch.object(helper, "run", side_effect=run), \

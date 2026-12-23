@@ -199,7 +199,9 @@ def test_bulk_move_five_then_move_back_keeps_personal_links_and_access(dashboard
     page.check('#access-confirm')
     page.click('#access-submit')
     pw.expect(page.locator('#access-dialog')).to_be_hidden()
-    pw.expect(page.locator('.gateway-stats div:first-child dd')).to_have_text(['10', '5'])
+    # Cards are now sorted by registration time. Check counters by stable gateway.
+    pw.expect(source.locator('xpath=ancestor::article').locator('.gateway-stats div:first-child dd')).to_have_text('10')
+    pw.expect(target.locator('xpath=ancestor::article').locator('.gateway-stats div:first-child dd')).to_have_text('5')
     for name in h.load_meta()['users']:
         chosen, other = (TWO, ONE) if name in names else (ONE, TWO)
         assert_only(h, name, chosen)
@@ -211,7 +213,8 @@ def test_bulk_move_five_then_move_back_keeps_personal_links_and_access(dashboard
     page.click('#access-select')
     page.check('#access-confirm')
     page.click('#access-submit')
-    pw.expect(page.locator('.gateway-stats div:first-child dd')).to_have_text(['15', '0'])
+    pw.expect(source.locator('xpath=ancestor::article').locator('.gateway-stats div:first-child dd')).to_have_text('15')
+    pw.expect(target.locator('xpath=ancestor::article').locator('.gateway-stats div:first-child dd')).to_have_text('0')
     target.click()
     page.click('#access-disable')
     page.click('#submit-action')
