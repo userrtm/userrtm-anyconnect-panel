@@ -35,6 +35,7 @@ import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from pathlib import Path
 
@@ -4413,6 +4414,7 @@ def validate_backup_database(path, *, panel):
         'usage_resets': 'username reset_at',
         'client_history': 'username session_id connected_at disconnected_at model platform agent',
         'active_devices': 'session_id username connected_at model platform agent',
+        'recent_closes': 'id username at duration rx tx',
         'device_history': 'username model platform agent first_seen last_seen',
         'parallel_history': 'username session_id model platform agent first_seen last_seen',
     }
@@ -4773,6 +4775,7 @@ def _standby_record():
         if isinstance(data, dict) and type(data.get('ok')) is bool and telegram_epoch(data.get('at')):
             identity = data.get('identity')
             return dict(at=telegram_epoch(data['at']), ok=data['ok'], created_at=telegram_epoch(data.get('created_at')),
+                        automatic=data.get('automatic') is True,
                         identity=identity if isinstance(identity, str) and re.fullmatch('[a-f0-9]{64}', identity) else None)
     except (OSError, ValueError):
         pass
@@ -4804,7 +4807,7 @@ def standby_status():
     return {'last_backup_at': telegram_summary(settings, telegram_job())['last_success_at'],
             'encrypted': bool(encryption), 'interval_hours': int(interval) if interval in ('5', '10', '24') else None,
             'hub': bool(hub), 'armed': armed,
-            'verify': {k: record[k] for k in ('at', 'ok', 'created_at')} if record else None}
+            'verify': {k: record[k] for k in ('at', 'ok', 'created_at', 'automatic')} if record else None}
 
 
 def _latest_encrypted_backup(directory):
@@ -4821,16 +4824,33 @@ def _latest_encrypted_backup(directory):
     return latest
 
 
-def verify_standby_backup():
-    """Validate the newest encrypted archive, never apply it or send it anywhere."""
+def verify_standby_backup(*, expected=None):
+    """Validate the newest encrypted archive, never apply it or send it anywhere.
+
+    The Telegram worker passes its own file and bytes. A concurrent replacement,
+    a missing file or a later timestamp on an old archive must not qualify.
+    """
     status = TELEGRAM_BACKUP.with_name('standby-status.json')
-    previous = _standby_record()
-    result = dict(at=int(time.time()), ok=False, created_at=previous.get('created_at'))
-    try:
-        with _standby_directory() as directory:
-            fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    result = dict(at=int(time.time()), ok=False, created_at=None, automatic=expected is not None)
+    previous = None
+    with ExitStack() as opened:
+        try:
+            directory = opened.enter_context(_standby_directory())
+            # Keep the lock through publication of failure state. Wait for an
+            # in-flight manual check only on the worker, never indefinitely.
+            for attempt in range(21):
+                try:
+                    fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if expected is None or attempt == 20:
+                        return result  # Do not overwrite another verifier's status.
+                    time.sleep(0.1)
+            previous = _standby_record()
             source = _latest_encrypted_backup(directory)
             ciphertext = _standby_read(source[1], MAX_TELEGRAM_BYTES, directory=directory)
+            if expected is not None and (expected[0].name != source[1] or expected[1] != ciphertext):
+                raise ValueError('Backup does not match the newly created file.')
             encryption = telegram_key(telegram_settings())
             archive = open_backup_upload(ciphertext, encrypted=True)
             if not encryption or ciphertext[len(TELEGRAM_MAGIC):len(TELEGRAM_MAGIC)+16] != encryption[0]:
@@ -4871,11 +4891,14 @@ def verify_standby_backup():
                     os.unlink(temp, dir_fd=directory)
                 except FileNotFoundError:
                     pass
-    except Exception:
-        # Preserve the last known-good copy and never surface archive contents,
-        # customer information, paths or exceptions in the API or status file.
-        write_config_file(status, json.dumps(dict(result, identity=previous.get('identity'))).encode(), 0o600)
-        return result
+        except Exception:
+            # Preserve the last known-good copy and never surface archive contents,
+            # customer information, paths or exceptions in the API or status file.
+            if previous is None:
+                previous = _standby_record()
+            result['created_at'] = previous.get('created_at')
+            write_config_file(status, json.dumps(dict(result, identity=previous.get('identity'))).encode(), 0o600)
+            return result
 
 
 # Format v1, suite 1: the KDF parameters are fixed here, never supplied by an uploaded file.
@@ -5061,7 +5084,8 @@ def _health_message(events):
         return 'UserrTM · VPN sağlık takibi · Test bildirimi. Bu bir arıza uyarısı değildir.'
     labels = {'gateway': 'VPN girişi', 'latency': 'TLS gecikmesi', 'certificate': 'Sertifika süresi',
               'cpu': 'İşlemci yükü', 'ram': 'Bellek kullanımı', 'queue': 'TCP kuyruğu',
-              'sessions': 'Oturum sınırı', 'service': 'Ana VPN servisi'}
+              'sessions': 'Oturum sınırı', 'service': 'Ana VPN servisi',
+              'speed': 'Tünel trafiğinde belirgin hız düşüşü'}
     reasons = {'dns': 'DNS hatası', 'public_tcp': 'TCP hatası', 'public_timeout': 'TLS zaman aşımı',
                'public_handshake': 'TLS bağlantı hatası', 'public_name': 'Sertifika adı uyuşmuyor',
                'public_expired': 'Sertifika süresi doldu', 'public_tls': 'TLS doğrulama hatası',
@@ -5281,6 +5305,17 @@ def send_panel_backup():
     with CUSTOMER_LOCK.open('a', encoding='utf-8') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         path, content = create_backup(telegram_encryption=encryption)
+    # Both manual and scheduled jobs reach this worker. Verify the copy on
+    # disk outside the customer lock. Local staging and Telegram delivery have
+    # independent results: the in-memory archive already passed create_backup.
+    try:
+        verify_standby_backup(expected=(path, content))
+    except Exception:
+        # Even a failed status write must not suppress the off-host backup.
+        try:
+            os.write(2, b'Local backup verification status unavailable.\n')
+        except OSError:
+            pass
     if telegram_settings() != settings:
         raise RuntimeError('Telegram settings changed while the backup was being created. Retry the delivery.')
     telegram_send_document(settings['token'], settings['chat_id'], path, content)
@@ -5424,7 +5459,8 @@ def verify_restored_panel():
 def isolate_staged_history(staged, users):
     # Older releases retained device reports after deletion. A restored session is never live.
     tables = {BACKUP_PANEL_DB: ('setup_device_reports',),
-              BACKUP_TRAFFIC_DB: ('usage', 'usage_resets', 'client_history', 'device_history', 'parallel_history')}
+              BACKUP_TRAFFIC_DB: ('usage', 'usage_resets', 'client_history', 'device_history', 'parallel_history',
+                                  'recent_closes')}
     for name, candidates in tables.items():
         path = staged / name
         if not path.is_file():
@@ -6118,6 +6154,11 @@ def health_database():
                 at INTEGER, domain TEXT, ms INTEGER, attempts INTEGER,
                 expires INTEGER, error TEXT, local TEXT);
             CREATE INDEX IF NOT EXISTS by_sample_time ON samples(at);
+            CREATE TABLE IF NOT EXISTS load_history (
+                at INTEGER PRIMARY KEY, workers INTEGER, slots INTEGER, cpu REAL, ram REAL,
+                queue INTEGER, active INTEGER);
+            CREATE TABLE IF NOT EXISTS delay_links (
+                domain TEXT, at INTEGER, loss_at INTEGER, loss REAL, PRIMARY KEY (at, domain));
             CREATE INDEX IF NOT EXISTS by_domain ON samples(domain,at);
             CREATE TABLE IF NOT EXISTS hourly (
                 domain TEXT, at INTEGER,
@@ -6126,6 +6167,9 @@ def health_database():
                 sent INTEGER DEFAULT 0, received INTEGER DEFAULT 0,
                 PRIMARY KEY(domain,at));
             CREATE INDEX IF NOT EXISTS by_hour ON hourly(at);
+            CREATE TABLE IF NOT EXISTS past_traffic (
+                domain TEXT, at INTEGER, bytes REAL, seconds INTEGER,
+                PRIMARY KEY(domain,at));
             CREATE TABLE IF NOT EXISTS events (
                 id INTEGER PRIMARY KEY, at INTEGER, data TEXT, pending INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS by_event_time ON events(at);
@@ -6178,6 +6222,14 @@ def health_metrics():
             if all(isinstance(row.get('State'), str) and row['State'].strip() for row in rows):
                 metrics['sessions'] = sum(row['State'] == 'connected' for row in rows)
                 metrics['other'] = len(rows) - metrics['sessions']
+                # This transient map is consumed before storing the metrics. A
+                # client-provided hostname never proves demand on a gateway.
+                for row in rows:
+                    if row['State'] == 'connected':
+                        peer = gateway_session_ip(row)
+                        if peer and ipaddress.ip_address(peer) in HUB_NET:
+                            counts = metrics.setdefault('_peers', {})
+                            counts[peer] = counts.get(peer, 0) + 1
         except (ValueError, OSError, subprocess.SubprocessError):
             pass
     return metrics
@@ -6205,6 +6257,29 @@ def health_gateways(gateways=None):
 
 def health_hour(stamp):
     return stamp - stamp % 3600
+
+
+def health_month(now):
+    day = datetime.fromtimestamp(now, timezone.utc).day
+    return now - now % 86400 - (day - 1) * 86400
+
+
+def health_traffic(db, now, domain):
+    # Today and month to date in UTC. Only measured intervals count. The two
+    # tables cover disjoint time ranges, including on upgrade from 1.8.54.
+    day, month, end = now - now % 86400, health_month(now), health_hour(now)
+    totals = db.execute("""
+        WITH usage AS (
+            SELECT at, rx+tx AS amount, seconds FROM hourly
+                WHERE domain=? AND at BETWEEN ? AND ? AND seconds>0
+            UNION ALL
+            SELECT at, bytes, seconds FROM past_traffic
+                WHERE domain=? AND at BETWEEN ? AND ?)
+        SELECT sum(CASE WHEN at>=? THEN amount END),
+               sum(CASE WHEN at>=? THEN seconds END), sum(amount), sum(seconds)
+        FROM usage""", (domain, month, end, domain, month, end, day, day)).fetchone()
+    return dict(day_bytes=round(totals[0]) if totals[1] else None, day_seconds=totals[1] or 0,
+                month_bytes=round(totals[2]) if totals[3] else None, month_seconds=totals[3] or 0)
 
 
 def health_add_hour(db, domain, at, *, checks=0, failures=0, ms=0, rx=0, tx=0, seconds=0, sent=0, received=0):
@@ -6239,7 +6314,7 @@ def health_rate(db, domain, link, stamp, checks):
             link.pop(field, None)
         return
     previous = link.get('baseline')
-    if previous and stamp == previous[0]:
+    if previous and stamp <= previous[0]:
         return
     link['baseline'] = [stamp, rx, tx]
     if not previous:
@@ -6254,11 +6329,86 @@ def health_rate(db, domain, link, stamp, checks):
     start = previous[0]
     while start < stamp:
         seconds = min(stamp, health_hour(start) + 3600) - start
-        health_add_hour(db, domain, start, rx=down * seconds / elapsed, tx=up * seconds / elapsed, seconds=seconds)
+        rx_part, tx_part = down * seconds // (stamp - start), up * seconds // (stamp - start)
+        health_add_hour(db, domain, start, rx=rx_part, tx=tx_part, seconds=seconds)
+        down, up = down - rx_part, up - tx_part
         start += seconds
 
 
-def health_plan_links(db, state, now, registered, gateways):
+def health_reset_speed(db, state, domain=None):
+    """Cancel only this feature's pending sends, keeping incident history."""
+    for key, track in list(state.get('tracks', {}).items()):
+        if track['kind'] == 'speed' and (not domain or track['domain'] == domain):
+            del state['tracks'][key]
+    for name, link in state.get('links', {}).items():
+        if not domain or name == domain:
+            link.pop('speed', None)
+            link.pop('active', None)
+    for row in db.execute('SELECT id,data FROM events WHERE pending=1').fetchall():
+        event = json.loads(row['data'])
+        if event['kind'] == 'speed' and (not domain or event['domain'] == domain):
+            db.execute('UPDATE events SET pending=0 WHERE id=?', (row['id'],))
+
+
+def health_speed_sample(db, state, domain, now, link):
+    """Evaluate once per independent probe, never infer an outage from idle time."""
+    if not (state.get('destination') and state.get('speed_enabled') is True):
+        return
+    track = state.get('tracks', {}).get('speed:' + domain, {})
+    watch = link.setdefault('speed', {})
+    previous = watch.get('at', 0)
+    sessions = link.get('active', 0)
+    stamp = link.get('rate_at')
+    rate = (link.get('rx_mbps') or 0) + (link.get('tx_mbps') or 0)
+    recent = watch.get('rates', [])
+    if (now - previous > HEALTH_GAP or sessions != watch.get('sessions')):
+        recent = []
+        track['count'] = 0
+    watch.update(at=now, sessions=sessions, rates=recent)
+    if (not sessions or stamp is None or stamp <= previous or not 0 <= now - stamp <= 45
+            or rate < 0.1 or state['metrics'].get('service') is not True):
+        # Neither an idle link nor an unmeasured one proves a recovery.
+        watch['rates'] = []
+        track['count'] = 0
+        return
+
+    tls = db.execute("""SELECT ms, attempts, error FROM samples
+                        WHERE domain=? AND at>? AND at<=? ORDER BY at DESC LIMIT 1""",
+                     (domain, max(now - 90, previous), now)).fetchone()
+    loss = link.get('loss_pct') if link.get('loss_at') == now else None
+    if (tls is None and loss is None) or (tls and tls['error']):
+        track['count'] = 0
+        watch['rates'] = []
+        return
+    congested = (loss or 0) >= 20 or bool(tls and (tls['ms'] >= 2000 or tls['attempts'] > 1))
+    sample = {'domain': domain}
+    if track.get('since'):
+        # Keep the pre-incident baseline frozen. Two genuinely healthy samples
+        # are required; an empty tunnel must never send a recovery notification.
+        reference = watch.get('reference')
+        if not reference:
+            health_reset_speed(db, state, domain)
+            return
+        if not congested and rate >= reference * 0.5:
+            health_transition(db, state, now, 'speed', False, sample=sample)
+        elif congested and rate <= reference * 0.25:
+            health_transition(db, state, now, 'speed', True, sample=sample)
+        else:
+            track['count'] = 0
+        if not track.get('since'):
+            watch['rates'] = [rate]
+        return
+    # Median of the last three active, healthy samples. Require consecutive
+    # congestion evidence as well as a large drop, not merely a low bitrate.
+    if congested and len(recent) == 3 and rate <= sorted(recent)[1] * 0.25:
+        watch['reference'] = sorted(recent)[1]
+        health_transition(db, state, now, 'speed', True, sample=sample, confirm=3)
+    else:
+        track['count'] = 0
+        watch['rates'] = (recent + [rate])[-3:] if not congested and rate >= 2 else []
+
+
+def health_plan_links(db, state, now, registered, gateways, peers):
     links, due = {}, []
     for key, domain in registered.items():
         identity = health_link_identity(gateways, key, domain)
@@ -6270,10 +6420,15 @@ def health_plan_links(db, state, now, registered, gateways):
         links[domain] = link
         connected, stamp, wg, checks = gateway_health(gateways[key], now)
         health_rate(db, domain, link, stamp if wg is not False else None, checks)
+        if state.get('speed_enabled') is True:
+            link['active'] = peers.get(gateways[key]['hub_address'], 0) if wg is True else 0
         if not connected or wg is False:
             link.update(loss_at=None, loss_pct=None)
         elif now - link.get('probe_at', 0) >= HEALTH_ECHO_INTERVAL:
             due.append((link.get('probe_at', 0), key, domain, gateways[key]['hub_address'], identity))
+    for domain, old in state.get('links', {}).items():
+        if links.get(domain, {}).get('identity') != old['identity'] and 'speed' in old:
+            health_reset_speed(db, state, domain)
     state['links'] = links
     tasks = sorted(due)[:HEALTH_ECHO_BATCH]
     for _, _, domain, _, _ in tasks:
@@ -6308,15 +6463,19 @@ def health_collect_loss(tasks, now):
                 continue
             if result is None:
                 link.update(loss_at=None, loss_pct=None)
-                continue
-            sent, received = result
-            link.update(loss_at=now, loss_pct=round(100 * (sent - received) / sent, 2))
-            health_add_hour(db, domain, now, sent=sent, received=received)
+            else:
+                sent, received = result
+                link.update(loss_at=now, loss_pct=round(100 * (sent - received) / sent, 2))
+                health_add_hour(db, domain, now, sent=sent, received=received)
+                db.execute('UPDATE delay_links SET loss_at=?,loss=? WHERE domain=? AND at=?',
+                           (now, link['loss_pct'], domain, now))
+            health_speed_sample(db, state, domain, now, link)
 
 
 def health_performance(db, state, now, domain):
     link = state.get('links', {}).get(domain, {})
     summary = {k: link.get(k) for k in ('rate_at', 'rx_mbps', 'tx_mbps', 'loss_at', 'loss_pct')}
+    summary['traffic'] = health_traffic(db, now, domain)
     end = health_hour(now)
     start = end - (HEALTH_HOURS - 1) * 3600
     summary['history'] = [dict(row) for row in db.execute("""
@@ -6378,6 +6537,116 @@ def health_transition(db, state, now, kind, problem, *, sample=None, confirm=2):
         track['deferred'] = row.lastrowid
 
 
+def record_health_load(db, now, metrics):
+    # One row per timer tick regardless of the number of tunnels. Never retain
+    # the worker inventory or customer identifiers in the health database.
+    db.execute('DELETE FROM load_history WHERE at<=? OR at>?', (now - HEALTH_WINDOW, now))
+    db.execute('DELETE FROM delay_links WHERE at<=? OR at>?', (now - HEALTH_WINDOW, now))
+    count = health_value(metrics.get('sessions'), 10**7)
+    other = health_value(metrics.get('other'), 10**7)
+    workers = count + other if count is not None and other is not None else None
+    slots = health_value(metrics.get('limit'), 10**7) or None
+    db.execute('INSERT OR REPLACE INTO load_history VALUES(?,?,?,?,?,?,?)',
+               (now, workers, slots, metrics.get('cpu'), metrics.get('ram'),
+                metrics.get('queue'), metrics.get('service')))
+
+
+def health_capacity(db, now):
+    peak = db.execute('SELECT MAX(workers) FROM load_history WHERE at>? AND at<=? AND active=1',
+                      (now - HEALTH_WINDOW, now)).fetchone()[0]
+    rows = db.execute('SELECT * FROM load_history WHERE at>? AND at<=? ORDER BY at DESC',
+                      (now - 1800, now)).fetchall()
+    valid = [r for r in rows if r['active'] == 1 and r['workers'] is not None]
+    result = dict(remaining=None, peak_24h=peak, predicted_30m=None, level='unknown', samples=len(valid))
+    if not valid or valid[0]['at'] != rows[0]['at'] or now - rows[0]['at'] > HEALTH_GAP:
+        return result
+    current = rows[0]
+    limit = current['slots']
+    if not limit:
+        return result
+    workers = current['workers']
+    pressure = max(100 * workers / limit, current['cpu'] or 0, current['ram'] or 0)
+    result.update(remaining=max(0, limit - workers),
+                  level='critical' if pressure >= 95 else
+                        'busy' if pressure >= 80 or (current['queue'] or 0) >= 8 else 'normal')
+    # Six 5-minute averages give equal weight to busy and quiet buckets.
+    # No forecasts through outages, telemetry gaps or a changed limit.
+    if (len(valid) != len(rows) or rows[-1]['at'] > now - 1800 + HEALTH_GAP
+            or any(row['slots'] != limit for row in rows)
+            or any(a['at'] - b['at'] > HEALTH_GAP for a, b in zip(rows, rows[1:]))):
+        return result
+    buckets = [[] for _ in range(6)]
+    for row in valid:
+        buckets[(now - row['at']) // 300].append(row['workers'])
+    if min(map(len, buckets)) >= 3:
+        # Linear least squares at +30 min relative to the window's end.
+        means = [sum(b) / len(b) for b in reversed(buckets)]
+        slope = sum((i - 2.5) * m for i, m in enumerate(means)) / 17.5
+        result['predicted_30m'] = max(0, round(sum(means) / 6 + 9 * slope))
+    return result
+
+
+def delay_reason(sample, metrics, link, shared):
+    error, local = sample['error'], sample['local']
+    if error in ('hub_cert', 'public_expired', 'public_name') or local == 'cert':
+        return 'certificate'
+    if error == 'dns':
+        return 'dns'
+    if error == 'wireguard':
+        return 'wireguard'
+    if local in ('tls_timeout', 'tls'):
+        return 'local_tls'
+    if error in ('stale', 'hub_install'):
+        return 'unknown'
+    if (metrics.get('queue') or 0) >= 8:
+        return 'queue'
+    if metrics.get('slots') and (metrics.get('workers') or 0) >= metrics['slots'] * 0.8:
+        return 'capacity'
+    if max(metrics.get('cpu') or 0, metrics.get('ram') or 0) >= 90:
+        return 'load'
+    if link and (link.get('loss_pct') or 0) > 0 and 0 <= sample['at'] - (link.get('loss_at') or 0) <= 90:
+        return 'loss'
+    if error and local == 'ok':
+        return 'external'
+    if shared:
+        return 'multiple'
+    if not error and sample['attempts'] == 2:
+        return 'retry'
+    return 'unknown'
+
+
+def health_insights(db, state, now, summaries, events):
+    # Compare signals at the incident time. A busy server right now is not
+    # evidence for yesterday's slow handshake. For v1.8.54 use event snapshots.
+    old = {(e['domain'], e['at']): e for e in events if e.get('kind') in ('gateway', 'latency')}
+    after = now - HEALTH_WINDOW
+    slow = '(error IS NOT NULL OR ms>=2000 OR attempts>1)'
+    for entry in summaries:
+        domain = entry['domain']
+        args = (domain, after, now)
+        count, peak = db.execute(f"""
+            SELECT COALESCE(SUM({slow}),0), MAX(CASE WHEN error IS NULL THEN ms END)
+            FROM samples WHERE domain=? AND at>? AND at<=?""", args).fetchone()
+        delay = dict(slow_count=count, peak_ms=peak, reason='ok' if entry['checks'] else 'unknown', last_at=None)
+        entry['delay'] = delay
+        if not count:
+            continue
+        row = db.execute(f"""SELECT * FROM samples WHERE domain=? AND at>? AND at<=? AND {slow}
+                            ORDER BY at DESC LIMIT 1""", args).fetchone()
+        at = row['at']
+        load = db.execute('SELECT * FROM load_history WHERE at=?', (at,)).fetchone()
+        metrics = dict(load) if load else old.get((domain, at), {}).copy()
+        if not load and metrics.get('sessions') is not None and metrics.get('other') is not None:
+            metrics.update(workers=metrics['sessions'] + metrics['other'], slots=metrics.get('limit'))
+        shared = db.execute(f'SELECT 1 FROM samples WHERE at=? AND domain!=? AND {slow} LIMIT 1',
+                            (at, domain)).fetchone()
+        evidence = db.execute('SELECT loss_at,loss FROM delay_links WHERE domain=? AND at=?',
+                              (domain, at)).fetchone()
+        link = dict(loss_at=evidence[0], loss_pct=evidence[1]) if evidence else None
+        delay.update(last_at=at, reason=delay_reason(row, metrics, link, shared))
+    return {'capacity': health_capacity(db, now)}
+
+
 def health_sample(db, state, now, domain, raw):
     error = raw.get('error')
     if 'error' not in raw or error not in (None, *TUNNEL_STATUS_ERRORS, 'wireguard', 'stale'):
@@ -6392,6 +6661,10 @@ def health_sample(db, state, now, domain, raw):
         return
     sample = dict(domain=domain, error=error, local=local, ms=ms, attempts=attempts, expires=expiry)
     db.execute('INSERT INTO samples VALUES(?,?,?,?,?,?,?)', (now, domain, ms, attempts, expiry, error, local))
+    if error or ms >= 2000 or attempts > 1:
+        link = state.get('links', {}).get(domain, {})
+        db.execute('INSERT OR REPLACE INTO delay_links VALUES(?,?,?,?)',
+                   (domain, now, link.get('loss_at'), link.get('loss_pct')))
     health_add_hour(db, domain, now, checks=1, failures=int(bool(error)), ms=0 if error else ms)
     health_transition(db, state, now, 'gateway', bool(error), sample=sample)
     if not error:
@@ -6403,6 +6676,8 @@ def health_sample(db, state, now, domain, raw):
 
 def health_reset_delivery(db, state, destination):
     db.execute('UPDATE events SET pending=0 WHERE pending=1')
+    health_reset_speed(db, state)
+    state.pop('speed_enabled', None)
     state.pop('last_test', None)
     state.update(destination=destination, delivery=None, retry_at=0)
     for track in state.get('tracks', {}).values():
@@ -6440,7 +6715,18 @@ def health_prune(db, state, now, domains):
                       FROM samples GROUP BY domain, at-at%3600""")
         state['hourly_ready'] = True
     end = health_hour(now)
-    db.execute('DELETE FROM hourly WHERE at<=? OR at>?', (end - HEALTH_HOURS * 3600, end))
+    cutoff, month = end - HEALTH_HOURS * 3600, health_month(now)
+    # As hours roll out of the graph, retain just daily traffic for the rest
+    # of this month. Both statements are in the same transaction, so reruns
+    # do not count an hour twice. No TLS or loss samples are retained longer.
+    db.execute('DELETE FROM past_traffic WHERE at<? OR at>?', (month, cutoff))
+    db.execute("""INSERT INTO past_traffic(domain,at,bytes,seconds)
+                  SELECT domain, at-at%86400, sum(rx+tx), sum(seconds)
+                  FROM hourly WHERE at BETWEEN ? AND ? AND seconds>0
+                  GROUP BY domain,at-at%86400
+                  ON CONFLICT(domain,at) DO UPDATE SET
+                      bytes=bytes+excluded.bytes, seconds=seconds+excluded.seconds""", (month, cutoff))
+    db.execute('DELETE FROM hourly WHERE at<=? OR at>?', (cutoff, end))
 
 
 def health_dispatch(db, state, now):
@@ -6464,6 +6750,7 @@ def record_vpn_health(samples):
     registered = health_gateways(gateways)
     now = int(time.time())
     metrics = health_metrics()
+    peers = metrics.pop('_peers', {})
     with health_database() as (db, state):
         if state.get('destination') and state['destination'] != health_destination():
             health_reset_delivery(db, state, None)
@@ -6475,6 +6762,7 @@ def record_vpn_health(samples):
         cpu, ram, counters = health_host_usage(state.get('counters'))
         metrics.update(cpu=cpu, ram=ram)
         state.update(last_sample=now, counters=counters, metrics=metrics)
+        record_health_load(db, now, metrics)
         for field in ('cpu', 'ram'):
             percent = metrics[field]
             if percent is not None:
@@ -6483,7 +6771,7 @@ def record_vpn_health(samples):
             health_transition(db, state, now, 'service', not metrics['service'])
         if metrics['queue'] is not None:
             health_transition(db, state, now, 'queue', metrics['queue'] >= 8)
-        if metrics['sessions'] is not None and metrics['limit']:
+        if metrics['sessions'] is not None and metrics.get('other') is not None and metrics['limit']:
             total = metrics['sessions'] + metrics['other']
             health_transition(db, state, now, 'sessions', total * 100 >= 80 * metrics['limit'])
         measured = set()
@@ -6502,7 +6790,7 @@ def record_vpn_health(samples):
         candidate = (state.get('auto_enabled') is True and not state.get('auto_latched')
                      and any(x.get('error') == 'public_timeout' and x.get('local') == 'tls_timeout'
                              for x in samples))
-        probes = health_plan_links(db, state, now, registered, gateways)
+        probes = health_plan_links(db, state, now, registered, gateways, peers)
     # Store incident history before the first network attempt. Dispatch uses
     # a separate short transaction and never holds hub/customer/config locks.
     if state.get('destination') and now >= state.get('retry_at', 0):
@@ -6539,7 +6827,9 @@ def health_report(db, state, now, destination, registered):
               if row.get('since') and (not row['domain'] or row['domain'] in registered.values())]
     events = [json.loads(row[0]) for row in db.execute(
         'SELECT data FROM events WHERE at>? AND at<=? ORDER BY at DESC,id DESC LIMIT 100', (after, now))]
-    return {'now': now, 'last_sample': state.get('last_sample'), 'configured': bool(destination),
+    insights = health_insights(db, state, now, summaries, events)
+    return {**insights, 'now': now, 'last_sample': state.get('last_sample'), 'configured': bool(destination),
+            'speed_enabled': enabled and state.get('speed_enabled') is True,
             'enabled': enabled, 'delivery': delivery, 'gateways': summaries,
             'test': state.get('last_test') if enabled else None,
             'recovery': {'enabled': state.get('auto_enabled') is True, 'at': state.get('auto_at'),
@@ -6551,7 +6841,7 @@ def health_report(db, state, now, destination, registered):
 
 def vpn_health_request(req):
     op = req.get('op')
-    if op in ('vpn_health_telegram', 'vpn_health_recovery'):
+    if op in ('vpn_health_telegram', 'vpn_health_recovery', 'vpn_health_speed'):
         valid = set(req) == {'op', 'enabled'} and type(req['enabled']) is bool
     elif op == 'vpn_health_verify':
         valid = req == {'op': 'vpn_health_verify', 'confirm': 'verify_backup'}
@@ -6571,6 +6861,12 @@ def vpn_health_request(req):
             requested = destination if req['enabled'] else None
             if requested != state.get('destination'):
                 health_reset_delivery(db, state, requested)
+        elif op == 'vpn_health_speed':
+            if req['enabled'] and (not destination or destination != state.get('destination')):
+                raise ValueError('health_telegram_required')
+            if req['enabled'] != state.get('speed_enabled', False):
+                health_reset_speed(db, state)
+                state['speed_enabled'] = req['enabled']
         elif op == 'vpn_health_recovery':
             # Only observations collected after opt-in can authorize recovery.
             if req['enabled'] != state.get('auto_enabled', False):
@@ -7241,6 +7537,94 @@ def _ocserv_events(limit, *filters):
     return events
 
 
+# Accept only the ocserv main process's complete final counter line. A
+# device name, client message, partial username or vhost is not an identity.
+_CLOSE_LINE = re.compile(
+    r'main\[(?:vhost:[a-zA-Z0-9._-]{1,253}: )?([A-Za-z0-9_-]{1,32})\]:'
+    r'(?:[0-9a-fA-F.:\[\]]{2,64}|\[unknown\]) user disconnected '
+    r'\(reason: ([a-zA-Z ()0-9-]{1,64}), rx: ([0-9]{1,20}), tx: ([0-9]{1,20})\)')
+_CLOSE_REASONS = {
+    'user disconnected': 'user', 'anyconnect client disconnected': 'user',
+    'server disconnected': 'shutdown', 'idle timeout': 'idle', 'DPD timeout': 'network',
+    'session timeout': 'timeout', 'unspecified error': 'error',
+}
+
+
+def local_closes(username, now):
+    database = META.with_name('traffic.db')
+    if not database.is_file():
+        return []
+    with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True, timeout=0.15)) as db:
+        db.execute('PRAGMA trusted_schema = OFF')
+        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recent_closes'")
+        if not exists.fetchone():
+            return []
+        rows = db.execute("""SELECT at,duration,rx,tx FROM recent_closes
+                             WHERE username=? ORDER BY id DESC LIMIT 5""", (username,))
+        return [(at, duration, rx, tx) for at, duration, rx, tx in rows
+                if type(at) is int and now - 7 * 86400 < at <= now
+                and (duration is None or type(duration) is int and 0 <= duration <= at)]
+
+
+def customer_disconnects(req):
+    if set(req) != {'op', 'username', 'expected_profile'}:
+        raise ValueError('Invalid customer reference.')
+    username = req['username']
+    validate_username(username)
+    with CUSTOMER_LOCK.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        record = customer_edit_meta(req)['users'][username]
+        created = record.get('created_at')
+        now = int(time.time())
+        try:
+            hooks = local_closes(username, now)
+        except (OSError, sqlite3.Error):
+            hooks = []
+    # Journal access is optional and outside admission locks. Do not send the
+    # name, token or any customer-supplied pattern to journalctl.
+    logs = []
+    available = True
+    try:
+        records = _ocserv_events(_JOURNAL_WINDOW, '--since=-7days', '--grep=user disconnected [(]reason:')
+    except (OSError, ValueError, subprocess.SubprocessError):
+        records = []
+        available = False
+    for stamp, message in records:
+        match = _CLOSE_LINE.fullmatch(message)
+        if not match or match[1] != username or match[2] == 'TCP health probe':
+            continue
+        at = stamp // 1000000
+        if not now - 7 * 86400 < at <= now:
+            continue
+        logs.append((at, match[3], match[4], _CLOSE_REASONS.get(match[2], 'unknown')))
+
+    events = []
+    # Match the same counters within a short hook delay. Never guess between
+    # two simultaneous devices. Keep unmatched hooks even on a quiet journal.
+    used = set()
+    for at, duration, rx, tx in hooks:
+        matches = [(i, reason) for i, (stamp, up, down, reason) in enumerate(logs)
+                   if 0 <= at - stamp <= 5 and (rx, tx) == (up, down)]
+        reason = 'unknown'
+        if len(matches) == 1:
+            i, code = matches[0]
+            if sum(0 <= t - logs[i][0] <= 5 and (u, d) == (rx, tx) for t, _, u, d in hooks) == 1:
+                reason = code
+        used.update(i for i, _ in matches)
+        events.append(dict(at=at, duration=duration, reason=reason))
+    # Older installs have no hook history. Limit unpaired journal records to
+    # this account generation, and never infer a duration from another session.
+    if type(created) in (float, int) and created > 0:
+        for i, (at, rx, tx, reason) in enumerate(logs):
+            if i not in used and at > created and not any(0 <= t - at <= 5 for t, *_ in hooks):
+                events.append(dict(at=at, duration=None, reason=reason))
+    with CUSTOMER_LOCK.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        customer_edit_meta(req)
+    events.sort(key=lambda e: e['at'], reverse=True)
+    return {'available': available or bool(events), 'events': events[:5]}
+
+
 def _safe_service_message(message):
     message = ''.join(c if c.isprintable() else ' ' for c in message[:4096])
     message = re.sub(r'(?i)(?:https?://|/setup/|/customer-profile/)\S+', '[…]', message)
@@ -7466,13 +7850,16 @@ def action(req, *, include_service=True):
         return node_action(req)
     if op == 'telemetry':
         return fleet_usage()
+    if op == 'customer_disconnects':
+        return customer_disconnects(req)
     if op == 'diagnostics':
         return diagnose_target(req['target']) if 'target' in req else diagnostics()
     if op == 'client_probe':
         return client_probe(req)
     if op == 'diagnostic_targets':
         return diagnostic_targets()
-    if op in ('vpn_health', 'vpn_health_telegram', 'vpn_health_test', 'vpn_health_recovery', 'vpn_health_verify'):
+    if op in ('vpn_health', 'vpn_health_telegram', 'vpn_health_test', 'vpn_health_recovery', 'vpn_health_verify',
+              'vpn_health_speed'):
         return vpn_health_request(req)
     if op == 'raise_capacity':
         return raise_capacity(req)

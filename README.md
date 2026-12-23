@@ -1,8 +1,14 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.54](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.54)**
+**[Kararlı sürüm v1.8.55](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.55)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.55
+
+[Bağlantı analizi, tünel trafiği ve yedek denetimi](RELEASE-1.8.55.md)
+
+**VPN sağlık takibi** bölümünde gecikme belirtilerini, oturum tahminini ve her tünelin günlük ve aylık trafiğini görebilirsin. Hız düşüşleri için Telegram uyarılarını ayrıca açabilirsin. Yeni şifreli yedekler otomatik denetlenir. **Müşteriler** bölümünde bir hesabın son bağlantı kapanışlarını inceleyebilirsin.
 
 ## Sürüm 1.8.54
 

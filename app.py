@@ -359,6 +359,7 @@ EVENT_LABELS = {
     "route_nodes": "Aktif ve yedek VPN sunucuları güncellendi",
     "raise_capacity": "Ana VPN sunucusunun ortak bağlantı sınırı için işlem yapıldı",
     "vpn_health_telegram": "VPN sağlık bildirimleri güncellendi",
+    "vpn_health_speed": "Tünel hız uyarısı güncellendi",
     "vpn_health_test": "Telegram sağlık bildirimi denendi",
     "vpn_health_verify": "Şifreli yedek denetimi çalıştırıldı",
     "vpn_health_recovery": "Otomatik VPN kurtarma ayarı güncellendi",
@@ -376,7 +377,7 @@ def record_event(payload):
         detail = payload["confirm"].replace("-to-", " → ")
     if op == "vpn_health_telegram":
         detail = "Telegram açık" if payload["enabled"] else "Telegram kapalı"
-    if op == "vpn_health_recovery":
+    if op in ("vpn_health_recovery", "vpn_health_speed"):
         detail = "Açık" if payload["enabled"] else "Kapalı"
     if op == "set_limit":
         detail += f" · Sınır {payload['max_same_clients']} · Kapatılması istenen {len(payload.get('disconnect', []))}"
@@ -1439,6 +1440,7 @@ def health_test_confirmation(pairs):
 
 
 @app.get("/api/diagnostics/health")
+@app.post("/api/diagnostics/health/speed")
 @app.post("/api/diagnostics/health/recovery")
 @app.post("/api/diagnostics/health/telegram-test")
 @app.post("/api/diagnostics/health/verify-backup")
@@ -1456,7 +1458,8 @@ def api_vpn_health():
                 op = "vpn_health_verify" if request.path.endswith("/verify-backup") else "vpn_health_test"
                 payload = {"op": op, **agent_json(64, object_pairs_hook=health_test_confirmation)}
             else:
-                op = "vpn_health_recovery" if request.path.endswith("/recovery") else "vpn_health_telegram"
+                op = {"recovery": "vpn_health_recovery", "speed": "vpn_health_speed",
+                      "telegram": "vpn_health_telegram"}[request.path.rsplit("/", 1)[-1]]
                 payload = {"op": op, **agent_json(64, object_pairs_hook=health_confirmation)}
     except (ValueError, RecursionError):
         return jsonify(error="health_invalid", code="health_invalid"), 400
@@ -1466,7 +1469,8 @@ def api_vpn_health():
             raise RuntimeError("health_unavailable")
         report = {key: result[key] for key in ("now", "last_sample", "enabled", "configured",
                                                "delivery", "metrics", "gateways", "alerts", "events")}
-        report.update({k: result[k] for k in ("test", "recovery", "standby") if k in result})
+        report.update({k: result[k] for k in ("test", "recovery", "standby", "capacity", "speed_enabled")
+                       if k in result})
         return jsonify(report)
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError, AttributeError) as exc:
         statuses = {"health_invalid": 400, "health_telegram_required": 409, "health_unavailable": 503,
@@ -1824,6 +1828,18 @@ def api_user_status(username):
         return panel_customer_edit(body, username, "enable_user" if body["active"] else "disable_user")
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
+
+
+@app.get("/api/users/<username>/disconnects")
+@login_required
+def api_user_disconnects(username):
+    if not request.is_secure:
+        return jsonify(error="HTTPS required."), 403
+    expected = request.headers.get("X-Customer-Ref", "")
+    if (request.args or not USERNAME_RE.fullmatch(username) or len(expected) > 128
+            or not PROFILE_TOKEN_RE.fullmatch(expected)):
+        return jsonify(error="Invalid customer reference.", code="customer_changed"), 400
+    return api_operation({"op": "customer_disconnects", "username": username, "expected_profile": expected})
 
 
 @app.post("/api/users/<username>/disconnect")

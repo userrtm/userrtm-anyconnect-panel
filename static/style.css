@@ -173,6 +173,15 @@ body:has(dialog.modal[open]){overflow:hidden}
 .customer-facts dd{margin:0;font-size:13px;overflow-wrap:anywhere}
 .customer-facts dd small{display:block;color:var(--muted);font-size:11px;margin-top:3px}
 .customer-facts dd small[hidden]{display:none}
+.disconnect-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:42px;padding:8px 0;border:0;border-top:1px solid var(--border);background:none;color:var(--accent);font-size:13px;font-weight:600;cursor:pointer;text-align:start}
+.disconnect-toggle[aria-expanded=true] .history-chevron{transform:rotate(225deg)}
+.disconnect-toggle:focus-visible{outline:2px solid var(--accent)}
+.disconnect-history{font-size:12px;overflow-wrap:anywhere}
+.disconnect-history p{color:var(--muted);margin:0 0 6px}
+.disconnect-history ol{list-style:none;padding:0;margin:0}
+.disconnect-history li{display:flex;align-items:baseline;gap:2px 10px;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--border);font-variant-numeric:tabular-nums}
+.disconnect-history time{margin-inline-start:auto}
+.disconnect-history small{color:var(--muted);flex-basis:100%;font-size:11px}
 .device-info{padding:9px 11px;border:1px solid var(--border);border-radius:9px;font-size:12px;background:var(--surface)}
 .device-list{list-style:none;margin:5px 0 0;padding:0}
 .device-list li{display:flex;gap:6px 10px;flex-wrap:wrap;padding:3px 0;overflow-wrap:anywhere}
@@ -1004,7 +1013,21 @@ body[data-theme="light"] #tunnel-summary-state[data-phase="retry"]{color:#825000
 
 /* Per-gateway traffic and the last 168 hourly buckets. */
 #vpn-health .monitor-toolbar p,#monitor-standby p{margin:4px 0}
-#vpn-health .monitor-notifications+#monitor-recovery{border-top:0;margin-top:0}
+#vpn-health .monitor-notifications+.monitor-notifications{border-top:0;margin-top:0}
+#monitor-outlook{padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+#monitor-load-bar{display:block;appearance:none;width:100%;height:6px;border:0;border-radius:4px;overflow:hidden;background:var(--border);margin:10px 0}
+#monitor-load-bar::-webkit-progress-bar{background:var(--border)}
+#monitor-load-bar::-webkit-progress-value{background:currentColor;border-radius:4px}
+#monitor-load-bar::-moz-progress-bar{background:currentColor;border-radius:4px}
+#monitor-forecast dl,.monitor-volume{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#monitor-forecast dl{margin-bottom:6px}
+#monitor-forecast dd,.monitor-volume dd{margin:0;font-size:15px;font-weight:650}
+#monitor-gateways .monitor-delay{display:grid;gap:2px;padding:5px 8px;margin:2px 0;border-inline-start:2px solid var(--customer-expired);background:color-mix(in srgb,var(--customer-expired) 6%,transparent)}
+#monitor-gateways .monitor-volume{margin-top:4px;padding-top:8px;border-top:1px solid var(--border)}
+#monitor-gateways .monitor-volume small{display:block;font-size:11px;font-weight:400}
+@container(min-width:560px){
+  #monitor-forecast dl{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
 #monitor-gateways .monitor-traffic{margin-top:auto;padding-top:8px;display:grid;gap:3px;border-top:1px solid var(--border)}
 #monitor-chart,#monitor-standby{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:14px}
 #monitor-standby .monitor-toolbar{margin-top:12px;justify-content:flex-start}
