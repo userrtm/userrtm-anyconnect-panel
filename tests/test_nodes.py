@@ -831,8 +831,10 @@ class NodeTests(unittest.TestCase):
         def command(*args, **kwargs):
             calls.append(args)
             if args[:3] == ('occtl', '--json', 'show'):
-                return SimpleNamespace(stdout=json.dumps([{'Username': user} for user in online]))
-            if args[:4] == ('occtl', '--', 'disconnect', 'user'):
+                return SimpleNamespace(returncode=0, stdout=json.dumps([{'Username': user} for user in online]))
+            if args[:3] == ('occtl', 'terminate', 'user'):
+                return SimpleNamespace(returncode=1, stdout='')
+            if args[:3] == ('occtl', 'disconnect', 'user'):
                 online.discard(args[-1])
             return SimpleNamespace(returncode=0, stdout='')
 
@@ -844,6 +846,7 @@ class NodeTests(unittest.TestCase):
 
         with ExitStack() as stack:
             stack.enter_context(patch.object(agent, 'command', command))
+            stack.enter_context(patch.object(agent, 'TRAFFIC', str(ROOT / 'helper' / 'panel-traffic')))
             stack.enter_context(patch.object(agent, 'local_health', return_value=self.vpn_health))
             stack.enter_context(patch.object(agent, 'fetch', side_effect=poll))
             agent.synchronize()
@@ -855,7 +858,7 @@ class NodeTests(unittest.TestCase):
             with patch.object(agent.time, 'time', return_value=self.now + 1000):
                 agent.synchronize()
             self.assertNotIn(ACCOUNT, agent.PASSWD.read_text())
-            self.assertIn(('occtl', '--', 'disconnect', 'user', 'customer'), calls)
+            self.assertIn(('occtl', 'disconnect', 'user', 'customer'), calls)
             metadata = helper.load_meta()
             metadata['users']['customer']['status'] = 'disabled'
             helper.META.write_text(json.dumps(metadata))

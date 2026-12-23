@@ -2,15 +2,21 @@
 import json
 import zipfile
 
+import pytest
+
 import update_panel as updater
 from test_yt_upgrade import prior_updater, install_candidate
 from test_update_safety import installation
 
 
-def test_active_vpn_stays_on(installation):
+@pytest.mark.parametrize('version,sha', [
+    ('1.8.54', 'fdade636cac3b9035905ee9f21ae864a4f284959'),
+    ('1.8.55', '7b449203ec7b11c1559a2f26462c71907ddcf610'),
+])
+def test_active_vpn_stays_on(installation, version, sha):
     env = installation
     env.active.update(['ocserv.service', 'ocserv-nat.service'])
-    old, before = prior_updater('1.8.54', 'fdade636cac3b9035905ee9f21ae864a4f284959')
+    old, before = prior_updater(version, sha)
     cfg = old['ocserv_configuration'](updater.CONFIG.read_text()) + '\nmax-clients = 100\n'
     updater.CONFIG.write_text(cfg)
     env.retained['etc/ocserv/ocserv.conf'] = cfg.encode()
@@ -25,7 +31,7 @@ def test_active_vpn_stays_on(installation):
         for name, value in env.retained.items():
             assert z.read('root/'+name) == value
     snapshot, = updater.list_snapshots()
-    assert snapshot['version'] == '1.8.54'
+    assert snapshot['version'] == version
     env.cli('--rollback', snapshot['id'])
     assert all(path.read_bytes() == original for path,original in before.items())
     assert all((env.root/key).read_bytes() == value for key,value in env.retained.items())

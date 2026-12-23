@@ -299,7 +299,7 @@ def admission_document(path):
     return value
 
 
-def local_admission_required():
+def local_admission_required(username):
     # A WireGuard hub can serve multiple gateways without any external node.
     # This is only a fast path. The actual decision reads the current customer
     # and gateway records again under the panel's account lock.
@@ -316,9 +316,14 @@ def local_admission_required():
         meta = {"users": {}}
     if not isinstance(meta, dict) or not isinstance(meta.get("users"), dict):
         raise ValueError("Invalid customer metadata.")
-    if "tunnel_policy" in meta or any(
-            isinstance(row, dict) and any(k in row for k in ("tunnel", "tunnels", "tunnel_all"))
-            for row in meta["users"].values()):
+    # A standalone panel can also issue expiring subscriptions. Once the
+    # last managed account is deleted, the (possibly empty) revocation list
+    # keeps that installation gated during old-session reconnects.
+    if "tunnel_policy" in meta:
+        return True
+    # Keep unrelated, native-only legacy names on their existing path.
+    if (username in meta["users"] or USER.fullmatch(username)) and (
+            "pending_revocations" in meta or any(not isinstance(row, dict) or row for row in meta["users"].values())):
         return True
     return bool(admission_document(NODE_REGISTRY).get("nodes"))
 
@@ -343,7 +348,7 @@ def admit_session(env):
     if remote:
         if not json.loads(NODE_CONFIG.read_bytes()).get("admission"):
             return True
-    elif event == "connect" and not local_admission_required():
+    elif event == "connect" and not local_admission_required(env.get("USERNAME", "")):
         return True
     worker, user = env.get("ID", ""), env.get("USERNAME", "")
     if not USER.fullmatch(user) or not re.fullmatch(r"[1-9][0-9]{0,9}", worker):
@@ -617,6 +622,91 @@ def session_key(session):
     if identifier and connected:
         return f"{identifier}:{connected}"
     return None
+
+
+def revoke_accounts(names, invoke, *, invalidate=(), cursor=None, budget=1.2):
+    """Revoke under the caller's account lock. Return all unconfirmed names.
+
+    The node and panel use the same commands and the same evidence of
+    closure. Never queue a numeric worker ID for a later invocation.
+    """
+    names = {name for name in names if isinstance(name, str) and USER.fullmatch(name)}
+    if not names:
+        return set()
+    deadline = time.monotonic() + budget
+
+    def command(args):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Revocation budget exhausted.")
+        return invoke(["occtl", *args], timeout=min(remaining, 0.8))
+
+    def inventory():
+        report = command(["--json", "show", "users"])
+        if report.returncode:
+            raise RuntimeError("VPN session list unavailable.")
+        rows = json.loads(report.stdout)
+        if (not isinstance(rows, list) or any(
+                not isinstance(row, dict) or
+                (row.get("State", "connected") == "connected" and
+                 (not isinstance(row.get("Username"), str) or not row["Username"]))
+                for row in rows)):
+            raise ValueError("Incomplete VPN session list.")
+        return rows
+
+    def reported(rows):
+        return {r.get("Username") for r in rows if isinstance(r.get("Username"), str)} & names
+
+    def identity(row):
+        pid = str(row.get("ID", ""))
+        if not re.fullmatch(r"[1-9][0-9]{0,9}", pid) or int(pid) > 2**31 - 1:
+            return None
+        # occtl releases differ in start-time fields. The exact strings
+        # must still agree on a fresh inventory immediately before use.
+        started = row.get("raw_connected_at") or row.get("Connected at") or row.get("Last connected at")
+        if not started or row.get("State") != "connected":
+            return None
+        return pid, str(started), row.get("vhost"), row.get("Username")
+
+    rows = inventory()
+    online = reported(rows)
+    # Newer occtl can revoke cached sessions even between connections.
+    # Don't repeatedly invoke it for every offline, long-expired account.
+    ordered = sorted(online | (names & set(invalidate)))
+    if cursor is not None:
+        last = cursor.get("revocation_cursor", "")
+        if isinstance(last, str):
+            ordered = [n for n in ordered if n > last] + [n for n in ordered if n <= last]
+    for name in ordered:
+        if time.monotonic() >= deadline:
+            return names
+        if cursor is not None:
+            cursor["revocation_cursor"] = name
+        target = [r for r in rows if r.get("Username") == name]
+        # "--" is not a command on older occtl builds. Use a numeric
+        # selector only for names that could be mistaken for an option.
+        if not name.startswith("-"):
+            command(["terminate", "user", name])
+        if name not in online:
+            continue
+        # Older daemons only support disconnect. A successful command
+        # alone also does not prove that every vhost worker actually left.
+        rows = inventory()
+        if name not in reported(rows):
+            continue
+        if any(identity(row) is None for row in target):
+            if not name.startswith("-"):
+                command(["disconnect", "user", name])
+            continue
+        for i, original in enumerate(target):
+            key = identity(original)
+            if i:
+                rows = inventory()
+            matches = [r for r in rows if str(r.get("ID")) == key[0]]
+            if len(matches) != 1 or identity(matches[0]) != key:
+                continue
+            command(["disconnect", "id", key[0]])
+    return reported(inventory()) if ordered else set()
 
 
 def disconnect_sessions(requested, *, budget=None):

@@ -354,6 +354,9 @@ EVENT_LABELS = {
     "tunnel_enroll": "VPN tünel girişi kaydedildi",
     "tunnel_route": "VPN tünel çıkışı değiştirildi",
     "set_tunnel_policy": "Tünel müşteri listesi güncellendi",
+    "set_tunnel_display": "Tünel görünümü güncellendi",
+    "set_customer_note": "Müşteri notu güncellendi",
+    "vpn_health_accounts": "Abonelik uyarıları güncellendi",
     "set_user_tunnel": "Müşterinin VPN tüneli değiştirildi",
     "set_tunnel_access": "Müşteri tünel izinleri güncellendi",
     "route_nodes": "Aktif ve yedek VPN sunucuları güncellendi",
@@ -377,13 +380,13 @@ def record_event(payload):
         detail = payload["confirm"].replace("-to-", " → ")
     if op == "vpn_health_telegram":
         detail = "Telegram açık" if payload["enabled"] else "Telegram kapalı"
-    if op in ("vpn_health_recovery", "vpn_health_speed"):
+    if op in ("vpn_health_recovery", "vpn_health_speed", "vpn_health_accounts"):
         detail = "Açık" if payload["enabled"] else "Kapalı"
     if op == "set_limit":
         detail += f" · Sınır {payload['max_same_clients']} · Kapatılması istenen {len(payload.get('disconnect', []))}"
     if op == "queue_node_update":
         detail = f"VPN sunucusu {payload['id']} · v{payload['version']}"
-    if op == "tunnel_recover":
+    if op in ("tunnel_recover", "set_tunnel_display"):
         detail = payload["gateway"]
     if op == "tunnel_replace":
         mode = {"ip": "IPv4 değişti", "vps": "Yeni VPS kaydı hazırlandı", "cancel": "Yeni VPS kaydı iptal edildi"}
@@ -1440,6 +1443,7 @@ def health_test_confirmation(pairs):
 
 
 @app.get("/api/diagnostics/health")
+@app.post("/api/diagnostics/health/accounts")
 @app.post("/api/diagnostics/health/speed")
 @app.post("/api/diagnostics/health/recovery")
 @app.post("/api/diagnostics/health/telegram-test")
@@ -1459,6 +1463,7 @@ def api_vpn_health():
                 payload = {"op": op, **agent_json(64, object_pairs_hook=health_test_confirmation)}
             else:
                 op = {"recovery": "vpn_health_recovery", "speed": "vpn_health_speed",
+                      "accounts": "vpn_health_accounts",
                       "telegram": "vpn_health_telegram"}[request.path.rsplit("/", 1)[-1]]
                 payload = {"op": op, **agent_json(64, object_pairs_hook=health_confirmation)}
     except (ValueError, RecursionError):
@@ -1469,7 +1474,7 @@ def api_vpn_health():
             raise RuntimeError("health_unavailable")
         report = {key: result[key] for key in ("now", "last_sample", "enabled", "configured",
                                                "delivery", "metrics", "gateways", "alerts", "events")}
-        report.update({k: result[k] for k in ("test", "recovery", "standby", "capacity", "speed_enabled")
+        report.update({k: result[k] for k in ("test", "recovery", "standby", "capacity", "speed_enabled", "accounts_enabled")
                        if k in result})
         return jsonify(report)
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError, AttributeError) as exc:
@@ -1677,6 +1682,10 @@ def api_v1_add_customer():
             raise ValueError("Username must use 1–32 letters, numbers, underscore or hyphen.")
         if not isinstance(password, str) or not password or len(password) > 128 or "\n" in password or "\r" in password:
             raise ValueError("VPN password must be non-empty and at most 128 characters.")
+        if (set(body) - {"username", "password", "days", "expires_at", "max_same_clients", "tunnel",
+                        "tunnels", "tunnel_all", "tunnel_revision"}
+                or ("days" in body and "expires_at" in body) or body.get("days") == ""):
+            raise ValueError("Invalid customer options. Use days or expires_at.")
         options = customer_tunnel_options(body)
         base = required_subscription_base()
         created = helper({
@@ -1721,6 +1730,8 @@ def api_v1_customer_status(username):
 def api_v1_customer_expiry(username):
     try:
         body = json_body()
+        if set(body) not in ({"days"}, {"expires_at"}) or body.get("days") == "":
+            raise ValueError("Specify days or expires_at. Use null for unlimited.")
         if "expires_at" in body:
             expires_at = body.get("expires_at")
             if expires_at is not None and (not isinstance(expires_at, int) or isinstance(expires_at, bool)):
@@ -1769,6 +1780,10 @@ def api_add_user():
         password = body.get("password", "")
         if not isinstance(password, str) or not password or len(password) > 128 or '\n' in password or '\r' in password:
             raise ValueError("VPN şifresi boş olamaz; en fazla 128 karakter olabilir.")
+        if (set(body) - {"username", "password", "days", "expires_at", "max_same_clients", "tunnel",
+                        "tunnels", "tunnel_all", "tunnel_revision"}
+                or ("days" in body and "expires_at" in body) or body.get("days") == ""):
+            raise ValueError("Invalid customer options. Use days or expires_at.")
         options = customer_tunnel_options(body)
         base = required_subscription_base()
         created = helper({
@@ -1816,6 +1831,21 @@ def panel_customer_edit(body, username, op, **changes):
     if not isinstance(token, str) or not PROFILE_TOKEN_RE.fullmatch(token):
         return jsonify(error="Refresh the panel and select the customer again.", code="customer_changed"), 400
     return api_operation({"op": op, "username": username, "expected_profile": token, **changes})
+
+
+@app.post("/api/users/<username>/note")
+@login_required
+def api_customer_note(username):
+    if not request.is_secure:
+        return jsonify(error="HTTPS required."), 403
+    try:
+        body = agent_json(6144)
+        if (set(body) != {"expected_profile", "note"} or not isinstance(body["note"], str)
+                or len(body["note"]) > 300 or not USERNAME_RE.fullmatch(username)):
+            raise ValueError
+        return panel_customer_edit(body, username, "set_customer_note", note=body["note"])
+    except (ValueError, RecursionError):
+        return jsonify(error="Invalid customer note."), 400
 
 
 @app.post("/api/users/<username>/status")
@@ -1924,8 +1954,9 @@ def api_user_extend(username):
 def api_user_expiry(username):
     try:
         body = json_body()
-        if "add_days" in body:
-            raise ValueError("Use the extension endpoint to add days.")
+        if ((set(body) - {"expected_profile"}) not in ({"days"}, {"expires_at"}, {"renew_from"})
+                or body.get("days") == ""):
+            raise ValueError("Tek bir süre seçin. Sınırsız süre için null kullanın.")
         if "renew_from" in body:
             expiry = body["renew_from"]
             if type(expiry) is not int or expiry <= 0:
@@ -2082,6 +2113,25 @@ def api_tunnel_access():
         return api_operation({"op": "set_tunnel_access", **body})
     except ValueError as exc:
         return operation_error(exc)
+
+
+@app.post("/api/tunnel-display")
+@login_required
+def api_tunnel_display():
+    if not request.is_secure:
+        return jsonify(error="HTTPS required."), 403
+    try:
+        body = agent_json(2048)
+        if (set(body) != {"gateway", "revision", "alias", "capacity", "pinned"}
+                or not valid_tunnel_id(body["gateway"]) or not body["gateway"]
+                or not valid_tunnel_revision(body["revision"])
+                or not isinstance(body["alias"], str) or len(body["alias"]) > 48
+                or type(body["capacity"]) is not int or not 0 <= body["capacity"] <= 100000
+                or type(body["pinned"]) is not bool):
+            raise ValueError("tunnel_invalid")
+        return api_operation({"op": "set_tunnel_display", **body})
+    except (ValueError, RecursionError):
+        return operation_error(ValueError("tunnel_invalid"))
 
 
 @app.post("/api/tunnel-policy")

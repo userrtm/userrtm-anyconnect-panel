@@ -112,7 +112,7 @@ CUSTOMER_OPERATIONS = {
     'nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key',
 }
 CUSTOMER_OPERATIONS.update(TUNNEL_OPERATIONS)
-CUSTOMER_OPERATIONS.add('youtube_sync')
+CUSTOMER_OPERATIONS.update({'youtube_sync', 'set_customer_note', 'set_tunnel_display'})
 CUSTOMER_OPERATIONS.update({'tunnel_policy', 'set_tunnel_policy', 'set_user_tunnel', 'set_tunnel_access', 'profile', 'server_presence'})
 TUNNEL_POLICY_VERSION = 1
 MULTI_TUNNEL_ACCESS = 1
@@ -321,10 +321,10 @@ def write_customer_limit(target, contents):
             pass
 
 
-def lock_password(username, locked, path=None):
+def lock_password(username, locked, path=None, *, timeout=30):
     path = path or PASSWD
     flag = '-l' if locked else '-u'
-    p = run(['ocpasswd', '-c', str(path), flag, '--', username])
+    p = run(['ocpasswd', '-c', str(path), flag, '--', username], timeout=timeout)
     if p.returncode:
         raise RuntimeError((p.stderr or p.stdout or 'Could not update the customer lock.').strip())
     os.chmod(path, 0o600)
@@ -349,12 +349,12 @@ def replace_locked_password(username, password):
         os.replace(path, PASSWD)
 
 
-def disable_entry(username, meta, status):
+def disable_entry(username, meta, status, *, timeout=30):
     entries = users_list()
     if username not in entries:
         raise RuntimeError('Customer password entry is missing.')
     record = meta['users'].setdefault(username, {})
-    lock_password(username, True)
+    lock_password(username, True, timeout=timeout)
     record['status'] = status
     record.pop('web_login_codes', None)
     record['updated_at'] = int(time.time())
@@ -378,54 +378,91 @@ def pending_revocations(meta):
             if isinstance(name, str) and USERNAME_RE.fullmatch(name)}
 
 
-def revoke_local_sessions(usernames, *, cursor=None):
-    """Disconnect only revoked local accounts; periodic expiry retries failures."""
-    usernames = set(usernames)
+def revoke_local_sessions(usernames, *, cursor=None, invalidate=(), budget=1.2):
+    """Keep revocation markers until a complete occtl read confirms absence."""
     if not usernames:
         return set()
     try:
-        # A periodic inventory can coincide with a connect hook. It is
-        # retried on the next sweep, never interpreted as an empty list.
-        result = run(['occtl', '--json', 'show', 'users'], timeout=0.8 if cursor is not None else 5)
-        if result.returncode:
-            raise RuntimeError('Could not read the local VPN session list.')
-        rows = json.loads(result.stdout)
-        if not isinstance(rows, list):
-            raise ValueError('Invalid local VPN session list.')
-        online = {row.get('Username') for row in rows
-                  if isinstance(row, dict) and isinstance(row.get('Username'), str)}
-        remaining_users = online & usernames
-        deadline = time.monotonic() + 8
-        ordered = sorted(remaining_users)
-        if cursor is not None:
-            last = cursor.get('revocation_cursor', '')
-            if not isinstance(last, str):
-                last = ''
-            ordered = [name for name in ordered if name > last] + [name for name in ordered if name <= last]
-        for username in ordered:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            if cursor is not None:
-                cursor['revocation_cursor'] = username
-            try:
-                disconnected = run(['occtl', '--', 'disconnect', 'user', username], timeout=min(remaining, 3))
-                if disconnected.returncode:
-                    print('Could not disconnect a revoked VPN account; will retry on expiry check.', file=sys.stderr)
-            except (OSError, subprocess.SubprocessError):
-                print('Could not disconnect a revoked VPN account; will retry on expiry check.', file=sys.stderr)
-        # Retain deleted accounts until a later session list confirms absence.
-        return remaining_users
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        revoke = runpy.run_path(TRAFFIC)['revoke_accounts']
+        return revoke(usernames, run, cursor=cursor, invalidate=invalidate, budget=budget)
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
         print('Local VPN session revocation could not be checked; will retry on expiry check.', file=sys.stderr)
-        return usernames
+        return set(usernames)
 
 
-def expire_users(meta=None, *, retry_inactive=False):
+def lost_deletions(candidates):
+    """Find old deletion markers lost after a momentarily empty inventory.
+
+    Only panel-managed names with a reset ledger are eligible. Never infer
+    revocation from an unknown username or a missing credential alone.
+    """
+    ledger = META.with_name('traffic.db')
+    if not candidates or not ledger.is_file():
+        return set()
+    try:
+        with closing(sqlite3.connect(ledger.as_uri() + '?mode=ro', uri=True, timeout=0.05)) as db:
+            return {name for name in candidates if db.execute(
+                'SELECT 1 FROM usage_resets WHERE username=?', (name,)).fetchone()}
+    except sqlite3.Error:
+        return set()
+
+
+def fast_expiry_sweep():
+    """Invoked by the hub, in addition to the standalone five-minute timer.
+
+    The first read makes no decisions about privileges. Perform the expensive
+    idle check off-lock, then re-read the current accounts and live workers
+    before acting. A busy customer operation can defer this opportunistic pass.
+    """
+    if not META.is_file():
+        return {'expired': []}
+    meta = load_meta()
+    now = int(time.time())
+    inactive = set()
+    due = False
+    for name, row in meta['users'].items():
+        if not isinstance(row, dict):
+            continue
+        if row.get('status', 'active') != 'active':
+            inactive.add(name)
+        elif type(row.get('expires_at')) is int and 0 < row['expires_at'] <= now:
+            due = True
+    forgotten = set()
+    if not due and not pending_revocations(meta):
+        if not inactive and 'pending_revocations' not in meta:
+            return {'expired': []}
+        try:
+            rows = read_tunnel_sessions(timeout=0.4)
+        except ValueError:
+            return {'expired': []}
+        names = {r['Username'] for r in rows if r.get('State') == 'connected'
+                 and isinstance(r.get('Username'), str) and USERNAME_RE.fullmatch(r['Username'])}
+        if 'pending_revocations' in meta:
+            forgotten = lost_deletions(names - set(meta['users']) - set(users_list()))
+        if not forgotten and not names.intersection(inactive):
+            return {'expired': []}
+    with CUSTOMER_LOCK.open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return {'expired': []}
+        # Discard old markers on any name reused in the meantime, including
+        # a legacy account created directly in the VPN's password file.
+        meta = load_meta()
+        if forgotten:
+            missing = forgotten - set(meta['users']) - set(users_list())
+            if missing:
+                meta['pending_revocations'] = sorted(pending_revocations(meta) | missing)
+                save_meta(meta)
+        return {'expired': expire_users(meta, retry_inactive=True, fast=True)}
+
+
+def expire_users(meta=None, *, retry_inactive=False, fast=False):
     meta = meta or load_meta()
     now = int(time.time())
     changed = []
     revoked = set()
+    started = time.monotonic()
     for username, record in list(meta['users'].items()):
         if not USERNAME_RE.fullmatch(username) or not isinstance(record, dict):
             continue
@@ -433,6 +470,9 @@ def expire_users(meta=None, *, retry_inactive=False):
             expires = record.get('expires_at')
             if record.get('status', 'active') != 'active' or not expires or int(expires) > now:
                 continue
+            remaining = 0.35 - (time.monotonic() - started) if fast else 30
+            if remaining <= 0:
+                break
             revoked.add(username)
             if username not in users_list():
                 # No credential exists to lock, but the expired profile and any old sessions must still be revoked.
@@ -440,7 +480,7 @@ def expire_users(meta=None, *, retry_inactive=False):
                 record.pop('web_login_codes', None)
                 record['updated_at'] = now
             else:
-                disable_entry(username, meta, 'expired')
+                disable_entry(username, meta, 'expired', timeout=remaining)
             changed.append(username)
         except (OSError, RuntimeError, ValueError, TypeError, subprocess.SubprocessError):
             print(f'Could not expire VPN account {username}; will retry.', file=sys.stderr)
@@ -448,7 +488,8 @@ def expire_users(meta=None, *, retry_inactive=False):
         save_meta(meta)
     pending = pending_revocations(meta)
     if retry_inactive:
-        if meta.get('tunnel_policy') or any(row.get('tunnel_all') for row in meta['users'].values() if isinstance(row, dict)):
+        if not fast and (meta.get('tunnel_policy') or any(
+                row.get('tunnel_all') for row in meta['users'].values() if isinstance(row, dict))):
             try:
                 close_tunnel_sessions(incompatible_tunnel_sessions(meta, load_tunnels()['gateways'], timeout=0.8))
             except (OSError, ValueError, KeyError):
@@ -461,7 +502,8 @@ def expire_users(meta=None, *, retry_inactive=False):
         pending.difference_update(meta['users'])
         revoked.update(pending)
     previous_cursor = meta.get('revocation_cursor')
-    unresolved = revoke_local_sessions(revoked, cursor=meta if retry_inactive else None)
+    unresolved = revoke_local_sessions(revoked, cursor=meta if retry_inactive else None,
+                                       invalidate=changed, budget=0.85 if fast else 1.2)
     if retry_inactive:
         remaining = pending & unresolved
         if remaining != pending_revocations(meta) or meta.get('revocation_cursor') != previous_cursor:
@@ -903,6 +945,44 @@ def gateway_health(gateway, now):
     return connected, sample, wireguard, checks
 
 
+def admin_label(value, limit, *, multiline=False):
+    if not isinstance(value, str) or len(value) > limit:
+        raise ValueError('Invalid label.')
+    if multiline:
+        value = value.replace('\r\n', '\n')
+    if any(not c.isprintable() and not (multiline and c == '\n') for c in value):
+        raise ValueError('Invalid label.')
+    return value.strip()
+
+
+def display_options(data):
+    if not isinstance(data, dict) or set(data) != {'alias', 'capacity', 'pinned'}:
+        raise ValueError('tunnel_invalid')
+    if type(data['capacity']) is not int or not 0 <= data['capacity'] <= 100000 or type(data['pinned']) is not bool:
+        raise ValueError('tunnel_invalid')
+    try:
+        return {**data, 'alias': admin_label(data['alias'], 48)}
+    except ValueError:
+        raise ValueError('tunnel_invalid') from None
+
+
+def set_tunnel_display(req):
+    # Local presentation data never becomes part of the routing request.
+    key = req.get('gateway')
+    if not isinstance(key, str) or not key or set(req) != {'op','gateway','revision','alias','capacity','pinned'}:
+        raise ValueError('tunnel_invalid')
+    display = display_options({k: req[k] for k in ('alias', 'capacity', 'pinned')})
+    meta, registry = load_meta(), load_tunnels()
+    gateways = registry['gateways']
+    view = tunnel_policy_view(meta, gateways)
+    if (req.get('revision') != view['revision'] or not gateways.get(key) or gateways[key].get('removing')
+            or not any(g['id'] == key for g in view['gateways'])):
+        raise ValueError('tunnel_changed')
+    gateways[key]['display'] = display
+    save_tunnels(registry)
+    return tunnel_policy_view(meta, gateways)
+
+
 def tunnel_policy_view(meta, gateways):
     members, default = tunnel_membership(meta, gateways)
     now = int(time.time())
@@ -930,9 +1010,12 @@ def tunnel_policy_view(meta, gateways):
             if (current and key in members and error in PUBLIC_PROBE_ERRORS
                     and (gateway.get('progress') or {}).get('gateway_applied_at')):
                 issue['recheck'] = True
-        rows.append({'id': key, 'domain': host, 'managed': key in members, 'ready': ready,
+        display = display_options(gateway.get('display', {'alias': '', 'capacity': 0, 'pinned': False}))
+        registered = gateway.get('registered_at')
+        rows.append({'id': key, 'domain': host, 'managed': key in members, 'ready': ready, **display,
+                     'registered_at': registered if type(registered) is int and registered > 0 else None,
                      'eligible': eligible, 'count': len(members.get(key, ())) + (all_count if eligible else 0), **issue})
-        identities.append((key, host, eligible, gateway.get('key_hash'), gateway.get('hub_address'),
+        identities.append((key, host, eligible, display, gateway.get('key_hash'), gateway.get('hub_address'),
                            gateway.get('hub_key'), (gateway.get('desired') or {}).get('id')))
     # Heartbeats and byte counters must not invalidate an open editing dialog.
     accounts = sorted((name, row.get('tunnel'), row.get('tunnels'), row.get('tunnel_all'), row.get('profile_token'))
@@ -1076,6 +1159,15 @@ def tunnel_allows(meta, source, request):
     if not isinstance(name, str):
         return False
     record = meta['users'].get(name, {})
+    # The native limit shortcut must not authorize stale credentials or
+    # an expired, disabled or deleted general-access account.
+    if not isinstance(record, dict):
+        return False
+    expires = record.get('expires_at')
+    entry = users_list().get(name, '').rsplit(':', 1)[-1]
+    if (not entry or entry.startswith(('!', '*')) or record.get('status', 'active') != 'active'
+            or (expires is not None and (type(expires) is not int or (expires and expires <= int(time.time()))))):
+        return False
     selected = selected_tunnels(record)
     restricted = bool(selected or record.get('tunnel_all'))
     if source != 'local':
@@ -1108,10 +1200,7 @@ def tunnel_allows(meta, source, request):
     if (not peer or not verified_ingress(gateways, peer)
             or (vhost and gateways[peer]['applied']['domain'] != vhost)):
         return False
-    expires = record.get('expires_at')
-    entry = users_list().get(name, '').rsplit(':', 1)[-1]
-    return bool(entry and not entry.startswith(('!', '*')) and record.get('status', 'active') == 'active'
-                and (not expires or expires > int(time.time())))
+    return True
 
 
 def read_tunnel_sessions(*, timeout=5):
@@ -1616,10 +1705,16 @@ def session_transport(rows, dtls_session):
     return {'dtls': dtls, 'tls': len(rows) - dtls}
 
 
-def local_session_groups(gateways, customers=None, *, details=None):
+def panel_accounts():
+    accounts = {name: {} for name in users_list()}
+    accounts.update(load_meta()['users'])
+    return accounts
+
+
+def local_session_groups(gateways, customers=None, *, details=None, unlinked=None):
     """Share one occtl inventory across all ingress peers. Never infer a live route from a subscription."""
     peers, hosts = ingress_maps(gateways)
-    if not peers and customers is None:
+    if not peers and details is None:
         return {}
     try:
         # A dashboard refresh cannot wait as long as a connect hook's two-second
@@ -1633,11 +1728,13 @@ def local_session_groups(gateways, customers=None, *, details=None):
         name = row.get('Username')
         if row.get('State') != 'connected' or not isinstance(name, str) or not USERNAME_RE.fullmatch(name):
             continue
+        key = session_ingress(row, gateways, peers, hosts)
         if customers is not None:
             account = customers.get(name)
             if not isinstance(account, dict) or session_started_before(row, account.get('created_at')):
+                if unlinked is not None:
+                    unlinked[key] = unlinked.get(key, 0) + 1
                 continue
-        key = session_ingress(row, gateways, peers, hosts)
         if customers is None and key not in groups:
             continue
         group = groups.setdefault(key, {})
@@ -1664,14 +1761,16 @@ def local_session_groups(gateways, customers=None, *, details=None):
     return groups
 
 
-def gateway_session_totals(gateways):
-    groups = local_session_groups(gateways) or {}
+def gateway_session_totals(gateways, unlinked=None):
+    groups = local_session_groups(gateways, panel_accounts(), unlinked=unlinked) or {}
     return {key: (len(users), sum(users.values())) for key, users in groups.items()}
 
 
 def tunnel_metrics(gateways, now):
     """Return only public counters and status. WireGuard bytes belong to the gateway peer."""
-    totals = gateway_session_totals(gateways)
+    unlinked = {}
+    totals = gateway_session_totals(gateways, unlinked)
+    signals = card_health(gateways, now)
     metrics = []
     for key, gateway in sorted(gateways.items()):
         if not gateway.get('hub_address') or gateway.get('removing'):
@@ -1688,7 +1787,11 @@ def tunnel_metrics(gateways, now):
                 issue.update(tunnel_tls_detail(gateway))
             if retrying_public_probe(gateway):
                 issue['probe_retry'] = True
+        traffic, tls = signals.get(key, ({}, None))
         metrics.append({'id': key, 'connected': connected, 'phase': phase, 'online': online, **issue,
+                        'unlinked_sessions': unlinked.get(key, 0) if sessions is not None else None,
+                        'today_bytes': traffic.get('day_bytes'), 'month_bytes': traffic.get('month_bytes'),
+                        'tls': False if reason in PUBLIC_PROBE_ERRORS else tls if connected else None,
                         'sessions': sessions, 'sample_at': sample, 'wireguard': wireguard,
                         'rx': rx if type(rx) is int and diagnostic_number(rx) else None,
                         'tx': tx if type(tx) is int and diagnostic_number(tx) else None})
@@ -3406,6 +3509,7 @@ def snapshot(meta, *, gateways=None):
             'username': username,
             'status': 'disabled' if status == 'active' and username not in active_entries else status,
             'password_missing': username not in active_entries,
+            'note': record.get('note', ''),
             'expires_at': record.get('expires_at'),
             'created_at': record.get('created_at'),
             'profile_token': record['profile_token'],
@@ -4561,6 +4665,8 @@ def validate_backup_data(names, read, *, missing_passwords=()):
         if status not in ('active', 'disabled', 'expired') or (expires is not None and (type(expires) is not int or expires < 0)):
             raise ValueError(f'Invalid customer status or expiry: {name}')
         validate_connection_limit(record.get('max_same_clients', 1))
+        if 'note' in record:
+            admin_label(record['note'], 300, multiline=True)
         if status == 'active' and name not in accounts and name not in missing_passwords:
             raise ValueError(f'Active customer has no VPN password record: {name}')
         if status != 'active' and name in accounts and not accounts[name].startswith(('!', '*')):
@@ -4598,6 +4704,10 @@ def validate_backup_data(names, read, *, missing_passwords=()):
         if records[name].get('max_same_clients', 1) != 1 and BACKUP_LIMIT_PREFIX + name not in names:
             raise ValueError(f'Customer device settings are missing: {name}')
     validate_backup_settings(names, read)
+    if BACKUP_TUNNELS in names:
+        for item in backup_json(read(BACKUP_TUNNELS)).get('gateways', {}).values():
+            if 'display' in item:
+                display_options(item['display'])
     if 'tunnel_policy' in meta or any(set(row).intersection(('tunnel', 'tunnels', 'tunnel_all')) for row in records.values()):
         saved = backup_json(read(BACKUP_TUNNELS)) if BACKUP_TUNNELS in names else {}
         tunnel_membership(meta, saved.get('gateways', {}), strict=True)
@@ -5085,7 +5195,9 @@ def _health_message(events):
     labels = {'gateway': 'VPN girişi', 'latency': 'TLS gecikmesi', 'certificate': 'Sertifika süresi',
               'cpu': 'İşlemci yükü', 'ram': 'Bellek kullanımı', 'queue': 'TCP kuyruğu',
               'sessions': 'Oturum sınırı', 'service': 'Ana VPN servisi',
-              'speed': 'Tünel trafiğinde belirgin hız düşüşü'}
+              'speed': 'Tünel trafiğinde belirgin hız düşüşü',
+              'unclosed': 'Kapanmayan veya eşleşmeyen açık oturumlar',
+              'expiring': '24 saat içinde süresi dolacak hesaplar'}
     reasons = {'dns': 'DNS hatası', 'public_tcp': 'TCP hatası', 'public_timeout': 'TLS zaman aşımı',
                'public_handshake': 'TLS bağlantı hatası', 'public_name': 'Sertifika adı uyuşmuyor',
                'public_expired': 'Sertifika süresi doldu', 'public_tls': 'TLS doğrulama hatası',
@@ -5093,11 +5205,17 @@ def _health_message(events):
     lines = ['UserrTM · VPN sağlık takibi']
     for event in events:
         label = labels[event['kind']]
-        state = {'open': 'Uyarı', 'resolved': 'Düzeldi'}[event['state']]
+        state = {'open': 'Uyarı', 'resolved': 'Düzeldi', 'reminder': 'Hatırlatma'}[event['state']]
         stamp = telegram_epoch(event.get('at'))
         if not stamp:
             return None
         parts = [time.strftime('%d.%m %H:%M UTC', time.gmtime(stamp)), state, label]
+        if event['kind'] in ('expiring', 'unclosed'):
+            count = event.get('accounts')
+            if type(count) is not int or not 0 <= count <= 10000000:
+                return None
+            lines.append(' · '.join([*parts, str(count)]))
+            continue
         domain = event.get('domain')
         if domain is not None:
             if (domain != validate_endpoint_host(domain) or '.' not in domain
@@ -6209,6 +6327,36 @@ def health_host_usage(previous):
     return cpu, ram, counters
 
 
+def account_overview(rows, now):
+    """Count accounts and outstanding workers without retaining any identifiers."""
+    if not META.is_file():
+        return None
+    try:
+        accounts = panel_accounts()
+    except (OSError, ValueError, RuntimeError):
+        return None
+    if not all(isinstance(item, dict) for item in accounts.values()):
+        return None
+    expiring = set()
+    inactive = set()
+    for name, item in accounts.items():
+        until = item.get('expires_at')
+        if item.get('status', 'active') != 'active' or (type(until) is int and 0 < until <= now):
+            inactive.add(name)
+        elif type(until) is int and now < until <= now + 86400:
+            expiring.add(name)
+    unclosed = 0
+    for row in rows:
+        if row.get('State') != 'connected':
+            continue
+        name = row.get('Username')
+        if not isinstance(name, str) or not USERNAME_RE.fullmatch(name):
+            return None
+        if name in inactive or name not in accounts or session_started_before(row, accounts[name].get('created_at')):
+            unclosed += 1
+    return {'unclosed': unclosed, 'expiring': len(expiring)}
+
+
 def health_metrics():
     # Keep privileged command output out of storage. Never infer zero
     # occupancy or a stopped service from an unavailable measurement.
@@ -6222,6 +6370,9 @@ def health_metrics():
             if all(isinstance(row.get('State'), str) and row['State'].strip() for row in rows):
                 metrics['sessions'] = sum(row['State'] == 'connected' for row in rows)
                 metrics['other'] = len(rows) - metrics['sessions']
+                counts = account_overview(rows, int(time.time()))
+                if counts is not None:
+                    metrics['_accounts'] = counts
                 # This transient map is consumed before storing the metrics. A
                 # client-provided hostname never proves demand on a gateway.
                 for row in rows:
@@ -6280,6 +6431,36 @@ def health_traffic(db, now, domain):
         FROM usage""", (domain, month, end, domain, month, end, day, day)).fetchone()
     return dict(day_bytes=round(totals[0]) if totals[1] else None, day_seconds=totals[1] or 0,
                 month_bytes=round(totals[2]) if totals[3] else None, month_seconds=totals[3] or 0)
+
+
+def card_health(gateways, now):
+    # Reuse the periodic probes. An absent, upgrading or busy history database
+    # must not delay a login, create a file or display a false zero.
+    result = {}
+    try:
+        if not HEALTH_DB.is_file() or HEALTH_DB.is_symlink():
+            return {}
+        with closing(sqlite3.connect(HEALTH_DB.as_uri() + '?mode=ro', uri=True, timeout=0.05)) as db:
+            db.execute('PRAGMA trusted_schema = OFF')
+            db.execute('BEGIN')
+            for key, gateway in gateways.items():
+                applied = gateway.get('applied') or {}
+                domain = applied.get('domain')
+                if not domain or not gateway.get('hub_address') or gateway.get('removing'):
+                    continue
+                sample = db.execute("""
+                    SELECT error,ms FROM samples WHERE domain=? AND at BETWEEN ? AND ?
+                    ORDER BY at DESC LIMIT 1""", (domain, now - HEALTH_GAP, now)).fetchone()
+                tls = None
+                if sample and gateway.get('desired') == applied:
+                    if sample[0] is not None:
+                        tls = False
+                    elif sample[1] is not None:
+                        tls = True
+                result[key] = health_traffic(db, now, domain), tls
+    except (OSError, sqlite3.Error, ValueError, OverflowError):
+        return {}
+    return result
 
 
 def health_add_hour(db, domain, at, *, checks=0, failures=0, ms=0, rx=0, tx=0, seconds=0, sent=0, received=0):
@@ -6521,6 +6702,8 @@ def health_transition(db, state, now, kind, problem, *, sample=None, confirm=2):
     payload = {field: state['metrics'].get(field) for field in HEALTH_FIELDS}
     payload.update(kind=kind, domain=domain, state=phase, at=now, reason=sample.get('error'),
                    local=sample.get('local'), ms=sample.get('ms'), expires=sample.get('expires'))
+    if kind == 'unclosed':
+        payload = dict(kind=kind, domain=None, state=phase, at=now, accounts=sample['accounts'])
     pending = False
     if state.get('destination') and phase != 'observed':
         if problem:
@@ -6674,10 +6857,32 @@ def health_sample(db, state, now, domain, raw):
                           sample=sample, confirm=1)
 
 
+def health_reset_accounts(db, state):
+    state.pop('accounts_enabled', None)
+    state.pop('reminder_at', None)
+    state.get('tracks', {}).pop('unclosed:', None)
+    for row in db.execute('SELECT id,data FROM events WHERE pending=1').fetchall():
+        if json.loads(row['data']).get('kind') in ('expiring', 'unclosed'):
+            db.execute('UPDATE events SET pending=0 WHERE id=?', (row['id'],))
+
+
+def record_account_alerts(db, state, now, counts):
+    if not state.get('destination') or not state.get('accounts_enabled') or counts is None:
+        return
+    health_transition(db, state, now, 'unclosed', counts['unclosed'] > 0,
+                      sample={'accounts': counts['unclosed']})
+    last = state.get('reminder_at', 0)
+    if counts['expiring'] and (now - last >= 86400 or last > now):
+        data = dict(kind='expiring', domain=None, state='reminder', at=now, accounts=counts['expiring'])
+        db.execute('INSERT INTO events(at,data,pending) VALUES(?,?,1)', (now, json.dumps(data)))
+        state['reminder_at'] = now
+
+
 def health_reset_delivery(db, state, destination):
     db.execute('UPDATE events SET pending=0 WHERE pending=1')
     health_reset_speed(db, state)
     state.pop('speed_enabled', None)
+    health_reset_accounts(db, state)
     state.pop('last_test', None)
     state.update(destination=destination, delivery=None, retry_at=0)
     for track in state.get('tracks', {}).values():
@@ -6751,6 +6956,7 @@ def record_vpn_health(samples):
     now = int(time.time())
     metrics = health_metrics()
     peers = metrics.pop('_peers', {})
+    accounts = metrics.pop('_accounts', None)
     with health_database() as (db, state):
         if state.get('destination') and state['destination'] != health_destination():
             health_reset_delivery(db, state, None)
@@ -6763,6 +6969,7 @@ def record_vpn_health(samples):
         metrics.update(cpu=cpu, ram=ram)
         state.update(last_sample=now, counters=counters, metrics=metrics)
         record_health_load(db, now, metrics)
+        record_account_alerts(db, state, now, accounts)
         for field in ('cpu', 'ram'):
             percent = metrics[field]
             if percent is not None:
@@ -6830,6 +7037,7 @@ def health_report(db, state, now, destination, registered):
     insights = health_insights(db, state, now, summaries, events)
     return {**insights, 'now': now, 'last_sample': state.get('last_sample'), 'configured': bool(destination),
             'speed_enabled': enabled and state.get('speed_enabled') is True,
+            'accounts_enabled': enabled and state.get('accounts_enabled') is True,
             'enabled': enabled, 'delivery': delivery, 'gateways': summaries,
             'test': state.get('last_test') if enabled else None,
             'recovery': {'enabled': state.get('auto_enabled') is True, 'at': state.get('auto_at'),
@@ -6841,7 +7049,7 @@ def health_report(db, state, now, destination, registered):
 
 def vpn_health_request(req):
     op = req.get('op')
-    if op in ('vpn_health_telegram', 'vpn_health_recovery', 'vpn_health_speed'):
+    if op in ('vpn_health_telegram', 'vpn_health_recovery', 'vpn_health_speed', 'vpn_health_accounts'):
         valid = set(req) == {'op', 'enabled'} and type(req['enabled']) is bool
     elif op == 'vpn_health_verify':
         valid = req == {'op': 'vpn_health_verify', 'confirm': 'verify_backup'}
@@ -6861,6 +7069,12 @@ def vpn_health_request(req):
             requested = destination if req['enabled'] else None
             if requested != state.get('destination'):
                 health_reset_delivery(db, state, requested)
+        elif op == 'vpn_health_accounts':
+            if req['enabled'] and (not destination or destination != state.get('destination')):
+                raise ValueError('health_telegram_required')
+            if req['enabled'] != state.get('accounts_enabled', False):
+                health_reset_accounts(db, state)
+                state['accounts_enabled'] = req['enabled']
         elif op == 'vpn_health_speed':
             if req['enabled'] and (not destination or destination != state.get('destination')):
                 raise ValueError('health_telegram_required')
@@ -7439,7 +7653,8 @@ def server_presence():
     accounts = {name: {} for name in users_list()}
     accounts.update(meta['users'])
     details = {}
-    groups = local_session_groups(gateways, accounts, details=details)
+    unlinked = {}
+    groups = local_session_groups(gateways, accounts, details=details, unlinked=unlinked)
     registry = load_nodes()
     now = int(time.time())
     servers = []
@@ -7455,10 +7670,12 @@ def server_presence():
         users = node_presence(registry, key, node, accounts, now, details=details.setdefault(key, {}))
         servers.append({'kind': 'node', 'id': key, 'host': node['host'], 'name': node['name'],
                         'available': users is not None, 'users': users or {}})
-    if groups and groups.get('unknown'):
+    if groups is not None and (groups.get('unknown') or unlinked.get('unknown')):
         servers.append({'kind': 'unknown', 'id': 'unknown', 'host': '',
-                        'available': True, 'users': groups['unknown']})
+                        'available': True, 'users': groups.get('unknown', {})})
     for server in servers:
+        if server['kind'] != 'node' and unlinked.get(server['id']):
+            server['unlinked_sessions'] = unlinked[server['id']]
         if server['available'] and details.get(server['id']):
             server['details'] = details[server['id']]
     return {'server_time': now, 'revision': policy['revision'], 'servers': servers,
@@ -7828,6 +8045,21 @@ def action(req, *, include_service=True):
         return legacy_agent_stop(req)
     if op == 'server_presence':
         return server_presence()
+    if op == 'set_tunnel_display':
+        return set_tunnel_display(req)
+    if op == 'set_customer_note':
+        if set(req) != {'op', 'username', 'note', 'expected_profile'}:
+            raise ValueError('Invalid customer note.')
+        validate_username(req['username'])
+        note = admin_label(req['note'], 300, multiline=True)
+        meta = customer_edit_meta(req)
+        record = meta['users'][req['username']]
+        if note:
+            record['note'] = note
+        else:
+            record.pop('note', None)
+        save_meta(meta)
+        return {'message': 'Customer note updated.'}
     if op == 'tunnel_policy':
         return tunnel_policy_view(load_meta(), load_tunnels()['gateways'])
     if op in ('tunnel_recheck', 'tunnel_recover'):
@@ -7859,7 +8091,7 @@ def action(req, *, include_service=True):
     if op == 'diagnostic_targets':
         return diagnostic_targets()
     if op in ('vpn_health', 'vpn_health_telegram', 'vpn_health_test', 'vpn_health_recovery', 'vpn_health_verify',
-              'vpn_health_speed'):
+              'vpn_health_speed', 'vpn_health_accounts'):
         return vpn_health_request(req)
     if op == 'raise_capacity':
         return raise_capacity(req)
@@ -7985,8 +8217,13 @@ def action(req, *, include_service=True):
         if username in users_list() or username in meta['users']:
             raise ValueError('Customer already exists. Use password reset or re-enable instead.')
         assignment = creation_tunnel(meta, req)
-        if username in pending_revocations(meta):
+        # A previous empty inventory may have raced a final worker. Check
+        # the reset ledger again before handing a deleted name to a new owner.
+        if username in pending_revocations(meta) or ('pending_revocations' in meta and lost_deletions({username})):
             if username in revoke_local_sessions({username}):
+                if username not in pending_revocations(meta):
+                    meta['pending_revocations'] = sorted(pending_revocations(meta) | {username})
+                    save_meta(meta)
                 raise ValueError('Previous VPN sessions are still being revoked. Try again after the expiry check.')
             meta['pending_revocations'] = sorted(pending_revocations(meta) - {username})
             save_meta(meta)
@@ -8031,7 +8268,8 @@ def action(req, *, include_service=True):
             save_meta(meta)
             reset_node_customer_usage(username, registry=registry)
             reset_local_customer_usage(username)
-        if username not in revoke_local_sessions({username}):
+        pending = username in revoke_local_sessions({username}, invalidate={username})
+        if not pending:
             meta['pending_revocations'] = sorted(pending_revocations(meta) - {username})
             try:
                 save_meta(meta)
@@ -8039,7 +8277,7 @@ def action(req, *, include_service=True):
                 # The deletion committed. Keep the saved revocation marker for
                 # the next expiry pass rather than reporting a failed delete.
                 print('Will retry clearing the session marker on expiry check.', file=sys.stderr)
-        return {'message': 'Customer permanently removed.'}
+        return {'message': 'Customer permanently removed.', 'sessions_pending': pending}
     if op == 'disconnect_user_sessions':
         if 'expected_profile' in req:
             validate_username(req.get('username', ''))
@@ -8088,7 +8326,8 @@ def action(req, *, include_service=True):
             record['updated_at'] = int(time.time())
             save_meta(meta)
         if op == 'disable_user':
-            revoke_local_sessions({username})
+            pending = username in revoke_local_sessions({username}, invalidate={username})
+            return {'message': 'Customer updated.', 'sessions_pending': pending}
         return {'message': 'Customer updated.'}
     if op == 'expire':
         expired = expire_users(retry_inactive=True)

@@ -68,6 +68,7 @@ for i, domain in enumerate(domains, start=2):
 (root/'helper').write_text(Path('helper/ocserv-panel-helper').read_text() + f"""
 CONFIG = Path('{root}/ocserv.conf')
 PASSWD = Path('{root}/ocpasswd')
+USER_CONFIG_DIR = Path('{root}/limits')
 VPN_DOMAIN = Path('{root}/vpn-domain')
 NETWORK = Path('{root}/network.json')
 NODES = Path('{root}/nodes.json')
@@ -79,6 +80,8 @@ CONFIG_LOCK = Path('{root}/config.lock')
 real_run = run
 probe_calls = []
 def run(args, timeout=5):
+    if args == ['ocpasswd', '-c', str(PASSWD), '-l', '--', 'bob']:
+        return real_run(args, timeout=timeout)
     if (args[:5] in (['ip', '-j', '-4', 'addr', 'show'], ['ip', '-j', '-4', 'route', 'get'])
             or args[:6] == ['env', 'LC_ALL=C', 'ping', '-4', '-n', '-I']):
         result = real_run(args, timeout=timeout)
@@ -376,3 +379,69 @@ kill -0 "$second"
 kill -0 "$first"
 ip link show probe1 >/dev/null
 echo 'Live account moved to the first gateway. Only its old session closed. Old login refused, new DTLS login verified.'
+
+# Cross the subscription deadline while both DTLS sessions remain up.
+# The login hook must refuse Bob even before the next timer pass.
+stage=expiry
+python3 - "$lab" <<'PYDUE'
+import fcntl
+from pathlib import Path
+import runpy
+import sys
+import time
+h = runpy.run_path(str(Path(sys.argv[1]) / 'helper'))
+with h['CUSTOMER_LOCK'].open('a') as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    meta = h['load_meta']()
+    meta['users']['bob']['expires_at'] = int(time.time()) - 1
+    h['save_meta'](meta)
+PYDUE
+probe 13 bob one.example.test 192.0.2.2 10.78.0.2 False
+stage=revocations
+python3 - "$lab" <<'PYREVOKE'
+from pathlib import Path
+import runpy
+import sys
+import time
+h = runpy.run_path(str(Path(sys.argv[1]) / 'helper'))
+
+def connected():
+    return sorted((row['Username'], str(row['ID'])) for row in h['read_tunnel_sessions']()
+                  if row.get('State') == 'connected')
+
+def wait_for(expected):
+    for i in range(60):
+        if i % 10 == 0:
+            h['fast_expiry_sweep']()
+        if connected() == expected and not h['pending_revocations'](h['load_meta']()):
+            return
+        time.sleep(0.1)
+    raise AssertionError((expected, connected()))
+
+before = connected()
+assert [name for name, _ in before] == ['alice', 'bob'], before
+wait_for([before[0]])
+assert h['load_meta']()['users']['bob']['status'] == 'expired'
+assert h['users_list']()['bob'].rsplit(':', 1)[-1].startswith('!')
+h['locked_action']({'op': 'delete_user', 'username': 'alice'})
+wait_for([])
+assert 'alice' not in h['users_list']() and 'alice' not in h['load_meta']()['users']
+print('Bob expired without bouncing Alice. Deletion closed Alice; occtl confirms neither is connected.')
+PYREVOKE
+
+# Test the credential layer independently of the already verified connect
+# hook, with a working control on the same address. Never log cookies.
+stage=credential-check
+authenticate_fixture() {
+    timeout 15 openconnect --protocol=anyconnect --authenticate --non-inter --passwd-on-stdin --user="$1" \
+        --servercert="pin-sha256:$pin" --resolve=one.example.test:192.0.2.2 https://one.example.test \
+        <<< "$password" >/dev/null 2>"$lab/auth-$1.log"
+}
+for user in alice bob; do
+    rc=0
+    authenticate_fixture "$user" || rc=$?
+    (( rc > 0 && rc < 124 ))
+done
+authenticate_fixture unassigned
+kill -0 "$server"
+echo 'Both revoked credentials refused. Control authentication succeeded on the same running daemon.'

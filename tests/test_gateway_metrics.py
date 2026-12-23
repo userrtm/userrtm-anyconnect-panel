@@ -12,9 +12,16 @@ from test_tunnel_policy import ONE, TWO, IP, assert_only, assign, call, card, cu
 
 def metrics(h):
     rows = call(h, 'tunnel_metrics')['gateways']
-    fields = {'id', 'online', 'sessions', 'wireguard', 'rx', 'tx', 'sample_at', 'connected', 'phase'}
+    fields = {'id', 'online', 'sessions', 'wireguard', 'rx', 'tx', 'sample_at', 'connected', 'phase',
+              'unlinked_sessions', 'today_bytes', 'month_bytes', 'tls'}
     assert all(set(row) == fields for row in rows)
     return {row['id']: row for row in rows}
+
+
+def registered(h, *names):
+    meta = h.load_meta()
+    meta['users'].update({name: {} for name in names})
+    h.save_meta(meta)
 
 
 def inventory(h, rows):
@@ -28,6 +35,7 @@ def session(name, ip=None, host=None, **extra):
 def test_one_inventory_counts_distinct_customers_and_workers_per_peer(hub):
     h = hub
     assert 'tunnel_metrics' in h.CUSTOMER_OPERATIONS
+    registered(h, 'bob', 'carol')
     inventory(h, [
         session('alice', IP[ONE], ONE), session('alice', '::ffff:' + IP[ONE], TWO),
         session('bob', host=ONE.upper() + '.'), session('carol', IP[TWO] + ':443', ONE),
@@ -62,7 +70,8 @@ def test_authenticated_reports_only_expose_peer_counters_and_fresh_handshake(hub
     inventory(h, [])
     state = metrics(h)
     assert state[ONE] == {'id': ONE, 'connected': True, 'phase': 'complete', 'online': 0,
-                          'sessions': 0, 'wireguard': True, 'sample_at': now, 'rx': 0, 'tx': 10240}
+                          'sessions': 0, 'wireguard': True, 'sample_at': now, 'rx': 0, 'tx': 10240,
+                          'unlinked_sessions': 0, 'today_bytes': None, 'month_bytes': None, 'tls': None}
     assert state[TWO]['wireguard'] is None and state[TWO]['rx'] is None
     assert key not in json.dumps(state)
     assert card(h, ONE)['ready']
@@ -128,6 +137,7 @@ def test_rename_reuses_registration_but_never_pending_host(hub):
     gateway['applied'] = dict(gateway['applied'], domain=current)
     gateway['desired'] = dict(gateway['desired'], domain=pending)
     h.save_tunnels(registry)
+    registered(h, 'first', 'second', 'third', 'fourth')
     inventory(h, [session('first', host=ONE), session('second', host=current),
                   session('third', host=pending), session('fourth', IP[ONE], 'older.example.test')])
     state = metrics(h)
@@ -144,6 +154,7 @@ def test_reused_peer_ignores_workers_predating_enrollment_and_unknown_peer_is_no
     h.save_tunnels(reg)
     previous = time.strftime('%Y-%m-%d %H:%M', time.localtime(start - 120))
     current = time.strftime('%Y-%m-%d %H:%M', time.localtime(start))
+    registered(h, 'old', 'current', 'existing')
     inventory(h, [session('old', IP[ONE], **{'Connected at': previous}),
                   session('current', IP[ONE], **{'Connected at': current}),
                   session('existing', IP[TWO], **{'Connected at': previous})])

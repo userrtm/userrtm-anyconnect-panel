@@ -3935,6 +3935,41 @@ const backupSummaryWords = {
     'Wagt enjamyň ýerli wagty bilen görkezilýär. Serwer tertibi her sagatda bir gezek barlaýar.'
   ],
 };
+const cardWords = {
+  cardSearch:['Tünel ara','Find tunnel','Поиск туннеля','Tunel gözle'],
+  cardSort:['Tünelleri sırala','Sort tunnels','Порядок туннелей','Tunelleri tertiple'],
+  cardLatest:['En yeni','Newest first','Сначала новые','Iň täze'],
+  cardMost:['En çok müşteri','Most customers','Больше клиентов','Iň köp müşderi'],
+  cardFewest:['En az müşteri','Fewest customers','Меньше клиентов','Iň az müşderi'],
+  cardOnline:['En çok çevrimiçi','Most online','Больше онлайн','Iň köp onlaýn'],
+  cardIssues:['Önce sorunlular','Issues first','Сначала сбои','Ilki näsazlar'],
+  cardEmpty:['Bu ad veya alan adıyla eşleşen tünel yok.','No tunnel matches that name or domain.','Нет туннелей с таким именем или доменом.','Şol ada ýa-da domene gabat gelýän tunel ýok.'],
+  cardEdit:['Kartı düzenle','Edit card','Изменить карточку','Kartany üýtget'],
+  cardAlias:['Tünel adı (isteğe bağlı)','Tunnel name (optional)','Имя туннеля (необязательно)','Tuneliň ady (hökmany däl)'],
+  cardAliasHint:[
+    'En fazla 48 karakter. Yalnızca panelde görünür. VPN adresi değişmez.',
+    'Up to 48 characters. Only visible in this panel. The VPN address stays the same.',
+    'До 48 символов. Имя видно только в панели. Адрес VPN не изменится.',
+    'Iň köp 48 nyşan. Diňe panelde görünýär. VPN salgysy üýtgemeýär.'
+  ],
+  cardTarget:['Müşteri hedefi','Customer target','Плановое число клиентов','Müşderi sanynyň maksady'],
+  cardTargetHint:[
+    'Doluluk atanan müşterilere göre hesaplanır. 0 ile gösterge kapanır. Hedef, bağlantıları veya müşteri atamalarını kısıtlamaz.',
+    'The bar counts assigned customers. Set 0 to hide it. This target does not limit connections or assignments.',
+    'Индикатор считает назначенных клиентов. Введите 0, чтобы скрыть его. Цель не ограничивает подключения или назначения.',
+    'Görkeziji bellenen müşderileri sanaýar. Ýapmak üçin 0 ýazyň. Bu maksat birikmeleri ýa-da müşderi bellemegi çäklendirmeýär.'
+  ],
+  cardPin:['En üste sabitle','Pin to top','Закрепить вверху','Ýokarda berkit'],
+  cardPinned:['Sabitlendi','Pinned','Закреплено','Berkidildi'],
+  cardDefault:['Varsayılan','Default','Основной','Esasy'],
+  cardSaved:['Kart güncellendi','Card updated','Карточка обновлена','Karta täzelendi'],
+  cardUnlinked:[
+    'Bir hesapla eşleşmeyen oturum sayısı · {count}',
+    'Sessions without a matching account · {count}',
+    'Сеансы без соответствующего аккаунта · {count}',
+    'Hasaba gabat gelmeýän sessiýalar · {count}'
+  ],
+};
 const adguardWords = {
   aghPublic: ["AdGuard DNS adreslerini doldur", "Fill in AdGuard DNS addresses", "Подставить адреса AdGuard DNS", "AdGuard DNS salgylaryny doldur"],
   aghPublicHint: [
@@ -3962,6 +3997,20 @@ const monitorWords = {
     'Учтены и прочие сеансы. Нагрузка сервера также зависит от ЦП, ОЗУ и очереди TCP. Прогноз на 30 минут появится, когда накопится достаточно данных.',
     'Beýleki sessiýalar hem hasaba alynýar. Serweriň ýükünde CPU, RAM we TCP nobaty hem göz öňünde tutulýar. Ýeterlik ölçeg ýygnalanda 30 minutlyk çaklama görkezilýär.'
   ],
+  monitorAccountsAlerts:['Abonelik ve oturum uyarıları','Subscription and session alerts','Оповещения о подписках и сессиях','Abuna we seans duýduryşlary'],
+  monitorAccountsOn:['Abonelik uyarılarını aç','Enable subscription alerts','Включить оповещения о подписках','Abuna duýduryşlaryny aç'],
+  monitorAccountsOff:['Abonelik uyarılarını kapat','Disable subscription alerts','Отключить оповещения о подписках','Abuna duýduryşlaryny öçür'],
+  monitorAccountsHint:[
+    'Telegram yedek sohbetine, 24 saat içinde süresi dolacak hesap sayısı günde en fazla bir kez gönderilir. İki kontrolde kapanmayan veya eşleşmeyen oturumlar ve düzelme de bildirilir. Müşteri adı ve notu paylaşılmaz.',
+    'The Telegram backup chat gets a count of accounts expiring in 24 hours at most once daily. Unclosed or unmatched sessions and recovery are reported after two checks. No customer names or notes are sent.',
+    'В чат резервных копий Telegram не чаще раза в сутки отправляется число подписок, истекающих за 24 часа. О незакрытых или нераспознанных сессиях и восстановлении сообщаем после двух проверок. Без имён и заметок.',
+    'Telegram ätiýaçlyk söhbetine 24 sagatda möhleti doljak hasaplaryň sany günde iň köp bir gezek iberilýär. Ýapylmadyk ýa-da gabat gelmeýän seanslar we dikeldiş iki barlagdan soň habar berilýär. Atlar we bellikler iberilmeýär.'
+  ],
+  monitorAccountsStop:['Yalnız abonelik ve oturum uyarıları kapatılsın mı?','Turn off subscription and session alerts only?','Выключить только уведомления о подписках и сессиях?','Diňe abuna we seans duýduryşlaryny öçürmelimi?'],
+  monitorAccountsReset:['Abonelik uyarıları da kapanır.','Subscription alerts will also turn off.','Оповещения о подписках тоже отключатся.','Abuna duýduryşlary hem öçer.'],
+  monitorUnclosed:['Kapanmayan veya eşleşmeyen oturumlar','Unclosed or unmatched sessions','Незакрытые или нераспознанные сессии','Ýapylmadyk ýa-da gabat gelmeýän seanslar'],
+  monitorExpiring:['24 saat içinde süresi dolacak hesaplar','Accounts expiring in 24 hours','Подписки, истекающие за 24 часа','24 sagatda möhleti doljak hasaplar'],
+  monitorReminder:['Hatırlatma','Reminder','Напоминание','Ýatlatma'],
   monitorSpeedAlerts:['Hız düşüşü uyarıları','Speed drop alerts','Оповещения о снижении скорости','Tizligiň peselmegi barada duýduryşlar'],
   monitorSpeedOn:['Hız uyarılarını aç','Enable speed alerts','Включить оповещения о скорости','Tizlik duýduryşlaryny aç'],
   monitorSpeedOff:['Hız uyarılarını kapat','Disable speed alerts','Отключить оповещения о скорости','Tizlik duýduryşlaryny öçür'],
@@ -4181,6 +4230,7 @@ const monitorWords = {
 };
 for (const [index, code] of ['tr', 'en', 'ru', 'tk'].entries()) {
   words[code] ||= {};
+  for (const [key, translations] of Object.entries(cardWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(adguardWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(sessionWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(backupSummaryWords)) words[code][key] = translations[index];
@@ -4287,6 +4337,9 @@ function escapeHtml(value) {
 }
 
 const customerActionIcons = {
+  pin:'<path d="M14 3l7 7-3 1-4 4-1 5-9-9 5-1 4-4zM8 16l-5 5"/>',
+  pencil:'<path d="M16 4a3 3 0 0 1 4 4L8 20l-5 1 1-5zM14 6l4 4"/>',
+  controls:'<path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>',
   tunnel:'<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h1M7 17.5h1M12 10v4"/>',
   qr:'<rect x="3" y="3" width="6" height="6" rx=".7"/><rect x="15" y="3" width="6" height="6" rx=".7"/><rect x="3" y="15" width="6" height="6" rx=".7"/><path d="M12 3v6m0 3h4v4h5m-9 5v-5m4 5h5v-2m0-7h-2M3 12h6"/>',
   clients:'<rect x="5" y="2.5" width="11" height="19" rx="2"/><path d="M9 18h3m7-12v11"/>',
@@ -4311,7 +4364,30 @@ function dateText(value, options = { dateStyle: 'medium' }) {
   return Number.isNaN(date.getTime()) ? t('unknown') : date.toLocaleString(locale(), options);
 }
 
+const accountWords = {
+  customerNote:['Yönetici notu','Admin note','Заметка администратора','Dolandyryjy belligi'],
+  noteHelp:['Yalnız yöneticiler görebilir. En fazla 300 karakter. Silmek için boş kaydet.','Only admins can see this. Up to 300 characters. Save an empty note to delete it.','Видно только администраторам. До 300 символов. Очистите поле и сохраните для удаления.','Diňe dolandyryjylar görüp biler. 300 nyşana çenli. Aýyrmak üçin boş sakla.'],
+  noteSaved:['Yönetici notu kaydedildi.','Admin note saved.','Заметка сохранена.','Bellik ýatda saklandy.'],
+  subscriptionAlertsEdited:['Abonelik uyarıları güncellendi','Subscription alerts updated','Уведомления о подписках обновлены','Abunalyk duýduryşlary täzelendi'],
+  noteEdited:['Müşteri notu güncellendi','Customer note updated','Заметка клиента обновлена','Müşderiniň belligi täzelendi'],
+  gatewayDisplayEdited:['Tünel görünümü güncellendi','Tunnel display updated','Отображение туннеля обновлено','Tuneliň görnüşi täzelendi'],
+  closingWarning:['Kapanmamış oturum · {count}','Sessions still open · {count}','Незакрытые сеансы · {count}','Ýapylmadyk sessiýa · {count}'],
+  closingPending:['Hesap işlemi tamamlandı. Oturumların kapandığı henüz doğrulanmadı.','Account updated. Session closure is still unconfirmed.','Действие выполнено. Завершение сеансов ещё не подтверждено.','Hasap işi tamamlandy. Sessiýalaryň ýapylandygy heniz tassyklanmady.'],
+  unmatchedCount:['Hesapla eşleşmeyen oturum · {count}','Unmatched sessions · {count}','Сеансы без учётной записи · {count}','Hasaba gabat gelmeýän sessiýa · {count}'],
+  reviewAccess:['Oturumu açık, erişimi kapalı','Access closed, sessions open','Есть сеансы без доступа','Giriş ýapyk, sessiýa açyk'],
+  sampleOld:['Ölçüm eski','Stale data','Нет свежих данных','Köne ölçeg'],
+  activityQuery:['Hareketlerde ara','Search activity','Поиск по истории','Hereketleri gözle'],
+  activityType:['İşlem türü','Action type','Тип действия','Işlem görnüşi'],
+  activityAll:['Tüm işlemler','All actions','Все действия','Ähli işler'],
+  activityMissing:['Gösterilen kayıtlarda eşleşme yok.','No matches in the loaded events.','Нет совпадений среди загруженных событий.','Ýüklenen ýazgylarda gabat gelýän ýok.'],
+};
+for (const [index, code] of ['tr','en','ru','tk'].entries()) {
+  for (const [key, translations] of Object.entries(accountWords)) words[code][key] = translations[index];
+}
+
 const eventLabels = {
+  'Abonelik uyarıları güncellendi':'subscriptionAlertsEdited',
+  'Müşteri notu güncellendi':'noteEdited', 'Tünel görünümü güncellendi':'gatewayDisplayEdited',
   'Tünel giriş ayarları güncellendi':'gatewaySettingsEvent',
   'Tünel müşteri listesi güncellendi':'tunnelListSaved', 'Müşterinin VPN tüneli değiştirildi':'tunnelMoved',
   'Müşteri tünel izinleri güncellendi':'tunnelListSaved',
@@ -4330,20 +4406,87 @@ function compactHistory(items, expanded = false) {
   return first + `<details class="history-more" ${expanded ? 'open' : ''}><summary><span class="history-more-label">${more}</span><span class="history-less-label">${less}</span><i class="history-chevron" aria-hidden="true"></i></summary><div class="history-extra">${items.slice(3).join('')}</div></details>`;
 }
 
+const activityLabel = action => Object.hasOwn(eventLabels,action) ? t(eventLabels[action]) : action;
+function renderActivityTypes(events) {
+  const select = $('#activity-type');
+  const current = select.value;
+  select.replaceChildren(new Option(t('activityAll'), ''), ...[...new Set(events.map(event => event.action))]
+    .sort((a,b) => customerFormats().names(activityLabel(a), activityLabel(b)))
+    .map(action => new Option(activityLabel(action),action)));
+  if ([...select.options].some(option => option.value === current)) select.value = current;
+}
+
 function renderEvents(events = []) {
   const box = $('#activity-list');
   const expanded = Boolean(box.querySelector('.history-more[open]'));
   if (!events.length) { box.innerHTML = `<p class="muted">${escapeHtml(t('noActivity'))}</p>`; return; }
-  box.innerHTML = compactHistory(events.map((event) => {
-    const label = t(eventLabels[event.action] || '') || event.action;
+  const query = $('#activity-search').value.trim().toLowerCase();
+  const action = $('#activity-type').value;
+  const filtered = events.filter(event => (!action || event.action === action) &&
+    (!query || [activityLabel(event.action),event.detail,dateText(event.created_at,{dateStyle:'medium',timeStyle:'short'})]
+      .some(value => value?.toLowerCase().includes(query))));
+  if (!filtered.length) { box.textContent = t('activityMissing'); return; }
+  box.innerHTML = compactHistory(filtered.map((event) => {
+    const label = activityLabel(event.action);
     return `<article class="activity-item"><span class="activity-mark"></span><div><b>${escapeHtml(label)}</b><p>${escapeHtml(event.detail || t('done'))}</p></div><time>${escapeHtml(dateText(event.created_at, { dateStyle:'medium', timeStyle:'short' }))}</time></article>`;
   }), expanded);
 }
+
+$('#activity-search').oninput = $('#activity-type').onchange = () => renderEvents(cachedState?.events);
 
 let telemetry = null;
 let rateSources = new Map();
 let trafficMeasurement = null;
 let serverOffset = 0;
+let telemetryAt = 0;
+let staleTimer, expiryTimer;
+let expiryDueOnReturn = false;
+const staleAfter = () => Math.max(30,customerRefreshSeconds + 10) * 1000;
+const sampleFresh = at => Boolean(at && Date.now() >= at && Date.now() - at < staleAfter());
+const liveTelemetry = () => telemetry?.available && sampleFresh(telemetryAt);
+
+// Manual mode still has two deadlines. Expire live indicators without
+// pretending an old sample is current, then recheck on an account boundary.
+function armStaleTimer() {
+  clearTimeout(staleTimer);
+  const next = [telemetryAt,presenceView?.at].filter(sampleFresh);
+  if (!next.length) return;
+  staleTimer = setTimeout(() => {
+    refreshCustomerRows();
+    if (presenceView) renderPresence();
+    if (clientHistoryUser && $('#client-history-dialog').open) renderClientHistory(clientHistoryUser);
+    armStaleTimer();
+  },Math.max(1,Math.min(...next) + staleAfter() - Date.now()));
+}
+
+function armExpiryTimer() {
+  clearTimeout(expiryTimer);
+  const now = Date.now()/1000 + serverOffset;
+  let next = Infinity;
+  for (const user of cachedState?.users || []) {
+    if ((user.status || 'active') === 'active' && user.expires_at > now) next = Math.min(next,user.expires_at);
+  }
+  if (!Number.isFinite(next)) return;
+  const wait = Math.ceil((next - now) * 1000);
+  // Browsers cannot represent timeouts beyond about 24 days.
+  expiryTimer = setTimeout(wait > 2147483647 ? armExpiryTimer : onCustomerExpiry, Math.min(2147483647,wait));
+}
+
+function onCustomerExpiry() {
+  armExpiryTimer();
+  expiryDueOnReturn = true;
+  if (document.hidden) return;
+  if (presenceView) {
+    renderPresence();
+    void refreshPresence();
+    return;
+  }
+  if (!['customers','overview'].includes(document.body.dataset.view)) return;
+  expiryDueOnReturn = false;
+  refreshCustomerRows();
+  // Fetch the account snapshot first. It checks expiry on the server.
+  void syncCustomers({force:true}).then(() => refreshTelemetry());
+}
 
 function customerAccountStatus(user, now = Date.now() / 1000 + serverOffset) {
   const status = user.status || 'active';
@@ -4449,7 +4592,10 @@ function telemetryFor(user) {
 }
 
 function connectionFor(user) {
+  const account = customerAccountStatus(user);
+  if (account !== 'active') return account;
   if (!telemetry?.available) return 'unknown';
+  if (!sampleFresh(telemetryAt)) return 'sampleOld';
   return telemetryFor(user)?.sessions ? 'online' : telemetry.coverage_complete === false ? 'unknown' : 'offline';
 }
 
@@ -4491,7 +4637,7 @@ function fleetTrafficRates(report) {
   return { users, total:measured ? total : null, status };
 }
 
-function visibleCustomers(users, now = new Date()) {
+function visibleCustomers(users, now = new Date(Date.now() + serverOffset * 1000)) {
   const query = $('#customer-search').value.trim().toLowerCase();
   const filter = $('#customer-filter').value;
   const tunnel = $('#tunnel-filter').value;
@@ -4503,8 +4649,8 @@ function visibleCustomers(users, now = new Date()) {
   return users.filter(user => {
     if (query && !user.username.toLowerCase().includes(query)) return false;
     if (!matchesTunnel(user, tunnel)) return false;
-    if (days) return user.expires_at * 1000 > now.getTime() && user.expires_at * 1000 < end.getTime();
-    if (filter === 'expired') return customerAccountStatus(user) === 'expired';
+    if (days) return customerAccountStatus(user) === 'active' && user.expires_at * 1000 > now.getTime() && user.expires_at * 1000 < end.getTime();
+    if (filter === 'closing') return customerAccountStatus(user) !== 'active' && liveTelemetry() && telemetryFor(user)?.sessions > 0;
     return filter === 'all' || connectionFor(user) === filter;
   }).sort((a, b) => (days ? a.expires_at - b.expires_at : (Number(b.created_at) || 0) - (Number(a.created_at) || 0))
     || compareNames(a.username, b.username));
@@ -4562,14 +4708,15 @@ function renderUsers(users = [], info = null) {
   if (!visible.length) {
     list.innerHTML = `<p class="customer-empty muted">${escapeHtml(t(users.length ? 'noMatchingCustomers' : 'noCustomers'))}</p>`;
   } else {
-    const label = key => escapeHtml(t(key));
     list.innerHTML = visible.map(user => {
       const name = escapeHtml(user.username);
       const status = customerAccountStatus(user);
+      const assigned = user.tunnel_all || assignedIds(user).length ? accessLabel(user) : '';
       return `<details class="customer-detail" data-user="${name}" data-account-status="${escapeHtml(status)}" ${expanded.has(user.profile_token) ? 'open' : ''}>
           <summary class="customer-summary">
-            <span class="customer-identity"><i class="customer-dot" aria-hidden="true"></i><span><strong title="${name}">${name}</strong>${status === 'disabled' ? `<small class="customer-paused"><span aria-hidden="true">Ⅱ</span> ${label('accountPaused')}</small>` : ''}<small class="customer-device"></small></span></span>
-            <span class="connection-state">${status === 'expired' ? `<span class="expiry-status-icon" role="img" aria-label="${label('expired')}" title="${label('expired')}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>` : ''}</span>
+            <span class="customer-identity"><i class="customer-dot" aria-hidden="true"></i><span><strong title="${name}">${name}</strong><small class="customer-device"></small>
+              ${assigned ? `<small class="assigned-caption" title="${escapeHtml(assigned)}">${escapeHtml(assigned)}</small>` : ''}</span></span>
+            <span class="customer-status"><span class="connection-state${status === 'disabled' ? ' customer-paused' : ''}"></span><small class="customer-term"></small></span>
             <span class="traffic-summary"><strong class="traffic-number">—</strong><small class="traffic-rate" hidden></small></span>
             <i class="customer-chevron" aria-hidden="true"></i>
           </summary>
@@ -4599,6 +4746,10 @@ function customerDetails(user) {
               <div><dt>${label('lastConnect')}</dt><dd><time class="last-connect"></time></dd></div>
               ${user.tunnel || user.tunnel_all || user.tunnels?.length ? `<div class="tunnel-permissions"><dt>${label('customerTunnel')}</dt><dd>${escapeHtml(accessLabel(user))}</dd></div>` : ''}
             </dl>
+            <button type="button" class="customer-note" data-action="note" data-user="${name}" aria-haspopup="dialog">
+              <span>${label('customerNote')}</span><span aria-hidden="true">✎</span>
+              ${user.note ? `<span class="note-preview">${escapeHtml(user.note)}</span>` : ''}
+            </button>
             <button type="button" class="disconnect-toggle" data-action="disconnects" data-user="${name}" aria-expanded="false">${label('recentDisconnects')}<i class="history-chevron" aria-hidden="true"></i></button>
             <div class="disconnect-history" aria-live="polite" hidden></div>
             ${status === 'active' && user.setup_url && user.setup_password_saved === false ? `<p class="customer-setup-note muted">${label('setupPasswordMissing')}</p>` : ''}
@@ -4746,21 +4897,28 @@ function paintDevices(row, data, user) {
 function paintDashboard(users, speedFormat) {
   const now = Date.now() / 1000 + serverOffset;
   const options = customerFormats().integer;
-  let active = 0, online = 0, sessions = 0, keys = 0;
+  let active = 0, online = 0, sessions = 0, keys = 0, closing = 0;
   for (const user of users) {
-    if (customerAccountStatus(user, now) === 'active') active++;
+    const allowed = customerAccountStatus(user, now) === 'active';
+    if (allowed) active++;
     if (user.profile_token || user.profile_url) keys++;
     const count = telemetry?.available && telemetryFor(user)?.sessions;
-    if (count) { online++; sessions += count; }
+    if (count) { online++; sessions += count; if (!allowed) closing += count; }
   }
   $('#metric-active').textContent = `${options.format(active)} / ${options.format(users.length)}`;
   const partial = telemetry?.coverage_complete === false ? '≥ ' : '';
-  $('#metric-online').textContent = telemetry?.available ? `${partial}${options.format(online)}` : '—';
-  $('#metric-sessions').textContent = telemetry?.available ? fill('sessionsCount', { count:`${partial}${options.format(sessions)}` }) : t('telemetryUnavailable');
+  const fresh = liveTelemetry();
+  $('#metric-online').textContent = fresh ? `${partial}${options.format(online)}` : '—';
+  $('#metric-online').classList.toggle('inactive', !fresh || closing > 0);
+  $('#metric-closing').hidden = !fresh || !closing;
+  $('#metric-closing').textContent = fresh && closing ? fill('closingWarning',{count:closing}) : '';
+  const stamp = telemetry?.server_time ? ' · ' + dateText(telemetry.server_time,{timeStyle:'medium'}) : '';
+  $('#metric-sessions').textContent = fresh ? fill('sessionsCount', { count:`${partial}${options.format(sessions)}` }) + stamp
+    : telemetry?.available ? t('sampleOld') + stamp : t('telemetryUnavailable');
   $('#metric-keys').textContent = options.format(keys);
-  const totalRate = trafficMeasurement?.total;
+  const totalRate = fresh && trafficMeasurement?.total;
   $('#metric-key-rates').hidden = !totalRate;
-  let rateStatus = trafficMeasurement?.status ? t(trafficMeasurement.status) : '—';
+  let rateStatus = fresh && trafficMeasurement?.status ? t(trafficMeasurement.status) : '—';
   if (totalRate) {
     const prefix = totalRate.partial ? '≥ ' : '';
     for (const [direction, arrow, label] of [['download', '↓', 'speedDownload'], ['upload', '↑', 'speedUpload']]) {
@@ -4780,7 +4938,7 @@ function paintDashboard(users, speedFormat) {
   const total = usage.reduce((sum,item) => sum + (item.upload || 0) + (item.download || 0),0);
   $('#metric-traffic').textContent = measured ? `${usage.some(item => item.partial) ? '≥ ' : ''}${trafficText(total)}` : '—';
   const live = telemetry?.live_traffic;
-  $('#metric-live-traffic').textContent = telemetry?.available && live
+  $('#metric-live-traffic').textContent = fresh && live
     ? fill('liveTrafficMetric', { traffic:`${live.partial ? '≥ ' : ''}${trafficText(live.upload + live.download)}` }) : '—';
   const memory = telemetry?.memory;
   const meter = $('#memory-meter');
@@ -4822,7 +4980,11 @@ function paintCustomerRow(row, user, speedFormat, opening = false) {
   const state = connectionFor(user);
   const data = telemetryFor(user);
   if (row.dataset.connection !== state) row.dataset.connection = state;
-  if (row.dataset.accountStatus !== 'expired') setCustomerText(row.querySelector('.connection-state'), t(state));
+  const blocked = row.dataset.accountStatus !== 'active';
+  const warning = blocked && liveTelemetry() && data?.sessions > 0;
+  setCustomerText(row.querySelector('.connection-state'), state === 'disabled' ? t('accountPaused') : t(state));
+  setCustomerText(row.querySelector('.customer-term'), warning ? fill('closingWarning',{count:data.sessions})
+    : blocked ? (!liveTelemetry() && data?.sessions ? t('sampleOld') : '') : remainingTime(user));
   const hasBytes = Boolean(data || telemetry?.recording && telemetry.coverage_complete !== false && telemetry.available);
   setCustomerText(row.querySelector('.traffic-number'), hasBytes
     ? `${data?.partial ? '≥ ' : ''}${trafficText((data?.upload || 0) + (data?.download || 0))}` : '—');
@@ -4833,10 +4995,10 @@ function paintCustomerRow(row, user, speedFormat, opening = false) {
   setCustomerText(rateSummary, rate ? `↓ ${download}` : '');
   const title = rate ? `${t('speedDownload')} ${download}` : '';
   if (rateSummary.title !== title) rateSummary.title = title;
-  paintDevices(row, data, user);
+  paintDevices(row, liveTelemetry() ? data : null, user);
   if (!row.open && !opening) return;
   if (!row.querySelector('.customer-expanded')) row.insertAdjacentHTML('beforeend', customerDetails(user));
-  const count = state === 'unknown' ? '—' : data?.sessions || 0;
+  const count = !liveTelemetry() || (!data?.sessions && telemetry?.coverage_complete === false) ? '—' : data?.sessions || 0;
   row.querySelector('.device-count').textContent = fill('sessionLimitLabel', { count, limit:Number(user.max_same_clients) || 1 });
   const transport = row.querySelector('.session-transport');
   transport.hidden = state !== 'online' || data?.transport_known === false || !Number.isInteger(data?.dtls)
@@ -4883,6 +5045,7 @@ function resetChangedAccounts(users) {
   accountRevision++;
   if (document.body.dataset.view !== 'customers') $('#users-body').replaceChildren();
   telemetry = telemetryRequest = trafficMeasurement = null;
+  telemetryAt = 0;
   rateSources.clear();
   return true;
 }
@@ -4898,11 +5061,19 @@ function refreshTelemetry() {
 
 async function loadTelemetry(revision) {
   try {
+    const started = Date.now();
     const result = await api('/api/telemetry');
     if (revision !== accountRevision) return false;
+    if (!result.server_time || !telemetry?.server_time || result.server_time > telemetry.server_time) {
+      telemetryAt = started;
+      if (result.server_time) serverOffset = result.server_time - started / 1000;
+    } else if (result.server_time < telemetry.server_time) {
+      throw new Error('Older telemetry sample');
+    }
     trafficMeasurement = fleetTrafficRates(result);
     telemetry = result;
-    serverOffset = (result.server_time || Date.now() / 1000) - Date.now() / 1000;
+    armStaleTimer();
+    armExpiryTimer();
   } catch {
     if (revision !== accountRevision) return false;
     telemetry = null;
@@ -4944,9 +5115,11 @@ function renderState(data) {
   if (fresh) resetChangedAccounts(data.users || []);
   if (fresh) reconcileTunnelProbes(cachedState?.tunnel_policy, data.tunnel_policy);
   cachedState = data;
+  armExpiryTimer();
   const settings = data.settings || {};
   renderTunnelAccess();
   renderUsers(data.users || []);
+  renderActivityTypes(data.events || []);
   renderEvents(data.events || []);
   $('#service-status').textContent = data.service.active === 'active' ? t('active') : data.service.active;
   $('#service-dot').classList.toggle('online', data.service.active === 'active');
@@ -5034,6 +5207,7 @@ async function syncCustomers({ force = false, reportError = false } = {}) {
         const replaced = resetChangedAccounts(users);
         reconcileTunnelProbes(cachedState.tunnel_policy, result.tunnel_policy);
         cachedState.users = users;
+        armExpiryTimer();
         cachedState.tunnel_policy = result.tunnel_policy;
         renderTunnelAccess();
         renderUsers(users);
@@ -5115,7 +5289,8 @@ function showView(name, updateHash = true) {
   if (['customers','overview'].includes(name) && cachedState) {
     if (name === 'customers' && customerListDirty) renderUsers(cachedState.users || []);
     else refreshCustomerRows();
-    if (customerRefreshSeconds) void runCustomerRefresh(false);
+    if (expiryDueOnReturn) onCustomerExpiry();
+    else if (customerRefreshSeconds) void runCustomerRefresh(false);
   }
   if (name === 'nodes') void loadNodes();
   if (name === 'settings') {
@@ -5417,13 +5592,17 @@ function presenceAssignments(account) {
 }
 
 function presenceGroups(view) {
-  const {mode,report} = view;
+  const {mode} = view;
+  const report = sampleFresh(view.at) ? view.report : null;
+  const gateways = new Map((cachedState?.tunnel_policy?.gateways || []).map(g => [g.id,g]));
   const accounts = new Map((cachedState?.users || []).map(user => [user.username,user]));
   const live = new Map();
   const servers = (report?.servers || []).map(server => {
     const members = [];
     const title = server.kind === 'unknown' ? t('presenceUnknown')
-      : server.kind === 'local' ? t('presenceLocal') : server.host || server.name;
+      : server.kind === 'local' ? t('presenceLocal')
+      : server.kind === 'tunnel' && gateways.has(server.id) ? gatewayLabel(gateways.get(server.id))
+      : server.host || server.name;
     const caption = server.kind === 'node' ? (server.name !== server.host ? server.name : t('presenceNode'))
       : server.kind === 'local' ? server.host : '';
     if (server.available) {
@@ -5435,12 +5614,14 @@ function presenceGroups(view) {
         live.set(username,(live.get(username) || 0) + count);
       }
     }
-    return {id:server.id, kind:server.kind, title, caption, available:server.available, members};
+    const unlinked = server.available && Number.isInteger(server.unlinked_sessions) && server.unlinked_sessions > 0
+      ? server.unlinked_sessions : 0;
+    return {id:server.id, kind:server.kind, title, caption, available:server.available, members, unlinked};
   });
   if (mode === 'online') return servers;
   const groups = new Map();
   for (const gateway of cachedState?.tunnel_policy?.gateways || []) {
-    groups.set(gateway.id,{id:gateway.id, kind:'tunnel', title:gateway.domain, available:true, members:[]});
+    groups.set(gateway.id,{id:gateway.id, kind:'tunnel', title:gatewayLabel(gateway), available:true, members:[]});
   }
   groups.set('general',{id:'general', kind:'general', title:t('presenceGeneral'), available:true, members:[]});
   for (const account of accounts.values()) {
@@ -5491,7 +5672,9 @@ function presenceDevices(detail,count) {
 function renderPresence(reset = false) {
   const view = presenceView;
   if (!view) return;
-  const {mode,report,failed,gateway} = view;
+  const {mode,failed,gateway} = view;
+  const stale = Boolean(view.report && !sampleFresh(view.at));
+  const report = stale ? null : view.report;
   const online = mode === 'online';
   const list = $('#presence-list');
   const query = $('#presence-search').value.trim().toLowerCase();
@@ -5503,13 +5686,13 @@ function renderPresence(reset = false) {
     tab.setAttribute('aria-pressed',String(tab.dataset.presenceTab === mode));
   }
   $('#presence-hint').textContent = t(online ? 'presenceHintOnline' : 'presenceHintAssigned');
-  note.hidden = !failed && report?.coverage_complete !== false;
-  note.textContent = note.hidden ? '' : t(failed ? 'presenceError' : 'presencePartial');
-  clock.textContent = report ? dateText(report.server_time,{timeStyle:'medium'}) : '';
+  note.hidden = !failed && !stale && report?.coverage_complete !== false;
+  note.textContent = note.hidden ? '' : t(stale ? 'sampleOld' : failed ? 'presenceError' : 'presencePartial');
+  clock.textContent = view.report ? dateText(view.report.server_time,{timeStyle:'medium'}) : '';
   if (!report && (online || !cachedState)) {
     list.replaceChildren();
     view.markup = null;
-    summary.textContent = failed ? t('presenceNoData') : t('loading');
+    summary.textContent = failed || stale ? t('presenceNoData') : t('loading');
     return;
   }
   const expanded = new Set([...list.querySelectorAll('details[open]')].map(el => el.dataset.server));
@@ -5519,7 +5702,7 @@ function renderPresence(reset = false) {
   let sessions = 0;
   let available = false;
   const groups = presenceGroups(view);
-  const hosts = new Map((cachedState?.tunnel_policy?.gateways || []).map(g => [g.id,g.domain]));
+  const hosts = new Map((cachedState?.tunnel_policy?.gateways || []).map(g => [g.id,gatewayLabel(g)]));
   const order = new Intl.Collator(locale(),{numeric:true,sensitivity:'base'});
   if (gateway) groups.sort((a,b) => Number(b.id === gateway) - Number(a.id === gateway));
   const start = reset || !list.querySelector('.presence-group');
@@ -5536,6 +5719,9 @@ function renderPresence(reset = false) {
     const count = group.available ? users.length : '—';
     const details = [group.caption, !group.available ? t('presenceNoData')
       : online ? fill('sessionsCount',{count:total}) : ''].filter(Boolean).join(' · ');
+    const blockedCount = users.reduce((n, item) => n + (customerAccountStatus(item.account) === 'active' ? 0 : item.count),0);
+    const alert = [group.unlinked && full && fill('unmatchedCount',{count:group.unlinked}),
+      blockedCount && fill('closingWarning',{count:blockedCount})].filter(Boolean).join(' · ');
     const members = users.map(({account,count,detail}) => {
       const name = account.username;
       names.add(name);
@@ -5543,21 +5729,21 @@ function renderPresence(reset = false) {
       const mismatch = assigned.length && !assigned.includes(group.id)
         ? `<small>${e(t('presenceSelected'))} · ${e(assigned.map(id => hosts.get(id) || id).join(', '))}</small>` : '';
       const state = customerAccountStatus(account);
-      const live = count ? 'true' : report?.coverage_complete ? 'false' : 'unknown';
-      const status = count ? fill('sessionsCount',{count}) : state !== 'active' ? t(state)
-        : live === 'false' ? t('offline') : '—';
+      const live = state !== 'active' ? state : count ? 'true' : report?.coverage_complete ? 'false' : 'unknown';
+      const status = state !== 'active' ? t(state) + (count ? ' · ' + fill('closingWarning',{count}) : '')
+        : count ? fill('sessionsCount',{count}) : live === 'false' ? t('offline') : '—';
       const info = qualityDetails(detail);
       const at = view.transports?.get(group.id + '/' + name)?.at;
       const change = online && at ? '<small class="check">' + e(t('qualityChanges')) + ' · ' + e(new Date(at).toLocaleTimeString(locale())) + '</small>' : '';
-      const button = online && account.profile_token && ['local','tunnel'].includes(group.kind)
+      const button = online && state === 'active' && account.profile_token && ['local','tunnel'].includes(group.kind)
         ? '<button type="button" class="button ghost quality-open" data-probe-user="' + e(name) + '" aria-label="' + e(t('qualityOpen') + ' · ' + name) + '">' + e(t('qualityOpen')) + '</button>' : '';
       const devices = online && group.kind === 'tunnel' ? presenceDevices(detail,count) : '';
       return `<div class="presence-user" data-username="${e(name)}" data-live="${live}"><b>${e(name)}${mismatch}${info ? '<small>' + e(info) + '</small>' : ''}${change}</b><span>${e(status)}</span>${button}${devices}</div>`;
     }).join('');
     const empty = !group.available ? 'presenceNoData' : online ? 'presenceNoOnline' : 'presenceEmpty';
     rows.push(`<details class="presence-group" data-server="${e(group.id)}" ${open ? 'open' : ''}>
-      <summary>${customerActionIcon('tunnel')}<b>${e(group.title)}${details ? `<small>${e(details)}</small>` : ''}</b>
-      <span class="presence-count${online && users.length ? ' live' : ''}">${count}</span></summary>
+      <summary>${customerActionIcon('tunnel')}<b>${e(group.title)}${details ? `<small>${e(details)}</small>` : ''}${alert ? `<small class="access-warning">${e(alert)}</small>` : ''}</b>
+      <span class="presence-count${online && users.length && !alert ? ' live' : ''}">${count}</span></summary>
       ${online && group.kind === 'tunnel' ? presenceTraffic(users,total) : ''}
       ${members || `<p class="presence-empty">${e(t(empty))}</p>`}
     </details>`);
@@ -5582,11 +5768,12 @@ async function refreshPresence() {
   view.loading = true;
   setBusy($('#presence-refresh'),true);
   try {
-    let report;
+    let report, started;
     // A rename, reassignment or reused username can race two read-only requests.
     for (let attempt = 0; attempt < 2; attempt++) {
       if (!cachedState) await load();
       if (view !== presenceView) return;
+      started = Date.now();
       const [synced, sample] = await Promise.all([syncCustomers({force:true}), api('/api/server-presence')]);
       if (view !== presenceView) return;
       if (synced && sample.revision && sample.revision === cachedState?.tunnel_policy?.revision && Array.isArray(sample.servers)) {
@@ -5594,8 +5781,13 @@ async function refreshPresence() {
         break;
       }
     }
+    if (report?.server_time < view.report?.server_time) throw new Error('Older presence sample');
     trackTransports(view,report);
+    if (!report || !view.report || view.report.server_time !== report.server_time) {
+      view.at = report ? started : 0;
+    }
     view.report = report;
+    armStaleTimer();
     view.failed = !report;
   } catch {
     view.transports = null;
@@ -5633,8 +5825,56 @@ presenceDialog.addEventListener('close', () => {
   $('#presence-list').replaceChildren();
   $('#presence-search').value = '';
   // The dialog takes over the customer timer while open. Refresh the cards on return.
-  if (customerRefreshSeconds) void refreshTelemetry();
+  if (expiryDueOnReturn) onCustomerExpiry();
+  else if (customerRefreshSeconds) void refreshTelemetry();
 });
+
+function openCustomerNote(account) {
+  const dialog = $('#customer-note-dialog'), form = $('#customer-note-form');
+  const input = $('#customer-note-input'), error = $('#customer-note-error');
+  const submit = form.querySelector('[type=submit]'), cancel = $('#customer-note-cancel');
+  if (dialog.open || form.onsubmit) return;
+  const {username, profile_token:expected_profile} = account;
+  $('#customer-note-name').textContent = username;
+  input.value = account.note || '';
+  error.hidden = true;
+  cancel.onclick = () => closeModal(dialog);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled || dialog.classList.contains('is-closing')) return;
+    const note = input.value.trim();
+    if ([...note].length > 300) {
+      error.textContent = t('noteHelp');
+      error.hidden = false;
+      input.focus();
+      return;
+    }
+    error.hidden = true;
+    setBusy(submit, true);
+    cancel.disabled = input.disabled = true;
+    try {
+      await api('/api/users/' + encodeURIComponent(username) + '/note','POST',{expected_profile,note});
+      // A pending snapshot may predate this edit. Wait before fetching the saved note.
+      if (customerSyncRequest) await customerSyncRequest;
+      const refreshed = await syncCustomers({force:true, reportError:true});
+      await closeModal(dialog);
+      if (refreshed) toast(t('noteSaved'));
+    } catch (problem) {
+      error.textContent = problem.message;
+      error.hidden = false;
+    } finally {
+      cancel.disabled = input.disabled = false;
+      setBusy(submit, false);
+    }
+  };
+  dialog.addEventListener('close', () => {
+    form.onsubmit = null;
+    input.value = '';
+    $('#customer-note-name').textContent = error.textContent = '';
+    cancel.onclick = null;
+  },{once:true});
+  dialog.showModal();
+}
 
 function askAction({ title, message, confirmLabel = 'save', danger = false, field, copy }) {
   const dialog = $('#action-dialog');
@@ -5783,9 +6023,9 @@ function renderClientHistory(user) {
   const stamp = value => value ? dateText(value,{dateStyle:'medium',timeStyle:'short'}) : t('unknown');
   const { details:reported, suggestSetup } = reportedDevices(data,user);
   const hint = suggestSetup ? `<p class="muted">${escapeHtml(t('openConnectModelHint'))}</p>` : '';
-  const live = reported.filter(item => item.live && telemetry?.available);
-  const extra = reported.filter(item => !item.live && data?.sessions);
-  const unknown = connectionFor(user) === 'unknown';
+  const live = reported.filter(item => item.live && liveTelemetry());
+  const extra = reported.filter(item => !item.live && liveTelemetry() && data?.sessions);
+  const unknown = !liveTelemetry() || connectionFor(user) === 'unknown';
   const current = `<strong class="client-section-title">${escapeHtml(t('liveDevices'))}</strong>` +
     (live.length ? live.map(({title, rest, live:device}) => {
       const info = [rest, sessionTime(device)].filter(Boolean).join(' · ');
@@ -5960,6 +6200,10 @@ function isNodeUpdateAvailable(current, latest) {
 }
 
 // The registered gateway ID is stable even when its published domain changes.
+function gatewayLabel(gateway) {
+  return gateway.alias ? gateway.alias + ' · ' + gateway.domain : gateway.domain;
+}
+
 function managedTunnels(policy = cachedState?.tunnel_policy) {
   return (policy?.gateways || []).filter(gateway => gateway.managed);
 }
@@ -5978,8 +6222,10 @@ function matchesTunnel(user, filter) {
   return ids.includes(filter);
 }
 function accessLabel(user, policy = cachedState?.tunnel_policy) {
-  const labels = assignedIds(user).map(id => policy?.gateways?.find(g => g.id === id)?.domain
-    || (id === user.tunnel && user.tunnel_domain) || id);
+  const labels = assignedIds(user).map(id => {
+    const gateway = policy?.gateways?.find(g => g.id === id);
+    return gateway ? gatewayLabel(gateway) : (id === user.tunnel && user.tunnel_domain) || id;
+  });
   if (user.tunnel_all) labels.unshift(t('accessAll'));
   return labels.join(' · ') || t('tunnelReleased');
 }
@@ -5993,7 +6239,7 @@ function tunnelChecks(box, groups, checked, revoke = false) {
     input.checked = checked.includes(group.id);
     input.disabled = !revoke && !group.ready && !input.checked;
     const text = document.createElement('span');
-    text.textContent = group.domain + (!revoke && !group.ready ? ' · ' + t('tunnel_unavailable') : '');
+    text.textContent = gatewayLabel(group) + (!revoke && !group.ready ? ' · ' + t('tunnel_unavailable') : '');
     row.append(input, text);
     return row;
   }));
@@ -6005,7 +6251,7 @@ function tunnelFilterOptions(select, groups) {
   const prior = select.value;
   select.replaceChildren(new Option(t('accessAny'), ''), new Option(t('tunnelReleased'), '*'),
     new Option(t('accessSeveral'), '@multi'), new Option(t('accessAll'), '@all'),
-    ...groups.map(g => new Option(g.domain, g.id)));
+    ...groups.map(g => new Option(gatewayLabel(g), g.id)));
   if ([...select.options].some(option => option.value === prior)) select.value = prior;
 }
 function tunnelTargetOptions(select, policy, selected, general, creating = false) {
@@ -6016,7 +6262,7 @@ function tunnelTargetOptions(select, policy, selected, general, creating = false
     const ready = gateway.managed && gateway.ready && policy.hook_ready;
     const count = gateway.managed ? fill('tunnelCount', {count:gateway.count}) : t('tunnelNotManaged');
     const status = policy.hook_ready && gateway.probe_retry ? 'probeRetry' : 'tunnel_unavailable';
-    const label = gateway.domain + ' · ' + count + (gateway.managed && !ready ? ' · ' + t(status) : '');
+    const label = gatewayLabel(gateway) + ' · ' + count + (gateway.managed && !ready ? ' · ' + t(status) : '');
     const option = new Option(label, gateway.id);
     // During creation, a previously verified gateway can be selected to run a
     // fresh check. The form remains invalid until the server confirms readiness.
@@ -6255,8 +6501,8 @@ function reconcileTunnelProbes(previous, policy, checked = null) {
       if (!report?.connected || report.phase !== 'failed'
           || (gateway.id !== checked && report.error !== 'public_timeout')
           || !(report.error === 'dns' || report.error?.startsWith('public'))) return report;
-      return gateway.ready ? {...report, phase:'complete', error:null, probe_retry:false, tls_local:null}
-        : {...report, error:gateway.error, probe_retry:gateway.probe_retry, tls_local:gateway.tls_local};
+      return gateway.ready ? {...report, phase:'complete', error:null, probe_retry:false, tls_local:null, tls:true}
+        : {...report, error:gateway.error, probe_retry:gateway.probe_retry, tls_local:gateway.tls_local, tls:false};
     };
     if (tunnelMetrics.has(gateway.id)) tunnelMetrics.set(gateway.id, update(tunnelMetrics.get(gateway.id)));
     if (tunnel?.domain === gateway.id && tunnel.mode === 'automatic' && !tunnel.removing
@@ -6288,6 +6534,103 @@ function gatewayIssue(metric) {
   return `<div class="gateway-probe" data-level="${retry || metric.phase !== 'failed' ? 'retry' : 'error'}">${escapeHtml(parts.join(' · '))}</div>`;
 }
 
+const cardSearch = $('#gateway-search');
+const cardOrder = $('#gateway-sort');
+const savedCardOrder = localStorage.getItem('oc-gateway-sort');
+if ([...cardOrder.options].some(option => option.value === savedCardOrder)) cardOrder.value = savedCardOrder;
+cardSearch.oninput = renderTunnelCards;
+cardOrder.onchange = () => {
+  localStorage.setItem('oc-gateway-sort', cardOrder.value);
+  renderTunnelCards();
+};
+
+function visibleGateways(gateways) {
+  // Match Turkish aliases with dotted and dotless I, including on an ASCII keyboard.
+  const fold = value => value.toLowerCase().replace(/i\u0307|ı/g, 'i');
+  const query = fold(cardSearch.value.trim());
+  const rank = gateway => {
+    const metric = tunnelMetrics.get(gateway.id);
+    if (cardOrder.value === 'online') return metric?.online ?? -1;
+    if (cardOrder.value === 'most') return gateway.count;
+    if (cardOrder.value === 'fewest') return -gateway.count;
+    if (cardOrder.value === 'issues') {
+      if (metric?.unlinked_sessions || metric?.phase === 'failed' || metric?.tls === false ||
+          gatewayHealth(gateway, metric)[0] === 'down' || gateway.error) return 3;
+      if (!gateway.ready || metric?.tls == null || metric.wireguard == null) return 2;
+      if (gateway.capacity > 0 && gateway.count >= gateway.capacity) return 1;
+    }
+    return 0;
+  };
+  // Sort a copy. The policy order is shared with open customer and routing forms.
+  return gateways.filter(gateway => fold(gatewayLabel(gateway)).includes(query))
+    .sort((a,b) => Number(!!b.pinned) - Number(!!a.pinned) || rank(b) - rank(a) ||
+      (b.registered_at || 0) - (a.registered_at || 0));
+}
+
+function editGatewayDisplay(id) {
+  const dialog = $('#gateway-display');
+  const policy = cachedState?.tunnel_policy;
+  const item = policy?.gateways?.find(row => row.id === id);
+  if (!item || !policy.revision || dialog.open) return;
+  const form = $('#gateway-display-form');
+  const {alias, capacity, pinned} = form.elements;
+  const error = $('#gateway-display-error');
+  const save = $('#gateway-display-save');
+  $('#gateway-display-host').textContent = item.domain;
+  alias.value = item.alias || '';
+  capacity.value = item.capacity || '';
+  pinned.checked = item.pinned === true;
+  error.hidden = true;
+  const showError = message => {
+    error.textContent = message;
+    error.hidden = false;
+  };
+  $('#gateway-display-cancel').onclick = () => closeModal(dialog);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (save.disabled || dialog.classList.contains('is-closing')) return;
+    if (policy.revision !== cachedState?.tunnel_policy?.revision) return showError(t('tunnel_changed'));
+    const payload = {gateway:id, revision:policy.revision, alias:alias.value.trim(),
+      capacity:Number(capacity.value), pinned:pinned.checked};
+    if ([...payload.alias].length > 48 || /\p{Cc}/u.test(payload.alias)) return showError(t('cardAliasHint'));
+    error.hidden = true;
+    for (const control of form.elements) control.disabled = true;
+    setBusy(save,true);
+    try {
+      const result = await api('/api/tunnel-display', 'POST', payload);
+      if (!result?.revision || !result.gateways?.some(g => g.id === id)) throw new Error(t('health_invalid'));
+      await closeModal(dialog);
+      // Discard any older /customers poll before applying the returned presentation.
+      if (cachedState?.tunnel_policy?.revision === policy.revision) {
+        cachedState = {...cachedState, tunnel_policy:result};
+        renderTunnelAccess();
+        customerListDirty = true;
+      } else {
+        await syncCustomers({force:true, reportError:true});
+      }
+      toast(t('cardSaved'));
+    } catch (failure) {
+      showError(failure.message);
+    } finally {
+      for (const control of form.elements) control.disabled = false;
+      setBusy(save,false);
+    }
+  };
+  dialog.showModal();
+}
+
+function cardCapacity(gateway) {
+  if (!Number.isInteger(gateway.capacity) || gateway.capacity <= 0 ||
+      !Number.isInteger(gateway.count) || gateway.count < 0) return '';
+  const fraction = gateway.count / gateway.capacity;
+  const level = fraction >= 1 ? 'full' : fraction >= .8 ? 'busy' : 'ok';
+  return `<label class="gateway-capacity" data-level="${level}">
+    <span>${gateway.count} / ${gateway.capacity}</span>
+    <progress max="${gateway.capacity}" value="${Math.min(gateway.count, gateway.capacity)}" aria-label="${escapeHtml(t('cardTarget'))}"></progress>
+    <span>${customerFormats().percent.format(fraction)}</span>
+  </label>`;
+}
+
 function renderTunnelCards() {
   const policy = cachedState?.tunnel_policy;
   if (recoveryReceipt) {
@@ -6302,12 +6645,17 @@ function renderTunnelCards() {
   $('#tunnel-access').hidden = !policy?.gateways?.length;
   $('#access-unavailable').hidden = Boolean(policy?.hook_ready);
   const bytes = value => Number.isFinite(value) ? trafficText(value) : '—';
-  const stat = (title, value, gateway = '') => `<div><dt>${escapeHtml(t(title))}</dt><dd${title === 'tunnelOnlineCount' && value > 0 ? ' class="is-online"' : ''}>${gateway
-    ? `<button type="button" class="gateway-online-link" data-presence-gateway="${escapeHtml(gateway)}" aria-label="${escapeHtml(t('onlineNow') + ' · ' + (policy.gateways.find(item => item.id === gateway)?.domain || gateway))}" aria-haspopup="dialog" aria-controls="presence-dialog">${Number.isFinite(value) ? value : '—'}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>`
+  const stat = (title, value, gateway, online = false) => `<div><dt>${escapeHtml(t(title))}</dt><dd${online && value > 0 ? ' class="is-online"' : ''}>${gateway
+    ? `<button type="button" class="gateway-online-link" ${online ? 'data-presence-gateway' : 'data-assigned-gateway'}="${escapeHtml(gateway.id)}" aria-label="${escapeHtml(t(online ? 'onlineNow' : title) + ' · ' + gatewayLabel(gateway))}" ${online ? 'aria-haspopup="dialog" aria-controls="presence-dialog"' : ''}>${Number.isFinite(value) ? value : '—'}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>`
     : Number.isFinite(value) ? value : '—'}</dd></div>`;
-  const markup = (policy?.gateways || []).map(gateway => {
+  const gates = visibleGateways(policy?.gateways || []);
+  $('#gateway-empty').hidden = !policy?.gateways?.length || gates.length > 0;
+  const markup = gates.map(gateway => {
     const metric = tunnelMetrics.get(gateway.id);
     const [health, label] = gatewayHealth(gateway, metric);
+    const tls = metric?.tls === true ? 'up' : metric?.tls === false ? 'down' : '';
+    const tlsLabel = tls === 'up' ? 'testOk' : tls === 'down' ? 'testFail' : 'tunnelNoStats';
+    const signal = value => value === 'up' ? '✓' : value === 'down' ? '×' : '—';
     const recheck = policy.revision && gateway.managed && !gateway.ready && gateway.recheck
       && metric?.connected && metric.phase === 'failed' && health !== 'down';
     const recover = recheck && canRecoverTunnel(gateway, metric);
@@ -6315,13 +6663,27 @@ function renderTunnelCards() {
     const publicPending = !gateway.ready && ['healthy', 'restarted'].includes(receipt);
     const disabled = !policy.hook_ready || (!gateway.managed && (!gateway.ready || health === 'down' || metric?.phase === 'failed'));
     const id = escapeHtml(gateway.id);
-    return `<article class="access-card">
-      <header><strong>${escapeHtml(gateway.domain)}</strong>
-        <div class="gateway-scope">
-          <small>${escapeHtml(t(gateway.managed ? 'tunnelRestricted' : 'tunnelReleased'))}</small>
-          <span class="gateway-health" data-status="${health}">WireGuard · ${escapeHtml(t(label))}</span>
+    const e = escapeHtml;
+    const name = e(gatewayLabel(gateway));
+    const edit = e(t('cardEdit'));
+    const settings = e(t('tunnelOptions'));
+    return `<article class="access-card" aria-label="${name}">
+      <header>
+        <div class="gateway-identity">
+          <div class="gateway-title">
+            ${gateway.pinned ? `<span class="gateway-pin" role="img" aria-label="${e(t('cardPinned'))}">${customerActionIcon('pin')}</span>` : ''}
+            <strong>${e(gateway.alias || gateway.domain)}</strong>
+            ${policy.default === gateway.id ? `<span class="gateway-default" title="${e(t('tunnelDefault'))}">${e(t('cardDefault'))}</span>` : ''}
+          </div>
+          ${gateway.alias ? `<small class="gateway-domain">${e(gateway.domain)}</small>` : ''}
+          <div class="gateway-scope">
+            <small>${e(t(gateway.managed ? 'tunnelRestricted' : 'tunnelReleased'))}</small>
+            <span class="gateway-health" data-status="${health}" role="img" title="WireGuard · ${e(t(label))}" aria-label="WireGuard · ${e(t(label))}">WG ${signal(health)}</span>
+            <span class="gateway-tls" data-status="${tls}" role="img" title="TLS · ${e(t(tlsLabel))}" aria-label="TLS · ${e(t(tlsLabel))}">TLS ${signal(tls)}</span>
+          </div>
         </div>
-        ${policy.default === gateway.id ? `<span class="gateway-default">${escapeHtml(t('tunnelDefault'))}</span>` : ''}
+        <button type="button" class="gateway-icon" data-display-id="${id}" title="${edit}" aria-label="${edit} · ${name}" aria-haspopup="dialog" aria-controls="gateway-display">${customerActionIcon('pencil')}</button>
+        <button type="button" class="gateway-icon" data-tunnel-id="${id}" title="${settings}" aria-label="${settings} · ${name}" aria-controls="tunnel-settings" ${tunnelSaving || keyBusy ? 'disabled' : ''}>${customerActionIcon('controls')}</button>
       </header>
       ${gatewayIssue(metric)}
       ${recheck ? `<button type="button" class="button ghost" data-recheck-id="${id}" data-revision="${escapeHtml(policy.revision)}"
@@ -6331,16 +6693,26 @@ function renderTunnelCards() {
         <button type="button" class="button danger" data-recover-id="${id}" data-revision="${escapeHtml(policy.revision)}"
           aria-haspopup="dialog" aria-label="${escapeHtml(t('recoverMain') + ' · ' + gateway.domain)}">${escapeHtml(t('recoverMain'))}</button>` : ''}
       <dl class="gateway-stats">
-        ${stat('tunnelAssignedCount',gateway.count)}
-        ${stat('tunnelOnlineCount',metric?.online,gateway.id)}
+        ${stat('tunnelAssignedCount',gateway.count,gateway.managed || gateway.eligible ? gateway : null)}
+        ${stat('tunnelOnlineCount',metric?.online,gateway,true)}
         ${stat('tunnelSessionsCount',metric?.sessions)}
       </dl>
-      <div class="gateway-totals">
-        <details><summary>${escapeHtml(t('tunnelWgTotals'))}</summary><p>${escapeHtml(t('tunnelWgTotalsHelp'))}</p></details>
-        <span><span>↓ ${bytes(metric?.rx)}</span><span>↑ ${bytes(metric?.tx)}</span></span>
-      </div>
+      ${metric?.unlinked_sessions > 0 ? `<small class="gateway-unlinked">${e(fill('cardUnlinked',{count:metric.unlinked_sessions}))}</small>` : ''}
+      ${cardCapacity(gateway)}
       <div class="gateway-controls">
-        <button type="button" class="button ghost" data-tunnel-id="${id}" ${tunnelSaving || keyBusy ? 'disabled' : ''}>${escapeHtml(t('tunnelOptions'))}</button>
+        <details>
+          <summary>
+            <span>${e(t('monitorToday'))}<b>${e(gatewayGB(metric?.today_bytes))}</b></span>
+            <span>${e(t('monitorMonth'))}<b>${e(gatewayGB(metric?.month_bytes))}</b></span>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
+          </summary>
+          <div class="gateway-totals">
+            <p>${e(t('monitorVolumeHint'))}</p>
+            <b>${e(t('tunnelWgTotals'))}</b>
+            <span><span>↓ ${bytes(metric?.rx)}</span><span>↑ ${bytes(metric?.tx)}</span></span>
+            <p>${e(t('tunnelWgTotalsHelp'))}</p>
+          </div>
+        </details>
         <button type="button" class="button primary" data-access-id="${id}" ${disabled?'disabled':''}>${escapeHtml(t(gateway.managed?'tunnelMoveCustomers':'tunnelProtect'))}</button>
       </div>
     </article>`;
@@ -6358,6 +6730,7 @@ function renderTunnelCards() {
     if (expanded.has(button.dataset.tunnelId)) article.querySelector('details').open = true;
     if (id === button.dataset.tunnelId) {
       const selector = focus.matches('summary') ? 'summary' : focus.dataset.presenceGateway ? '[data-presence-gateway]'
+        : focus.dataset.assignedGateway ? '[data-assigned-gateway]' : focus.dataset.displayId ? '[data-display-id]'
         : focus.dataset.accessId ? '[data-access-id]' : focus.dataset.recheckId ? '[data-recheck-id]'
         : focus.dataset.recoverId ? '[data-recover-id]' : '[data-tunnel-id]';
       (article.querySelector(selector) || button).focus({preventScroll:true});
@@ -6383,6 +6756,22 @@ async function loadTunnelMetrics() {
 }
 
 $('#tunnel-access-list').onclick = event => {
+  const display = event.target.closest('button[data-display-id]');
+  if (display) return editGatewayDisplay(display.dataset.displayId);
+  const assigned = event.target.closest('button[data-assigned-gateway]');
+  if (assigned) {
+    const filter = $('#tunnel-filter');
+    filter.value = assigned.dataset.assignedGateway;
+    if (!filter.value) return toast(t('tunnel_changed'),true);
+    $('#customer-search').value = '';
+    $('#customer-filter').value = 'all';
+    customerPage = 1;
+    customerListDirty = true;
+    showView('customers');
+    filter.scrollIntoView({block:'center'});
+    filter.focus({preventScroll:true});
+    return;
+  }
   const recover = event.target.closest('button[data-recover-id]');
   if (recover && !recover.disabled) return recoverTunnel(recover.dataset.recoverId, recover.dataset.revision);
   const recheck = event.target.closest('button[data-recheck-id]');
@@ -6463,7 +6852,7 @@ function openTunnelAccess(gatewayId, username) {
     if (group && (existing.size !== group.count || [...existing].some(member => !member.profile_token))) {
       return toast(t('tunnel_changed'), true);
     }
-    $('#access-title').textContent = bulk ? t('accessBulk') : group.domain;
+    $('#access-title').textContent = bulk ? t('accessBulk') : gatewayLabel(group);
     current.checked = !bulk && group.id === policy.default;
     current.disabled = !group?.ready && !current.checked;
     const list = $('#access-members');
@@ -6490,7 +6879,7 @@ function openTunnelAccess(gatewayId, username) {
           sources.set(label,(sources.get(label) || 0) + 1);
         }
         if ([...additions].some(m => m.tunnel_all || assignedIds(m).length > 1)) warnings.push(t('accessMoveOnly'));
-        warnings.push(t('tunnelTransfer'), ...Array.from(sources, ([source,n]) => `${source} → ${group.domain} · ${n}`));
+        warnings.push(t('tunnelTransfer'), ...Array.from(sources, ([source,n]) => `${source} → ${gatewayLabel(group)} · ${n}`));
       }
       notice(warnings.join('\n'));
     };
@@ -6870,8 +7259,11 @@ function renderTunnel() {
   $('#tunnel-enroll').hidden = !tunnel || !!tunnel.domain;
   const gatewayPicker = $('#tunnel-gateway');
   $('#tunnel-gateway-picker').hidden = !tunnelGateways.length || tunnelGateway === '';
-  const choices = tunnelGateways.map(({domain, published, removing}) =>
-    [domain, removing ? `${published || domain} · ${t('tunnelRemovalLabel')}` : published || domain]);
+  const aliases = new Map((cachedState?.tunnel_policy?.gateways || []).map(g => [g.id,g.alias]));
+  const choices = tunnelGateways.map(({domain, published, removing}) => {
+    const label = gatewayLabel({domain:published || domain, alias:aliases.get(domain)});
+    return [domain, removing ? `${label} · ${t('tunnelRemovalLabel')}` : label];
+  });
   choices.push(['', t('tunnelAdd')]);
   const pickerSignature = JSON.stringify(choices);
   if (gatewayPicker.dataset.options !== pickerSignature) {
@@ -7059,6 +7451,7 @@ $('#tunnel-enroll').onsubmit = async (event) => {
   try {
     if (tunnelRequest) await tunnelRequest.catch(() => {});
     result = await api('/api/tunnel/enroll','POST',payload);
+    cardSearch.value = '';
     tunnelGateway = result.domain;
     previousGateway = null;
     tunnel = null;
@@ -7604,6 +7997,11 @@ $('#users-body').onclick = async (event) => {
   // customer with a different account using the same username.
   const expectedProfile = cachedState?.users?.find(item => item.username === user)?.profile_token;
   if (typeof expectedProfile !== 'string' || !expectedProfile) return toast(t('deleteRefresh'), true);
+  if (action === 'note') {
+    const original = customerRows.get(row);
+    if (original?.profile_token !== expectedProfile) return toast(t('deleteRefresh'), true);
+    return openCustomerNote(original);
+  }
   if (action === 'renew-month') {
     if (button.disabled) return;
     button.disabled = true;
@@ -7628,14 +8026,14 @@ $('#users-body').onclick = async (event) => {
     button.disabled = true;
     button.setAttribute('aria-busy','true');
     try {
-      await api(`${path}/status`, 'POST', {active, expected_profile:expectedProfile});
+      const result = await api(`${path}/status`, 'POST', {active, expected_profile:expectedProfile});
       // Change the switch only after the backend confirms the mutation.
       button.setAttribute('aria-checked',String(active));
       button.dataset.status = active ? 'active' : 'disabled';
       button.querySelector('small').textContent = t(active?'active':'accountPaused');
       const current = cachedState?.users?.find(item=>item.username===user && item.profile_token===expectedProfile);
       if (current) { current.status = active ? 'active' : 'disabled'; renderUsers(cachedState.users); }
-      toast(t(active?'enabledToast':'disabledToast'));
+      toast(t(result.sessions_pending ? 'closingPending' : active ? 'enabledToast' : 'disabledToast'), Boolean(result.sessions_pending));
       await load();
     } catch (error) { toast(error.message,true); }
     finally { button.disabled=false; button.removeAttribute('aria-busy'); }
@@ -7656,8 +8054,8 @@ $('#users-body').onclick = async (event) => {
     } else if (action === 'delete') {
       const message = `${fill('confirmDelete', { user })} ${t('deleteConsequences')}`;
       if (!await askAction({ title:'deleteAccount', message, confirmLabel:'delete', danger:true })) return;
-      await api(path, 'DELETE', { expected_profile:expectedProfile });
-      toast(t('customerDeleted'));
+      const result = await api(path, 'DELETE', { expected_profile:expectedProfile });
+      toast(t(result.sessions_pending ? 'closingPending' : 'customerDeleted'), Boolean(result.sessions_pending));
     } else if (action === 'password') {
       const password = await askAction({ title:'editVpnPassword', message:fill('passwordPrompt', { user }), field:{ type:'password' } });
       if (password === null) return;
@@ -8128,6 +8526,7 @@ function closeRefreshMenu() {
 }
 function startCustomerRefresh() {
   clearInterval(customerRefreshTimer);
+  armStaleTimer();
   customerRefreshTimer = customerRefreshSeconds ? setInterval(() => { void runCustomerRefresh(false); }, customerRefreshSeconds * 1000) : null;
 }
 $('#refresh-customers').onclick = () => runCustomerRefresh(true);
@@ -8374,6 +8773,7 @@ const healthPanel = $('#vpn-health');
 const healthRefresh = $('#monitor-refresh');
 const healthToggle = $('#monitor-toggle');
 const healthTest = $('#monitor-test');
+const healthAccounts = $('#monitor-accounts-toggle');
 const healthSpeed = $('#monitor-speed-toggle');
 const healthRecovery = $('#monitor-recovery-toggle');
 const healthVerify = $('#monitor-verify');
@@ -8383,9 +8783,9 @@ let healthPageSize = 6;
 let healthLoadedAt = 0;
 let healthExpiry;
 
-const healthKinds = {gateway:'monitorGateway', latency:'monitorLatency', certificate:'monitorCertificate', speed:'monitorSpeedDrop',
+const healthKinds = {unclosed:'monitorUnclosed', expiring:'monitorExpiring', gateway:'monitorGateway', latency:'monitorLatency', certificate:'monitorCertificate', speed:'monitorSpeedDrop',
   cpu:'cpuUsage', ram:'memoryUsage', queue:'monitorQueue', sessions:'monitorCapacity', service:'monitorService'};
-const healthStates = {observed:'monitorObserved', open:'monitorOpen', resolved:'monitorResolved'};
+const healthStates = {reminder:'monitorReminder', observed:'monitorObserved', open:'monitorOpen', resolved:'monitorResolved'};
 const healthReasons = {...probeLabels, public_timeout:'probeTimeoutBadge', stale:'monitorStale'};
 const healthDelivery = {pending:'monitorPending', ok:'monitorSent', failed:'monitorFailed'};
 const healthRecoveryLabels = {pending:'monitorRecoverPending', restarted:'monitorRestarted',
@@ -8417,10 +8817,10 @@ function healthIncident(entry, warning = false) {
   const kind = t(Object.hasOwn(healthKinds, entry.kind) ? healthKinds[entry.kind] : 'unknown');
   const tone = warning || entry.state === 'open' ? 'bad' : entry.state === 'resolved' ? 'good' : 'warn';
   const label = warning ? kind : t(Object.hasOwn(healthStates, entry.state) ? healthStates[entry.state] : 'unknown') + ' · ' + kind;
-  healthRow(row, 'b', label, tone);
+  healthRow(row, 'b', Number.isSafeInteger(entry.accounts) ? label + ' · ' + entry.accounts : label, tone);
   healthRow(row, 'time', healthDate(warning ? entry.since : entry.at));
   if (entry.domain) healthRow(row, 'strong', entry.domain);
-  if (!warning) {
+  if (!warning && !['expiring','unclosed'].includes(entry.kind)) {
     healthReason(row, entry.reason, entry.local);
     const metrics = healthMetrics(entry).map(([name,value]) => name + ' ' + value);
     if (entry.kind === 'certificate' && healthStamp(entry.expires)) metrics.unshift(t('monitorValidUntil') + ' ' + healthDate(entry.expires));
@@ -8435,6 +8835,14 @@ function renderHealthActions(data) {
   const recovery = data?.recovery;
   healthToggle.disabled = busy || !data || (!data.enabled && !data.configured);
   healthTest.disabled = busy || !data?.enabled || !data?.configured;
+  const accountsAvailable = typeof data?.accounts_enabled === 'boolean';
+  $('#monitor-accounts').hidden = !accountsAvailable;
+  healthAccounts.disabled = busy || !accountsAvailable || !data.enabled || !data.configured;
+  if (accountsAvailable) {
+    healthAccounts.textContent = t(data.accounts_enabled ? 'monitorAccountsOff' : 'monitorAccountsOn');
+    const status = data.enabled && data.configured ? (data.accounts_enabled ? 'monitorOn' : 'monitorOff') : 'monitorSpeedRequires';
+    healthText($('#monitor-accounts-status'), t(status));
+  }
   const speedAvailable = typeof data?.speed_enabled === 'boolean';
   $('#monitor-speed').hidden = !speedAvailable;
   healthSpeed.disabled = busy || !speedAvailable || !data.enabled || !data.configured;
@@ -8536,6 +8944,13 @@ function renderHealthDelay(row, delay) {
   healthRow(detail,'small', cause);
 }
 
+function gatewayGB(amount) {
+  if (!Number.isFinite(amount) || amount < 0) return '—';
+  const gb = amount > 0 && amount < 1e7 ? '<' + customerFormats().decimal.format(.01)
+    : customerFormats().decimal.format(amount / 1e9);
+  return gb + ' GB';
+}
+
 function renderHealthVolume(row, traffic) {
   if (!traffic || typeof traffic !== 'object') return;
   const totals = row.appendChild(document.createElement('dl'));
@@ -8547,9 +8962,7 @@ function renderHealthVolume(row, traffic) {
     const item = totals.appendChild(document.createElement('div'));
     healthRow(item, 'dt', t(label) + ' · UTC');
     if (!known) { healthRow(item, 'dd', '—'); continue; }
-    const gb = amount > 0 && amount < 1e7 ? '<' + customerFormats().decimal.format(.01)
-      : customerFormats().decimal.format(amount / 1e9);
-    healthRow(item, 'dd', gb + ' GB');
+    healthRow(item, 'dd', gatewayGB(amount));
     const coverage = item.appendChild(document.createElement('dd'));
     healthRow(coverage, 'small', t('monitorMeasured') + ' · ' + measuredDuration(seconds));
   }
@@ -8696,9 +9109,15 @@ function healthAction(action) {
   if (!healthReport) return null;
   if (action === 'telegram') {
     const enabled = !healthReport.enabled;
-    const reset = !enabled && healthReport.speed_enabled === true ? ' ' + t('monitorSpeedReset') : '';
+    const reset = (!enabled && healthReport.speed_enabled === true ? ' ' + t('monitorSpeedReset') : '')
+      + (!enabled && healthReport.accounts_enabled === true ? ' ' + t('monitorAccountsReset') : '');
     return {button:healthToggle, title:enabled ? 'monitorEnable' : 'monitorDisable',
       message:t(enabled ? 'monitorConfirm' : 'monitorStop') + reset, body:{enabled}, valid:data => data.enabled === enabled};
+  }
+  if (action === 'accounts') {
+    const enabled = !healthReport.accounts_enabled;
+    return {button:healthAccounts, title:enabled ? 'monitorAccountsOn' : 'monitorAccountsOff',
+      message:t(enabled ? 'monitorAccountsHint' : 'monitorAccountsStop'), body:{enabled}, valid:data => data.accounts_enabled === enabled};
   }
   if (action === 'speed') {
     const enabled = !healthReport.speed_enabled;
@@ -8761,6 +9180,7 @@ async function loadHealth(action = '') {
 healthRefresh.onclick = () => loadHealth();
 healthToggle.onclick = () => loadHealth('telegram');
 healthTest.onclick = () => loadHealth('telegram-test');
+healthAccounts.onclick = () => loadHealth('accounts');
 healthSpeed.onclick = () => loadHealth('speed');
 healthRecovery.onclick = () => loadHealth('recovery');
 healthVerify.onclick = () => loadHealth('verify-backup');
@@ -9119,7 +9539,13 @@ $('#customer-search').oninput = $('#customer-filter').onchange = $('#tunnel-filt
   customerPage=1;
   renderUsers(cachedState?.users || []);
 };
-document.addEventListener('visibilitychange', () => { if (!document.hidden && customerRefreshSeconds) void runCustomerRefresh(false); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (expiryDueOnReturn) return onCustomerExpiry();
+  if (cachedState) refreshCustomerRows();
+  if (presenceView) renderPresence();
+  if (customerRefreshSeconds) void runCustomerRefresh(false);
+});
 startCustomerRefresh();
 setInterval(() => { if (cachedState && !document.hidden && ['customers','overview'].includes(document.body.dataset.view)) refreshCustomerRows(); }, 30000);
 setInterval(() => { if (!document.hidden) void refreshUpdate(); }, 300000);

@@ -109,7 +109,9 @@ def request_admission(event):
     if event['event'] == 'connect':
         snapshot = read_json(SNAPSHOT, {})
         account = snapshot.get('accounts', {}).get(event['username'])
-        if not account or snapshot.get('deadline', 0) <= boot_seconds():
+        if (not account or snapshot.get('deadline', 0) <= boot_seconds()
+                or (account[1] and account[1] <= int(time.time()))
+                or event['username'] in read_json(REVOCATIONS, [])):
             return False
         generation = snapshot.get('usage_resets', {}).get(event['username'], '')
         material = f"{snapshot.get('usage_epoch', '')}\0{generation}\0{account[0]}"
@@ -305,7 +307,8 @@ def apply_accounts(accounts, *, reset_users=()):
     current = {name: line for name, (line, expires, limit) in accounts.items() if not expires or expires > now}
     previous = {line.split(':', 1)[0]: line for line in PASSWD.read_text().splitlines()}
     revoked = set(read_json(REVOCATIONS, [])) | set(reset_users)
-    revoked.update(name for name, line in previous.items() if current.get(name) != line)
+    changed = {name for name, line in previous.items() if current.get(name) != line}
+    revoked.update(changed)
     if revoked:
         write_json(REVOCATIONS, sorted(revoked))
     for name in current:
@@ -319,14 +322,14 @@ def apply_accounts(accounts, *, reset_users=()):
         if path.name not in current:
             path.unlink()
     if revoked and command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode == 0:
-        sessions = json.loads(command('occtl', '--json', 'show', 'users', timeout=5).stdout)
-        online = {item['Username'] for item in sessions}
-        for name in sorted(online & revoked):
-            command('occtl', '--', 'disconnect', 'user', name, timeout=5)
-        if online.intersection(reset_users):
-            remaining = json.loads(command('occtl', '--json', 'show', 'users', timeout=5).stdout)
-            if any(row['Username'] in reset_users for row in remaining):
+        revoke = runpy.run_path(TRAFFIC)['revoke_accounts']
+        pending = revoke(revoked, lambda args, timeout: command(*args, timeout=timeout, check=False),
+                         invalidate=changed, budget=4)
+        if pending:
+            write_json(REVOCATIONS, sorted(pending))
+            if pending.intersection(reset_users):
                 raise RuntimeError('Waiting for revoked node sessions to close before resetting traffic.')
+            return
     REVOCATIONS.unlink(missing_ok=True)
 
 
