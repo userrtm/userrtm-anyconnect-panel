@@ -357,6 +357,8 @@ EVENT_LABELS = {
     "set_tunnel_display": "Tünel görünümü güncellendi",
     "set_customer_note": "Müşteri notu güncellendi",
     "vpn_health_accounts": "Abonelik uyarıları güncellendi",
+    "vpn_health_slowdown": "Toplu yavaşlama takibi güncellendi",
+    "vpn_health_panel_watch": "Panel kurtarma ayarı güncellendi",
     "set_user_tunnel": "Müşterinin VPN tüneli değiştirildi",
     "set_tunnel_access": "Müşteri tünel izinleri güncellendi",
     "route_nodes": "Aktif ve yedek VPN sunucuları güncellendi",
@@ -380,7 +382,9 @@ def record_event(payload):
         detail = payload["confirm"].replace("-to-", " → ")
     if op == "vpn_health_telegram":
         detail = "Telegram açık" if payload["enabled"] else "Telegram kapalı"
-    if op in ("vpn_health_recovery", "vpn_health_speed", "vpn_health_accounts"):
+    if op == "vpn_health_slowdown":
+        detail = {"off": "Kapalı", "alert": "Uyarı", "observe": f"Gözlem · {payload.get('minutes')} dk"}[payload["mode"]]
+    if op in ("vpn_health_recovery", "vpn_health_speed", "vpn_health_accounts", "vpn_health_panel_watch"):
         detail = "Açık" if payload["enabled"] else "Kapalı"
     if op == "set_limit":
         detail += f" · Sınır {payload['max_same_clients']} · Kapatılması istenen {len(payload.get('disconnect', []))}"
@@ -1429,6 +1433,17 @@ def api_tunnel_speed():
                           "gateway": gateway})
 
 
+def slowdown_confirmation(pairs):
+    data = dict(pairs)
+    if len(data) == len(pairs):
+        if set(data) == {"mode"} and data["mode"] in ("off", "alert"):
+            return data
+        if (set(data) == {"mode", "minutes"} and data["mode"] == "observe"
+                and type(data["minutes"]) is int and 1 <= data["minutes"] <= 525600):
+            return data
+    raise ValueError("health_invalid")
+
+
 def health_confirmation(pairs):
     if len(pairs) != 1 or pairs[0][0] != "enabled" or type(pairs[0][1]) is not bool:
         raise ValueError("health_invalid")
@@ -1444,6 +1459,8 @@ def health_test_confirmation(pairs):
 
 @app.get("/api/diagnostics/health")
 @app.post("/api/diagnostics/health/accounts")
+@app.post("/api/diagnostics/health/slowdown")
+@app.post("/api/diagnostics/health/panel-watch")
 @app.post("/api/diagnostics/health/speed")
 @app.post("/api/diagnostics/health/recovery")
 @app.post("/api/diagnostics/health/telegram-test")
@@ -1458,12 +1475,14 @@ def api_vpn_health():
             raise ValueError("health_invalid")
         payload = {"op": "vpn_health"}
         if request.method == "POST":
-            if request.path.endswith(("/telegram-test", "/verify-backup")):
+            if request.path.endswith("/slowdown"):
+                payload = {"op": "vpn_health_slowdown", **agent_json(80, object_pairs_hook=slowdown_confirmation)}
+            elif request.path.endswith(("/telegram-test", "/verify-backup")):
                 op = "vpn_health_verify" if request.path.endswith("/verify-backup") else "vpn_health_test"
                 payload = {"op": op, **agent_json(64, object_pairs_hook=health_test_confirmation)}
             else:
                 op = {"recovery": "vpn_health_recovery", "speed": "vpn_health_speed",
-                      "accounts": "vpn_health_accounts",
+                      "accounts": "vpn_health_accounts", "panel-watch": "vpn_health_panel_watch",
                       "telegram": "vpn_health_telegram"}[request.path.rsplit("/", 1)[-1]]
                 payload = {"op": op, **agent_json(64, object_pairs_hook=health_confirmation)}
     except (ValueError, RecursionError):
@@ -1474,7 +1493,8 @@ def api_vpn_health():
             raise RuntimeError("health_unavailable")
         report = {key: result[key] for key in ("now", "last_sample", "enabled", "configured",
                                                "delivery", "metrics", "gateways", "alerts", "events")}
-        report.update({k: result[k] for k in ("test", "recovery", "standby", "capacity", "speed_enabled", "accounts_enabled")
+        report.update({k: result[k] for k in ("test", "recovery", "standby", "capacity", "speed_enabled",
+                                               "accounts_enabled", "slowdown", "panel_watch")
                        if k in result})
         return jsonify(report)
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError, AttributeError) as exc:
