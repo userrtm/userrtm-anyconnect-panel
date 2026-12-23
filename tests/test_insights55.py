@@ -155,7 +155,7 @@ def test_shared_delay_same_tick_dedup_and_private_authenticated_report(monitor, 
     (dict(BAD, error='dns'), 'dns'),
     (dict(BAD, error='wireguard'), 'wireguard'),
     (dict(BAD, error='public_tcp', local='ok'), 'external'),
-    (dict(BAD, error='stale', local=None), 'unknown'),
+    (dict(BAD, error='stale', local=None), 'ok'),
     (dict(BAD, local='tls'), 'local_tls'),
     (RETRY, 'retry'),
     (SLOW, 'unknown'),
@@ -167,7 +167,9 @@ def test_later_busy_host_does_not_explain_a_past_incident(monitor, sample, reaso
     h.health_metrics = lambda: dict(LOAD, sessions=95, queue=10)
     h.health_host_usage = lambda previous: (96, 95, None)
     result = tick(h, dict(GOOD, ms=1999))
-    assert delay(result) == dict(last_at=incident, reason=reason, slow_count=1,
+    # A missing heartbeat has its own incident and supplies no latency measurement.
+    measured = sample.get('error') != 'stale'
+    assert delay(result) == dict(last_at=incident if measured else None, reason=reason, slow_count=int(measured),
                                  peak_ms=2000 if sample == SLOW else 1999)
     assert not result['recovery']['enabled']
 

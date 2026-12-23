@@ -4035,6 +4035,86 @@ const monitorWords = {
     'Tizlik duýduryşlary hem öçer. Olary täzeden aýratyn açmaly.'
   ],
   monitorSpeedDrop:['Tünelde hız düşüşü','Tunnel slowdown','Снижение скорости туннеля','Tunelde tizligiň peselmegi'],
+  slowdownTitle:['Müşterilerde toplu yavaşlama','Slowdowns across customers','Замедление у группы клиентов','Müşderilerde köpçülikleýin haýallama'],
+  slowdownSuspect:['Toplu yavaşlama şüphesi','Possible group slowdown','Возможное массовое замедление','Köpçülikleýin haýallama ähtimallygy'],
+  slowdownActive:['Veri aktaran','Transferring','С трафиком','Trafikli'],
+  slowdownEligible:['Karşılaştırılan','Compared','Сравнили','Deňeşdirilen'],
+  slowdownSlow:['Yavaşlayan','Slower','Замедлились','Haýallan'],
+  slowdownMedian:['Medyan hız','Median speed','Медиана','Mediana tizligi'],
+  slowdownBaseline:['Önceki medyan','Prior median','Прежняя медиана','Öňki mediana'],
+  slowdownHow:['Yavaşlama nasıl belirlenir?','How are slowdowns detected?','Как выявляется замедление?','Haýallama nähili kesgitlenýär?'],
+  slowdownHint:[
+    'Aktif hesapların indirme hızını geçmişleriyle karşılaştırır. Bu değerler VPN trafiğini gösterir. Telefonun azami hızını, paket kaybını veya DPI etkisini ölçmez.',
+    'Compares active accounts’ download rates with their history. VPN traffic cannot establish a phone’s maximum speed, packet loss or DPI interference.',
+    'Скорость загрузки активных аккаунтов сравнивается с прежней. По трафику VPN нельзя определить предельную скорость телефона, потери пакетов или влияние DPI.',
+    'Işjeň hasaplaryň göçürip alyş tizligini öňki tizlik bilen deňeşdirýär. VPN trafigi telefonyň iň ýokary tizligini, paket ýitgisini ýa-da DPI täsirini görkezmeýär.'
+  ],
+  slowdownSchedule:[
+    'Gözlemde yalnız bu bildirimler sessiz kalır. Süre dolunca uyarı modu başlar. Süreyi değiştirirsen gözlem yeniden başlar.',
+    'Observation silences only these notifications. Alert mode begins when the timer ends. Saving a new duration restarts observation.',
+    'При наблюдении отключены только эти уведомления. Когда срок истечёт, включатся оповещения. Изменение срока начнёт отсчёт заново.',
+    'Gözegçilikde diňe şu duýduryşlar iberilmeýär. Möhlet gutaranda duýduryş tertibi başlanýar. Möhlet üýtgedilende gözegçilik täzeden başlanýar.'
+  ],
+  slowdownRule:[
+    'En az üç hesabın hızı karşılaştırılır. Önceki hızı en az 1 Mbps olanların üçte ikisi 0,60 Mbps altına iner ve hızları en az yarıya düşerse, art arda üç ölçümden sonra uyarı verilir.',
+    'At least three accounts must qualify. An alert requires three consecutive samples in which two thirds of accounts previously at 1 Mbps or more fall below 0.60 Mbps and lose at least half their speed.',
+    'Нужно не менее трёх сопоставимых аккаунтов. Уведомление придёт, если в трёх замерах подряд у двух третей аккаунтов со скоростью от 1 Мбит/с скорость упадёт как минимум вдвое и ниже 0,60 Мбит/с.',
+    'Azyndan üç hasap deňeşdirilýär. Öňki tizligi azyndan 1 Mbps bolanlaryň üçden ikisiniň tizligi yzygiderli üç ölçegde 0,60 Mbps-den aşak we azyndan iki esse peselse, duýduryş berilýär.'
+  ],
+  slowdownReset:['Toplu yavaşlama takibi de kapanır.','Group slowdown monitoring also stops.','Мониторинг массовых замедлений тоже отключится.','Köpçülikleýin haýallama gözegçiligi hem öçer.'],
+  slowdownObserving:['Gözlem modu','Observation mode','Наблюдение','Gözegçilik tertibi'],
+  slowdownAlerting:['Uyarı modu','Alert mode','Оповещения','Duýduryş tertibi'],
+  slowdownSince:['Başlangıç','Since','Начало','Başlan wagty'],
+  slowdownUntil:['Bitiş','Ends','До','Gutaryş'],
+  slowdownEnded:['Süre doldu. Durumu yenile.','Time elapsed. Refresh the status.','Срок истёк. Обновите статус.','Möhlet gutardy. Ýagdaýy täzele.'],
+  slowdownCounts:['{windows} ölçüm · {suspects} şüpheli','{windows} samples · {suspects} suspect','Замеров — {windows} · подозрительных — {suspects}','{windows} ölçeg · {suspects} şübheli'],
+  slowdownDuration:['Gözlem süresi','Observe for','Срок наблюдения','Gözegçilik möhleti'],
+  slowdownUnit:['Birim','Unit','Единица','Birlik'],
+  slowdownMinutes:['Dakika','Minutes','Минуты','Minut'],
+  slowdownHours:['Saat','Hours','Часы','Sagat'],
+  slowdownInvalid:['1 ile {max} arasında tam sayı gir.','Enter a whole number from 1 to {max}.','Введите целое число от 1 до {max}.','1 bilen {max} arasynda bitin san giriz.'],
+  slowdownStart:['Gözlemi başlat','Start observation','Начать наблюдение','Gözegçiligi başlat'],
+  slowdownRestart:['Gözlemi yeniden başlat','Restart observation','Начать отсчёт заново','Gözegçiligi täzeden başlat'],
+  slowdownEarly:['Gözlemi bitir ve uyar','End observation and enable alerts','Завершить наблюдение и включить оповещения','Gözegçiligi tamamla we duýduryşlary aç'],
+  slowdownNow:['Uyarı modunu aç','Enable alert mode','Включить оповещения','Duýduryş tertibini aç'],
+  slowdownOff:['Toplu takibi kapat','Stop group monitoring','Отключить групповой мониторинг','Toparlaýyn gözegçiligi öçür'],
+  slowdownConfirm:[
+    'Gözlem şimdi başlar ve {duration} sürer. Süre dolunca uyarı modu açılır.',
+    'Observation starts now and lasts {duration}. Alert mode follows automatically.',
+    'Наблюдение начнётся сейчас на {duration}. Затем автоматически включатся оповещения.',
+    'Gözegçilik häzir başlanýar we {duration} dowam edýär. Soňra duýduryş tertibi awtomatik açylýar.'
+  ],
+  slowdownPrivacy:[
+    'Telegram bildirimleri açıksa kayıtlı yedek sohbetine tünel alan adı ve toplu ölçümler gönderilir. Müşteri adı ve IP’si paylaşılmaz.',
+    'If Telegram notifications are enabled, the saved backup chat receives the tunnel domain and group metrics. Customer names and IP addresses are excluded.',
+    'Если уведомления Telegram включены, в чат резервных копий поступят домен туннеля и общая статистика. Без имён и IP-адресов клиентов.',
+    'Telegram habarnamalary açyk bolsa, ätiýaçlyk söhbetine tuneliň domeni we umumy görkezijiler iberilýär. Müşderileriň atlary we IP salgylary iberilmeýär.'
+  ],
+  slowdownStop:[
+    'Yalnız toplu yavaşlama takibi ve bildirimleri durur. Diğer uyarılar ve VPN bağlantıları etkilenmez.',
+    'Stops group slowdown monitoring and its notifications only. Other alerts and VPN connections are unaffected.',
+    'Отключатся только мониторинг массовых замедлений и его уведомления. Другие оповещения и соединения VPN сохранятся.',
+    'Diňe köpçülikleýin haýallama gözegçiligi we onuň duýduryşlary durar. Beýleki duýduryşlara we VPN birikmelerine täsir etmez.'
+  ],
+  panelSync:['Tünel raporları gecikti','Delayed tunnel reports','Задержка отчётов туннелей','Tunel hasabatlary gijä galdy'],
+  panelWeb:['Panel erişimi','Panel access','Доступ к панели','Panel elýeterliligi'],
+  panelWatchTitle:['Paneli otomatik kurtarma','Automatic panel recovery','Автовосстановление панели','Paneli awtomatik dikeltmek'],
+  panelWatchOn:['Panel kurtarmayı aç','Enable panel recovery','Включить восстановление панели','Paneliň dikeldilmegini aç'],
+  panelWatchOff:['Panel kurtarmayı kapat','Disable panel recovery','Отключить восстановление панели','Paneliň dikeldilmegini öçür'],
+  panelWatchHint:[
+    'Art arda üç yerel zaman aşımı ek kontrolde doğrulanırsa yalnız panelin web servisi saatte en fazla bir kez yenilenebilir. Panel kısa süre erişilemez olabilir. VPN yeniden başlatılmaz.',
+    'If another local check confirms three consecutive timeouts, only the panel web service may reload, at most once per hour. Access may pause briefly. The VPN is never restarted by this setting.',
+    'После трёх тайм-аутов подряд и повторной локальной проверки может перезагрузиться только веб-служба панели, не чаще раза в час. Возможен краткий перерыв в доступе к панели. VPN не перезапускается.',
+    'Yzygiderli üç ýerli barlagyň wagty gutaryp, goşmaça barlag muny tassyklasa, diňe paneliň web hyzmaty sagatda iň köp bir gezek täzelenip biler. Panel gysga wagt elýetersiz bolup biler. VPN täzeden işledilmeýär.'
+  ],
+  panelWatchStop:['Panelin otomatik kurtarması kapatılsın mı?','Turn off automatic panel recovery?','Отключить автовосстановление панели?','Paneliň awtomatik dikeldilmegini öçürmelimi?'],
+  panelTimeout:['Yanıt gecikti','Timed out','Тайм-аут','Wagty gutardy'],
+  panelRefused:['Bağlantı reddedildi','Connection refused','В соединении отказано','Birikme ret edildi'],
+  panelHTTP:['HTTP hatası','HTTP error','Ошибка HTTP','HTTP ýalňyşlygy'],
+  panelTLS:['TLS hatası','TLS error','Ошибка TLS','TLS ýalňyşlygy'],
+  panelReloaded:['Panel yenileme komutu gönderildi','Panel reload requested','Отправлена команда перезагрузки панели','Paneli täzelemek buýrugy iberildi'],
+  panelFailed:['Panel yenilenemedi','Panel reload failed','Не удалось перезагрузить панель','Panel täzelenmedi'],
+  panelDeferred:['İşlem ertelendi','Recovery deferred','Восстановление отложено','Dikeldiş yza süýşürildi'],
   monitorToday:['Bugün','Today','Сегодня','Şu gün'],
   monitorMonth:['Bu ay','This month','В этом месяце','Şu aý'],
   monitorMeasured:['Ölçülen süre','Time measured','Время замеров','Ölçenen wagt'],
@@ -4369,6 +4449,8 @@ const accountWords = {
   noteHelp:['Yalnız yöneticiler görebilir. En fazla 300 karakter. Silmek için boş kaydet.','Only admins can see this. Up to 300 characters. Save an empty note to delete it.','Видно только администраторам. До 300 символов. Очистите поле и сохраните для удаления.','Diňe dolandyryjylar görüp biler. 300 nyşana çenli. Aýyrmak üçin boş sakla.'],
   noteSaved:['Yönetici notu kaydedildi.','Admin note saved.','Заметка сохранена.','Bellik ýatda saklandy.'],
   subscriptionAlertsEdited:['Abonelik uyarıları güncellendi','Subscription alerts updated','Уведомления о подписках обновлены','Abunalyk duýduryşlary täzelendi'],
+  slowdownEdited:['Toplu yavaşlama takibi güncellendi','Group slowdown monitoring updated','Мониторинг массовых замедлений обновлён','Köpçülikleýin haýallama gözegçiligi täzelendi'],
+  panelWatchEdited:['Panel kurtarma ayarı güncellendi','Panel recovery setting updated','Параметр восстановления панели обновлён','Paneli dikeltmek sazlamasy täzelendi'],
   noteEdited:['Müşteri notu güncellendi','Customer note updated','Заметка клиента обновлена','Müşderiniň belligi täzelendi'],
   gatewayDisplayEdited:['Tünel görünümü güncellendi','Tunnel display updated','Отображение туннеля обновлено','Tuneliň görnüşi täzelendi'],
   closingWarning:['Kapanmamış oturum · {count}','Sessions still open · {count}','Незакрытые сеансы · {count}','Ýapylmadyk sessiýa · {count}'],
@@ -4387,6 +4469,8 @@ for (const [index, code] of ['tr','en','ru','tk'].entries()) {
 
 const eventLabels = {
   'Abonelik uyarıları güncellendi':'subscriptionAlertsEdited',
+  'Toplu yavaşlama takibi güncellendi':'slowdownEdited',
+  'Panel kurtarma ayarı güncellendi':'panelWatchEdited',
   'Müşteri notu güncellendi':'noteEdited', 'Tünel görünümü güncellendi':'gatewayDisplayEdited',
   'Tünel giriş ayarları güncellendi':'gatewaySettingsEvent',
   'Tünel müşteri listesi güncellendi':'tunnelListSaved', 'Müşterinin VPN tüneli değiştirildi':'tunnelMoved',
@@ -8775,6 +8859,10 @@ const healthToggle = $('#monitor-toggle');
 const healthTest = $('#monitor-test');
 const healthAccounts = $('#monitor-accounts-toggle');
 const healthSpeed = $('#monitor-speed-toggle');
+const slowdownDuration = $('#slowdown-duration');
+const slowdownUnit = $('#slowdown-unit');
+const slowdownButtons = {observe:$('#slowdown-observe'), alert:$('#slowdown-alert'), off:$('#slowdown-off')};
+const panelWatchToggle = $('#panel-watch-toggle');
 const healthRecovery = $('#monitor-recovery-toggle');
 const healthVerify = $('#monitor-verify');
 let healthReport = null;
@@ -8784,7 +8872,13 @@ let healthLoadedAt = 0;
 let healthExpiry;
 
 const healthKinds = {unclosed:'monitorUnclosed', expiring:'monitorExpiring', gateway:'monitorGateway', latency:'monitorLatency', certificate:'monitorCertificate', speed:'monitorSpeedDrop',
+  slowdown:'slowdownSuspect', panel_sync:'panelSync', panel_web:'panelWeb',
   cpu:'cpuUsage', ram:'memoryUsage', queue:'monitorQueue', sessions:'monitorCapacity', service:'monitorService'};
+const panelWebReasons = {ok:'testOk', timeout:'panelTimeout', refused:'panelRefused', http:'panelHTTP', tls:'panelTLS'};
+const panelWebActions = {reloaded:'panelReloaded', failed:'panelFailed', deferred:'panelDeferred'};
+const slowdownStates = {normal:'monitorLoadNormal', suspect:'slowdownSuspect', insufficient:'monitorLoadUnknown', unknown:'monitorWaiting'};
+const slowdownColumns = {online:'online', active:'slowdownActive', eligible:'slowdownEligible', slow:'slowdownSlow',
+  mbps:'slowdownMedian', baseline:'slowdownBaseline'};
 const healthStates = {reminder:'monitorReminder', observed:'monitorObserved', open:'monitorOpen', resolved:'monitorResolved'};
 const healthReasons = {...probeLabels, public_timeout:'probeTimeoutBadge', stale:'monitorStale'};
 const healthDelivery = {pending:'monitorPending', ok:'monitorSent', failed:'monitorFailed'};
@@ -8820,7 +8914,15 @@ function healthIncident(entry, warning = false) {
   healthRow(row, 'b', Number.isSafeInteger(entry.accounts) ? label + ' · ' + entry.accounts : label, tone);
   healthRow(row, 'time', healthDate(warning ? entry.since : entry.at));
   if (entry.domain) healthRow(row, 'strong', entry.domain);
-  if (!warning && !['expiring','unclosed'].includes(entry.kind)) {
+  if (entry.kind === 'slowdown') {
+    const fields = Object.keys(slowdownColumns).filter(key => key !== 'online' && Number.isFinite(entry[key]));
+    if (fields.length) healthRow(row, 'small', fields.map(key => t(slowdownColumns[key]) + ' ' + slowdownValue(entry,key)).join(' · '));
+  } else if (entry.kind === 'panel_sync') {
+    if (Number.isSafeInteger(entry.affected)) healthRow(row, 'small', t('monitorGateways') + ' · ' + healthValue(entry.affected));
+    if (Array.isArray(entry.domains)) healthRow(row,'small',entry.domains.filter(d => typeof d === 'string').join(' · '));
+  } else if (entry.kind === 'panel_web') {
+    if (entry.reason) healthRow(row, 'small', t(Object.hasOwn(panelWebReasons, entry.reason) ? panelWebReasons[entry.reason] : 'unknown'));
+  } else if (!warning && !['expiring','unclosed'].includes(entry.kind)) {
     healthReason(row, entry.reason, entry.local);
     const metrics = healthMetrics(entry).map(([name,value]) => name + ' ' + value);
     if (entry.kind === 'certificate' && healthStamp(entry.expires)) metrics.unshift(t('monitorValidUntil') + ' ' + healthDate(entry.expires));
@@ -8830,9 +8932,98 @@ function healthIncident(entry, warning = false) {
   return row;
 }
 
+function slowdownValue(sample,key) {
+  return key === 'mbps' || key === 'baseline' ? healthNumber(sample?.[key], 'rx_mbps') : healthValue(sample?.[key]);
+}
+function slowdownMinutes() {
+  const amount = slowdownDuration.valueAsNumber;
+  const unit = Number(slowdownUnit.value);
+  if (![1,60,1440].includes(unit) || !/^[0-9]+$/.test(slowdownDuration.value) || !Number.isSafeInteger(amount)
+      || amount < 1 || amount > 525600 / unit) return null;
+  return amount * unit;
+}
+function validateSlowdown() {
+  const invalid = slowdownMinutes() === null;
+  const error = $('#slowdown-error');
+  slowdownDuration.max = String(525600 / Number(slowdownUnit.value));
+  slowdownDuration.setAttribute('aria-invalid', String(invalid));
+  error.hidden = !invalid;
+  error.textContent = invalid ? fill('slowdownInvalid', {max:slowdownDuration.max}) : '';
+  slowdownButtons.observe.disabled = healthRefresh.disabled || invalid || !healthReport?.slowdown;
+}
+function renderSlowdownControls(data,busy) {
+  const mode = data?.slowdown?.mode;
+  const available = Object.hasOwn(slowdownButtons,mode);
+  $('#monitor-slowdown').hidden = !available;
+  slowdownDuration.disabled = slowdownUnit.disabled = busy || !available;
+  if (!available) return;
+  slowdownButtons.observe.textContent = t(mode === 'observe' ? 'slowdownRestart' : 'slowdownStart');
+  slowdownButtons.alert.textContent = t(mode === 'observe' ? 'slowdownEarly' : 'slowdownNow');
+  slowdownButtons.alert.hidden = mode === 'alert';
+  slowdownButtons.alert.disabled = busy || mode === 'alert';
+  slowdownButtons.off.hidden = mode === 'off';
+  slowdownButtons.off.disabled = busy || mode === 'off';
+  validateSlowdown();
+}
+function renderSlowdown(data,now,deadlines) {
+  const s = data.slowdown;
+  if (!Object.hasOwn(slowdownButtons,s?.mode)) return;
+  const status = [t(s.mode === 'observe' ? 'slowdownObserving' : s.mode === 'alert' ? 'slowdownAlerting' : 'monitorOff')];
+  if (s.mode === 'observe' && healthStamp(s.until)) {
+    const left = s.until - now;
+    if (left > 0) {
+      status.push(t('remaining') + ' ' + measuredDuration(Math.ceil(left/60)*60), t('slowdownUntil') + ' ' + healthDate(s.until));
+      deadlines.push(now + (left % 60 || 60));
+    } else status.push(t('slowdownEnded'));
+  }
+  if (s.mode === 'alert') status.push(s.notify === true ? 'Telegram · ' + t('monitorOn')
+    : t(data.configured ? 'monitorSpeedRequires' : 'health_telegram_required'));
+  healthText($('#slowdown-status'),status.join(' · '),s.mode === 'alert' && !s.notify ? 'warn' : '');
+  const counts = $('#slowdown-counts');
+  counts.hidden = s.mode === 'off';
+  counts.textContent = fill('slowdownCounts',{windows:healthValue(s.windows), suspects:healthValue(s.suspects)});
+  if (healthStamp(s.started_at)) counts.textContent += ' · ' + t('slowdownSince') + ' ' + healthDate(s.started_at);
+  const table = $('#slowdown-table');
+  table.hidden = s.mode === 'off' || !data.gateways.length;
+  const rows = table.querySelector('tbody');
+  rows.replaceChildren();
+  if (table.hidden) return;
+  for (const gateway of data.gateways) {
+    const sample = gateway.slowdown;
+    const fresh = healthStamp(sample?.at) && sample.at <= now && now - sample.at <= 60;
+    if (fresh) deadlines.push(sample.at + 61);
+    const current = fresh && Object.hasOwn(slowdownStates,sample.status) && sample.status !== 'unknown';
+    const label = current ? slowdownStates[sample.status] : !fresh && sample?.at ? 'monitorStale' : 'monitorWaiting';
+    const row = rows.insertRow();
+    const head = healthRow(row,'th',gateway.domain || '—');
+    head.scope = 'row';
+    healthRow(head,'span',t(label),current && sample.status === 'normal' ? 'good' : 'warn');
+    if (healthStamp(sample?.at)) healthRow(head,'time',healthDate(sample.at));
+    for (const [key,name] of Object.entries(slowdownColumns)) {
+      const cell = healthRow(row,'td',current ? slowdownValue(sample,key) : '—');
+      cell.dataset.label = t(name);
+    }
+  }
+}
+function renderPanelWatch(watch,busy) {
+  const available = typeof watch?.enabled === 'boolean';
+  $('#monitor-panel-watch').hidden = !available;
+  panelWatchToggle.disabled = busy || !available;
+  if (!available) return;
+  const state = [t(watch.enabled ? 'monitorOn' : 'monitorOff')];
+  if (healthStamp(watch.at)) {
+    state.push(t(Object.hasOwn(panelWebReasons,watch.status) ? panelWebReasons[watch.status] : 'unknown'),healthDate(watch.at));
+  }
+  if (Object.hasOwn(panelWebActions,watch.action)) state.push(t(panelWebActions[watch.action]),healthDate(watch.action_at));
+  healthText($('#panel-watch-status'),state.join(' · '),watch.action === 'failed' ? 'bad' : '');
+  panelWatchToggle.textContent = t(watch.enabled ? 'panelWatchOff' : 'panelWatchOn');
+}
+
 function renderHealthActions(data) {
   const busy = healthRefresh.disabled;
   const recovery = data?.recovery;
+  renderSlowdownControls(data,busy);
+  renderPanelWatch(data?.panel_watch,busy);
   healthToggle.disabled = busy || !data || (!data.enabled && !data.configured);
   healthTest.disabled = busy || !data?.enabled || !data?.configured;
   const accountsAvailable = typeof data?.accounts_enabled === 'boolean';
@@ -9060,9 +9251,11 @@ function renderHealth() {
   const current = !stale(data.last_sample);
   const label = data.last_sample ? t(current ? 'monitorLatest' : 'monitorStale') + ' · ' + healthDate(data.last_sample) : t('monitorWaiting');
   healthText(status, label, current ? '' : 'warn');
-  const deadlines = [data.last_sample, ...data.gateways.flatMap(item => [item.at,item.rate_at,item.loss_at])].filter(epoch => !stale(epoch));
+  const deadlines = [data.last_sample, ...data.gateways.flatMap(item => [item.at,item.rate_at,item.loss_at])]
+    .filter(epoch => !stale(epoch)).map(epoch => epoch + 181);
+  renderSlowdown(data,now,deadlines);
   if (healthPanel.open && deadlines.length) {
-    healthExpiry = setTimeout(renderHealth, (Math.min(...deadlines) + 181 - now) * 1000);
+    healthExpiry = setTimeout(renderHealth, (Math.min(...deadlines) - now) * 1000);
   }
 
   const metrics = $('#monitor-metrics');
@@ -9105,11 +9298,31 @@ function renderHealth() {
   $('#monitor-more').hidden = data.events.length <= healthPageSize;
 }
 
-function healthAction(action) {
+function healthAction(action,mode) {
   if (!healthReport) return null;
+  if (action === 'slowdown' && healthReport.slowdown && Object.hasOwn(slowdownButtons,mode)) {
+    const observing = healthReport.slowdown.mode === 'observe';
+    const title = {observe:observing ? 'slowdownRestart' : 'slowdownStart',
+      alert:observing ? 'slowdownEarly' : 'slowdownNow', off:'slowdownOff'}[mode];
+    const body = {mode};
+    let message = t(mode === 'off' ? 'slowdownStop' : 'slowdownPrivacy');
+    if (mode === 'observe') {
+      body.minutes = slowdownMinutes();
+      if (!body.minutes) return null;
+      message = fill('slowdownConfirm',{duration:measuredDuration(body.minutes * 60)}) + ' ' + message;
+    }
+    return {button:slowdownButtons[mode],title,message,body,valid:data => data.slowdown?.mode === mode
+      && (mode !== 'observe' || (data.slowdown.minutes === body.minutes && healthStamp(data.slowdown.until)))};
+  }
+  if (action === 'panel-watch' && typeof healthReport.panel_watch?.enabled === 'boolean') {
+    const enabled = !healthReport.panel_watch.enabled;
+    return {button:panelWatchToggle, title:enabled ? 'panelWatchOn' : 'panelWatchOff', danger:enabled,
+      message:t(enabled ? 'panelWatchHint' : 'panelWatchStop'),body:{enabled},valid:data => data.panel_watch?.enabled === enabled};
+  }
   if (action === 'telegram') {
     const enabled = !healthReport.enabled;
     const reset = (!enabled && healthReport.speed_enabled === true ? ' ' + t('monitorSpeedReset') : '')
+      + (!enabled && ['alert','observe'].includes(healthReport.slowdown?.mode) ? ' ' + t('slowdownReset') : '')
       + (!enabled && healthReport.accounts_enabled === true ? ' ' + t('monitorAccountsReset') : '');
     return {button:healthToggle, title:enabled ? 'monitorEnable' : 'monitorDisable',
       message:t(enabled ? 'monitorConfirm' : 'monitorStop') + reset, body:{enabled}, valid:data => data.enabled === enabled};
@@ -9141,9 +9354,9 @@ function healthAction(action) {
   return null;
 }
 
-async function loadHealth(action = '') {
+async function loadHealth(action = '',mode) {
   if (healthRefresh.disabled || !healthPanel.open || document.body.dataset.view !== 'settings') return;
-  const change = healthAction(action);
+  const change = healthAction(action,mode);
   if (action && (!change || change.button.disabled)) return;
   setBusy(healthRefresh, true);
   renderHealthActions(healthReport);
@@ -9167,6 +9380,13 @@ async function loadHealth(action = '') {
     healthPageSize = 6;
     healthLoadedAt = Date.now();
     healthReport = data;
+    if ((!change || action === 'slowdown') && data.slowdown) {
+      const minutes = data.slowdown.minutes;
+      const total = Number.isSafeInteger(minutes) && minutes > 0 && minutes <= 525600 ? minutes : 1440;
+      const unit = total > 1440 && total % 1440 === 0 ? 1440 : total % 60 === 0 ? 60 : 1;
+      slowdownDuration.value = String(total / unit);
+      slowdownUnit.value = String(unit);
+    }
   } catch (error) {
     if (error.code === 'health_cooldown' && change) return toast(t(error.code), true);
     healthReport = null;
@@ -9182,6 +9402,9 @@ healthToggle.onclick = () => loadHealth('telegram');
 healthTest.onclick = () => loadHealth('telegram-test');
 healthAccounts.onclick = () => loadHealth('accounts');
 healthSpeed.onclick = () => loadHealth('speed');
+slowdownDuration.oninput = slowdownUnit.onchange = validateSlowdown;
+for (const [mode,button] of Object.entries(slowdownButtons)) button.onclick = () => loadHealth('slowdown',mode);
+panelWatchToggle.onclick = () => loadHealth('panel-watch');
 healthRecovery.onclick = () => loadHealth('recovery');
 healthVerify.onclick = () => loadHealth('verify-backup');
 $('#monitor-open-backup').onclick = () => {

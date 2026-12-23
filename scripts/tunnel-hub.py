@@ -2,12 +2,15 @@
 """Provision the main VPN exit and reconcile authenticated WireGuard ingress peers."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import ExitStack
 import fcntl
 import hashlib
 import ipaddress
 import json
+import os
 import re
 import runpy
+import signal
 import socket
 import ssl
 import subprocess
@@ -16,6 +19,10 @@ import tempfile
 import time
 from pathlib import Path
 
+PANEL_ROOT = Path('/opt/ocserv-panel')
+PANEL_PROC = Path('/proc')
+PANEL_UNIT = Path('/etc/systemd/system/ocserv-panel.service')
+PANEL_UPDATE_STATUS = Path('/etc/ocserv-panel/update-status.json')
 HELPER = Path('/usr/local/sbin/ocserv-panel-helper')
 WG_FILE = Path('/etc/wireguard/userrtm-hub.conf')
 WG = 'userrtm-hub'
@@ -1145,6 +1152,193 @@ def timer_samples(helper, observations):
     return samples
 
 
+def panel_target(helper):
+    # Only the standard, dedicated Gunicorn unit can be monitored. Read no
+    # network target, cert location or executable path from a gateway report.
+    unit = PANEL_UNIT.read_text()
+    starts = re.findall(r'(?m)^ExecStart=(.+)$', unit)
+    if len(starts) != 1:
+        raise ValueError('panel_unit')
+    argv = starts[0].split()
+    if (len(argv) != 10 or argv[:4] != [str(PANEL_ROOT / '.venv/bin/gunicorn'), '--workers', '2', '--bind']
+            or argv[5:] != ['--certfile', '/etc/ocserv-panel/tls/fullchain.pem',
+                            '--keyfile', '/etc/ocserv-panel/tls/privkey.pem', 'app:app']):
+        raise ValueError('panel_unit')
+    bind = re.fullmatch(r'(?:0\.0\.0\.0|127\.0\.0\.1):(\d{1,5})', argv[4])
+    if not bind or not 1024 <= int(bind[1]) <= 65535:
+        raise ValueError('panel_port')
+    name = helper['VPN_DOMAIN'].read_text().strip()
+    version = (PANEL_ROOT / 'VERSION').read_text().strip()
+    if not re.fullmatch(r'[A-Za-z0-9.-]{1,253}', name) or not re.fullmatch(r'\d+\.\d+\.\d+', version):
+        raise ValueError('panel_name')
+    cert = helper['PANEL_CERTIFICATE'].read_text()
+    identity = hashlib.sha256('\0'.join([unit, name, version, cert]).encode()).hexdigest()
+    return identity, argv, int(bind[1]), name, version, cert
+
+
+def panel_probe(target):
+    """Bounded, hostname-checked, pinned HTTPS on loopback. Never follow redirects."""
+    _, _, port, name, version, cert = target
+    response = b''
+    try:
+        pem, end, _ = cert.partition('-----END CERTIFICATE-----')
+        leaf = ssl.PEM_cert_to_DER_cert(pem + end)
+        context = ssl.create_default_context(cadata=cert)
+        context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+        deadline = time.monotonic() + 4
+        with socket.create_connection(('127.0.0.1', port), timeout=1) as tcp:
+            tcp.settimeout(3)
+            with context.wrap_socket(tcp, server_hostname=name) as sock:
+                if sock.getpeercert(binary_form=True) != leaf:
+                    return 'tls'
+                sock.sendall(b'GET /_local_health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n')
+                while len(response) < 4096:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        return 'http' if response else 'timeout'
+                    sock.settimeout(remaining)
+                    data = sock.recv(4096 - len(response))
+                    if not data:
+                        break
+                    response += data
+                headers, _, body = response.partition(b'\r\n\r\n')
+                if headers.startswith((b'HTTP/1.1 200 ', b'HTTP/1.0 200 ')):
+                    try:
+                        if json.loads(body) == {'version': version}:
+                            return 'ok'
+                    except (ValueError, RecursionError):
+                        pass
+                return 'http'
+    except TimeoutError:
+        return 'http' if response else 'timeout'
+    except ConnectionRefusedError:
+        return 'refused'
+    except (ssl.SSLError, ValueError):
+        return 'tls'
+    except OSError:
+        return 'unknown'
+
+
+def panel_master(helper, target):
+    """Fail closed on maintenance, a changed service, or an unrecognised master."""
+    for path in (helper['BACKUP_STATUS'], helper['RESTORE_STATUS'], PANEL_UPDATE_STATUS):
+        if path.exists() and json.loads(path.read_text()).get('phase') in ('queued', 'running', 'verifying'):
+            return None
+    if any(path.exists() for path in (Path('/etc/nologin'), Path('/run/nologin'))):
+        return None
+    jobs = command('systemctl', 'list-units', '--no-legend', '--no-pager', '--plain',
+                   '--state=active,activating,deactivating,reloading', 'ocserv-panel-update.service',
+                   'userrtm-panel-backup.service', 'userrtm-panel-manual-backup-*.service',
+                   'userrtm-panel-restore-*.service', 'userrtm-panel-rollback-*.service', timeout=2)
+    if jobs.stdout.strip():
+        return None
+    result = command('systemctl', 'show', 'ocserv-panel.service',
+                     '--property=ActiveState,SubState,MainPID,FragmentPath,User,Job,ExecMainStartTimestampMonotonic',
+                     timeout=2)
+    service = dict(row.split('=', 1) for row in result.stdout.splitlines() if '=' in row)
+    if (service.get('ActiveState') != 'active' or service.get('SubState') != 'running'
+            or service.get('User') != 'ocserv-panel' or service.get('Job')
+            or service.get('FragmentPath') != str(PANEL_UNIT)):
+        return None
+    pid = int(service['MainPID'])
+    started = int(service['ExecMainStartTimestampMonotonic']) / 1e6
+    proc = PANEL_PROC / str(pid)
+    if pid <= 1 or started <= 0 or time.monotonic() - started < 180 or (proc / 'cwd').resolve() != PANEL_ROOT:
+        return None
+    argv = (proc / 'cmdline').read_bytes().decode().rstrip('\0').split('\0')
+    if (argv[1:] != target[1] or argv[0] not in (str(PANEL_ROOT / '.venv/bin/python'),
+                                                str(PANEL_ROOT / '.venv/bin/python3'))
+            or not (proc / 'exe').samefile(argv[0])):
+        return None
+    return pid
+
+
+def panel_reload(helper, target, epoch, at):
+    # Pin the PID before checking it again. A PID reused by another service
+    # must never receive the signal. No pidfd support means no automatic HUP.
+    pid = panel_master(helper, target)
+    if not pid or not hasattr(os, 'pidfd_open') or not hasattr(signal, 'pidfd_send_signal'):
+        return 'deferred'
+    fd = os.pidfd_open(pid)
+    try:
+        if panel_master(helper, target) != pid or panel_target(helper) != target:
+            return 'deferred'
+        with ExitStack() as locks:
+            for path in (helper['CONFIG_LOCK'], helper['CUSTOMER_LOCK'].with_suffix('.restore.lock'),
+                         helper['TELEGRAM_BACKUP'].with_suffix('.send.lock'), helper['CUSTOMER_LOCK']):
+                lockfd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_NONBLOCK | os.O_NOFOLLOW, 0o600)
+                locks.callback(os.close, lockfd)
+                fcntl.flock(lockfd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            with helper['health_database']() as (_, state):
+                watch = state['panel_watch']
+                now = int(time.time())
+                if (state.get('panel_watch_enabled') is not True or state.get('panel_watch_epoch', 0) != epoch
+                        or watch.get('at') != at or not 0 <= now - at <= 20 or watch.get('count') != 3
+                        or watch.get('latched') or now - watch.get('attempt', 0) < 3600):
+                    return 'deferred'
+                # Commit the latch before HUP. A crash cannot cause a retry loop.
+                watch.update(latched=True, attempt=now, action='deferred', action_at=now)
+            try:
+                signal.pidfd_send_signal(fd, signal.SIGHUP)
+            except OSError:
+                return 'failed'
+            return 'reloaded'
+    finally:
+        os.close(fd)
+
+
+def monitor_panel(helper):
+    """Independent of all VPN, gateway, and public reachability signals."""
+    if not PANEL_UNIT.is_file():
+        return
+    with helper['health_database']() as (_, state):
+        epoch = state.get('panel_watch_epoch', 0)
+        enabled = state.get('panel_watch_enabled') is True
+    try:
+        target = panel_target(helper)
+        identity, status = target[0], panel_probe(target)
+    except (OSError, ValueError):
+        identity, status = '', 'unknown'
+    now = int(time.time())
+    with helper['health_database']() as (_, state):
+        watch = state.setdefault('panel_watch', {})
+        if state.get('panel_watch_epoch', 0) != epoch or now <= watch.get('at', 0):
+            return
+        same = watch.get('identity') == identity and watch.get('epoch') == epoch
+        consecutive = same and 12 <= now - watch.get('at', 0) <= 90
+        successes = 0
+        if status == 'ok':
+            successes = 1 + (watch.get('ok_count', 0) if consecutive else 0)
+            watch['last_ok'] = now
+            if successes >= 2:
+                watch['latched'] = False
+        elif not same or status != 'timeout':
+            watch['last_ok'] = 0
+        count = 0
+        if (enabled and state.get('panel_watch_enabled') is True and status == 'timeout'
+                and not watch.get('latched') and now - watch.get('attempt', 0) >= 3600
+                and 0 < now - watch.get('last_ok', 0) < 600):
+            count = min(3, 1 + (watch.get('count', 0) if consecutive else 0))
+        watch.update(at=now, epoch=epoch, identity=identity, status=status, count=count, ok_count=min(2, successes))
+        watch.setdefault('action', None)
+        watch.setdefault('action_at', None)
+    if count != 3:
+        return
+    confirmation = panel_probe(target)
+    result = 'deferred'
+    if confirmation == 'timeout':
+        try:
+            result = panel_reload(helper, target, epoch, now)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+            pass
+    with helper['health_database']() as (_, state):
+        watch = state['panel_watch']
+        if watch.get('at') == now and state.get('panel_watch_epoch', 0) == epoch:
+            if confirmation != 'timeout':
+                watch['last_ok'] = now if confirmation == 'ok' else 0
+            watch.update(status=confirmation, count=0, action=result, action_at=int(time.time()))
+
+
 def timer_sync(helper):
     """Report only after releasing synchronization locks, even on a quiet tick."""
     if 'record_vpn_health' not in helper:
@@ -1164,6 +1358,11 @@ def timer_sync(helper):
     finally:
         try:
             if helper['read_tunnel_hub']():
+                if 'health_database' in helper:
+                    try:
+                        monitor_panel(helper)
+                    except Exception:
+                        print('Panel health check unavailable.', file=sys.stderr)
                 if helper['record_vpn_health'](timer_samples(helper, observations)) is True and completed:
                     automatic_recovery(helper)
         except Exception:

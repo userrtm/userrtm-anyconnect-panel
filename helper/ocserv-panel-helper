@@ -5196,6 +5196,9 @@ def _health_message(events):
               'cpu': 'İşlemci yükü', 'ram': 'Bellek kullanımı', 'queue': 'TCP kuyruğu',
               'sessions': 'Oturum sınırı', 'service': 'Ana VPN servisi',
               'speed': 'Tünel trafiğinde belirgin hız düşüşü',
+              'slowdown': 'Toplu yavaşlama şüphesi',
+              'panel_sync': 'Panel ve tüneller arasında durum bildirimi',
+              'panel_web': 'Panel web erişimi (yerel kontrol)',
               'unclosed': 'Kapanmayan veya eşleşmeyen açık oturumlar',
               'expiring': '24 saat içinde süresi dolacak hesaplar'}
     reasons = {'dns': 'DNS hatası', 'public_tcp': 'TCP hatası', 'public_timeout': 'TLS zaman aşımı',
@@ -5203,6 +5206,9 @@ def _health_message(events):
                'public_expired': 'Sertifika süresi doldu', 'public_tls': 'TLS doğrulama hatası',
                'wireguard': 'WireGuard bağlantı hatası', 'hub_cert': 'Sertifika hatası'}
     lines = ['UserrTM · VPN sağlık takibi']
+    grouped = {e.get('domain') for e in events if e['kind'] == 'slowdown' and e['state'] == 'open'}
+    if len(grouped) > 1:
+        lines.append(f'{len(grouped)} tünelde toplu yavaşlama şüphesi')
     for event in events:
         label = labels[event['kind']]
         state = {'open': 'Uyarı', 'resolved': 'Düzeldi', 'reminder': 'Hatırlatma'}[event['state']]
@@ -5222,6 +5228,32 @@ def _health_message(events):
                     or ':' in domain or re.fullmatch(r'[0-9.]+', domain)):
                 return None
             parts.append(domain)
+        if event['kind'] == 'slowdown':
+            slow, eligible = event.get('slow'), event.get('eligible')
+            rate, reference = event.get('mbps'), event.get('baseline')
+            if (not domain or type(slow) is not int or type(eligible) is not int or not 0 <= slow <= eligible <= 1024
+                    or eligible < 3 or any(type(v) not in (int, float) or not 0 <= v <= 10**6 for v in (rate, reference))):
+                return None
+            parts.extend([f'{slow}/{eligible} hesap yavaş', f'Medyan {rate:.2f} Mbps (önceki {reference:.2f})'])
+        elif event['kind'] == 'panel_sync':
+            affected = event.get('affected')
+            names = event.get('domains')
+            if (type(affected) is not int or not isinstance(names, list) or not affected
+                    or affected != len(names)):
+                return None
+            parts.append(f'{affected} tünel')
+            if event['state'] == 'open':
+                parts.append('Ölçüm güncel değil. VPN kesintisi doğrulanmadı.')
+            for name in names[:4]:
+                if (name != validate_endpoint_host(name) or '.' not in name
+                        or ':' in name or re.fullmatch(r'[0-9.]+', name)):
+                    return None
+                if len(name) <= 64:
+                    parts.append(name)
+        elif event['kind'] == 'panel_web' and event['state'] == 'open':
+            parts.append({'timeout': 'Zaman aşımı', 'tls': 'TLS denetimi başarısız',
+                          'refused': 'Bağlantı reddedildi', 'http': 'HTTP yanıtı geçersiz'}.get(
+                              event.get('reason'), 'Kontrol başarısız'))
         # Only send allowlisted descriptions. Never forward a raw error, user name or IP.
         if event['state'] == 'open':
             reason = reasons.get(event.get('reason'))
@@ -6357,17 +6389,24 @@ def account_overview(rows, now):
     return {'unclosed': unclosed, 'expiring': len(expiring)}
 
 
+class HealthMetrics(dict):
+    # The raw occtl snapshot lives only for this tick and is not a mapping entry.
+    # Neither JSON serialization nor the reporting API may include it.
+    inventory = None
+
+
 def health_metrics():
     # Keep privileged command output out of storage. Never infer zero
     # occupancy or a stopped service from an unavailable measurement.
     with ThreadPoolExecutor(max_workers=2) as pool:
         inventory = pool.submit(read_tunnel_sessions, timeout=1.5)
         status = vpn_service_checks(timeout=1.5)
-        metrics = {'queue': status.get('ocserv_queue'), 'limit': status.get('ocserv_max_clients'),
-                   'sessions': None, 'other': None, 'service': status.get('ocserv_active')}
+        metrics = HealthMetrics({'queue': status.get('ocserv_queue'), 'limit': status.get('ocserv_max_clients'),
+                   'sessions': None, 'other': None, 'service': status.get('ocserv_active')})
         try:
             rows = inventory.result()
             if all(isinstance(row.get('State'), str) and row['State'].strip() for row in rows):
+                metrics.inventory = rows
                 metrics['sessions'] = sum(row['State'] == 'connected' for row in rows)
                 metrics['other'] = len(rows) - metrics['sessions']
                 counts = account_overview(rows, int(time.time()))
@@ -6483,6 +6522,308 @@ def health_link_identity(gateways, key, domain):
     path = (key, gateway['hub_key'], gateway['hub_address'], gateway.get('registered_at'),
             (gateway.get('progress') or {}).get('forwarding_id'))
     return hashlib.sha256(json.dumps(path).encode()).hexdigest()
+
+
+def slowdown_mode(state, now):
+    config = state.get('slowdown', {})
+    if config.get('mode') == 'observe':
+        return 'observe' if now < config['until'] else 'alert'
+    return 'alert' if config.get('mode') == 'alert' else 'off'
+
+
+def slowdown_clear(db, state, domain=None):
+    for key, track in list(state.get('tracks', {}).items()):
+        if track['kind'] == 'slowdown' and (not domain or track['domain'] == domain):
+            del state['tracks'][key]
+    for row in db.execute('SELECT id,data FROM events WHERE pending=1').fetchall():
+        event = json.loads(row['data'])
+        if event['kind'] == 'slowdown' and (not domain or event.get('domain') == domain):
+            db.execute('UPDATE events SET pending=0 WHERE id=?', (row['id'],))
+
+
+def slowdown_set(db, state, now, mode, minutes=None):
+    old = state.get('slowdown', {})
+    if mode == 'alert' and slowdown_mode(state, now) == mode:
+        return
+    slowdown_clear(db, state)
+    if mode == 'alert' and old.get('mode') == 'observe':
+        # Keep the reference values when opting into alerts early, never the votes.
+        old.update(mode='alert', until=None, alert_since=now)
+        return
+    slowdown_reset(state)
+    state['slowdown'] = dict(mode=mode, minutes=minutes or old.get('minutes', 1440),
+                             started_at=now if mode != 'off' else None,
+                             until=now + minutes * 60 if mode == 'observe' else None,
+                             alert_since=now if mode == 'alert' else None, windows=0, suspects=0)
+
+
+def record_slowdowns(db, state, now, gateways, registered, rows):
+    mode = slowdown_mode(state, now)
+    if mode == 'off':
+        return
+    config = state['slowdown']
+    if config['mode'] == 'observe' and mode == 'alert':
+        config.update(mode='alert', alert_since=config['until'], until=None)
+    previous = config.get('paths', {})
+    paths = {domain: health_link_identity(gateways, key, domain) for key, domain in registered.items()}
+    for domain, identity in previous.items():
+        if paths.get(domain) != identity:
+            slowdown_clear(db, state, domain)
+    config['paths'] = paths
+    slowdown_sample(db, state, now, gateways, registered, rows)
+    for domain in paths:
+        sample = slowdown_report(state, now, domain)
+        track = state['tracks'].get('slowdown:' + domain, {})
+        if sample['serial'] is None:
+            track['count'] = 0
+            continue
+        link = state['slowdown_data']['links'][domain]
+        if sample['serial'] == link.get('counted'):
+            continue
+        link['counted'] = sample['serial']
+        suspect = sample['status'] == 'suspect'
+        config['windows'] += int(sample['eligible'] >= 3)
+        config['suspects'] += int(suspect)
+        if (mode != 'alert' or sample['serial'] < config['alert_since'] + 30
+                or sample['status'] not in ('suspect', 'normal')):
+            track['count'] = 0
+            continue
+        # A long pause or idle interval breaks a streak, never resolves an incident.
+        if now - track.get('at', 0) > 55:
+            track['count'] = 0
+        health_transition(db, state, now, 'slowdown', suspect, sample=dict(sample, domain=domain), confirm=3)
+
+
+def slowdown_settings(state, now, enabled):
+    config = state.get('slowdown', {})
+    mode = slowdown_mode(state, now)
+    return dict(mode=mode, minutes=config.get('minutes', 1440), started_at=config.get('started_at'),
+                until=config.get('until') if mode == 'observe' else None,
+                windows=config.get('windows', 0), suspects=config.get('suspects', 0),
+                notify=enabled and mode == 'alert')
+
+
+def record_panel_health(db, state, now, domains, readings):
+    watch = state.get('panel_watch', {})
+    at, status = watch.get('at'), watch.get('status')
+    if type(at) is int and state.get('panel_seen') != at and 0 <= now - at <= 90:
+        state['panel_seen'] = at
+        if status in ('ok', 'timeout', 'refused', 'http', 'tls'):
+            health_transition(db, state, now, 'panel_web', status != 'ok', sample={'error': status}, confirm=3)
+        else:
+            state['tracks'].get('panel_web:', {})['count'] = 0
+
+    # A missing heartbeat means the panel has no fresh report. Several missing
+    # heartbeats form one incident. Each recovery vote requires all its members.
+    stale = {d for d, result in readings.items() if result == 'stale'}
+    members = set(state.get('sync_members', [])) & domains
+    track = state['tracks'].get('panel_sync:', {})
+    if not track.get('since') and now - track.get('at', 0) > HEALTH_GAP:
+        members.clear()
+    if stale:
+        members.update(stale)
+        state['sync_members'] = sorted(members)
+        state['sync_fresh'] = []
+    elif members:
+        fresh = (set(state.get('sync_fresh', [])) | set(readings)) & members
+        state['sync_fresh'] = sorted(fresh)
+        if fresh != members:
+            return
+        state['sync_fresh'] = []
+    else:
+        state.pop('sync_members', None)
+        state.pop('sync_fresh', None)
+        state['tracks'].pop('panel_sync:', None)
+        return
+    health_transition(db, state, now, 'panel_sync', bool(stale),
+                      sample={'error': 'stale' if stale else None, 'domains': sorted(members)})
+    if not stale and not track.get('since'):
+        state.pop('sync_members', None)
+
+
+def panel_watch_report(state, now):
+    watch = state.get('panel_watch', {})
+    at = watch.get('at')
+    fresh = type(at) is int and 0 <= now - at <= 90
+    return dict(enabled=state.get('panel_watch_enabled') is True, at=at,
+                status=watch.get('status', 'unknown') if fresh else 'unknown',
+                action=watch.get('action'), action_at=watch.get('action_at'))
+
+
+def slowdown_reset(state):
+    state.pop('slowdown_data', None)
+
+
+def slowdown_report(state, now, domain):
+    """Only anonymous window aggregates leave the helper. Missing data is never a recovery."""
+    link = state.get('slowdown_data', {}).get('links', {}).get(domain, {})
+    summary = link.get('summary')
+    if (summary and slowdown_mode(state, now) != 'off'
+            and 0 <= now - summary['at'] <= 60 and now >= link['tick']):
+        return summary.copy()
+    return dict(at=None, serial=None, online=None, active=0, eligible=0, slow=0,
+                mbps=None, baseline=None, status='unknown')
+
+
+def slowdown_worker(row, now, registered_at):
+    """occtl TX counts bytes sent to this client. Never subtract across a reused PID."""
+    worker = str(row.get('ID'))
+    tx = str(row.get('TX'))
+    if (not re.fullmatch(r'[1-9][0-9]{0,9}', worker) or int(worker) > 2**31 - 1
+            or not re.fullmatch(r'[0-9]{1,20}', tx) or int(tx) >= 2**64):
+        return None
+    raw = row.get('raw_connected_at')
+    # Older occtl prints the local time to minute precision.
+    clock = row.get('Connected at') or row.get('Last connected at')
+    try:
+        minute = int(datetime.strptime(clock, '%Y-%m-%d %H:%M').timestamp()) if clock else None
+    except (ValueError, TypeError, OverflowError, OSError):
+        minute = None
+    if raw is not None:
+        if not re.fullmatch(r'[1-9][0-9]{0,11}', str(raw)):
+            return None
+        start = int(raw)
+        if minute is not None and not minute <= start < minute + 60:
+            return None
+        end = start
+    elif minute is not None:
+        start, end = minute, minute + 59
+    else:
+        return None
+    if not 0 < start <= now or (type(registered_at) is int and end < registered_at):
+        return None
+    return worker, start, int(tx)
+
+
+def slowdown_median(values):
+    if not values:
+        return None
+    values = sorted(values)
+    n = len(values)
+    return round((values[(n - 1) // 2] + values[n // 2]) / 2, 3)
+
+
+def slowdown_window(link, now, accounts):
+    """One vote per account, only for a complete window with an unchanged set of workers."""
+    elapsed = now - link['since']
+    complete = elapsed >= 30
+    users = {}
+    active, eligible, baselines = [], [], []
+    slow = recovered = 0
+    for tag, counters in accounts.items():
+        if not counters:
+            continue
+        old = link['users'].get(tag, {})
+        previous = old.get('workers', {})
+        if previous.keys() != counters.keys() or any(counters[k] < v for k, v in previous.items()):
+            old = {}
+        base = old.get('base')
+        history = [pair for pair in old.get('history', ()) if 0 < now - pair[0] <= 600]
+        total = sum(counters.values())
+        if complete and base is not None:
+            rate = (total - base) * 8 / (elapsed * 1_000_000)
+            if 0.05 <= rate <= 1_000_000:
+                active.append(rate)
+                # Only compare to prior active windows. A tunnel with no demand
+                # or users without a normal reference cannot prove a slowdown.
+                if len(history) >= 3:
+                    normal = sorted(v for _, v in history)[(3 * len(history) - 1) // 4]
+                    if normal >= 1:
+                        eligible.append(rate)
+                        baselines.append(normal)
+                        slow += rate < 0.60 and rate * 2 <= normal
+                        recovered += rate >= 1 and rate * 2 >= normal
+                history.append([now, round(rate, 6)])
+        users[tag] = dict(workers=counters, base=total if complete or not elapsed else base,
+                          history=history[-20:])
+    link.update(users=users, tick=now)
+    if not complete and 'summary' in link:
+        return
+    status = 'insufficient'
+    if accounts and not users:
+        status = 'unknown'
+    elif len(eligible) >= 3:
+        if 3 * slow >= 2 * len(eligible):
+            status = 'suspect'
+        elif 3 * recovered >= 2 * len(eligible):
+            status = 'normal'
+    link.update(since=now, summary=dict(at=now, serial=now if complete else None, online=len(accounts),
+                                       active=len(active), eligible=len(eligible), slow=slow,
+                                       mbps=slowdown_median(eligible or active),
+                                       baseline=slowdown_median(baselines), status=status))
+
+
+def slowdown_sample(db, state, now, gateways, registered, rows):
+    """Consume the existing occtl snapshot under the health lock. No probes or client identifiers."""
+    if (slowdown_mode(state, now) == 'off' or not isinstance(rows, list) or len(rows) > 1024
+            or not all(isinstance(row, dict) and isinstance(row.get('State'), str)
+                       and row['State'].strip() for row in rows)):
+        slowdown_reset(state)
+        return
+    try:
+        secret = SECRET_KEY.read_bytes().strip()
+    except OSError:
+        secret = None
+    if not secret:
+        slowdown_reset(state)
+        return
+    data = state.setdefault('slowdown_data', {})
+    if rows and not data.get('salt'):
+        data['salt'] = secrets.token_hex(16)
+    key = hmac.digest(secret, b'slowdown:' + data.get('salt', '').encode(), 'sha256')
+
+    def tag(*parts):
+        return hmac.digest(key, json.dumps(parts).encode(), 'sha256')[:16].hex()
+
+    peers, links, accounts = {}, {}, {}
+    domains = list(registered.values())
+    for gateway, domain in registered.items():
+        identity = health_link_identity(gateways, gateway, domain)
+        entry = gateways[gateway]
+        connected, _, wireguard, _ = gateway_health(entry, now)
+        if not identity or domains.count(domain) != 1 or not connected or wireguard is False:
+            continue
+        peers[entry['hub_address']] = (domain, entry.get('registered_at'))
+        accounts[domain] = {}
+        link = data.get('links', {}).get(domain, {})
+        if (link.get('identity') != identity or not 0 <= now - link['tick'] <= 55
+                or not 0 <= now - link['since'] <= 55):
+            link = dict(identity=identity, since=now, tick=now, users={})
+        links[domain] = link
+
+    seen = set()
+    for row in rows:
+        if row['State'] != 'connected':
+            continue
+        # A PID on two rows is ambiguous even if one of them has no TX reading.
+        pid = str(row.get('ID'))
+        if re.fullmatch(r'[1-9][0-9]{0,9}', pid):
+            if pid in seen:
+                slowdown_reset(state)
+                return
+            seen.add(pid)
+        peer = peers.get(gateway_session_ip(row))
+        if not peer:
+            continue
+        domain, registered_at = peer
+        name = row.get('Username')
+        if not isinstance(name, str) or not USERNAME_RE.fullmatch(name):
+            continue
+        account = tag(domain, name)
+        worker = slowdown_worker(row, now, registered_at)
+        if not worker:
+            # A missing device can make the rest of the account look artificially slow.
+            accounts[domain][account] = None
+            continue
+        pid, start, tx = worker
+        counters = accounts[domain].setdefault(account, {})
+        if counters is not None:
+            counters[tag(account, pid, start)] = tx
+    for domain, link in links.items():
+        slowdown_window(link, now, accounts[domain])
+    data['links'] = links
+    if not any(link['users'] for link in links.values()):
+        data.pop('salt', None)
 
 
 def health_rate(db, domain, link, stamp, checks):
@@ -6702,7 +7043,12 @@ def health_transition(db, state, now, kind, problem, *, sample=None, confirm=2):
     payload = {field: state['metrics'].get(field) for field in HEALTH_FIELDS}
     payload.update(kind=kind, domain=domain, state=phase, at=now, reason=sample.get('error'),
                    local=sample.get('local'), ms=sample.get('ms'), expires=sample.get('expires'))
-    if kind == 'unclosed':
+    if kind == 'slowdown':
+        payload = dict(kind=kind, domain=domain, state=phase, at=now,
+                       **{k: sample[k] for k in ('active', 'eligible', 'slow', 'mbps', 'baseline')})
+    elif kind == 'panel_sync':
+        payload.update(affected=len(sample['domains']), domains=sample['domains'])
+    elif kind == 'unclosed':
         payload = dict(kind=kind, domain=None, state=phase, at=now, accounts=sample['accounts'])
     pending = False
     if state.get('destination') and phase != 'observed':
@@ -6803,7 +7149,7 @@ def health_insights(db, state, now, summaries, events):
     # evidence for yesterday's slow handshake. For v1.8.54 use event snapshots.
     old = {(e['domain'], e['at']): e for e in events if e.get('kind') in ('gateway', 'latency')}
     after = now - HEALTH_WINDOW
-    slow = '(error IS NOT NULL OR ms>=2000 OR attempts>1)'
+    slow = "(error IS NOT 'stale' AND (error IS NOT NULL OR ms>=2000 OR attempts>1))"
     for entry in summaries:
         domain = entry['domain']
         args = (domain, after, now)
@@ -6844,6 +7190,11 @@ def health_sample(db, state, now, domain, raw):
         return
     sample = dict(domain=domain, error=error, local=local, ms=ms, attempts=attempts, expires=expiry)
     db.execute('INSERT INTO samples VALUES(?,?,?,?,?,?,?)', (now, domain, ms, attempts, expiry, error, local))
+    if error == 'stale':
+        # No up/down assertion about VPN access can be made from a missing report.
+        for kind in ('gateway', 'latency', 'certificate'):
+            state['tracks'].get(kind + ':' + domain, {})['count'] = 0
+        return 'stale'
     if error or ms >= 2000 or attempts > 1:
         link = state.get('links', {}).get(domain, {})
         db.execute('INSERT OR REPLACE INTO delay_links VALUES(?,?,?,?)',
@@ -6855,6 +7206,7 @@ def health_sample(db, state, now, domain, raw):
     if expiry or error == 'public_expired':
         health_transition(db, state, now, 'certificate', error == 'public_expired' or expiry <= now + 14 * 86400,
                           sample=sample, confirm=1)
+    return 'fresh'
 
 
 def health_reset_accounts(db, state):
@@ -6883,6 +7235,13 @@ def health_reset_delivery(db, state, destination):
     health_reset_speed(db, state)
     state.pop('speed_enabled', None)
     health_reset_accounts(db, state)
+    if state.get('destination') and state.get('slowdown'):
+        slowdown_set(db, state, int(time.time()), 'off')
+    elif destination and slowdown_mode(state, int(time.time())) == 'alert':
+        # First opt-in must require three new votes, even if an incident
+        # was already open locally with no recipient.
+        slowdown_clear(db, state)
+        state['slowdown'].update(mode='alert', alert_since=int(time.time()), until=None)
     state.pop('last_test', None)
     state.update(destination=destination, delivery=None, retry_at=0)
     for track in state.get('tracks', {}).values():
@@ -6891,14 +7250,39 @@ def health_reset_delivery(db, state, destination):
         track.pop('deferred', None)
 
 
+def migrate_sync_alerts(db, state):
+    # Older versions treated missing panel reports as failed VPN probes.
+    # Retain the audit trail without mailing a stale-only pair after upgrade.
+    if state.get('sync_migrated'):
+        return
+    stale = {}
+    for row in db.execute('SELECT id,data FROM events ORDER BY id').fetchall():
+        event = json.loads(row['data'])
+        if event.get('kind') != 'gateway':
+            continue
+        domain = event['domain']
+        if event.get('state') == 'open':
+            stale[domain] = event.get('reason') == 'stale'
+        if stale.get(domain):
+            db.execute('UPDATE events SET pending=0 WHERE id=?', (row['id'],))
+        if event.get('state') == 'resolved':
+            stale.pop(domain, None)
+    for domain, missing in stale.items():
+        if missing:
+            state.get('tracks', {}).pop('gateway:' + domain, None)
+    state['sync_migrated'] = True
+
+
 def health_prune(db, state, now, domains):
+    migrate_sync_alerts(db, state)
     # Do not deliver old messages for retired domains, or a resolution
     # whose matching alert expired in the queue before it was delivered.
     expired = set()
     for row in db.execute('SELECT id,at,data FROM events WHERE pending=1 ORDER BY id').fetchall():
         event = json.loads(row['data'])
         key = event['kind'] + ':' + (event['domain'] or '')
-        if event['domain'] and event['domain'] not in domains:
+        if ((event['domain'] and event['domain'] not in domains)
+                or (event['kind'] == 'panel_sync' and not set(event['domains']) <= domains)):
             db.execute('UPDATE events SET pending=0 WHERE id=?', (row['id'],))
         elif event['state'] == 'open':
             if not now - HEALTH_WINDOW < row['at'] <= now:
@@ -6917,7 +7301,7 @@ def health_prune(db, state, now, domains):
         db.execute("""INSERT OR IGNORE INTO hourly(domain,at,checks,failures,ms)
                       SELECT domain, at-at%3600, count(*), count(error),
                              sum(CASE WHEN error IS NULL THEN ms ELSE 0 END)
-                      FROM samples GROUP BY domain, at-at%3600""")
+                      FROM samples WHERE error IS NOT 'stale' GROUP BY domain, at-at%3600""")
         state['hourly_ready'] = True
     end = health_hour(now)
     cutoff, month = end - HEALTH_HOURS * 3600, health_month(now)
@@ -6954,7 +7338,8 @@ def record_vpn_health(samples):
     gateways = load_tunnels()['gateways']
     registered = health_gateways(gateways)
     now = int(time.time())
-    metrics = health_metrics()
+    snapshot = health_metrics()
+    metrics = dict(snapshot)
     peers = metrics.pop('_peers', {})
     accounts = metrics.pop('_accounts', None)
     with health_database() as (db, state):
@@ -6981,12 +7366,14 @@ def record_vpn_health(samples):
         if metrics['sessions'] is not None and metrics.get('other') is not None and metrics['limit']:
             total = metrics['sessions'] + metrics['other']
             health_transition(db, state, now, 'sessions', total * 100 >= 80 * metrics['limit'])
-        measured = set()
+        record_slowdowns(db, state, now, gateways, registered, getattr(snapshot, 'inventory', None))
+        measured = {}
         for raw in samples:
             domain = registered.get(raw.get('gateway'))
             if domain and domain == raw.get('domain') and domain not in measured:
-                measured.add(domain)
-                health_sample(db, state, now, domain, raw)
+                if reading := health_sample(db, state, now, domain, raw):
+                    measured[domain] = reading
+        record_panel_health(db, state, now, domains, measured)
         # Re-arm only after all ingress alerts have cleared with real successes.
         # Neither a service restart nor disabling/re-enabling the option clears the latch.
         if (state.get('auto_latched') and domains and all(
@@ -7013,6 +7400,7 @@ def health_report(db, state, now, destination, registered):
     summaries = []
     for domain in sorted(set(registered.values())):
         performance = health_performance(db, state, now, domain)
+        performance['slowdown'] = slowdown_report(state, now, domain)
         latest = db.execute('SELECT * FROM samples WHERE domain=? AND at>? AND at<=? ORDER BY at DESC LIMIT 1',
                             (domain, after, now)).fetchone()
         if not latest:
@@ -7024,7 +7412,8 @@ def health_report(db, state, now, destination, registered):
             SELECT count(*), count(error),
               (SELECT expires FROM samples WHERE domain=? AND expires IS NOT NULL AND at>? AND at<=?
                ORDER BY at DESC LIMIT 1)
-            FROM samples WHERE domain=? AND at>? AND at<=?""", (domain, after, now, domain, after, now)).fetchone()
+            FROM samples WHERE domain=? AND at>? AND at<=? AND error IS NOT 'stale'""",
+                                            (domain, after, now, domain, after, now)).fetchone()
         summaries.append(dict(info, checks=checks, failures=failures, expires=expiry, **performance))
     enabled = bool(destination and state.get('destination') == destination)
     delivery = state.get('delivery') if enabled else None
@@ -7036,6 +7425,8 @@ def health_report(db, state, now, destination, registered):
         'SELECT data FROM events WHERE at>? AND at<=? ORDER BY at DESC,id DESC LIMIT 100', (after, now))]
     insights = health_insights(db, state, now, summaries, events)
     return {**insights, 'now': now, 'last_sample': state.get('last_sample'), 'configured': bool(destination),
+            'slowdown': slowdown_settings(state, now, enabled),
+            'panel_watch': panel_watch_report(state, now),
             'speed_enabled': enabled and state.get('speed_enabled') is True,
             'accounts_enabled': enabled and state.get('accounts_enabled') is True,
             'enabled': enabled, 'delivery': delivery, 'gateways': summaries,
@@ -7049,7 +7440,12 @@ def health_report(db, state, now, destination, registered):
 
 def vpn_health_request(req):
     op = req.get('op')
-    if op in ('vpn_health_telegram', 'vpn_health_recovery', 'vpn_health_speed', 'vpn_health_accounts'):
+    if op == 'vpn_health_slowdown':
+        valid = ((set(req) == {'op', 'mode'} and req['mode'] in ('off', 'alert'))
+                 or (set(req) == {'op', 'mode', 'minutes'} and req['mode'] == 'observe'
+                     and type(req['minutes']) is int and 1 <= req['minutes'] <= 525600))
+    elif op in ('vpn_health_telegram', 'vpn_health_recovery', 'vpn_health_speed', 'vpn_health_accounts',
+                'vpn_health_panel_watch'):
         valid = set(req) == {'op', 'enabled'} and type(req['enabled']) is bool
     elif op == 'vpn_health_verify':
         valid = req == {'op': 'vpn_health_verify', 'confirm': 'verify_backup'}
@@ -7069,6 +7465,15 @@ def vpn_health_request(req):
             requested = destination if req['enabled'] else None
             if requested != state.get('destination'):
                 health_reset_delivery(db, state, requested)
+        elif op == 'vpn_health_slowdown':
+            if state.get('destination') and state['destination'] != destination:
+                health_reset_delivery(db, state, None)
+            slowdown_set(db, state, now, req['mode'], req.get('minutes'))
+        elif op == 'vpn_health_panel_watch':
+            if req['enabled'] != state.get('panel_watch_enabled', False):
+                state['panel_watch_enabled'] = req['enabled']
+                state['panel_watch_epoch'] = state.get('panel_watch_epoch', 0) + 1
+                state.setdefault('panel_watch', {})['count'] = 0
         elif op == 'vpn_health_accounts':
             if req['enabled'] and (not destination or destination != state.get('destination')):
                 raise ValueError('health_telegram_required')
@@ -8091,7 +8496,7 @@ def action(req, *, include_service=True):
     if op == 'diagnostic_targets':
         return diagnostic_targets()
     if op in ('vpn_health', 'vpn_health_telegram', 'vpn_health_test', 'vpn_health_recovery', 'vpn_health_verify',
-              'vpn_health_speed', 'vpn_health_accounts'):
+              'vpn_health_speed', 'vpn_health_accounts', 'vpn_health_slowdown', 'vpn_health_panel_watch'):
         return vpn_health_request(req)
     if op == 'raise_capacity':
         return raise_capacity(req)

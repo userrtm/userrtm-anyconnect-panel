@@ -244,6 +244,47 @@
                 </div>
                 <button id="monitor-speed-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
               </section>
+              <section id="monitor-slowdown" class="monitor-notifications" aria-labelledby="slowdown-title" hidden>
+                <h3 id="slowdown-title" data-i18n="slowdownTitle"></h3>
+                <p id="slowdown-status" role="status"></p>
+                <p id="slowdown-counts" class="muted"></p>
+                <table id="slowdown-table" aria-labelledby="slowdown-title" hidden>
+                  <thead><tr>
+                    <th scope="col" data-i18n="tunnelTitle"></th>
+                    <th scope="col" data-i18n="online"></th>
+                    <th scope="col" data-i18n="slowdownActive"></th>
+                    <th scope="col" data-i18n="slowdownEligible"></th>
+                    <th scope="col" data-i18n="slowdownSlow"></th>
+                    <th scope="col" data-i18n="slowdownMedian"></th>
+                    <th scope="col" data-i18n="slowdownBaseline"></th>
+                  </tr></thead>
+                  <tbody></tbody>
+                </table>
+                <p class="muted" data-i18n="slowdownHint"></p>
+                <details>
+                  <summary data-i18n="slowdownHow"></summary>
+                  <p class="muted" data-i18n="slowdownRule"></p>
+                </details>
+                <p class="muted" data-i18n="slowdownSchedule"></p>
+                <div class="monitor-toolbar">
+                  <div class="slowdown-duration">
+                    <label><span data-i18n="slowdownDuration"></span>
+                      <input id="slowdown-duration" type="number" inputmode="numeric" min="1" max="8760" step="1" value="24" required aria-describedby="slowdown-error">
+                    </label>
+                    <label><span data-i18n="slowdownUnit"></span>
+                      <select id="slowdown-unit">
+                        <option value="1" data-i18n="slowdownMinutes"></option>
+                        <option value="60" data-i18n="slowdownHours" selected></option>
+                        <option value="1440" data-i18n="days"></option>
+                      </select>
+                    </label>
+                    <small id="slowdown-error" role="alert" data-tone="bad" hidden></small>
+                  </div>
+                  <button id="slowdown-observe" class="button primary" type="button" aria-haspopup="dialog" disabled></button>
+                  <button id="slowdown-alert" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
+                  <button id="slowdown-off" class="button ghost" type="button" aria-haspopup="dialog" data-i18n="slowdownOff" disabled></button>
+                </div>
+              </section>
               <section id="monitor-accounts" class="monitor-toolbar monitor-notifications" hidden>
                 <div>
                   <h3 data-i18n="monitorAccountsAlerts"></h3>
@@ -259,6 +300,14 @@
                   <p class="muted" data-i18n="monitorRecoveryHint"></p>
                 </div>
                 <button id="monitor-recovery-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
+              </section>
+              <section id="monitor-panel-watch" class="monitor-toolbar monitor-notifications" hidden>
+                <div>
+                  <h3 data-i18n="panelWatchTitle"></h3>
+                  <p id="panel-watch-status" role="status"></p>
+                  <p class="muted" data-i18n="panelWatchHint"></p>
+                </div>
+                <button id="panel-watch-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
               </section>
               <section>
                 <div class="monitor-toolbar">

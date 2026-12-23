@@ -1040,7 +1040,7 @@ body[data-theme="light"] #tunnel-summary-state[data-phase="retry"]{color:#825000
 #open-vpn-health,#monitor-more{color:var(--accent);font-weight:650;font-size:13px;min-height:42px;padding:8px 0;overflow-wrap:anywhere;white-space:normal}
 #open-vpn-health{display:block;text-align:start}
 #vpn-health{grid-column:1/-1;container-type:inline-size;scroll-margin-top:12px;min-width:0;overflow-wrap:anywhere}
-#vpn-health [hidden]{display:none}
+#vpn-health [hidden]{display:none!important}
 #vpn-health>summary>span{flex:1}
 #vpn-health>summary svg{width:20px;height:20px;fill:none;stroke:var(--accent);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
 #vpn-health>summary small{font-weight:500;max-width:36%}
@@ -1063,7 +1063,7 @@ body[data-theme="light"] #tunnel-summary-state[data-phase="retry"]{color:#825000
 #vpn-health :is(#monitor-events,#monitor-warnings) li time{margin-left:auto}
 #vpn-health :is(#monitor-events,#monitor-warnings) li :is(strong,small,span){flex-basis:100%}
 #vpn-health [data-tone=good]{color:var(--good)}
-#vpn-health [data-tone=warn]{color:var(--customer-expired)}
+#vpn-health [data-tone=warn]{color:var(--account-paused)}
 #vpn-health [data-tone=bad]{color:var(--danger)}
 @container(max-width:360px){
   #vpn-health .monitor-notifications .button{width:100%}
@@ -1074,6 +1074,36 @@ body[data-theme="light"] #tunnel-summary-state[data-phase="retry"]{color:#825000
 /* Per-gateway traffic and the last 168 hourly buckets. */
 #vpn-health .monitor-toolbar p,#monitor-standby p{margin:4px 0}
 #vpn-health .monitor-notifications+.monitor-notifications{border-top:0;margin-top:0}
+#monitor-slowdown p{margin:5px 0}
+#monitor-slowdown summary{padding:8px 0;color:var(--accent);cursor:pointer}
+#monitor-slowdown .monitor-toolbar{margin-top:10px;justify-content:flex-start;align-items:end}
+#monitor-slowdown .slowdown-duration{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;flex:1 1 232px;max-width:320px}
+#monitor-slowdown label{gap:4px;min-width:0}
+#monitor-slowdown :is(select,input){min-height:42px;font-size:16px;padding:8px}
+#slowdown-error{grid-column:1/-1}
+#slowdown-table{table-layout:fixed;margin:10px 0}
+#slowdown-table :is(td,th){padding:6px 4px;letter-spacing:normal;font-size:12px}
+#slowdown-table th:first-child{width:26%}
+#slowdown-table tbody th{color:inherit;font-weight:600}
+#slowdown-table :is(time,span){display:block;font-weight:400}
+#slowdown-table td{text-align:center}
+#slowdown-table thead th:not(:first-child){text-align:center}
+@container(min-width:761px){
+  #slowdown-table tbody tr:last-child th{border-bottom:0}
+}
+@container(max-width:760px){
+  #slowdown-table,#slowdown-table tbody{display:block}
+  #slowdown-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #slowdown-table tbody{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px}
+  #slowdown-table tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;border:1px solid var(--border);border-radius:12px;padding:8px;background:var(--surface)}
+  #slowdown-table tbody th:first-child{width:100%;grid-column:1/-1}
+  #slowdown-table :is(td,th){padding:0 0 2px}
+  #slowdown-table td{border:0;display:flex;flex-direction:column;justify-content:space-between;font-weight:600}
+  #slowdown-table td::before{content:attr(data-label);font-weight:400;color:var(--muted)}
+}
+@container(max-width:300px){
+  #slowdown-table tbody tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 #monitor-outlook{padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
 #monitor-load-bar{display:block;appearance:none;width:100%;height:6px;border:0;border-radius:4px;overflow:hidden;background:var(--border);margin:10px 0}
 #monitor-load-bar::-webkit-progress-bar{background:var(--border)}
