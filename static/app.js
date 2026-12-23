@@ -3946,6 +3946,95 @@ const adguardWords = {
 };
 
 const monitorWords = {
+  monitorOutlook:['Oturum kapasitesi','Session capacity','Ёмкость по сеансам','Sessiýa sygymy'],
+  monitorFree:['Boş yer','Free slots','Свободно мест','Boş orun'],
+  monitorPeakDay:['24 saatlik zirve','24h peak','Пик за 24 ч','Soňky 24 sagatda iň ýokary'],
+  monitorEstimate:['30 dk sonrası','Estimate in 30 min','Прогноз на 30 мин','30 minutdan soň'],
+  monitorOccupied:['Doluluk','Occupancy','Занято','Ulanylyşy'],
+  monitorSamples:['Son 30 dk ölçümleri','Samples in 30 min','Замеров за 30 мин','Soňky 30 minutdaky ölçegler'],
+  monitorLoadNormal:['Normal','Normal','В норме','Kadaly'],
+  monitorLoadBusy:['Yoğun','Busy','Высокая нагрузка','Ýük ýokary'],
+  monitorLoadCritical:['Kritik','Critical','Критическая нагрузка','Howply dereje'],
+  monitorLoadUnknown:['Yeterli veri yok','Not enough data','Недостаточно данных','Maglumat ýeterlik däl'],
+  monitorCapacityHint:[
+    'Doluluk diğer oturumları da içerir. Sunucu yükü CPU, RAM ve TCP kuyruğunu da hesaba katar. 30 dakika sonrası için tahmin, yeterli ölçüm olduğunda görünür.',
+    'Occupancy includes other sessions. Server load also factors in CPU, RAM and the TCP queue. The 30-minute estimate appears once there are enough samples.',
+    'Учтены и прочие сеансы. Нагрузка сервера также зависит от ЦП, ОЗУ и очереди TCP. Прогноз на 30 минут появится, когда накопится достаточно данных.',
+    'Beýleki sessiýalar hem hasaba alynýar. Serweriň ýükünde CPU, RAM we TCP nobaty hem göz öňünde tutulýar. Ýeterlik ölçeg ýygnalanda 30 minutlyk çaklama görkezilýär.'
+  ],
+  monitorSpeedAlerts:['Hız düşüşü uyarıları','Speed drop alerts','Оповещения о снижении скорости','Tizligiň peselmegi barada duýduryşlar'],
+  monitorSpeedOn:['Hız uyarılarını aç','Enable speed alerts','Включить оповещения о скорости','Tizlik duýduryşlaryny aç'],
+  monitorSpeedOff:['Hız uyarılarını kapat','Disable speed alerts','Отключить оповещения о скорости','Tizlik duýduryşlaryny öçür'],
+  monitorSpeedRequires:['Önce Telegram bildirimlerini aç.','Enable Telegram notifications first.','Сначала включите уведомления Telegram.','Ilki Telegram habarnamalaryny açyň.'],
+  monitorSpeedHint:[
+    'Aktif tünelde hız düşüşü sürerse ve paket kaybı veya yüksek TLS gecikmesi görülürse Telegram’a uyarı gider.',
+    'Telegram alerts you when a sustained traffic drop on an active tunnel coincides with packet loss or high TLS latency.',
+    'Оповещение придёт в Telegram, если на активном туннеле скорость стабильно снижена и есть потери пакетов или высокая задержка TLS.',
+    'Işjeň tunelde tizligiň peselmegi dowam edip, paket ýitgisi ýa-da ýokary TLS gijikmesi ýüze çyksa, Telegram arkaly duýduryş iberiler.'
+  ],
+  monitorSpeedConfirm:[
+    'Hız düşüşü ve düzelme bildirimleri kayıtlı Telegram yedekleme sohbetine gönderilsin mi? Mesajda zaman, tünel alan adı ve uyarı durumu yer alır. Müşteri bilgisi paylaşılmaz.',
+    'Send slowdown and recovery notices to the saved Telegram backup chat? Messages include the time, tunnel domain and alert status. No customer data is shared.',
+    'Отправлять уведомления о снижении и восстановлении скорости в чат Telegram для резервных копий? В сообщениях будут время, домен туннеля и статус. Данные клиентов не отправляются.',
+    'Tizligiň peselmegi we kadalaşmagy barada habarlary Telegram ätiýaçlyk söhbetdeşligine iberelimi? Habarda wagt, tuneliň domeni we duýduryş ýagdaýy görkezilýär. Müşderi maglumaty iberilmeýär.'
+  ],
+  monitorSpeedStop:['Yalnızca hız uyarılarını kapatmak istiyor musun?','Turn off only the speed alerts?','Отключить только оповещения о скорости?','Diňe tizlik duýduryşlaryny öçürelimi?'],
+  monitorSpeedReset:[
+    'Hız uyarıları da kapanır ve ayrıca açman gerekir.',
+    'Speed alerts will also turn off. You will need to re-enable them separately.',
+    'Оповещения о скорости тоже отключатся. Их нужно будет включить отдельно.',
+    'Tizlik duýduryşlary hem öçer. Olary täzeden aýratyn açmaly.'
+  ],
+  monitorSpeedDrop:['Tünelde hız düşüşü','Tunnel slowdown','Снижение скорости туннеля','Tunelde tizligiň peselmegi'],
+  monitorToday:['Bugün','Today','Сегодня','Şu gün'],
+  monitorMonth:['Bu ay','This month','В этом месяце','Şu aý'],
+  monitorMeasured:['Ölçülen süre','Time measured','Время замеров','Ölçenen wagt'],
+  monitorVolumeHint:[
+    'Günlük ve aylık GB toplamları UTC’ye göre hesaplanır. Yalnız ölçülen sürelerdeki indirme ve yüklemeyi içerir. Sağlayıcının faturası farklı olabilir.',
+    'Daily and monthly GB totals use UTC. They include downloads and uploads during measured intervals only. Provider billing may differ.',
+    'Объёмы за день и месяц в ГБ рассчитываются по UTC. Учтён входящий и исходящий трафик только за время замеров. У провайдера цифры могут отличаться.',
+    'Gündelik we aýlyk GB jemi UTC boýunça hasaplanýar. Diňe ölçenen döwürdäki alnan we iberilen maglumatlar hasaba alynýar. Prowaýderiň hasaby tapawutlanyp biler.'
+  ],
+  monitorVerifyNote:[
+    'Panel her yeni şifreli yedeği yerel olarak doğrular. Telegram’a gönderim sonucu ayrı kaydedilir.',
+    'The panel checks each new encrypted backup locally. Telegram delivery is recorded separately.',
+    'Панель локально проверяет каждую новую зашифрованную копию. Результат отправки в Telegram фиксируется отдельно.',
+    'Panel her täze şifrlenen nusgany ýerinde barlaýar. Telegram-a iberilişiniň netijesi aýratyn ýazylýar.'
+  ],
+  monitorPreviousCopy:['Önceki sağlam kopya','Previous verified copy','Предыдущая проверенная копия','Öňki barlanan nusga'],
+  monitorSlowCount:['Geciken veya başarısız','Slow or failed','Медленных или неудачных','Haýal ýa-da şowsuz'],
+  monitorTlsPeak:['En uzun başarılı kontrol','Slowest successful check','Самая долгая успешная проверка','Iň uzak üstünlikli barlag'],
+  monitorLastDelay:['Son sorun','Last issue','Последний сбой','Soňky näsazlyk'],
+  monitorPossible:['Olası neden','Possible cause','Возможная причина','Mümkin bolan sebäp'],
+  monitorDelayUnknown:['Neden belirlenemedi','Cause undetermined','Причина не установлена','Sebäp anyklanmady'],
+  monitorDelayRetry:['İlk denemede yanıt alınamadı','No reply on the first attempt','На первую попытку ответа нет','Ilkinji synanyşykda jogap gelmedi'],
+  monitorDelayQueue:['TCP kuyruğunda bekleme','TCP queue buildup','Очередь TCP','TCP nobatynda garaşylýar'],
+  monitorDelayCapacity:['Oturum sınırına yaklaşıldı','Session count near the limit','Число сеансов близко к лимиту','Sessiýa çägine ýakyn'],
+  monitorDelayLoad:['Sunucu yükü yüksek','High server load','Высокая нагрузка на сервер','Serweriň ýüki ýokary'],
+  monitorDelayLocal:['Ana sunucunun TLS yanıtı','TLS response on the main server','Ответ TLS основного сервера','Esasy serweriň TLS jogaby'],
+  monitorDelayExternal:['Dış bağlantı yolu','External network path','Внешний сетевой маршрут','Daşarky ulgam ýoly'],
+  monitorDelayCert:['TLS sertifika kontrolü','TLS certificate check','Проверка сертификата TLS','TLS şahadatnamasynyň barlagy'],
+  monitorDelayDns:['DNS çözümlemesi','DNS resolution','Разрешение DNS','DNS çözgüdi'],
+  monitorDelayWg:['WireGuard bağlantısı','WireGuard connection','Соединение WireGuard','WireGuard birikmesi'],
+  monitorDelayLoss:['Tünelde paket kaybı','Packet loss on the tunnel','Потери пакетов в туннеле','Tunelde paket ýitgisi'],
+  monitorDelayMultiple:['Birden çok giriş aynı anda etkilendi','Several gateways affected at once','Сбой на нескольких шлюзах одновременно','Birnäçe girişde bir wagtda näsazlyk ýüze çykdy'],
+  recentDisconnects:['Bağlantı kesintileri','Disconnect history','История отключений','Birikmäniň kesilmegi'],
+  disconnectScope:[
+    'Ana sunucuda son 7 günde kapanan en son 5 oturum',
+    'Up to 5 recent session endings on the main server in the last 7 days',
+    'До 5 последних завершений сеансов на основном сервере за 7 дней',
+    'Esasy serwerde soňky 7 günde tamamlanan iň soňky 5 sessiýa'
+  ],
+  disconnectMissing:['Kapanış kaydı alınamadı.','Disconnect history unavailable.','Не удалось получить историю отключений.','Birikme taryhyny almak başartmady.'],
+  disconnectNone:['Henüz kapanış kaydı yok.','No disconnects recorded yet.','Пока нет записей об отключении.','Heniz üzülme ýazgysy ýok.'],
+  disconnectUser:['İstemci oturumu kapattı','Client ended the session','Сеанс завершён клиентом','Sessiýany müşderi ýapdy'],
+  disconnectNetwork:['İstemci yanıt vermedi (DPD)','Client stopped responding (DPD)','Клиент перестал отвечать (DPD)','Müşderi jogap bermedi (DPD)'],
+  disconnectIdle:['İşlem yapılmadığı için kapandı','Idle timeout','Тайм-аут бездействия','Hereketsizlik sebäpli ýapyldy'],
+  disconnectTimeout:['Oturum süresi doldu','Session time limit reached','Время сеанса истекло','Sessiýanyň möhleti gutardy'],
+  disconnectError:['Oturum hatası','Session error','Ошибка сеанса','Sessiýa ýalňyşlygy'],
+  disconnectShutdown:['Sunucu bağlantıyı kapattı','Server closed the connection','Сервер закрыл соединение','Serwer birikmäni ýapdy'],
+  sessionDuration:['Oturum süresi','Session duration','Длительность сеанса','Sessiýanyň dowamlylygy'],
+  elapsedSeconds:['{seconds} sn','{seconds} s','{seconds} с','{seconds} sek'],
   monitorTitle:['VPN sağlık takibi','VPN health','Состояние VPN','VPN ýagdaýy'],
   monitorWindow:['Son 24 saat','Last 24 hours','Последние 24 часа','Soňky 24 sagat'],
   monitorWeek:['Son 7 gün','Last 7 days','Последние 7 дней','Soňky 7 gün'],
@@ -4165,10 +4254,11 @@ const toast = (message, error = false) => {
   el.hideTimer = setTimeout(() => el.classList.remove('show'), 3500);
 };
 
-async function api(path, method = 'GET', body) {
+async function api(path, method = 'GET', body, {customerRef} = {}) {
   const response = await fetch(path, {
     method, cache: 'no-store',
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+    ...(customerRef ? {redirect:'error', mode:'same-origin'} : {}),
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, ...(customerRef ? {'X-Customer-Ref':customerRef} : {}) },
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   const data = await response.json().catch(() => ({ error: 'Unexpected server response.' }));
@@ -4509,6 +4599,8 @@ function customerDetails(user) {
               <div><dt>${label('lastConnect')}</dt><dd><time class="last-connect"></time></dd></div>
               ${user.tunnel || user.tunnel_all || user.tunnels?.length ? `<div class="tunnel-permissions"><dt>${label('customerTunnel')}</dt><dd>${escapeHtml(accessLabel(user))}</dd></div>` : ''}
             </dl>
+            <button type="button" class="disconnect-toggle" data-action="disconnects" data-user="${name}" aria-expanded="false">${label('recentDisconnects')}<i class="history-chevron" aria-hidden="true"></i></button>
+            <div class="disconnect-history" aria-live="polite" hidden></div>
             ${status === 'active' && user.setup_url && user.setup_password_saved === false ? `<p class="customer-setup-note muted">${label('setupPasswordMissing')}</p>` : ''}
             ${user.password_missing ? `<p class="customer-setup-note muted">${label('missingPasswordHint')}</p>` : ''}
             <div class="customer-actions">
@@ -4542,7 +4634,64 @@ $('#users-body').addEventListener('toggle', event => {
   const row = event.target;
   const user = customerRows.get(row);
   if (user && row.open && !row.querySelector('.customer-expanded')) paintCustomerRow(row, user, customerFormats().decimal);
+  if (user && !row.open) closeDisconnects(row);
 }, true);
+
+function measuredDuration(seconds) {
+  if (!Number.isSafeInteger(seconds) || seconds < 0) return '—';
+  const hours = Math.floor(seconds/3600);
+  const minutes = Math.floor(seconds/60) % 60;
+  if (hours) return fill('hoursMinutes', {hours,minutes});
+  if (minutes) return fill('minutesOnly', {minutes});
+  return fill('elapsedSeconds', {seconds});
+}
+
+const disconnectLabels = {user:'disconnectUser', network:'disconnectNetwork', idle:'disconnectIdle',
+  timeout:'disconnectTimeout', error:'disconnectError', shutdown:'disconnectShutdown'};
+function closeDisconnects(row) {
+  row.querySelector('.disconnect-toggle')?.setAttribute('aria-expanded','false');
+  const box = row.querySelector('.disconnect-history');
+  if (box) { box.hidden = true; box.replaceChildren(); }
+}
+async function toggleDisconnects(row, button) {
+  const box = row.querySelector('.disconnect-history');
+  if (!box.hidden) return closeDisconnects(row);
+  const account = customerRows.get(row);
+  const customerRef = account?.profile_token;
+  const username = account?.username;
+  const sameAccount = () => customerRef && cachedState?.users.some(item =>
+    item.username === username && item.profile_token === customerRef);
+  if (!sameAccount()) return toast(t('deleteRefresh'), true);
+  button.setAttribute('aria-expanded','true');
+  box.hidden = false;
+  // Each opening owns a new element. Closing, re-opening or replacing the
+  // account removes it, so a late reply cannot paint the next user's history.
+  const status = healthRow(box, 'p', t('loading'));
+  const current = () => status.isConnected && row.open && box.firstChild === status;
+  try {
+    const data = await api('/api/users/' + encodeURIComponent(username) + '/disconnects', 'GET', undefined, {customerRef});
+    if (!current()) return;
+    if (!sameAccount()) return closeDisconnects(row);
+    if (data?.available !== true || !Array.isArray(data.events)) throw new Error();
+    const events = data.events.slice(0,5);
+    if (!events.every(event => healthStamp(event?.at))) throw new Error();
+    status.textContent = t(events.length ? 'disconnectScope' : 'disconnectNone');
+    if (!events.length) return;
+    const list = box.appendChild(document.createElement('ol'));
+    for (const event of events) {
+      const item = list.appendChild(document.createElement('li'));
+      const reason = typeof event.reason === 'string' && Object.hasOwn(disconnectLabels,event.reason)
+        ? disconnectLabels[event.reason] : 'monitorDelayUnknown';
+      healthRow(item, 'b', t(reason));
+      healthRow(item, 'time', healthDate(event.at));
+      if (Number.isSafeInteger(event.duration) && event.duration >= 0) {
+        healthRow(item, 'small', t('sessionDuration') + ' · ' + measuredDuration(event.duration));
+      }
+    }
+  } catch (error) {
+    if (current()) status.textContent = t(error.code === 'customer_changed' ? 'deleteRefresh' : 'disconnectMissing');
+  }
+}
 
 function showTimestamp(element, epoch) {
   const date = new Date(Number(epoch) * 1000);
@@ -7449,6 +7598,7 @@ $('#users-body').onclick = async (event) => {
   }
   if (action === 'qr') { openProfileQr(user, button.dataset.url); return; }
   if (action === 'clients') { void openClientHistory(user); return; }
+  if (action === 'disconnects') { void toggleDisconnects(row, button); return; }
   if (action === 'tunnel') { openTunnelAccess(null, user); return; }
   // Capture before the first dialog or await. A refresh can replace a
   // customer with a different account using the same username.
@@ -8224,6 +8374,7 @@ const healthPanel = $('#vpn-health');
 const healthRefresh = $('#monitor-refresh');
 const healthToggle = $('#monitor-toggle');
 const healthTest = $('#monitor-test');
+const healthSpeed = $('#monitor-speed-toggle');
 const healthRecovery = $('#monitor-recovery-toggle');
 const healthVerify = $('#monitor-verify');
 let healthReport = null;
@@ -8232,7 +8383,7 @@ let healthPageSize = 6;
 let healthLoadedAt = 0;
 let healthExpiry;
 
-const healthKinds = {gateway:'monitorGateway', latency:'monitorLatency', certificate:'monitorCertificate',
+const healthKinds = {gateway:'monitorGateway', latency:'monitorLatency', certificate:'monitorCertificate', speed:'monitorSpeedDrop',
   cpu:'cpuUsage', ram:'memoryUsage', queue:'monitorQueue', sessions:'monitorCapacity', service:'monitorService'};
 const healthStates = {observed:'monitorObserved', open:'monitorOpen', resolved:'monitorResolved'};
 const healthReasons = {...probeLabels, public_timeout:'probeTimeoutBadge', stale:'monitorStale'};
@@ -8284,6 +8435,14 @@ function renderHealthActions(data) {
   const recovery = data?.recovery;
   healthToggle.disabled = busy || !data || (!data.enabled && !data.configured);
   healthTest.disabled = busy || !data?.enabled || !data?.configured;
+  const speedAvailable = typeof data?.speed_enabled === 'boolean';
+  $('#monitor-speed').hidden = !speedAvailable;
+  healthSpeed.disabled = busy || !speedAvailable || !data.enabled || !data.configured;
+  if (speedAvailable) {
+    healthSpeed.textContent = t(data.speed_enabled ? 'monitorSpeedOff' : 'monitorSpeedOn');
+    const status = data.enabled && data.configured ? (data.speed_enabled ? 'monitorOn' : 'monitorOff') : 'monitorSpeedRequires';
+    healthText($('#monitor-speed-status'), t(status));
+  }
   healthRecovery.disabled = busy || typeof recovery?.enabled !== 'boolean';
   healthVerify.disabled = busy || data?.standby?.encrypted !== true;
   $('#monitor-recovery').hidden = typeof recovery?.enabled !== 'boolean';
@@ -8319,11 +8478,80 @@ function renderHealthActions(data) {
   healthText($('#monitor-standby-backup'), backup, ready && healthStamp(standby.last_backup_at) ? '' : 'warn');
   const result = $('#monitor-verify-status');
   const verify = standby.verify;
+  $('#monitor-verify-note').hidden = standby.encrypted !== true;
   result.hidden = !healthStamp(verify?.at) || typeof verify.ok !== 'boolean';
   if (!result.hidden) {
     const text = [t(verify.ok ? 'monitorVerifyOk' : 'monitorVerifyFailed'), healthDate(verify.at)];
-    if (standby.armed && healthStamp(verify.created_at)) text.push(t('monitorCreated') + ' ' + healthDate(verify.created_at));
+    if (verify.automatic === true) text.unshift(t('backupAutoKind'));
+    if (standby.armed && healthStamp(verify.created_at)) {
+      text.push(t(verify.ok ? 'monitorCreated' : 'monitorPreviousCopy') + ' ' + healthDate(verify.created_at));
+    }
     healthText(result, text.join(' · '), verify.ok ? 'good' : 'bad');
+  }
+}
+
+function renderHealthCapacity(data, current) {
+  const capacity = data.capacity;
+  const outlook = $('#monitor-outlook');
+  outlook.hidden = !capacity || typeof capacity !== 'object';
+  if (outlook.hidden) return;
+  const levels = {normal:'monitorLoadNormal', busy:'monitorLoadBusy', critical:'monitorLoadCritical'};
+  const limit = data.metrics?.limit;
+  const known = current && Number.isSafeInteger(limit) && limit > 0
+    && Number.isSafeInteger(capacity.remaining) && capacity.remaining >= 0 && capacity.remaining <= limit;
+  const level = known && typeof capacity.level === 'string' && Object.hasOwn(levels,capacity.level) ? capacity.level : 'unknown';
+  const tone = {normal:'good',busy:'warn',critical:'bad'}[level] || '';
+  const bar = $('#monitor-load-bar');
+  bar.hidden = !known;
+  bar.dataset.tone = tone;
+  if (known) bar.value = 100 * (limit - capacity.remaining) / limit;
+  const text = t(!current ? 'monitorStale' : levels[level] || 'monitorLoadUnknown');
+  healthText($('#monitor-load'), known ? text + ' · ' + t('monitorOccupied') + ' ' + healthValue(bar.value,'%') : text, tone);
+  const forecast = $('#monitor-forecast');
+  forecast.replaceChildren();
+  const facts = forecast.appendChild(document.createElement('dl'));
+  for (const [label, value] of [['monitorFree',known ? capacity.remaining : null], ['monitorPeakDay',capacity.peak_24h],
+      ['monitorEstimate',current ? capacity.predicted_30m : null], ['monitorSamples',capacity.samples]]) {
+    const pair = facts.appendChild(document.createElement('div'));
+    healthRow(pair,'dt',t(label));
+    healthRow(pair,'dd',Number.isSafeInteger(value) ? healthValue(value) : '—');
+  }
+  healthRow(forecast,'small', t('monitorCapacityHint'));
+}
+
+const delayLabels = {retry:'monitorDelayRetry', queue:'monitorDelayQueue', capacity:'monitorDelayCapacity',
+  load:'monitorDelayLoad', local_tls:'monitorDelayLocal', external:'monitorDelayExternal',
+  certificate:'monitorDelayCert', dns:'monitorDelayDns', wireguard:'monitorDelayWg', loss:'monitorDelayLoss',
+  multiple:'monitorDelayMultiple'};
+function renderHealthDelay(row, delay) {
+  if (!delay || typeof delay !== 'object') return;
+  healthRow(row,'small', t('monitorTlsPeak') + ' · ' + healthValue(delay.peak_ms, ' ms'));
+  if (!Number.isSafeInteger(delay.slow_count) || delay.slow_count < 1) return;
+  const detail = healthRow(row, 'div', '');
+  detail.className = 'monitor-delay';
+  healthRow(detail,'b', t('monitorSlowCount') + ' · ' + healthValue(delay.slow_count), 'warn');
+  healthRow(detail,'small', t('monitorLastDelay') + ' · ' + healthDate(delay.last_at));
+  const cause = typeof delay.reason === 'string' && Object.hasOwn(delayLabels, delay.reason)
+    ? (delay.reason === 'multiple' ? '' : t('monitorPossible') + ' · ') + t(delayLabels[delay.reason]) : t('monitorDelayUnknown');
+  healthRow(detail,'small', cause);
+}
+
+function renderHealthVolume(row, traffic) {
+  if (!traffic || typeof traffic !== 'object') return;
+  const totals = row.appendChild(document.createElement('dl'));
+  totals.className = 'monitor-volume';
+  for (const [key,label] of [['day','monitorToday'],['month','monitorMonth']]) {
+    const amount = traffic[key + '_bytes'];
+    const seconds = traffic[key + '_seconds'];
+    const known = Number.isFinite(amount) && amount >= 0 && Number.isSafeInteger(seconds) && seconds > 0;
+    const item = totals.appendChild(document.createElement('div'));
+    healthRow(item, 'dt', t(label) + ' · UTC');
+    if (!known) { healthRow(item, 'dd', '—'); continue; }
+    const gb = amount > 0 && amount < 1e7 ? '<' + customerFormats().decimal.format(.01)
+      : customerFormats().decimal.format(amount / 1e9);
+    healthRow(item, 'dd', gb + ' GB');
+    const coverage = item.appendChild(document.createElement('dd'));
+    healthRow(coverage, 'small', t('monitorMeasured') + ' · ' + measuredDuration(seconds));
   }
 }
 
@@ -8431,10 +8659,12 @@ function renderHealth() {
     healthRow(pair, 'dt', name);
     healthRow(pair, 'dd', value);
   }
+  renderHealthCapacity(data,current);
   $('#monitor-alerts').hidden = !data.alerts.length;
   $('#monitor-warnings').replaceChildren(...data.alerts.map(item => healthIncident(item, true)));
   const gateways = $('#monitor-gateways');
   gateways.replaceChildren();
+  $('#monitor-volume-hint').hidden = !data.gateways.some(g => g.traffic);
   if (!data.gateways.length) healthRow(gateways, 'li', t('monitorWaiting'));
   for (const gateway of data.gateways) {
     const row = gateways.appendChild(document.createElement('li'));
@@ -8448,10 +8678,12 @@ function renderHealth() {
     healthReason(row, gateway.error, gateway.local);
     healthRow(row, 'b', [healthValue(gateway.ms, ' ms'), t('monitorAttempts') + ' ' + healthValue(gateway.attempts)].join(' · '));
     healthRow(row, 'small', t('monitorChecks') + ' ' + healthValue(gateway.checks) + ' · ' + t('monitorFailures') + ' ' + healthValue(gateway.failures));
+    renderHealthDelay(row,gateway.delay);
     const remaining = healthStamp(gateway.expires) ? gateway.expires - now : Infinity;
     healthRow(row, 'small', t('monitorValidUntil') + ' · ' + healthDate(gateway.expires),
       remaining <= 0 ? 'bad' : remaining <= 14 * 86400 ? 'warn' : '');
     renderHealthTraffic(row, gateway, epoch => !current || stale(epoch));
+    renderHealthVolume(row,gateway.traffic);
   }
   renderHealthChart(data);
   const events = $('#monitor-events');
@@ -8464,8 +8696,14 @@ function healthAction(action) {
   if (!healthReport) return null;
   if (action === 'telegram') {
     const enabled = !healthReport.enabled;
+    const reset = !enabled && healthReport.speed_enabled === true ? ' ' + t('monitorSpeedReset') : '';
     return {button:healthToggle, title:enabled ? 'monitorEnable' : 'monitorDisable',
-      message:t(enabled ? 'monitorConfirm' : 'monitorStop'), body:{enabled}, valid:data => data.enabled === enabled};
+      message:t(enabled ? 'monitorConfirm' : 'monitorStop') + reset, body:{enabled}, valid:data => data.enabled === enabled};
+  }
+  if (action === 'speed') {
+    const enabled = !healthReport.speed_enabled;
+    return {button:healthSpeed, title:enabled ? 'monitorSpeedOn' : 'monitorSpeedOff',
+      message:t(enabled ? 'monitorSpeedConfirm' : 'monitorSpeedStop'), body:{enabled}, valid:data => data.speed_enabled === enabled};
   }
   if (action === 'recovery') {
     const enabled = !healthReport.recovery?.enabled;
@@ -8523,6 +8761,7 @@ async function loadHealth(action = '') {
 healthRefresh.onclick = () => loadHealth();
 healthToggle.onclick = () => loadHealth('telegram');
 healthTest.onclick = () => loadHealth('telegram-test');
+healthSpeed.onclick = () => loadHealth('speed');
 healthRecovery.onclick = () => loadHealth('recovery');
 healthVerify.onclick = () => loadHealth('verify-backup');
 $('#monitor-open-backup').onclick = () => {

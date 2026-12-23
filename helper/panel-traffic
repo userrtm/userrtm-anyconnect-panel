@@ -251,6 +251,8 @@ def reset_customer_usage(connection, username):
     """Run after ensure_tables() under the caller's write transaction."""
     for table in ("usage", "client_history", "device_history", "active_devices", "parallel_history"):
         connection.execute(f"DELETE FROM {table} WHERE username=?", (username,))
+    if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recent_closes'").fetchone():
+        connection.execute("DELETE FROM recent_closes WHERE username=?", (username,))
     connection.execute("INSERT OR REPLACE INTO usage_resets VALUES (?, ?)", (username, int(time.time())))
 
 
@@ -393,6 +395,23 @@ def check_admission(env):
         return False
 
 
+def remember_close(connection, username, now, seconds):
+    # Local, bounded evidence only. No journal I/O, customer lock, remote
+    # request or additional connection in the ocserv hook.
+    if NODE_CONFIG.is_file():
+        return
+    connection.execute("""CREATE TABLE IF NOT EXISTS recent_closes (
+        id INTEGER PRIMARY KEY, username TEXT NOT NULL, at INTEGER NOT NULL,
+        duration INTEGER, rx TEXT, tx TEXT)""")
+    connection.execute("CREATE INDEX IF NOT EXISTS closes_by_account ON recent_closes(username, id)")
+    counters = [byte_counter(os.environ.get("STATS_BYTES_" + field)) for field in ("IN", "OUT")]
+    connection.execute("INSERT INTO recent_closes(username,at,duration,rx,tx) VALUES(?,?,?,?,?)",
+                       (username, now, seconds, *(str(n) if n is not None else None for n in counters)))
+    connection.execute("""DELETE FROM recent_closes WHERE username=? AND id <=
+                          (SELECT id FROM recent_closes WHERE username=? ORDER BY id DESC LIMIT 1 OFFSET 5)""",
+                       (username, username))
+
+
 def save_session():
     user, reason = os.environ.get("USERNAME", ""), os.environ.get("REASON")
     if reason not in ("connect", "disconnect") or not USER.fullmatch(user):
@@ -460,6 +479,11 @@ def save_session():
                     agent=CASE WHEN session_id=excluded.session_id AND session_id!='0' THEN COALESCE(NULLIF(excluded.agent,''), agent)
                         WHEN connected_at IS NULL OR excluded.connected_at > connected_at THEN excluded.agent ELSE agent END
             """, (user, session_id, connected_at, now, client["model"], client["platform"], client["agent"]))
+            try:
+                remember_close(connection, user, now, now - connected_at if connected_at else None)
+            except (OSError, sqlite3.Error, OverflowError):
+                # Optional evidence must not roll back final traffic counters.
+                pass
 
 
 def enforce_mtu(text):

@@ -214,6 +214,14 @@
             </div>
             <div id="monitor-data" hidden>
               <dl id="monitor-metrics"></dl>
+              <section id="monitor-outlook" aria-labelledby="monitor-outlook-title" hidden>
+                <div class="monitor-toolbar">
+                  <h3 id="monitor-outlook-title" data-i18n="monitorOutlook"></h3>
+                  <strong id="monitor-load"></strong>
+                </div>
+                <progress id="monitor-load-bar" max="100" aria-labelledby="monitor-outlook-title"></progress>
+                <div id="monitor-forecast"></div>
+              </section>
               <section id="monitor-alerts" hidden>
                 <h3 data-i18n="monitorAlerts">Açık uyarılar</h3>
                 <ul id="monitor-warnings"></ul>
@@ -226,6 +234,14 @@
                 </div>
                 <button id="monitor-test" class="button ghost" type="button" aria-haspopup="dialog" data-i18n="monitorTest" disabled></button>
                 <button id="monitor-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
+              </section>
+              <section id="monitor-speed" class="monitor-toolbar monitor-notifications" hidden>
+                <div>
+                  <h3 data-i18n="monitorSpeedAlerts"></h3>
+                  <p id="monitor-speed-status" role="status"></p>
+                  <p class="muted" data-i18n="monitorSpeedHint"></p>
+                </div>
+                <button id="monitor-speed-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
               </section>
               <section id="monitor-recovery" class="monitor-toolbar monitor-notifications" hidden>
                 <div>
@@ -242,6 +258,7 @@
                 </div>
                 <p class="muted" data-i18n="monitorTrafficHint"></p>
                 <ul id="monitor-gateways"></ul>
+                <p id="monitor-volume-hint" class="muted" data-i18n="monitorVolumeHint" hidden></p>
               </section>
               <section id="monitor-chart" aria-labelledby="monitor-chart-title" hidden>
                 <div class="monitor-toolbar">
@@ -280,11 +297,12 @@
                 <p id="monitor-standby-backup"></p>
                 <p id="monitor-standby-status"></p>
                 <p id="monitor-verify-status" role="status" hidden></p>
+                <p id="monitor-verify-note" class="muted" data-i18n="monitorVerifyNote" hidden></p>
                 <p class="muted" data-i18n="monitorStandbyHint"></p>
                 <div class="monitor-toolbar">
                   <button type="button" id="monitor-verify" class="button ghost" data-i18n="monitorVerify" aria-haspopup="dialog" disabled></button>
                   <button type="button" id="monitor-open-backup" class="button ghost" data-i18n="backupOpen" aria-controls="telegram-backups"></button>
-                  <a href="https://github.com/userrtm/userrtm-anyconnect-panel/blob/v1.8.54/RELEASE-1.8.54.md" rel="noopener noreferrer" target="_blank" data-i18n="monitorGuide"></a>
+                  <a href="https://github.com/userrtm/userrtm-anyconnect-panel/blob/v1.8.55/RELEASE-1.8.55.md" rel="noopener noreferrer" target="_blank" data-i18n="monitorGuide"></a>
                 </div>
               </section>
               <section>
