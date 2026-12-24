@@ -3749,7 +3749,7 @@ def setup_account_info(username, record):
     return result
 
 
-def customer_setup(token, *, include_usage=False):
+def customer_setup(token, *, include_usage=False, skip_web_login=False):
     meta = load_meta()
     username, record, entry = active_customer(token, 'setup_token', meta)
     if entry.rsplit(':', 1)[-1].startswith('!'):
@@ -3759,7 +3759,7 @@ def customer_setup(token, *, include_usage=False):
         password = setup_cipher().decrypt(record['setup_password'].encode()).decode()
     details = profile_details(meta, record)
     code = None
-    if password is not None and web_login_available(details['endpoints'][0]):
+    if not skip_web_login and password is not None and web_login_available(details['endpoints'][0]):
         code = issue_web_login_code(meta, record, entry)
     return {
         'username': username, 'password': password, 'profile_token': record['profile_token'],
@@ -9108,7 +9108,8 @@ def action(req, *, include_service=True):
             raise ValueError('Profile not found.')
         return setup_account_info(username, record)
     if op == 'customer_setup':
-        return customer_setup(req.get('token'), include_usage=req.get('include_usage') is True)
+        return customer_setup(req.get('token'), include_usage=req.get('include_usage') is True,
+                              skip_web_login=req.get('skip_web_login') is True)
     if op == 'save_network':
         return {'message': 'VPN profile endpoints saved.', 'settings': save_network_settings(req)}
     if op == 'add_user':

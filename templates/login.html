@@ -1,13 +1,33 @@
 <!doctype html>
-<html lang="{{ setup_language|default('tr') }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% if setup is defined %}{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %} · UserrTM{% else %}Giriş · Sunucu Paneli{% endif %}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=panel_version|default(None)) }}">{% if setup is not defined %}<link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('panel_icon') }}">
+<html lang="{{ setup_language|default('tr') }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% if setup is defined %}{% if setup_selected_client == 'oneconnect' %}{{ one_copy.title }}{% elif setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %} · UserrTM{% else %}Giriş · Sunucu Paneli{% endif %}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=panel_version|default(None)) }}">{% if setup is not defined %}<link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('panel_icon') }}">
   <link rel="apple-touch-icon" href="{{ url_for('panel_icon') }}">
   <link rel="manifest" href="{{ url_for('panel_manifest') }}">{% endif %}</head>
 {% if setup is defined %}
+{% set is_one = setup_selected_client == 'oneconnect' and setup.oneconnect %}
+{% macro one_icon(css) -%}
+<svg class="{{ css }} one-icon" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+  <rect width="48" height="48" rx="12" fill="#192f48"/>
+  <path d="M33 12a15 15 0 1 0 0 24" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+  <path d="M38 18.5a15 15 0 0 1 0 11" fill="none" stroke="#ff9026" stroke-width="7" stroke-linecap="round"/>
+</svg>
+{%- endmacro %}
 <body class="login-page setup-page" data-theme="auto">
   <main class="login-card setup-card">
     <div class="setup-card-header">
       {% if setup.connect_uri %}
       <div class="setup-stores">
+        {% if is_one and setup_platform != 'android' %}
+        <a class="setup-store setup-store-ios" href="https://apps.apple.com/app/id1565970099" rel="noreferrer">
+          <span class="setup-store-icon" aria-hidden="true"></span>
+          <span class="setup-store-label"><small>{{ setup_copy.download }}</small><strong>App Store</strong></span>
+        </a>
+        {% endif %}
+        {% if is_one and setup_platform != 'ios' %}
+        <a class="setup-store setup-store-play" href="https://play.google.com/store/apps/details?id=com.clavister.oneconnect" rel="noreferrer">
+          <span class="setup-store-icon" aria-hidden="true"></span>
+          <span class="setup-store-label"><small>{{ setup_copy.download }}</small><strong>Google Play</strong></span>
+        </a>
+        {% endif %}
         {% if setup_selected_client == 'openconnect' and setup_platform == 'android' %}
         <a class="setup-store setup-store-play" href="https://play.google.com/store/apps/details?id=com.github.digitalsoftwaresolutions.openconnect" rel="noreferrer">
           <span class="setup-store-icon" aria-hidden="true"></span>
@@ -77,15 +97,28 @@
         <img class="setup-app-logo" src="{{ setup_app_logos.openconnect }}" alt="" width="50" height="50">
         <span><strong>{{ setup_client_copy.openconnect }}</strong><small>{{ setup_client_copy.choose }}</small></span><span class="setup-app-arrow" aria-hidden="true">›</span>
       </a>
+      <a class="setup-app-choice setup-app-oneconnect" href="{{ url_for('setup_page', token=request.view_args.get('token'), client='oneconnect') }}">
+        {{ one_icon('setup-app-logo') }}
+        <span><strong>Clavister OneConnect</strong><small>{{ one_copy.choice }}</small></span><span class="setup-app-arrow" aria-hidden="true">›</span>
+      </a>
     </nav>
     {% elif setup.connect_uri %}
     <div class="setup-client-head">
     <a class="setup-change-app" href="{{ url_for('setup_page', token=request.view_args.get('token')) }}"><span aria-hidden="true">‹</span> {{ setup_client_copy.change_app }}</a>
     <div class="setup-brand"><img src="{{ setup_app_logos.brand }}" alt=""><span>UserrTM Servers</span></div>
     </div>
-    <h1>{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %}</h1>
+    <h1>{% if setup_selected_client == 'oneconnect' %}{{ one_copy.title }}{% elif setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %}</h1>
     {% set has_password = setup.password is not none %}
     {% set combined = has_password and not setup.web_login_refresh_seconds and setup_selected_client == 'cisco' %}
+    {% if is_one %}
+    {% set primary = setup.oneconnect[0] %}
+    <p class="setup-steps muted" id="oneconnect-steps">{{ one_copy.plain }}</p>
+    <a class="setup-connect one-add" href="{{ primary.uri }}" id="oneconnect-add" aria-describedby="oneconnect-steps" rel="noreferrer">
+      {{ one_icon('setup-connect-app-icon') }}
+      <span>{{ one_copy.add }}</span>
+    </a>
+    <div class="one-target" dir="ltr"><strong>{{ primary.server }}</strong><span>{{ one_copy.port }} {{ primary.port }}</span></div>
+    {% else %}
     <p class="setup-steps muted">{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_steps }}{% else %}{{ setup_copy.steps_web_login if setup.web_login_refresh_seconds else card_copy.paste if combined else setup_copy.steps }}{% endif %}</p>
     {% if setup_selected_client == 'openconnect' %}
     <p class="setup-openconnect-note muted" id="setup-openconnect-target">
@@ -102,6 +135,7 @@
       <img class="setup-connect-app-icon" src="{{ setup_app_logos.cisco }}" alt="" width="62" height="62">
       <span>{{ setup_copy.connect }}</span>
     </a>
+    {% endif %}
     {% endif %}
     {% if setup.username is not none %}
     <section class="setup-account" aria-labelledby="setup-account-title">
@@ -144,7 +178,41 @@
     {% if setup_selected_client == 'openconnect' and request.view_args.get('token') %}<p class="setup-device-model-note muted">{{ setup_copy.device_model_note }}</p>{% endif %}
     <section class="setup-help" aria-labelledby="setup-help-title">
       <h2 id="setup-help-title">{{ setup_copy.help_title }}</h2>
-      {% if setup_selected_client != 'openconnect' %}
+      {% if is_one %}
+      {% if setup.username %}
+      <p class="muted">{{ one_copy.save }}</p>
+      {% if setup_platform != 'android' and has_password %}<p class="muted one-keychain">{{ one_copy.remember }}</p>{% endif %}
+      {% endif %}
+      <details class="setup-guide">
+        <summary>{{ one_copy.manual }}</summary>
+        <section class="setup-manual-fields">
+          <p class="muted">{{ one_copy.help }}</p>
+          <label for="setup-server-address">{{ setup_copy.server_address }}</label>
+          <div class="setup-copy-row">
+            <input id="setup-server-address" value="{{ primary.server }}" readonly dir="ltr" autocomplete="off" spellcheck="false">
+            <button type="button" class="button ghost" data-copy="setup-server-address" data-copied="{{ setup_copy.server_copied }}" data-selected="{{ setup_copy.server_selected }}">{{ setup_copy.copy_server }}</button>
+          </div>
+          <p class="muted">{{ one_copy.port }} <strong dir="ltr">{{ primary.port }}</strong></p>
+          <p class="setup-copy-status muted" role="status"></p>
+        </section>
+      </details>
+      {% if qr_library %}
+      <details class="setup-guide" id="oneconnect-qr" hidden>
+        <summary>{{ one_copy.qr }}</summary>
+        <img alt="{{ one_copy.qr }}" width="220" height="220" hidden>
+        <p class="muted">{{ one_copy.qr_hint }}</p>
+      </details>
+      {% endif %}
+      {% if setup.oneconnect|length > 1 %}
+      <details class="setup-guide">
+        <summary>{{ one_copy.backups }}</summary>
+        <p class="muted">{{ one_copy.other }}</p>
+        {% for backup in setup.oneconnect[1:] %}
+        <a class="one-backup" href="{{ backup.uri }}" rel="noreferrer"><span dir="ltr">{{ backup.address }}</span><span aria-hidden="true">＋</span></a>
+        {% endfor %}
+      </details>
+      {% endif %}
+      {% elif setup_selected_client != 'openconnect' %}
       {% set platforms = [('ios', 'iPhone / iPad'), ('android', 'Android')] if setup_platform == 'ios' else [('android', 'Android'), ('ios', 'iPhone / iPad')] %}
       {% for platform, name in platforms %}
       <details class="setup-guide" data-platform="{{ platform }}"{% if setup_platform == platform %} open{% endif %}>
@@ -296,6 +364,22 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') window.location.reload();
     });
+    {% if is_one and setup.username %}
+    // Keep the native href and the original tap so iOS can open OneConnect.
+    // The password is only copied using its dedicated button.
+    const addProfile = document.getElementById('oneconnect-add');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      addProfile.querySelector('span').textContent = {{ one_copy.copy_add|tojson }};
+      {% if has_password %}
+      document.getElementById('oneconnect-steps').textContent = {{ one_copy.start|tojson }};
+      {% endif %}
+      addProfile.addEventListener('click', event => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const copyName = document.querySelector('[data-copy="setup-username"]');
+        if (copyName) copyName.click();
+      });
+    }
+    {% endif %}
     {% if setup.web_login_refresh_seconds %}
     window.setTimeout(() => {
       if (document.visibilityState === 'visible') window.location.reload();
@@ -388,6 +472,26 @@
       });
     });
   </script>
+  {% if is_one and qr_library %}
+  <script nonce="{{ setup_copy_nonce }}">
+    {{ qr_library|safe }}
+    const profileQr = document.getElementById('oneconnect-qr');
+    profileQr.hidden = false;
+    profileQr.addEventListener('toggle', () => {
+      const image = profileQr.querySelector('img');
+      if (!profileQr.open || image.hasAttribute('src')) return;
+      try {
+        const qr = panelQr(0, 'M');
+        qr.addData(document.getElementById('oneconnect-add').getAttribute('href'));
+        qr.make();
+        image.src = qr.createDataURL(6, 24);
+        image.hidden = false;
+      } catch {
+        profileQr.hidden = true;
+      }
+    });
+  </script>
+  {% endif %}
   {% endif %}
 </body>
 {% else %}

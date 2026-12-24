@@ -1,8 +1,14 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.59](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.59)**
+**[Kararlı sürüm v1.8.60](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.60)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.60
+
+[Clavister OneConnect ile kolay profil kurulumu](RELEASE-1.8.60.md)
+
+Abonelik sayfasında **Clavister OneConnect** seç. Profil düğmesi sunucuyu ve portu OneConnect’e aktarır. Kişisel bağlantıda kullanıcı adını panoya kopyalamayı dener. İlk girişte parolayı ayrı düğmeden kopyalayabilirsin. OneConnect profil bağlantısı ve QR kodu giriş bilgilerini içermez. Profil ekleme ve VPN izni cihazda onaylanır.
 
 ## Sürüm 1.8.59
 
