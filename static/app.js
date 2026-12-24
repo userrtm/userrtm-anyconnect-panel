@@ -4022,11 +4022,12 @@ const monitorWords = {
     'Işjeň tunelde tizligiň peselmegi dowam edip, paket ýitgisi ýa-da ýokary TLS gijikmesi ýüze çyksa, Telegram arkaly duýduryş iberiler.'
   ],
   monitorSpeedConfirm:[
-    'Hız düşüşü ve düzelme bildirimleri kayıtlı Telegram yedekleme sohbetine gönderilsin mi? Mesajda zaman, tünel alan adı ve uyarı durumu yer alır. Müşteri bilgisi paylaşılmaz.',
-    'Send slowdown and recovery notices to the saved Telegram backup chat? Messages include the time, tunnel domain and alert status. No customer data is shared.',
-    'Отправлять уведомления о снижении и восстановлении скорости в чат Telegram для резервных копий? В сообщениях будут время, домен туннеля и статус. Данные клиентов не отправляются.',
-    'Tizligiň peselmegi we kadalaşmagy barada habarlary Telegram ätiýaçlyk söhbetdeşligine iberelimi? Habarda wagt, tuneliň domeni we duýduryş ýagdaýy görkezilýär. Müşderi maglumaty iberilmeýär.'
+    'Hız düşüşü ve düzelme bildirimleri kayıtlı Telegram yedek sohbetine gönderilsin mi? Mesajda zaman, tünel alan adı, uyarı durumu, önceki ve güncel toplam hız ile açık oturum sayısı bulunur. Müşteri bilgisi paylaşılmaz.',
+    'Send slowdown and recovery notices to the saved Telegram backup chat? Messages include the time, tunnel domain, alert status, previous and current total speeds and active session count. No customer data is shared.',
+    'Отправлять уведомления о снижении и восстановлении скорости в чат Telegram для резервных копий? В сообщениях будут время, домен туннеля, статус, прежняя и текущая суммарная скорость и число активных сеансов. Данные клиентов не отправляются.',
+    'Tizligiň peselmegi we kadalaşmagy barada habarlary Telegram ätiýaçlyk söhbetdeşligine iberelimi? Habarda wagt, tuneliň domeni, duýduryş ýagdaýy, öňki we häzirki umumy tizlik we işjeň sessiýalaryň sany görkezilýär. Müşderi maglumaty iberilmeýär.'
   ],
+  slowdownTraffic:['Toplam tünel hızı','Total tunnel speed','Суммарная скорость туннеля','Tuneliň umumy tizligi'],
   monitorSpeedStop:['Yalnızca hız uyarılarını kapatmak istiyor musun?','Turn off only the speed alerts?','Отключить только оповещения о скорости?','Diňe tizlik duýduryşlaryny öçürelimi?'],
   monitorSpeedReset:[
     'Hız uyarıları da kapanır ve ayrıca açman gerekir.',
@@ -4056,11 +4057,57 @@ const monitorWords = {
     'Gözegçilikde diňe şu duýduryşlar iberilmeýär. Möhlet gutaranda duýduryş tertibi başlanýar. Möhlet üýtgedilende gözegçilik täzeden başlanýar.'
   ],
   slowdownRule:[
-    'En az üç hesabın hızı karşılaştırılır. Önceki hızı en az 1 Mbps olanların üçte ikisi 0,60 Mbps altına iner ve hızları en az yarıya düşerse, art arda üç ölçümden sonra uyarı verilir.',
-    'At least three accounts must qualify. An alert requires three consecutive samples in which two thirds of accounts previously at 1 Mbps or more fall below 0.60 Mbps and lose at least half their speed.',
-    'Нужно не менее трёх сопоставимых аккаунтов. Уведомление придёт, если в трёх замерах подряд у двух третей аккаунтов со скоростью от 1 Мбит/с скорость упадёт как минимум вдвое и ниже 0,60 Мбит/с.',
-    'Azyndan üç hasap deňeşdirilýär. Öňki tizligi azyndan 1 Mbps bolanlaryň üçden ikisiniň tizligi yzygiderli üç ölçegde 0,60 Mbps-den aşak we azyndan iki esse peselse, duýduryş berilýär.'
+    'Standart ayarda en az üç, hassas ayarda en az iki hesap karşılaştırılır. Önceki hızı en az 1 Mbps olanların en az üçte ikisi 0,60 Mbps altına iner ve hızları en az yarıya düşerse art arda üç ölçümden sonra uyarı verilir.',
+    'Standard mode requires at least three eligible accounts, sensitive mode two. An alert requires three consecutive samples in which at least two thirds of accounts previously at 1 Mbps or more fall below 0.60 Mbps and lose at least half their speed.',
+    'В обычном режиме нужно минимум три сопоставимых аккаунта, в чувствительном два. Уведомление придёт, если в трёх замерах подряд как минимум у двух третей аккаунтов со скоростью от 1 Мбит/с скорость упадёт как минимум вдвое и ниже 0,60 Мбит/с.',
+    'Adaty tertipde azyndan üç, duýgur tertipde azyndan iki hasap deňeşdirilýär. Öňki tizligi azyndan 1 Mbps bolanlaryň azyndan üçden ikisiniň tizligi yzygiderli üç ölçegde 0,60 Mbps-den aşak we azyndan iki esse peselse, duýduryş berilýär.'
   ],
+  slowdownHistory:['Tünel geçmişi ve hassasiyet','Tunnel history and sensitivity','История и чувствительность туннеля','Tuneliň taryhy we duýgurlygy'],
+  slowdownHourly:['Saatlik medyan hız','Hourly median speed','Медианная скорость по часам','Sagatlyk mediana tizligi'],
+  slowdownHourCounts:[
+    '{count} hız ölçümü · {eligible} karşılaştırma · {suspects} şüpheli',
+    '{count} speed samples · {eligible} comparisons · {suspects} suspect',
+    'Замеров скорости — {count} · Сравнений — {eligible} · Подозрительных — {suspects}',
+    '{count} tizlik ölçegi · {eligible} deňeşdirme · {suspects} şübheli'
+  ],
+  slowdownLegend:[
+    'Her sütun bir saati gösterir. Turuncu sütunlarda şüpheli ölçüm var. Boş saatlerde hız ölçümü yok. Saatler cihazına göredir.',
+    'Each bar covers one hour. Orange marks hours with suspected slowdowns. Gaps mean no speed samples. Times are local to this device.',
+    'Каждый столбец соответствует часу. Оранжевый цвет отмечает часы с подозрительными замерами, пробелы означают отсутствие замеров. Время местное.',
+    'Her sütün bir sagady görkezýär. Mämişi sütünlerde şübheli ölçegler bar. Boş sagatlarda tizlik ölçegi ýok. Wagt enjamyňa görä görkezilýär.'
+  ],
+  slowdownRetention:[
+    'Ayrıntılar v1.8.58 ile başlar. Burada yalnızca seçili tünelin son 24 saati görünür. Üstteki sayaç tüm tünelleri başlangıçtan itibaren kapsar.',
+    'Details start with v1.8.58 and cover the last 24 hours for this tunnel. The counter above includes all tunnels since monitoring started.',
+    'Подробности доступны с версии 1.8.58 за последние 24 часа для выбранного туннеля. Счётчик выше охватывает все туннели с начала наблюдения.',
+    'Jikme-jik maglumat v1.8.58 bilen başlanýar. Bu ýerde diňe saýlanan tuneliň soňky 24 sagady görkezilýär. Ýokardaky hasaplaýjy başdan bäri ähli tunelleri öz içine alýar.'
+  ],
+  slowdownSuspects:['Şüpheli ölçümler','Suspect samples','Подозрительные замеры','Şübheli ölçegler'],
+  slowdownOlder:['Daha eski','Older','Ранее','Öňküler'],
+  slowdownNewer:['Daha yeni','Newer','Позднее','Täzeler'],
+  slowdownStandard:['Standart · en az 3 hesap','Standard · minimum 3 accounts','Обычный · от 3 аккаунтов','Adaty · azyndan 3 hasap'],
+  slowdownSensitive:['Hassas · en az 2 hesap','Sensitive · minimum 2 accounts','Чувствительный · от 2 аккаунтов','Duýgur · azyndan 2 hasap'],
+  slowdownToSensitive:['Hassas moda geç','Use sensitive mode','Повысить чувствительность','Duýgur tertibe geç'],
+  slowdownToStandard:['Standart moda geç','Use standard mode','Вернуть обычный режим','Adaty tertibe geç'],
+  slowdownSensitivityHint:[
+    'Bu tünelde iki uygun hesap yeterli olur. İkisi de yavaşladığında yanlış uyarı riski artabilir.',
+    'Two qualifying accounts are enough on this tunnel. When both slow down, false alerts may become more likely.',
+    'Для этого туннеля будет достаточно двух подходящих аккаунтов. Если оба замедлятся, возрастёт риск ложных оповещений.',
+    'Bu tunelde iki laýyk hasap ýeterlik bolar. Ikisi hem haýallasa, ýalňyş duýduryş töwekgelçiligi artyp biler.'
+  ],
+  slowdownSensitivityKeep:[
+    'Yeni ölçümlerle başlar. Geçmiş ve gözlem süresi korunur.',
+    'Uses fresh samples. History and the observation timer are preserved.',
+    'Отсчёт начнётся с новых замеров. История и срок наблюдения сохранятся.',
+    'Täze ölçeglerden başlanýar. Taryh we gözegçilik möhleti saklanýar.'
+  ],
+  dnsMissing:['Alan adı bulunamadı','Domain not found','Домен не найден','Domen tapylmady'],
+  dnsTemporary:['Geçici DNS çözümleme hatası','Temporary DNS lookup failure','Временная ошибка DNS','Wagtlaýyn DNS ýalňyşlygy'],
+  dnsFailure:['DNS çözümleyici hatası','DNS resolver error','Ошибка DNS-резолвера','DNS çözgüdiniň ýalňyşlygy'],
+  dnsEmpty:['DNS adres döndürmedi','DNS returned no addresses','DNS не вернул адресов','DNS salgy gaýtarmady'],
+  dnsIPv4:['A kaydı beklenen IPv4 adresiyle eşleşmiyor','A record differs from the expected IPv4 address','Запись A не совпадает с ожидаемым IPv4-адресом','A ýazgysy garaşylýan IPv4 salgysyna gabat gelmeýär'],
+  dnsIPv6:['Beklenmeyen IPv6 adresi (AAAA kaydı)','Unexpected IPv6 address (AAAA record)','Неожиданный IPv6-адрес (запись AAAA)','Garaşylmadyk IPv6 salgysy (AAAA ýazgysy)'],
+  dnsMultiple:['Birden çok IPv4 adresi döndü','Multiple IPv4 addresses returned','Получено несколько IPv4-адресов','Birnäçe IPv4 salgysy gaýtaryldy'],
   slowdownReset:['Toplu yavaşlama takibi de kapanır.','Group slowdown monitoring also stops.','Мониторинг массовых замедлений тоже отключится.','Köpçülikleýin haýallama gözegçiligi hem öçer.'],
   slowdownObserving:['Gözlem modu','Observation mode','Наблюдение','Gözegçilik tertibi'],
   slowdownAlerting:['Uyarı modu','Alert mode','Оповещения','Duýduryş tertibi'],
@@ -4085,10 +4132,10 @@ const monitorWords = {
     'Gözegçilik häzir başlanýar we {duration} dowam edýär. Soňra duýduryş tertibi awtomatik açylýar.'
   ],
   slowdownPrivacy:[
-    'Telegram bildirimleri açıksa kayıtlı yedek sohbetine tünel alan adı ve toplu ölçümler gönderilir. Müşteri adı ve IP’si paylaşılmaz.',
-    'If Telegram notifications are enabled, the saved backup chat receives the tunnel domain and group metrics. Customer names and IP addresses are excluded.',
-    'Если уведомления Telegram включены, в чат резервных копий поступят домен туннеля и общая статистика. Без имён и IP-адресов клиентов.',
-    'Telegram habarnamalary açyk bolsa, ätiýaçlyk söhbetine tuneliň domeni we umumy görkezijiler iberilýär. Müşderileriň atlary we IP salgylary iberilmeýär.'
+    'Telegram bildirimleri açıksa kayıtlı yedek sohbetine tünel alan adı, önceki ve güncel medyan hız ile yavaşlayan ve karşılaştırılan hesap sayıları gider. Müşteri adı ve IP’si paylaşılmaz.',
+    'When Telegram alerts are enabled, the saved backup chat receives the tunnel domain, previous and current median speeds and counts of slower and compared accounts. Names and IP addresses are excluded.',
+    'Если уведомления Telegram включены, в чат резервных копий поступят домен туннеля, прежняя и текущая медианная скорость, число замедлившихся и сравниваемых аккаунтов. Без имён и IP-адресов.',
+    'Telegram habarnamalary açyk bolsa, ätiýaçlyk söhbetine tuneliň domeni, öňki we häzirki mediana tizligi, haýallan we deňeşdirilen hasaplaryň sany iberilýär. Müşderileriň atlary we IP salgylary iberilmeýär.'
   ],
   slowdownStop:[
     'Yalnız toplu yavaşlama takibi ve bildirimleri durur. Diğer uyarılar ve VPN bağlantıları etkilenmez.',
@@ -4449,6 +4496,7 @@ const accountWords = {
   noteHelp:['Yalnız yöneticiler görebilir. En fazla 300 karakter. Silmek için boş kaydet.','Only admins can see this. Up to 300 characters. Save an empty note to delete it.','Видно только администраторам. До 300 символов. Очистите поле и сохраните для удаления.','Diňe dolandyryjylar görüp biler. 300 nyşana çenli. Aýyrmak üçin boş sakla.'],
   noteSaved:['Yönetici notu kaydedildi.','Admin note saved.','Заметка сохранена.','Bellik ýatda saklandy.'],
   subscriptionAlertsEdited:['Abonelik uyarıları güncellendi','Subscription alerts updated','Уведомления о подписках обновлены','Abunalyk duýduryşlary täzelendi'],
+  sensitivityEdited:['Tünel hassasiyeti güncellendi','Tunnel sensitivity updated','Чувствительность туннеля изменена','Tuneliň duýgurlygy täzelendi'],
   slowdownEdited:['Toplu yavaşlama takibi güncellendi','Group slowdown monitoring updated','Мониторинг массовых замедлений обновлён','Köpçülikleýin haýallama gözegçiligi täzelendi'],
   panelWatchEdited:['Panel kurtarma ayarı güncellendi','Panel recovery setting updated','Параметр восстановления панели обновлён','Paneli dikeltmek sazlamasy täzelendi'],
   noteEdited:['Müşteri notu güncellendi','Customer note updated','Заметка клиента обновлена','Müşderiniň belligi täzelendi'],
@@ -4469,6 +4517,7 @@ for (const [index, code] of ['tr','en','ru','tk'].entries()) {
 
 const eventLabels = {
   'Abonelik uyarıları güncellendi':'subscriptionAlertsEdited',
+  'Tünel hassasiyeti güncellendi':'sensitivityEdited',
   'Toplu yavaşlama takibi güncellendi':'slowdownEdited',
   'Panel kurtarma ayarı güncellendi':'panelWatchEdited',
   'Müşteri notu güncellendi':'noteEdited', 'Tünel görünümü güncellendi':'gatewayDisplayEdited',
@@ -8902,7 +8951,15 @@ function healthText(node, text, tone = '') {
 function healthRow(parent, tag, text, tone) {
   return healthText(parent.appendChild(document.createElement(tag)), text, tone);
 }
-function healthReason(row, reason, local) {
+const dnsReasons = {not_found:'dnsMissing', temporary:'dnsTemporary', resolver:'dnsFailure', empty:'dnsEmpty',
+  ipv4_mismatch:'dnsIPv4', ipv6:'dnsIPv6', multiple:'dnsMultiple'};
+function healthDnsDetail(row, reason, detail) {
+  if (reason === 'dns' && typeof detail === 'string' && Object.hasOwn(dnsReasons, detail)) {
+    healthRow(row,'small',t(dnsReasons[detail]),'warn');
+  }
+}
+function healthReason(row, reason, local, dns) {
+  healthDnsDetail(row,reason,dns);
   if (reason) healthRow(row, 'span', t(Object.hasOwn(healthReasons, reason) ? healthReasons[reason] : 'probeNetwork'), 'bad');
   if (Object.hasOwn(localProbeLabels, local)) healthRow(row, 'small', t(localProbeLabels[local]));
 }
@@ -8914,6 +8971,11 @@ function healthIncident(entry, warning = false) {
   healthRow(row, 'b', Number.isSafeInteger(entry.accounts) ? label + ' · ' + entry.accounts : label, tone);
   healthRow(row, 'time', healthDate(warning ? entry.since : entry.at));
   if (entry.domain) healthRow(row, 'strong', entry.domain);
+  if (entry.kind === 'speed' && validHealthNumber(entry.tunnel_mbps) && validHealthNumber(entry.tunnel_baseline)
+      && Number.isSafeInteger(entry.active_sessions) && entry.active_sessions > 0) {
+    healthRow(row,'small',[t('slowdownTraffic'),healthNumber(entry.tunnel_baseline,'rx_mbps') + ' → ' +
+      healthNumber(entry.tunnel_mbps,'rx_mbps'), fill('sessionsCount',{count:healthValue(entry.active_sessions)})].join(' · '));
+  }
   if (entry.kind === 'slowdown') {
     const fields = Object.keys(slowdownColumns).filter(key => key !== 'online' && Number.isFinite(entry[key]));
     if (fields.length) healthRow(row, 'small', fields.map(key => t(slowdownColumns[key]) + ' ' + slowdownValue(entry,key)).join(' · '));
@@ -8923,7 +8985,7 @@ function healthIncident(entry, warning = false) {
   } else if (entry.kind === 'panel_web') {
     if (entry.reason) healthRow(row, 'small', t(Object.hasOwn(panelWebReasons, entry.reason) ? panelWebReasons[entry.reason] : 'unknown'));
   } else if (!warning && !['expiring','unclosed'].includes(entry.kind)) {
-    healthReason(row, entry.reason, entry.local);
+    healthReason(row, entry.reason, entry.local, entry.dns_reason);
     const metrics = healthMetrics(entry).map(([name,value]) => name + ' ' + value);
     if (entry.kind === 'certificate' && healthStamp(entry.expires)) metrics.unshift(t('monitorValidUntil') + ' ' + healthDate(entry.expires));
     if (Number.isFinite(entry.ms)) metrics.unshift('TCP/TLS ' + healthValue(entry.ms, ' ms'));
@@ -9005,6 +9067,156 @@ function renderSlowdown(data,now,deadlines) {
     }
   }
 }
+// Load the selected tunnel only while the administrator is viewing its history.
+// Replacing the report, closing the view or changing tunnel invalidates older replies.
+const slowdownHistory = $('#slowdown-history');
+const slowdownDomain = $('#slowdown-domain');
+const sensitivityButton = $('#slowdown-change');
+const slowdownHour = $('#slowdown-hour');
+const slowdownGraph = $('#slowdown-graph');
+let historyView = null;
+
+function historyGateway(data) {
+  return data?.gateways.find(g => g.domain === slowdownDomain.value);
+}
+
+function showSlowdownHistory(data,busy) {
+  const available = data?.slowdown?.history === true && data.gateways.length > 0;
+  slowdownHistory.hidden = !available;
+  if (!available) {
+    historyView = null;
+    return;
+  }
+  slowdownDomain.disabled = busy;
+  const gateway = historyGateway(data);
+  sensitivityButton.disabled = busy || ![2,3].includes(gateway?.minimum);
+  if (!slowdownHistory.open || !healthPanel.open || busy) return;
+  if (historyView?.report !== data) {
+    const selected = slowdownDomain.value;
+    slowdownDomain.replaceChildren(...data.gateways.map(g => new Option(g.domain,g.domain)));
+    if (data.gateways.some(g => g.domain === selected)) slowdownDomain.value = selected;
+  }
+  const minimum = historyGateway(data)?.minimum;
+  sensitivityButton.disabled = sensitivityButton.hidden = ![2,3].includes(minimum);
+  sensitivityButton.textContent = t(minimum === 3 ? 'slowdownToSensitive' : 'slowdownToStandard');
+  healthText($('#slowdown-threshold'), sensitivityButton.hidden ? t('monitorWaiting') :
+    t(minimum === 3 ? 'slowdownStandard' : 'slowdownSensitive'));
+  if (historyView?.report !== data || historyView.domain !== slowdownDomain.value) {
+    void fetchSlowdownHistory(data,[]);
+  } else renderHistoryPage(historyView);
+}
+
+async function fetchSlowdownHistory(report, cursors) {
+  const domain = slowdownDomain.value;
+  const view = historyView = {domain,report,cursors};
+  renderHistoryPage(view);
+  const before = cursors.at(-1);
+  const suffix = before ? '&before=' + before : '';
+  try {
+    const data = await api('/api/diagnostics/health/slowdown-history?domain=' + encodeURIComponent(domain) + suffix);
+    if (!healthStamp(data?.now) || data.domain !== domain || !Array.isArray(data.hours)
+        || data.hours.length !== 24 || !Array.isArray(data.suspects) || data.suspects.length > 30
+        || !Number.isSafeInteger(data.total) || data.total < data.suspects.length
+        || (data.next_before != null && (!healthStamp(data.next_before) || data.next_before >= (before || data.now+1)))) {
+      throw new Error();
+    }
+    view.data = data;
+  } catch {
+    view.failed = true;
+  }
+  if (view === historyView && report === healthReport && slowdownHistory.open && healthPanel.open) {
+    if (!before) slowdownHour.value = '23';
+    renderHistoryPage(view);
+  }
+}
+
+function renderHistoryPage(view) {
+  const data = view.data;
+  const status = $('#slowdown-history-status');
+  status.hidden = Boolean(data);
+  $('#slowdown-history-data').hidden = !data;
+  if (!data) {
+    healthText(status,t(view.failed ? 'health_unavailable' : 'loading'),view.failed ? 'bad' : '');
+    return;
+  }
+  renderSlowdownChart(data);
+  const list = $('#slowdown-log');
+  list.replaceChildren();
+  const validCount = n => Number.isSafeInteger(n) && n >= 0;
+  for (const sample of data.suspects) {
+    if (!healthStamp(sample?.at) || sample.at > data.now || sample.at <= data.now - 86400
+        || ![sample.active,sample.eligible,sample.slow].every(validCount)
+        || ![2,3].includes(sample.minimum) || sample.eligible < sample.minimum || sample.active < sample.eligible
+        || sample.slow > sample.eligible || !validHealthNumber(sample.mbps) || !validHealthNumber(sample.baseline)) continue;
+    const row = list.appendChild(document.createElement('li'));
+    healthRow(row,'time',healthDate(sample.at));
+    healthRow(row,'strong',slowdownValue(sample,'baseline') + ' → ' + slowdownValue(sample,'mbps'),'warn');
+    healthRow(row,'small',['active','eligible','slow'].map(k => t(slowdownColumns[k]) + ' ' + healthValue(sample[k])).join(' · ')
+      + ' · ' + t(sample.minimum === 2 ? 'slowdownSensitive' : 'slowdownStandard'));
+  }
+  list.scrollTop = 0;
+  healthText($('#slowdown-total'),healthValue(data.total),data.total > 0 ? 'warn' : '');
+  $('#slowdown-pages').hidden = !view.cursors.length && !data.next_before;
+  $('#slowdown-newer').disabled = !view.cursors.length;
+  $('#slowdown-older').disabled = !data.next_before;
+}
+
+function renderSlowdownChart(data) {
+  const start = data.now - 86400;
+  const samples = data.hours.map((sample,i) =>
+    sample?.at === start + i*3600 && validHealthNumber(sample.mbps) && sample.count > 0 ? sample : null);
+  const empty = !samples.some(Boolean);
+  $('#slowdown-plot').hidden = empty;
+  $('#slowdown-no-data').hidden = !empty;
+  if (empty) return;
+  const peak = Math.max(...samples.map(s => s?.mbps || 0));
+  const bars = [], flags = [];
+  samples.forEach((s,i) => {
+    if (!s) return;
+    const group = s.suspects > 0 ? flags : bars;
+    group.push('M' + (i*10 + 5) + ' 78v-' + Math.max(2, s.mbps/(peak || 1) * 76).toFixed(2));
+  });
+  $('#slowdown-bars').setAttribute('d',bars.join(''));
+  $('#slowdown-flags').setAttribute('d',flags.join(''));
+  healthText($('#slowdown-peak'),t('monitorPeak') + ' · ' + healthNumber(peak,'rx_mbps'));
+  const time = stamp => dateText(stamp,{hour:'2-digit',minute:'2-digit'});
+  const dates = $('#slowdown-times');
+  dates.replaceChildren();
+  for (const i of [0,12,24]) healthRow(dates,'small',time(start+i*3600));
+  slowdownHour.oninput = () => {
+    const i = slowdownHour.valueAsNumber, sample = samples[i], at = start + i*3600;
+    const span = dateText(at,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}) + ' – ' + time(at+3600);
+    const value = span + ' · ' + (sample ? slowdownValue(sample,'mbps') : t('monitorGap'));
+    const counts = sample ? fill('slowdownHourCounts',{count:healthValue(sample.count),
+      eligible:healthValue(sample.eligible_count),suspects:healthValue(sample.suspects)}) : '';
+    healthText($('#slowdown-hour-value'), value);
+    healthText($('#slowdown-hour-counts'), counts, sample?.suspects > 0 ? 'warn' : '');
+    slowdownHour.setAttribute('aria-valuetext', value + ' ' + counts);
+    $('#slowdown-cursor').setAttribute('d','M' + (i*10 + 5) + ' 0V80');
+  };
+  slowdownHour.oninput();
+}
+slowdownGraph.onclick = e => {
+  const box = slowdownGraph.getBoundingClientRect();
+  slowdownHour.value = Math.floor(24 * (e.clientX - box.left) / box.width);
+  slowdownHour.oninput();
+};
+slowdownDomain.onchange = () => showSlowdownHistory(healthReport,healthRefresh.disabled);
+slowdownHistory.ontoggle = () => {
+  if (slowdownHistory.open) showSlowdownHistory(healthReport,healthRefresh.disabled);
+  else historyView = null;
+};
+function nextHistoryPage(older) {
+  if (!historyView?.data || healthRefresh.disabled || historyView.report !== healthReport) return;
+  const {cursors,data} = historyView;
+  if (older ? data.next_before : cursors.length) {
+    void fetchSlowdownHistory(healthReport,older ? [...cursors,data.next_before] : cursors.slice(0,-1));
+  }
+}
+$('#slowdown-newer').onclick = () => nextHistoryPage(false);
+$('#slowdown-older').onclick = () => nextHistoryPage(true);
+sensitivityButton.onclick = () => loadHealth('sensitivity');
+
 function renderPanelWatch(watch,busy) {
   const available = typeof watch?.enabled === 'boolean';
   $('#monitor-panel-watch').hidden = !available;
@@ -9023,6 +9235,7 @@ function renderHealthActions(data) {
   const busy = healthRefresh.disabled;
   const recovery = data?.recovery;
   renderSlowdownControls(data,busy);
+  showSlowdownHistory(data,busy);
   renderPanelWatch(data?.panel_watch,busy);
   healthToggle.disabled = busy || !data || (!data.enabled && !data.configured);
   healthTest.disabled = busy || !data?.enabled || !data?.configured;
@@ -9133,6 +9346,7 @@ function renderHealthDelay(row, delay) {
   const cause = typeof delay.reason === 'string' && Object.hasOwn(delayLabels, delay.reason)
     ? (delay.reason === 'multiple' ? '' : t('monitorPossible') + ' · ') + t(delayLabels[delay.reason]) : t('monitorDelayUnknown');
   healthRow(detail,'small', cause);
+  healthDnsDetail(detail,delay.reason,delay.dns_reason);
 }
 
 function gatewayGB(amount) {
@@ -9281,7 +9495,7 @@ function renderHealth() {
     else if (gateway.error === null && Number.isFinite(gateway.ms) && gateway.checks > 0) {
       healthRow(row, 'span', 'TCP/TLS · ' + t('testOk'), gateway.attempts > 1 || gateway.ms >= 2000 ? 'warn' : 'good');
     }
-    healthReason(row, gateway.error, gateway.local);
+    healthReason(row, gateway.error, gateway.local, gateway.dns_reason);
     healthRow(row, 'b', [healthValue(gateway.ms, ' ms'), t('monitorAttempts') + ' ' + healthValue(gateway.attempts)].join(' · '));
     healthRow(row, 'small', t('monitorChecks') + ' ' + healthValue(gateway.checks) + ' · ' + t('monitorFailures') + ' ' + healthValue(gateway.failures));
     renderHealthDelay(row,gateway.delay);
@@ -9313,6 +9527,15 @@ function healthAction(action,mode) {
     }
     return {button:slowdownButtons[mode],title,message,body,valid:data => data.slowdown?.mode === mode
       && (mode !== 'observe' || (data.slowdown.minutes === body.minutes && healthStamp(data.slowdown.until)))};
+  }
+  if (action === 'sensitivity' && healthReport.slowdown?.history === true && slowdownHistory.open) {
+    const gateway = historyGateway(healthReport);
+    if (![2,3].includes(gateway?.minimum)) return null;
+    const domain = gateway.domain, minimum = gateway.minimum === 3 ? 2 : 3;
+    const title = minimum === 2 ? 'slowdownToSensitive' : 'slowdownToStandard';
+    const message = [domain,t(minimum === 2 ? 'slowdownSensitivityHint' : 'slowdownStandard'),t('slowdownSensitivityKeep')].join(' · ');
+    return {button:sensitivityButton,title,message,body:{domain,minimum},
+      valid:data => data.gateways.some(g => g.domain === domain && g.minimum === minimum)};
   }
   if (action === 'panel-watch' && typeof healthReport.panel_watch?.enabled === 'boolean') {
     const enabled = !healthReport.panel_watch.enabled;

@@ -358,6 +358,7 @@ EVENT_LABELS = {
     "set_customer_note": "Müşteri notu güncellendi",
     "vpn_health_accounts": "Abonelik uyarıları güncellendi",
     "vpn_health_slowdown": "Toplu yavaşlama takibi güncellendi",
+    "vpn_health_sensitivity": "Tünel hassasiyeti güncellendi",
     "vpn_health_panel_watch": "Panel kurtarma ayarı güncellendi",
     "set_user_tunnel": "Müşterinin VPN tüneli değiştirildi",
     "set_tunnel_access": "Müşteri tünel izinleri güncellendi",
@@ -382,6 +383,8 @@ def record_event(payload):
         detail = payload["confirm"].replace("-to-", " → ")
     if op == "vpn_health_telegram":
         detail = "Telegram açık" if payload["enabled"] else "Telegram kapalı"
+    if op == "vpn_health_sensitivity":
+        detail = f"{payload['domain']} · {payload['minimum']}"
     if op == "vpn_health_slowdown":
         detail = {"off": "Kapalı", "alert": "Uyarı", "observe": f"Gözlem · {payload.get('minutes')} dk"}[payload["mode"]]
     if op in ("vpn_health_recovery", "vpn_health_speed", "vpn_health_accounts", "vpn_health_panel_watch"):
@@ -1433,6 +1436,37 @@ def api_tunnel_speed():
                           "gateway": gateway})
 
 
+def health_domain(domain):
+    if (not isinstance(domain, str) or not 1 <= len(domain) <= 253 or "." not in domain
+            or re.fullmatch(r"[0-9.]+", domain)
+            or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                   for label in domain.split("."))):
+        raise ValueError("health_invalid")
+    return domain
+
+
+def sensitivity_confirmation(pairs):
+    data = dict(pairs)
+    if (len(pairs) != 2 or set(data) != {"domain", "minimum"}
+            or type(data["minimum"]) is not int or data["minimum"] not in (2, 3)):
+        raise ValueError("health_invalid")
+    health_domain(data["domain"])
+    return data
+
+
+def history_request():
+    args = request.args
+    if (set(args) not in ({"domain"}, {"domain", "before"})
+            or any(len(args.getlist(key)) != 1 for key in args)):
+        raise ValueError("health_invalid")
+    payload = {"op": "vpn_health_history", "domain": health_domain(args["domain"])}
+    if "before" in args:
+        if not re.fullmatch(r"[1-9][0-9]{0,11}", args["before"]):
+            raise ValueError("health_invalid")
+        payload["before"] = int(args["before"])
+    return payload
+
+
 def slowdown_confirmation(pairs):
     data = dict(pairs)
     if len(data) == len(pairs):
@@ -1458,6 +1492,8 @@ def health_test_confirmation(pairs):
 
 
 @app.get("/api/diagnostics/health")
+@app.get("/api/diagnostics/health/slowdown-history")
+@app.post("/api/diagnostics/health/sensitivity")
 @app.post("/api/diagnostics/health/accounts")
 @app.post("/api/diagnostics/health/slowdown")
 @app.post("/api/diagnostics/health/panel-watch")
@@ -1471,11 +1507,14 @@ def api_vpn_health():
     if not request.is_secure:
         return jsonify(error="HTTPS required."), 403
     try:
-        if request.args:
+        history = request.path.endswith("/slowdown-history")
+        if request.args and not history:
             raise ValueError("health_invalid")
-        payload = {"op": "vpn_health"}
+        payload = history_request() if history else {"op": "vpn_health"}
         if request.method == "POST":
-            if request.path.endswith("/slowdown"):
+            if request.path.endswith("/sensitivity"):
+                payload = {"op": "vpn_health_sensitivity", **agent_json(320, object_pairs_hook=sensitivity_confirmation)}
+            elif request.path.endswith("/slowdown"):
                 payload = {"op": "vpn_health_slowdown", **agent_json(80, object_pairs_hook=slowdown_confirmation)}
             elif request.path.endswith(("/telegram-test", "/verify-backup")):
                 op = "vpn_health_verify" if request.path.endswith("/verify-backup") else "vpn_health_test"
@@ -1491,6 +1530,8 @@ def api_vpn_health():
         result = helper(payload)
         if not isinstance(result, dict):
             raise RuntimeError("health_unavailable")
+        if history:
+            return jsonify({k: result[k] for k in ("now", "domain", "hours", "suspects", "total", "next_before")})
         report = {key: result[key] for key in ("now", "last_sample", "enabled", "configured",
                                                "delivery", "metrics", "gateways", "alerts", "events")}
         report.update({k: result[k] for k in ("test", "recovery", "standby", "capacity", "speed_enabled",

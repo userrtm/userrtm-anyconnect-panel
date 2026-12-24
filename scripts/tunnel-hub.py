@@ -261,12 +261,40 @@ def certificate_files(domain):
         return None
 
 
-def dns_matches(domain, expected):
+def dns_matches(domain, expected, measurement=None):
+    """Classify the same resolver response that gates provisioning and TLS."""
+    if measurement is not None:
+        measurement.pop('dns_reason', None)
     try:
         hosts = {record[4][0] for record in socket.getaddrinfo(domain, 80, type=socket.SOCK_STREAM)}
-    except socket.gaierror:
-        return False
-    return hosts == {expected}
+    except socket.gaierror as exc:
+        if exc.errno == socket.EAI_NONAME:
+            reason = 'not_found'
+        elif exc.errno == socket.EAI_AGAIN:
+            reason = 'temporary'
+        elif exc.errno is not None and exc.errno == getattr(socket, 'EAI_NODATA', None):
+            reason = 'empty'
+        else:
+            reason = 'resolver'
+    except TimeoutError:
+        reason = 'temporary'
+    except OSError:
+        reason = 'resolver'
+    else:
+        if hosts == {expected}:
+            return True
+        if not hosts:
+            reason = 'empty'
+        elif any(':' in host for host in hosts):
+            reason = 'ipv6'
+        elif len(hosts) > 1:
+            reason = 'multiple'
+        else:
+            reason = 'ipv4_mismatch'
+    # Never retain resolver text or addresses in health history.
+    if measurement is not None:
+        measurement['dns_reason'] = reason
+    return False
 
 
 def cert_request(domain, email):
@@ -983,13 +1011,15 @@ def synchronize_hub(helper, *, observations=None):
                     if state.get('hub_key') and not state.get('removing')}
         ready = {domain: state for domain, state in gateways.items() if forwarding_since(state)}
         retries = json.loads(RETRIES.read_text()) if RETRIES.is_file() else {}
-        errors = {}
+        errors, measurements = {}, {}
         verified_files = {}
         attempted = False
         for registration, state in ready.items():
             domain = state['desired']['domain']
-            if not dns_matches(domain, state['public_ip']):
+            metrics = {}
+            if not dns_matches(domain, state['public_ip'], metrics):
                 errors[registration] = 'dns'
+                measurements[registration] = metrics
                 continue
             identity = certificate_files(domain)
             if valid_cert(domain):
@@ -1053,7 +1083,7 @@ def synchronize_hub(helper, *, observations=None):
         started = time.monotonic_ns()
         # Independent slow gateways should not cumulatively age out other
         # heartbeats. Keep the pool small and all I/O outside CUSTOMER_LOCK.
-        details, measurements = {}, {}
+        details = {}
 
         def measure(key):
             # Each worker owns a separate dictionary. Certificate recovery's
@@ -1147,8 +1177,11 @@ def timer_samples(helper, observations):
         else:
             # A quiet tick between probes is not evidence of recovery.
             continue
-        samples.append({'gateway': key, 'domain': live['desired']['domain'], 'error': error, 'local': local,
-                        'ms': metrics.get('ms'), 'attempts': metrics.get('attempts'), 'expires': metrics.get('expires')})
+        sample = {'gateway': key, 'domain': live['desired']['domain'], 'error': error, 'local': local,
+                  'ms': metrics.get('ms'), 'attempts': metrics.get('attempts'), 'expires': metrics.get('expires')}
+        if error == 'dns' and 'dns_reason' in metrics:
+            sample['dns_reason'] = metrics['dns_reason']
+        samples.append(sample)
     return samples
 
 

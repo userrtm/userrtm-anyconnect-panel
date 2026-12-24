@@ -1104,6 +1104,32 @@ body[data-theme="light"] #tunnel-summary-state[data-phase="retry"]{color:#825000
 @container(max-width:300px){
   #slowdown-table tbody tr{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+#slowdown-history{margin-block:10px;border:1px solid var(--border);border-radius:12px;padding:0 12px;background:var(--surface)}
+#slowdown-history>summary{font-weight:600;min-height:42px;padding-block:11px}
+#slowdown-history[open]{padding-bottom:8px}
+.slowdown-selection{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));align-items:end;gap:8px}
+#slowdown-domain{max-width:100%;text-overflow:ellipsis}
+.slowdown-sensitivity{display:flex;flex-direction:column;gap:4px;min-width:0}
+#slowdown-change{min-height:42px;font-size:13px;white-space:normal;overflow-wrap:anywhere}
+#slowdown-graph{display:block;width:100%;height:90px;fill:none;stroke:var(--border);margin:10px 0 4px;cursor:crosshair}
+#slowdown-bars,#slowdown-flags{stroke-width:7;stroke:var(--accent)}
+#slowdown-flags{stroke:var(--account-paused)}
+#slowdown-cursor{stroke:var(--text);stroke-width:1.5;vector-effect:non-scaling-stroke}
+#slowdown-times,.slowdown-incident-heading{display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap}
+#slowdown-times{margin-bottom:6px}
+#monitor-slowdown #slowdown-hour{margin:0;padding:0;border:0;accent-color:var(--accent);cursor:pointer}
+#slowdown-hour:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#slowdown-hour-value{display:block}
+.slowdown-incident-heading{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+#slowdown-total{font-weight:650}
+#slowdown-log{max-height:300px;overflow:auto}
+#slowdown-log li{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:4px 6px;padding-block:8px}
+#slowdown-log li+li{border-top:1px solid var(--border)}
+#slowdown-log small{grid-column:1/-1}
+@container(max-width:350px){
+  #slowdown-log li{grid-template-columns:1fr}
+  #slowdown-history{padding-inline:8px}
+}
 #monitor-outlook{padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
 #monitor-load-bar{display:block;appearance:none;width:100%;height:6px;border:0;border-radius:4px;overflow:hidden;background:var(--border);margin:10px 0}
 #monitor-load-bar::-webkit-progress-bar{background:var(--border)}
