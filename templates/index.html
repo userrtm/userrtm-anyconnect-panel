@@ -265,6 +265,48 @@
                   <summary data-i18n="slowdownHow"></summary>
                   <p class="muted" data-i18n="slowdownRule"></p>
                 </details>
+                <details id="slowdown-history" hidden>
+                  <summary><span data-i18n="slowdownHistory"></span> · <span data-i18n="monitorWindow"></span></summary>
+                  <div class="slowdown-selection">
+                    <label><span data-i18n="tunnelTitle"></span><select id="slowdown-domain"></select></label>
+                    <div class="slowdown-sensitivity">
+                      <span id="slowdown-threshold"></span>
+                      <button id="slowdown-change" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
+                    </div>
+                  </div>
+                  <p id="slowdown-history-status" role="status"></p>
+                  <div id="slowdown-history-data" hidden>
+                    <div id="slowdown-plot">
+                      <div class="monitor-toolbar">
+                        <strong data-i18n="slowdownHourly"></strong>
+                        <small id="slowdown-peak"></small>
+                      </div>
+                      <svg id="slowdown-graph" viewBox="0 0 240 80" preserveAspectRatio="none" aria-hidden="true">
+                        <path d="M0 1H240M0 39H240M0 78H240M60 1V78M120 1V78M180 1V78"/>
+                        <path id="slowdown-bars"/>
+                        <path id="slowdown-flags"/>
+                        <path id="slowdown-cursor"/>
+                      </svg>
+                      <div id="slowdown-times" aria-hidden="true"></div>
+                      <label for="slowdown-hour" data-i18n="monitorHour"></label>
+                      <input id="slowdown-hour" type="range" min="0" max="23" value="23" step="1" aria-describedby="slowdown-legend">
+                      <strong id="slowdown-hour-value"></strong>
+                      <p id="slowdown-hour-counts"></p>
+                      <p id="slowdown-legend" class="muted" data-i18n="slowdownLegend"></p>
+                    </div>
+                    <p id="slowdown-no-data" class="muted" data-i18n="monitorWaiting"></p>
+                    <div class="slowdown-incident-heading">
+                      <strong data-i18n="slowdownSuspects"></strong>
+                      <span id="slowdown-total"></span>
+                    </div>
+                    <ol id="slowdown-log"></ol>
+                    <div class="monitor-toolbar" id="slowdown-pages">
+                      <button class="button ghost" id="slowdown-newer" type="button" data-i18n="slowdownNewer"></button>
+                      <button class="button ghost" id="slowdown-older" type="button" data-i18n="slowdownOlder"></button>
+                    </div>
+                    <p class="muted" data-i18n="slowdownRetention"></p>
+                  </div>
+                </details>
                 <p class="muted" data-i18n="slowdownSchedule"></p>
                 <div class="monitor-toolbar">
                   <div class="slowdown-duration">
