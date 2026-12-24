@@ -3981,6 +3981,29 @@ const adguardWords = {
 };
 
 const monitorWords = {
+  findSetting:['Ayar ara','Find a setting','Найти настройку','Sazlamany gözle'],
+  noSetting:['Eşleşen ayar yok.','No matching settings.','Настройки не найдены.','Gabat gelýän sazlama ýok.'],
+  speedTracking:['Hız takibi','Speed monitoring','Мониторинг скорости','Tizlik gözegçiligi'],
+  alertSettings:['Bildirimler','Notifications','Уведомления','Habarnamalar'],
+  subscriptionSettings:['Abonelik','Subscription','Подписка','Abuna'],
+  networkSettings:['Ağ ayarları','Network settings','Настройки сети','Tor sazlamalary'],
+  updateSettings:['Güncelleme ve geri alma','Update and rollback','Обновление и откат','Täzelemek we yzyna gaýtarmak'],
+  advancedSettings:['Gelişmiş','Advanced','Дополнительно','Giňişleýin'],
+  totalCustomers59:['Toplam müşteri','Total customers','Всего клиентов','Jemi müşderi'],
+  gatewayProblems:['Sorunlu tüneller','Tunnels with issues','Проблемные туннели','Näsaz tuneller'],
+  activeRecovery:['Kurtarma','Recovery','Восстановление','Dikeltmek'],
+  monitorDevicesAlerts:['Cihaz sınırı uyarıları','Device limit alerts','Оповещения о лимите устройств','Enjam çägi duýduryşlary'],
+  monitorDevicesOn:['Cihaz uyarılarını aç','Enable device alerts','Включить уведомления о лимите','Enjam duýduryşlaryny aç'],
+  monitorDevicesOff:['Cihaz uyarılarını kapat','Disable device alerts','Отключить уведомления о лимите','Enjam duýduryşlaryny öçür'],
+  monitorDevicesHint:[
+    'Ana sunucuda iki ölçüm üst üste cihaz sınırına ulaşan hesapların yalnızca sayısı Telegram’a gider. En sık 15 dakikada bir bildirilir.',
+    'Telegram receives only the number of accounts at their device limit for two consecutive main server checks, at most once every 15 minutes.',
+    'В Telegram отправляется только число аккаунтов, достигших лимита устройств при двух проверках подряд на основном сервере. Не чаще раза в 15 минут.',
+    'Esasy serwerde iki yzygiderli barlagda enjam çägine ýeten hasaplaryň diňe sany Telegram arkaly iberilýär. 15 minutda iň köp bir gezek.'
+  ],
+  monitorDevicesStop:['Cihaz sınırı bildirimleri kapatılacak. Hesap sınırları korunacak.','Device limit alerts will stop. The limits stay in place.','Оповещения о лимите устройств будут отключены. Лимиты останутся в силе.','Enjam çägi duýduryşlary öçüriler. Çäkler saklanar.'],
+  monitorDevicesEdited:['Cihaz sınırı uyarıları güncellendi','Device limit alerts updated','Оповещения о лимите устройств обновлены','Enjam çägi duýduryşlary täzelendi'],
+  slowdownSilent:['Toplu yavaşlama uyarıları sessizde','Group slowdown alerts muted','Массовые замедления без уведомлений','Köpçülikleýin haýallama duýduryşlary sessiz'],
   monitorOutlook:['Oturum kapasitesi','Session capacity','Ёмкость по сеансам','Sessiýa sygymy'],
   monitorFree:['Boş yer','Free slots','Свободно мест','Boş orun'],
   monitorPeakDay:['24 saatlik zirve','24h peak','Пик за 24 ч','Soňky 24 sagatda iň ýokary'],
@@ -4408,6 +4431,8 @@ function applyLanguage() {
   $('#refresh-customers').title = t('refreshCustomers');
   $('#refresh-customers').setAttribute('aria-label', t('refreshCustomers'));
   $('#view-title').textContent = t(viewTitles[document.body.dataset.view] || 'overview');
+  settingSearch.setAttribute('aria-label', t('findSetting'));
+  searchSettings();
   const theme = document.body.dataset.theme;
   $('#theme-toggle').querySelector('span').textContent = theme === 'dark' ? t('lightTheme') : t('darkTheme');
   if (cachedState) renderState(cachedState);
@@ -4492,6 +4517,34 @@ function dateText(value, options = { dateStyle: 'medium' }) {
 }
 
 const accountWords = {
+  customerQuery:['Ad veya not','Name or note','Имя или заметка','At ýa-da bellik'],
+  customerFavorites:['★ Favoriler','★ Favorites','★ Избранные','★ Halanlarym'],
+  customerStar:['Bu tarayıcıda favorilere ekle','Favorite in this browser','В избранное в этом браузере','Bu brauzerde halanlaryma goş'],
+  customerUnstar:['Favorilerden çıkar','Remove favorite','Убрать из избранного','Halanlarymdan aýyr'],
+  customerStarTemporary:['Favori tercihi yalnızca bu sekmede geçerli.','This favorite setting applies only in this tab.','Выбор сохранён только для этой вкладки.','Saýlaw diňe şu goýmada saklandy.'],
+  customerInactive:['7+ gündür çevrimdışı','Offline 7+ days','Не в сети 7+ дней','7+ gün birikmedikler'],
+  customerInactiveHint:['Son ayrılışı doğrulanan aktif hesaplar. Eksik ve eski ölçümler gösterilmez.','Active accounts with a confirmed last disconnect. Missing or stale samples are excluded.','Активные учётные записи с известным временем отключения. Неполные и устаревшие данные исключены.','Soňky aýrylan wagty belli bolan işjeň hasaplar. Doly däl we köne maglumatlar görkezilmeýär.'],
+  customerTrafficSort:['En çok veri kullananlar önce','Most traffic first','Сначала с наибольшим трафиком','Iň köp trafik ulananlar ilki'],
+  customerTermLeft:['Kalan {time}','{time} left','Осталось {time}','Galan wagt {time}'],
+  customerLinkShort:['Link','Link','Ссылка','Salgy'],
+  customerClientsShort:['Cihaz','Devices','Устр.','Enjam'],
+  customerBytesShort:['Trafik','Traffic','Трафик','Trafik'],
+  customerMoreShort:['Diğer','More','Ещё','Başga'],
+  customerQuickTitle:['Hızlı uzat · dokununca kaydeder','Quick extension · tap to save','Продлить в одно касание','Çalt uzalt · basanyňda saklanar'],
+  customerQuickDays:['+{days} gün','+{days} days','+{days} дн.','+{days} gün'],
+  credentialAuto:['Otomatik kopyalama','Auto-copy','Автокопирование','Awtomatik göçürmek'],
+  credentialSeparate:['Türkmence, ardından Rusça','Turkmen, then Russian','Туркменский, затем русский','Türkmençe, soň rusça'],
+  credentialHint:['Yapıştırınca Rusça çıkar. İki kopyanın saklanması telefonun pano geçmişine bağlıdır.','Paste inserts Russian. Keeping both copies depends on clipboard history.','При вставке появится русский текст. Хранение обеих копий зависит от истории буфера обмена.','Goýlanda rusça tekst çykar. Iki nusganyň hem saklanmagy buferiň taryhyna bagly.'],
+  credentialTogether:['İki dil tek metinde','Both in one message','Оба языка одним текстом','Iki dil bir tekstde'],
+  credentialPanel:['Panel dili','Panel language','Язык панели','Paneliň dili'],
+  credentialOff:['Yalnız elle','Manual only','Вручную','Diňe el bilen'],
+  credentialBoth:['İkisi birlikte','Both','Оба языка','Ikisi bile'],
+  credentialTitle:['{user} · Giriş bilgilerini kopyala','{user} · Copy login details','{user} · Скопировать данные для входа','{user} · Giriş maglumatlaryny göçür'],
+  credentialDoubleDone:['İkisi de kopyalandı. Son kopya Rusça.','Both copied. Russian is last.','Оба текста скопированы. Последний на русском.','Ikisi hem göçürildi. Soňky nusga rusça.'],
+  credentialDone:['Kopyalandı · {choice}','Copied · {choice}','Скопировано · {choice}','Göçürildi · {choice}'],
+  credentialManual:['Kopyalamak için dil seç.','Choose a language to copy.','Выберите язык для копирования.','Göçürmek üçin dili saýla.'],
+  credentialRetry:['Otomatik kopyalama eksik. Aşağıdan dil seç.','Auto-copy incomplete. Choose a language below.','Автокопирование не завершено. Выберите язык ниже.','Awtomatik göçürmek doly başartmady. Aşakdan dili saýla.'],
+  credentialFallback:['Metni seç ve elle kopyala.','Select the text and copy manually.','Выделите текст и скопируйте вручную.','Teksti saýla we el bilen göçür.'],
   customerNote:['Yönetici notu','Admin note','Заметка администратора','Dolandyryjy belligi'],
   noteHelp:['Yalnız yöneticiler görebilir. En fazla 300 karakter. Silmek için boş kaydet.','Only admins can see this. Up to 300 characters. Save an empty note to delete it.','Видно только администраторам. До 300 символов. Очистите поле и сохраните для удаления.','Diňe dolandyryjylar görüp biler. 300 nyşana çenli. Aýyrmak üçin boş sakla.'],
   noteSaved:['Yönetici notu kaydedildi.','Admin note saved.','Заметка сохранена.','Bellik ýatda saklandy.'],
@@ -4516,6 +4569,7 @@ for (const [index, code] of ['tr','en','ru','tk'].entries()) {
 }
 
 const eventLabels = {
+  'Cihaz sınırı uyarıları güncellendi':'monitorDevicesEdited',
   'Abonelik uyarıları güncellendi':'subscriptionAlertsEdited',
   'Tünel hassasiyeti güncellendi':'sensitivityEdited',
   'Toplu yavaşlama takibi güncellendi':'slowdownEdited',
@@ -4770,6 +4824,73 @@ function fleetTrafficRates(report) {
   return { users, total:measured ? total : null, status };
 }
 
+function openCustomersByFilter(filter) {
+  $('#customer-search').value = '';
+  $('#customer-filter').value = filter;
+  if (!$('#customer-filter').value) $('#customer-filter').value = 'all';
+  $('#tunnel-filter').value = '';
+  customerPage = 1;
+  customerListDirty = true;
+  showView('customers');
+  $('#customers').scrollIntoView({block:'start'});
+}
+
+// Only opaque identifiers issued by the server may be saved. A favorite of an
+// older account cannot be inherited by a new account with the same username.
+const pinStore = 'oc-customer-stars-v1';
+const validPin = key => typeof key === 'string' && /^[a-f0-9]{64}$/.test(key);
+function readCustomerStars() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(pinStore) || '[]');
+    return new Set(ids.filter(validPin));
+  } catch { return new Set(); }
+}
+let customerStars = readCustomerStars();
+const transientStars = new Set();
+function customerStarred(user) {
+  return validPin(user.favorite_id) ? customerStars.has(user.favorite_id) : transientStars.has(user.profile_token);
+}
+function toggleCustomerStar(user) {
+  const saved = validPin(user.favorite_id);
+  const key = saved ? user.favorite_id : user.profile_token;
+  const pins = saved ? customerStars : transientStars;
+  if (pins.has(key)) pins.delete(key);
+  else pins.add(key);
+  if (saved) {
+    try { localStorage.setItem(pinStore, JSON.stringify([...pins])); }
+    catch { toast(t('customerStarTemporary')); }
+  } else toast(t('customerStarTemporary'));
+  const users = cachedState.users;
+  const visible = visibleCustomers(users);
+  const index = visible.indexOf(user);
+  if (index >= 0) customerPage = Math.floor(index / customerPageSize) + 1;
+  renderUsers(users);
+  const active = $('#users-body details[open] [data-action="favorite"]');
+  if (active) {
+    active.focus({preventScroll:true});
+    active.closest('details').querySelector('summary').scrollIntoView({block:'center'});
+  }
+}
+window.addEventListener('storage', event => {
+  if (event.key !== pinStore && event.key !== null) return;
+  customerStars = readCustomerStars();
+  if (cachedState) renderUsers(cachedState.users);
+});
+
+function offlineForWeek(user, now) {
+  const usage = telemetryFor(user);
+  if (connectionFor(user) !== 'offline' || !telemetry.recording || usage?.partial || usage?.sessions !== 0) return false;
+  const left = usage.disconnected_at;
+  return Number.isFinite(left) && left > 0 && left >= (user.created_at || 0)
+    && left >= (usage.connected_at || 0) && left <= now - 7 * 86400;
+}
+
+function customerTraffic(user) {
+  const usage = telemetryFor(user);
+  return usage ? (usage.download || 0) + (usage.upload || 0) : -1;
+}
+
+let customerTrafficFirst = false;
 function visibleCustomers(users, now = new Date(Date.now() + serverOffset * 1000)) {
   const query = $('#customer-search').value.trim().toLowerCase();
   const filter = $('#customer-filter').value;
@@ -4780,13 +4901,22 @@ function visibleCustomers(users, now = new Date(Date.now() + serverOffset * 1000
   end.setHours(0, 0, 0, 0);
   end.setDate(end.getDate() + (days || 0));
   return users.filter(user => {
-    if (query && !user.username.toLowerCase().includes(query)) return false;
+    if (query && !user.username.toLowerCase().includes(query) && !(user.note || '').toLowerCase().includes(query)) return false;
     if (!matchesTunnel(user, tunnel)) return false;
+    if (filter === 'favorites') return customerStarred(user);
+    if (filter === 'inactive7') return offlineForWeek(user, now.getTime() / 1000);
     if (days) return customerAccountStatus(user) === 'active' && user.expires_at * 1000 > now.getTime() && user.expires_at * 1000 < end.getTime();
     if (filter === 'closing') return customerAccountStatus(user) !== 'active' && liveTelemetry() && telemetryFor(user)?.sessions > 0;
     return filter === 'all' || connectionFor(user) === filter;
-  }).sort((a, b) => (days ? a.expires_at - b.expires_at : (Number(b.created_at) || 0) - (Number(a.created_at) || 0))
-    || compareNames(a.username, b.username));
+  }).sort((a, b) => {
+    if (customerTrafficFirst) {
+      const traffic = customerTraffic(b) - customerTraffic(a);
+      if (traffic) return traffic;
+    }
+    const pinned = (customerStars.size || transientStars.size) && Number(customerStarred(b)) - Number(customerStarred(a));
+    return pinned || (days ? a.expires_at - b.expires_at : (Number(b.created_at) || 0) - (Number(a.created_at) || 0))
+      || compareNames(a.username, b.username);
+  });
 }
 
 function paginateCustomers(items, requestedPage, size) {
@@ -4837,7 +4967,12 @@ function renderUsers(users = [], info = null) {
   info ||= currentCustomerPage(users);
   const visible = info.rows;
   renderCustomerPager(info);
-  const expanded = new Set([...list.querySelectorAll('details[open]')].map(node => customerRows.get(node)?.profile_token).filter(Boolean));
+  $('#customer-inactive-hint').hidden = $('#customer-filter').value !== 'inactive7';
+  const sort = $('#customer-traffic-sort');
+  sort.setAttribute('aria-pressed',String(customerTrafficFirst));
+  sort.setAttribute('aria-label',t('customerTrafficSort'));
+  sort.title = t('customerTrafficSort');
+  const expanded = customerRows.get(list.querySelector('details[open]'))?.profile_token;
   if (!visible.length) {
     list.innerHTML = `<p class="customer-empty muted">${escapeHtml(t(users.length ? 'noMatchingCustomers' : 'noCustomers'))}</p>`;
   } else {
@@ -4845,7 +4980,7 @@ function renderUsers(users = [], info = null) {
       const name = escapeHtml(user.username);
       const status = customerAccountStatus(user);
       const assigned = user.tunnel_all || assignedIds(user).length ? accessLabel(user) : '';
-      return `<details class="customer-detail" data-user="${name}" data-account-status="${escapeHtml(status)}" ${expanded.has(user.profile_token) ? 'open' : ''}>
+      return `<details class="customer-detail" name="customer-profile" data-user="${name}" data-account-status="${escapeHtml(status)}" ${customerStarred(user) ? 'data-starred' : ''} ${expanded && expanded === user.profile_token ? 'open' : ''}>
           <summary class="customer-summary">
             <span class="customer-identity"><i class="customer-dot" aria-hidden="true"></i><span><strong title="${name}">${name}</strong><small class="customer-device"></small>
               ${assigned ? `<small class="assigned-caption" title="${escapeHtml(assigned)}">${escapeHtml(assigned)}</small>` : ''}</span></span>
@@ -4865,9 +5000,11 @@ function customerDetails(user) {
   const label = key => escapeHtml(t(key));
   const status = customerAccountStatus(user);
   const expiry = Number(user.expires_at) || '';
+  const pinned = customerStarred(user);
+  const short = {'copy-setup':label('customerLinkShort'), clients:label('customerClientsShort'), qr:'QR', expiry:label('term')};
   const actionButton = (action, key, attrs = '', menu = false) => {
     const kind = menu ? 'menu-item' : 'icon';
-    return `<button class="button ghost customer-action-${kind} ${action === 'delete' ? 'danger' : ''}" type="button" data-action="${action}" data-user="${name}" title="${label(key)}" aria-label="${label(key)}" ${attrs}>${customerActionIcon(action)}${menu ? `<span>${label(key)}</span>` : `<span class="sr-only">${label(key)}</span>`}</button>`;
+    return `<button class="button ghost customer-action-${kind} ${action === 'delete' ? 'danger' : ''}" type="button" data-action="${action}" data-user="${name}" title="${label(key)}" aria-label="${label(key)}" ${attrs}>${customerActionIcon(action)}<span>${menu ? label(key) : short[action]}</span></button>`;
   };
   return `<div class="customer-expanded">
             <dl class="customer-facts">
@@ -4879,10 +5016,14 @@ function customerDetails(user) {
               <div><dt>${label('lastConnect')}</dt><dd><time class="last-connect"></time></dd></div>
               ${user.tunnel || user.tunnel_all || user.tunnels?.length ? `<div class="tunnel-permissions"><dt>${label('customerTunnel')}</dt><dd>${escapeHtml(accessLabel(user))}</dd></div>` : ''}
             </dl>
-            <button type="button" class="customer-note" data-action="note" data-user="${name}" aria-haspopup="dialog">
-              <span>${label('customerNote')}</span><span aria-hidden="true">✎</span>
-              ${user.note ? `<span class="note-preview">${escapeHtml(user.note)}</span>` : ''}
-            </button>
+            <div class="customer-private">
+              <button type="button" class="customer-note" data-action="note" data-user="${name}" aria-haspopup="dialog">
+                <span>${label('customerNote')}</span><span aria-hidden="true">✎</span>
+                ${user.note ? `<span class="note-preview">${escapeHtml(user.note)}</span>` : ''}
+              </button>
+              <button type="button" class="customer-star" data-action="favorite" data-user="${name}" aria-pressed="${pinned}"
+                aria-label="${label(pinned ? 'customerUnstar' : 'customerStar')}" title="${label(pinned ? 'customerUnstar' : 'customerStar')}">${pinned ? '★' : '☆'}</button>
+            </div>
             <button type="button" class="disconnect-toggle" data-action="disconnects" data-user="${name}" aria-expanded="false">${label('recentDisconnects')}<i class="history-chevron" aria-hidden="true"></i></button>
             <div class="disconnect-history" aria-live="polite" hidden></div>
             ${status === 'active' && user.setup_url && user.setup_password_saved === false ? `<p class="customer-setup-note muted">${label('setupPasswordMissing')}</p>` : ''}
@@ -4894,7 +5035,7 @@ function customerDetails(user) {
               ${actionButton('expiry', 'term', `data-expires="${expiry}"`)}
               ${expiry && $('#customer-filter').value.startsWith('expiry') ? `<button type="button" class="button ghost" data-action="renew-month" data-user="${name}" data-expires="${expiry}">${label('renewMonth')}</button>` : ''}
               <div class="customer-more-wrap">
-                <button class="button ghost customer-action-icon" type="button" data-menu-toggle="${name}" aria-label="${label('moreActions')}" title="${label('moreActions')}" aria-expanded="false" aria-haspopup="true">${customerActionIcon('more')}<span class="sr-only">${label('moreActions')}</span></button>
+                <button class="button ghost customer-action-icon" type="button" data-menu-toggle="${name}" aria-label="${label('moreActions')}" title="${label('moreActions')}" aria-expanded="false" aria-haspopup="true">${customerActionIcon('more')}<span>${label('customerMoreShort')}</span></button>
                 <div class="customer-more-menu" data-menu-for="${name}" role="group" aria-label="${label('moreActions')}" hidden>
                   ${actionButton('limit', 'deviceLimitAction', `data-limit="${Number(user.max_same_clients) || 1}"`, true)}
                   ${user.tunnel || user.tunnel_all || user.tunnels?.length || accessGates().length ? actionButton('tunnel', 'customerTunnel', '', true) : ''}
@@ -4907,12 +5048,22 @@ function customerDetails(user) {
           </div>`;
 }
 
-// Populate before the native summary activation (including keyboard clicks)
-// so the first expanded frame already contains the latest account details.
+// Keep the tapped summary in place as the previous row collapses. Explicitly
+// close it for browsers that do not yet support exclusive named details.
 $('#users-body').addEventListener('click', event => {
   const row = event.target.closest('.customer-summary')?.parentElement;
   const user = customerRows.get(row);
-  if (user && !row.open) paintCustomerRow(row, user, customerFormats().decimal, true);
+  if (!user || row.open || event.defaultPrevented) return;
+  const previous = $('#users-body .customer-detail[open]');
+  const top = previous && row.getBoundingClientRect().top;
+  paintCustomerRow(row, user, customerFormats().decimal, true);
+  if (!previous) return;
+  event.preventDefault();
+  previous.open = false;
+  row.open = true;
+  const sticky = $('#customer-sticky').getBoundingClientRect().bottom;
+  const target = Math.max(sticky, Math.min(top, window.innerHeight - 108));
+  window.scrollBy({top:row.getBoundingClientRect().top - target, behavior:'instant'});
 });
 $('#users-body').addEventListener('toggle', event => {
   const row = event.target;
@@ -5030,14 +5181,22 @@ function paintDevices(row, data, user) {
 function paintDashboard(users, speedFormat) {
   const now = Date.now() / 1000 + serverOffset;
   const options = customerFormats().integer;
+  const tomorrow = new Date(now*1000);
+  tomorrow.setHours(24,0,0,0);
+  let today = 0, expired = 0;
   let active = 0, online = 0, sessions = 0, keys = 0, closing = 0;
   for (const user of users) {
-    const allowed = customerAccountStatus(user, now) === 'active';
+    const state = customerAccountStatus(user, now);
+    const allowed = state === 'active';
     if (allowed) active++;
+    if (allowed && user.expires_at > now && user.expires_at * 1000 < tomorrow.getTime()) today++;
+    if (state === 'expired') expired++;
     if (user.profile_token || user.profile_url) keys++;
     const count = telemetry?.available && telemetryFor(user)?.sessions;
     if (count) { online++; sessions += count; if (!allowed) closing += count; }
   }
+  $('#overview-today').textContent = options.format(today);
+  $('#overview-expired').textContent = options.format(expired);
   $('#metric-active').textContent = `${options.format(active)} / ${options.format(users.length)}`;
   const partial = telemetry?.coverage_complete === false ? '≥ ' : '';
   const fresh = liveTelemetry();
@@ -5117,7 +5276,8 @@ function paintCustomerRow(row, user, speedFormat, opening = false) {
   const warning = blocked && liveTelemetry() && data?.sessions > 0;
   setCustomerText(row.querySelector('.connection-state'), state === 'disabled' ? t('accountPaused') : t(state));
   setCustomerText(row.querySelector('.customer-term'), warning ? fill('closingWarning',{count:data.sessions})
-    : blocked ? (!liveTelemetry() && data?.sessions ? t('sampleOld') : '') : remainingTime(user));
+    : blocked ? (!liveTelemetry() && data?.sessions ? t('sampleOld') : '')
+    : user.expires_at ? fill('customerTermLeft', {time:remainingTime(user)}) : remainingTime(user));
   const hasBytes = Boolean(data || telemetry?.recording && telemetry.coverage_complete !== false && telemetry.available);
   setCustomerText(row.querySelector('.traffic-number'), hasBytes
     ? `${data?.partial ? '≥ ' : ''}${trafficText((data?.upload || 0) + (data?.download || 0))}` : '—');
@@ -5220,8 +5380,8 @@ async function loadTelemetry(revision) {
 
 function refreshCustomerRows() {
   const users = cachedState?.users || [];
-  // Only live/expiry filters can change the page membership between customer snapshots.
-  if (document.body.dataset.view === 'customers' && $('#customer-filter').value !== 'all') {
+  // Live filters and traffic ordering can change membership between snapshots.
+  if (document.body.dataset.view === 'customers' && (customerTrafficFirst || $('#customer-filter').value !== 'all')) {
     const info = currentCustomerPage(users);
     const rows = $('#users-body').querySelectorAll('.customer-detail');
     if (rows.length !== info.rows.length || info.rows.some((user, i) => customerRows.get(rows[i]) !== user)) {
@@ -5263,6 +5423,12 @@ function renderState(data) {
   $('#auth-path').textContent = settings.auth_passwd || 'ocserv';
   $('#dns-input').value = (settings.dns || []).join('\n');
   const routing = settings.dns_routing || {};
+  settingStatus('settings-network', t(routing.enabled ? 'smartDnsEnabled':'smartDnsDisabled'));
+  let subscription = '—';
+  if (settings.subscription_base_url) {
+    try { subscription = new URL(settings.subscription_base_url).host; } catch { /* No invalid URL preview. */ }
+  }
+  settingStatus('settings-sub', subscription);
   $('#repair-whatsapp-dns').classList.toggle('hidden', Boolean(routing.enabled));
   $('#dns-routing-defaults').value = (routing.default_upstreams || []).join('\n');
   $('#dns-routing-rules').value = JSON.stringify(routing.rules || [], null, 2);
@@ -5407,12 +5573,110 @@ themeButton.onclick = () => setTheme(document.body.dataset.theme === 'dark' ? 'l
 
 const presenceDialog = $('#presence-dialog');
 
+// Keep a single, short-lived receipt in this tab. The only persisted copy
+// preference is a mode name. Never put secrets in storage or HTML attributes.
+let credentialReceipt = null;
+let receiptTimer;
+function clearCredentialReceipt() {
+  clearTimeout(receiptTimer);
+  credentialReceipt = null;
+  $('#credential-receipt').hidden = true;
+  $('#credential-title').textContent = $('#credential-status').textContent = '';
+  $('#credential-fallback').value = '';
+  $('#credential-fallback').hidden = true;
+}
+window.addEventListener('pagehide', clearCredentialReceipt);
+$('#credential-dismiss').onclick = clearCredentialReceipt;
+const copyPreference = $('#credential-auto');
+let autoCopyMode = 'separate';
+try { autoCopyMode = localStorage.getItem('oc-credential-copy') || 'separate'; }
+catch { /* Storage is optional. */ }
+function syncCopyPreference() {
+  copyPreference.value = autoCopyMode;
+  if (!copyPreference.value) copyPreference.value = 'separate';
+  $('#credential-hint').hidden = copyPreference.value !== 'separate';
+}
+copyPreference.onchange = () => {
+  autoCopyMode = copyPreference.value;
+  try { localStorage.setItem('oc-credential-copy', autoCopyMode); }
+  catch { /* Retain the selection for this page. */ }
+  $('#credential-hint').hidden = copyPreference.value !== 'separate';
+};
+syncCopyPreference();
+
+function customerMessage(receipt, choice) {
+  if (choice === 'both') return customerMessage(receipt, 'tk') + '\n\n' + customerMessage(receipt, 'ru');
+  const lang = choice === 'panel' ? receipt.panelLanguage : choice;
+  const link = new URL(receipt.url, location.href);
+  link.searchParams.set('lang', lang);
+  const values = {user:receipt.user, password:receipt.password, limit:receipt.limit, url:link.href};
+  // Substitute once: passwords may contain dollar signs or template braces.
+  return words[lang].copyCredentials.replace(/\{(user|password|limit|url)\}/g, (_, key) => values[key]);
+}
+async function copyCustomerMessage(mode, automatic) {
+  const receipt = credentialReceipt;
+  if (!receipt || receipt.busy) return;
+  const status = $('#credential-status');
+  const fallback = $('#credential-fallback');
+  fallback.value = '';
+  fallback.hidden = true;
+  if (mode === 'off') {
+    status.textContent = t('credentialManual');
+    return;
+  }
+  receipt.busy = true;
+  const separate = mode === 'separate';
+  let success = true;
+  let text;
+  try {
+    for (const choice of separate ? ['tk','ru'] : [mode]) {
+      if (receipt !== credentialReceipt) return;
+      text = customerMessage(receipt, choice);
+      if (document.hidden) { success = false; break; }
+      try { await copyText(text); }
+      catch { success = false; }
+    }
+    if (receipt !== credentialReceipt) return;
+    if (success) {
+      const label = separate ? '' : $('#credential-receipt [data-credential="' + mode + '"]').textContent;
+      status.textContent = separate ? t('credentialDoubleDone') : fill('credentialDone', {choice:label});
+    } else if (automatic) {
+      status.textContent = t('credentialRetry');
+    } else {
+      // Only reveal selectable text when the administrator explicitly tried
+      // to copy this specific version and the browser refused the write.
+      status.textContent = t('credentialFallback');
+      fallback.value = text;
+      fallback.hidden = false;
+      fallback.select();
+    }
+  } finally { receipt.busy = false; }
+}
+$('#credential-receipt').addEventListener('click', event => {
+  const button = event.target.closest('button[data-credential]');
+  if (button) void copyCustomerMessage(button.dataset.credential, false);
+});
+function offerCustomerMessage(receipt, mode) {
+  clearCredentialReceipt();
+  if (!receipt.url || document.body.dataset.view !== 'customers') return;
+  credentialReceipt = receipt;
+  receiptTimer = setTimeout(clearCredentialReceipt, 120000);
+  $('#credential-title').textContent = fill('credentialTitle', {user:receipt.user});
+  $('#credential-receipt [data-credential="panel"]').hidden = mode !== 'panel';
+  $('#credential-receipt').hidden = false;
+  $('#customers').scrollIntoView({block:'start'});
+  return copyCustomerMessage(mode, true);
+}
+
 const viewTitles = { overview:'overview', customers:'customers', nodes:'nodesTitle', settings:'settings', logs:'activity' };
 function showView(name, updateHash = true) {
   if (!Object.hasOwn(viewTitles, name)) name = 'customers';
+  if (name !== 'customers') clearCredentialReceipt();
   if (document.body.dataset.view === 'settings' && name !== 'settings') {
     clearBackupSecrets();
-    $('#vpn-health').open = false;
+    for (const group of settingGroups) group.open = false;
+    settingSearch.value = '';
+    searchSettings();
     deviceMeasurement?.abort('stopped');
   }
 
@@ -5426,6 +5690,13 @@ function showView(name, updateHash = true) {
     else if (customerRefreshSeconds) void runCustomerRefresh(false);
   }
   if (name === 'nodes') void loadNodes();
+  // Deep links can enter before the monitor controls have initialized.
+  if (name === 'overview' || name === 'settings') queueMicrotask(() => {
+    if (name !== document.body.dataset.view) return;
+    if (!healthReport || Date.now() - healthLoadedAt > 60000) void loadHealth();
+    else renderHealth();
+    if (name === 'overview' && cachedState) void refreshBackupSummary();
+  });
   if (name === 'settings') {
     void loadDiagnosticTargets();
     if (cachedState) void loadSnapshots();
@@ -5447,6 +5718,7 @@ document.addEventListener('keydown', event => {
 showView(location.hash.slice(1) || 'customers');
 
 $('#show-add').onclick = () => {
+  clearCredentialReceipt();
   $('#add-form-wrap').classList.toggle('hidden');
   if (!$('#add-form-wrap').classList.contains('hidden')) {
     renderNewTunnel(true);
@@ -7885,7 +8157,7 @@ $('#node-list').onclick = async (event) => {
   if (test) {
     selectedDiagnosticTarget = test.dataset.nodeTest;
     clearDiagnostics();
-    showView('settings');
+    openSetting('settings-network');
     await loadDiagnosticTargets(selectedDiagnosticTarget);
     $('#diagnostic-target').scrollIntoView({ block:'center' });
     await testConnection();
@@ -7921,6 +8193,9 @@ $('#add-form').onsubmit = async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   const submit = form.querySelector('[type="submit"]');
+  if (submit.disabled) return;
+  const copyMode = copyPreference.value;
+  const formLanguage = language;
   const formData = new FormData(form);
   const username = formData.get('username').trim();
   const password = formData.get('password');
@@ -7943,11 +8218,8 @@ $('#add-form').onsubmit = async (event) => {
         : target === '@all' ? {tunnel_all:true} : {tunnel:target === '*' ? '' : target})
     };
     const result = await api('/api/users', 'POST', { username, password, ...expiry, max_same_clients, ...assignment });
-    const credentials = fill('copyCredentials', { user:username, password, limit:max_same_clients, url:result.setup_url });
-    let copied = true;
-    try { await copyText(credentials); }
-    catch { copied = false; }
     form.reset();
+    syncCopyPreference();
     $('#new-expiry-mode').value = 'days';
     $('#add-form [name="days"]').value = '30';
     setExpiryInputs($('#new-expiry-mode'), $('#new-days-wrap'), $('#new-date-wrap'), $('#add-form [name="days"]'), $('#add-form [name="expiry_date"]'));
@@ -7955,12 +8227,14 @@ $('#add-form').onsubmit = async (event) => {
     $('#customer-search').value = '';
     $('#customer-filter').value = 'all';
     $('#tunnel-filter').value = '';
+    customerTrafficFirst = false;
     customerPage = 1;
+    await offerCustomerMessage({user:username, password, limit:max_same_clients, url:result.setup_url,
+      panelLanguage:formLanguage}, copyMode);
     await load();
     const row = [...$('#users-body').querySelectorAll('.customer-detail')].find((item) => item.dataset.user === username);
-    if (row) { row.classList.add('row-new'); row.scrollIntoView({ behavior:'smooth', block:'nearest' }); }
-    toast(t(copied ? 'createdCopied' : 'customerAdded'));
-    if (!copied) await askAction({ title:'credentialsTitle', message:t('clipboardUnavailable'), confirmLabel:'closeModal', copy:credentials });
+    if (row) row.classList.add('row-new');
+    toast(t('customerAdded'));
   } catch (error) {
     toast(error.message, true);
     if (error.code === 'tunnel_unavailable') await syncCustomers({force:true});
@@ -7997,8 +8271,30 @@ function previewExpiry() {
 }
 function setExpiryMode() {
   setExpiryInputs($('#expiry-mode'), $('#expiry-days-wrap'), $('#expiry-date-wrap'), $('#expiry-days'), $('#expiry-date'));
+  const quick = $('#expiry-quick');
+  quick.hidden = $('#expiry-mode').value !== 'extend' || !expiryTarget?.expiresAt;
+  if (!quick.hidden) {
+    const base = Math.max(Math.floor(Date.now()/1000 + serverOffset), expiryTarget.expiresAt);
+    for (const button of quick.querySelectorAll('button')) {
+      const days = Number(button.dataset.extendDays);
+      button.textContent = fill('customerQuickDays', {days});
+      const date = document.createElement('small');
+      date.textContent = dateText(base + days * 86400, {day:'numeric', month:'short', year:'2-digit'});
+      button.append(date);
+    }
+  }
   previewExpiry();
 }
+$('#expiry-quick').onclick = event => {
+  const button = event.target.closest('button[data-extend-days]');
+  const form = $('#expiry-form');
+  if (!button || $('#expiry-mode').value !== 'extend' || !expiryTarget?.expiresAt || form.querySelector('[type=submit]').disabled) return;
+  $('#expiry-days').value = button.dataset.extendDays;
+  previewExpiry();
+  // The same server-side account + expiry checks and duplicate submit guard
+  // apply whether the duration is a preset or entered manually.
+  form.requestSubmit();
+};
 function openExpiryDialog(user, expiresAt, expectedProfile) {
   if ($('#expiry-dialog').open) return;
   const disabled = cachedState?.users?.find(item => item.username === user)?.status === 'disabled';
@@ -8130,6 +8426,11 @@ $('#users-body').onclick = async (event) => {
   // customer with a different account using the same username.
   const expectedProfile = cachedState?.users?.find(item => item.username === user)?.profile_token;
   if (typeof expectedProfile !== 'string' || !expectedProfile) return toast(t('deleteRefresh'), true);
+  if (action === 'favorite') {
+    const account = customerRows.get(row);
+    if (account?.profile_token !== expectedProfile) return toast(t('deleteRefresh'), true);
+    return toggleCustomerStar(account);
+  }
   if (action === 'note') {
     const original = customerRows.get(row);
     if (original?.profile_token !== expectedProfile) return toast(t('deleteRefresh'), true);
@@ -8147,6 +8448,9 @@ $('#users-body').onclick = async (event) => {
     return;
   }
   if (action === 'expiry') { openExpiryDialog(user, Number(button.dataset.expires) || null, expectedProfile); return; }
+  if (credentialReceipt?.user === user && ['limit','account-switch','password','delete'].includes(action)) {
+    clearCredentialReceipt();
+  }
   if (action === 'account-switch') {
     if (button.disabled) return;
     if (button.dataset.status === 'expired') {
@@ -8334,6 +8638,11 @@ function renderBackupSummary(backup) {
       if (target.textContent !== text) target.textContent = text;
     }
   };
+  const last = info.success ? date(info.success) : t(info.noSuccess ? 'backupNoneSent' : 'unknown');
+  $('#overview-backup').textContent = last;
+  const auto = ['5','10','24'].includes(info.interval);
+  settingStatus('telegram-backups', !info.configured ? t('backupNotConfigured') : !auto ? t('backupOff')
+    : !info.ready ? t('backupPaused') : t('backup'+info.interval+'h'));
   if (info.success) row('#backup-last-success', date(info.success), info.successKind && t(info.successKind), 'success');
   else row('#backup-last-success', t(info.noSuccess ? 'backupNoneSent' : 'unknown'));
   if (info.configured === false) row('#backup-next-run', t('backupNotConfigured'));
@@ -8351,8 +8660,8 @@ function renderBackupSummary(backup) {
 }
 async function refreshBackupSummary() {
   const button = $('#backup-summary-refresh');
-  if (document.hidden || document.body.dataset.view !== 'settings' || !$('#telegram-backups').open
-      || button.disabled || backupBusy || !cachedState) return;
+  if (document.hidden || !(document.body.dataset.view === 'overview' ||
+      (document.body.dataset.view === 'settings' && $('#telegram-backups').open)) || button.disabled || backupBusy || !cachedState) return;
   const revision = backupRevision;
   setBusy(button, true);
   try {
@@ -8401,8 +8710,7 @@ function validBackupPassphrase(value) {
   return length >= 8 && length <= 256 && value.trim() === value && !/[\p{C}\p{Z}]/u.test(value.replaceAll(' ', ''));
 }
 $('#open-backup-settings').onclick = () => {
-  showView('settings');
-  $('#telegram-backups').open = true;
+  openSetting('telegram-backups');
   $('#backup-passphrase').focus();
 };
 $('#save-backup-settings').onclick = async (event) => {
@@ -8430,7 +8738,7 @@ $('#save-backup-settings').onclick = async (event) => {
     const settings = { configured:true, chat_id, interval_hours:interval, encryption_ready:saved.encryption_ready === true };
     cachedState.settings.telegram_backup = settings;
     renderBackupSettings({...settings, summary:saved.summary}, true);
-    if (healthPanel.open) void loadHealth();
+    if (reportVisible()) void loadHealth();
     $('#backup-status').textContent = t('backupSettingsSaved');
     toast(t('backupSettingsSaved'));
   } catch { toast(t('backupSaveFailed'), true); }
@@ -8760,6 +9068,7 @@ function renderUpdate() {
   else if (available) message = fill('releaseInfo', { current:updateInfo.current, latest:updateInfo.latest });
   else if (updateInfo?.latest) message = fill('upToDate', { version:updateInfo.current });
   else if (updateInfo) message = fill('releaseUnavailable', { version:updateInfo.current || shownVersion });
+  settingStatus('settings-update', available ? banner.textContent : running ? t('updateRunning') : 'v'+shownVersion, available ? 'good' : '');
   $('#update-details').textContent = message;
   $('#update-checked-at').textContent = updateInfo?.checked_at
     ? fill('checkedAt', { time:new Date(updateInfo.checked_at * 1000).toLocaleTimeString(locale()) }) : '';
@@ -8840,7 +9149,7 @@ async function watchUpdate(previous = null) {
 }
 
 $('#update-banner').onclick = () => {
-  showView('settings');
+  openSetting('settings-update');
   $('#update-details').scrollIntoView({ block:'center', behavior:'smooth' });
 };
 $('#check-update').onclick = () => refreshUpdate(true);
@@ -8901,12 +9210,126 @@ function clearDiagnostics() {
   renderDiagnostics();
 }
 
-// Read the hub's existing samples only on demand. No browser probes or background requests.
-const healthPanel = $('#vpn-health');
+// Settings directory. Only translated control labels are searchable, never form
+// values, event text, server names or secrets.
+const settingGroups = Array.from(document.querySelectorAll('#settings-groups > details'));
+const settingSearch = $('#settings-search');
+function settingText(text) {
+  return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('ı','i').trim();
+}
+function searchSettings() {
+  const terms = settingText(settingSearch.value).split(/\s+/).filter(Boolean);
+  let matches = 0;
+  for (const group of settingGroups) {
+    const labels = Array.from(group.querySelectorAll('[data-i18n]'), el => t(el.dataset.i18n));
+    if (group.id === 'vpn-health') labels.push('CPU RAM TCP TLS');
+    const index = settingText(labels.join(' '));
+    group.hidden = !terms.every(term => index.includes(term));
+    if (group.hidden) group.open = false;
+    else matches++;
+  }
+  $('#settings-empty').hidden = matches !== 0;
+}
+settingSearch.oninput = searchSettings;
+settingSearch.onkeydown = event => {
+  if (event.key === 'Enter' && !event.isComposing) {
+    event.preventDefault();
+    const matches = settingGroups.filter(el => !el.hidden);
+    const query = settingText(settingSearch.value);
+    const exact = matches.find(el => settingText(el.querySelector('summary [data-i18n]').textContent) === query);
+    if (exact || matches.length === 1) openSetting((exact || matches[0]).id);
+  }
+};
+function openSetting(id, target) {
+  const group = document.getElementById(id);
+  settingSearch.value = '';
+  searchSettings();
+  if (document.body.dataset.view !== 'settings') showView('settings');
+  group.open = true;
+  group.firstElementChild.focus({preventScroll:true});
+  group.scrollIntoView({block:'start'});
+  if (target) {
+    const element = document.getElementById(target);
+    if (element.getClientRects().length) {
+      element.tabIndex = -1;
+      element.focus({preventScroll:true});
+      element.scrollIntoView({block:'start'});
+    }
+  }
+}
+for (const item of document.querySelectorAll('[data-settings]')) {
+  item.onclick = () => openSetting(item.dataset.settings,item.dataset.target);
+}
+for (const item of document.querySelectorAll('[data-customers]')) {
+  item.onclick = () => openCustomersByFilter(item.dataset.customers);
+}
+function reportGroup() {
+  return $('#settings-groups > details[data-report][open]');
+}
+function reportVisible() {
+  return ['overview','settings'].includes(document.body.dataset.view);
+}
+for (const group of settingGroups) {
+  group.addEventListener('toggle', () => {
+    if (!group.open) {
+      if (group.id === 'telegram-backups') clearBackupSecrets();
+      if (group.id === 'settings-network') deviceMeasurement?.abort('stopped');
+      if (group.id === 'settings-advanced') $('#admin-password-form').reset();
+      return;
+    }
+    // Older browsers ignore the shared name on <details>.
+    for (const other of settingGroups) if (other !== group && other.open) other.open = false;
+    if (group.hasAttribute('data-report')) {
+      group.querySelector('.compact-setting-body').prepend($('#report-toolbar'));
+      if (!healthReport || Date.now() - healthLoadedAt > 60000) void loadHealth();
+      else renderHealth();
+    }
+    const bounds = group.firstElementChild.getBoundingClientRect();
+    if ((bounds.top < 0 || bounds.bottom > innerHeight) && !group.querySelector('.compact-setting-body:focus-within')) {
+      group.scrollIntoView({block:'start'});
+    }
+  });
+}
+function settingStatus(id, value, tone = '') {
+  healthText($('#'+id+' > summary .setting-status'), value, tone);
+}
+function observationDuration(seconds, exact = false) {
+  if (seconds < 86400) return measuredDuration(Math.ceil(seconds/60)*60);
+  const days = fill('daysHours',{days:Math.floor(seconds/86400),hours:Math.floor(seconds/3600)%24});
+  return exact && seconds % 3600 ? days + ' ' + measuredDuration(seconds%3600) : days;
+}
+function renderReportSummary(data, current, now, stale) {
+  const pending = data ? t(data.last_sample ? 'monitorStale':'monitorWaiting') : t(healthError || 'loading');
+  const active = data?.alerts.filter(item => item.kind !== 'devices' && item.state !== 'reminder');
+  const issues = new Set(active?.filter(item => item.domain).map(item => item.domain));
+  const affected = data?.gateways.filter(row => issues.has(row.domain) || (!stale(row.at) && row.error)).length;
+  const incomplete = data?.gateways.some(row => stale(row.at));
+  const problemCount = !current || (incomplete && !affected) ? '—' : (incomplete ? '≥ ' : '') + healthValue(affected);
+  healthText($('#overview-problems'),problemCount, current && affected ? 'warn' : '');
+  healthText($('#overview-alerts'),current ? healthValue(active.length) : '—', current && active.length ? 'warn' : '');
+  settingStatus('vpn-health', current ? t('monitorAlerts')+' · '+healthValue(active.length) : pending,
+    !current || active.length ? 'warn' : '');
+  const enabled = flag => typeof flag === 'boolean' ? t(flag ? 'monitorOn':'monitorOff') : '—';
+  const notice = data?.delivery === 'failed' ? t('monitorFailed') : enabled(data?.enabled);
+  settingStatus('settings-notify', 'Telegram · ' + notice, data?.delivery === 'failed' ? 'bad' : '');
+  const mode = data?.slowdown?.mode;
+  let speed = mode === 'alert' ? t(data.slowdown.notify ? 'slowdownAlerting':'monitorSpeedRequires')
+    : mode === 'off' ? t('monitorOff') : '—';
+  if (mode === 'observe' && healthStamp(data.slowdown.until)) {
+    const left = data.slowdown.until - now;
+    speed = left > 0 ? t('slowdownObserving')+' · '+observationDuration(left) : t('slowdownEnded');
+  }
+  settingStatus('settings-speed', speed, mode === 'observe' ? 'warn' : '');
+  settingStatus('settings-advanced', t('activeRecovery')+' · VPN '+enabled(data?.recovery?.enabled)
+    +' · Panel '+enabled(data?.panel_watch?.enabled));
+}
+
+// One existing hub report shared by overview and all settings categories. No probes.
 const healthRefresh = $('#monitor-refresh');
 const healthToggle = $('#monitor-toggle');
 const healthTest = $('#monitor-test');
 const healthAccounts = $('#monitor-accounts-toggle');
+const healthDevices = $('#monitor-devices-toggle');
 const healthSpeed = $('#monitor-speed-toggle');
 const slowdownDuration = $('#slowdown-duration');
 const slowdownUnit = $('#slowdown-unit');
@@ -8920,7 +9343,7 @@ let healthPageSize = 6;
 let healthLoadedAt = 0;
 let healthExpiry;
 
-const healthKinds = {unclosed:'monitorUnclosed', expiring:'monitorExpiring', gateway:'monitorGateway', latency:'monitorLatency', certificate:'monitorCertificate', speed:'monitorSpeedDrop',
+const healthKinds = {devices:'monitorDevicesAlerts', unclosed:'monitorUnclosed', expiring:'monitorExpiring', gateway:'monitorGateway', latency:'monitorLatency', certificate:'monitorCertificate', speed:'monitorSpeedDrop',
   slowdown:'slowdownSuspect', panel_sync:'panelSync', panel_web:'panelWeb',
   cpu:'cpuUsage', ram:'memoryUsage', queue:'monitorQueue', sessions:'monitorCapacity', service:'monitorService'};
 const panelWebReasons = {ok:'testOk', timeout:'panelTimeout', refused:'panelRefused', http:'panelHTTP', tls:'panelTLS'};
@@ -8968,7 +9391,8 @@ function healthIncident(entry, warning = false) {
   const kind = t(Object.hasOwn(healthKinds, entry.kind) ? healthKinds[entry.kind] : 'unknown');
   const tone = warning || entry.state === 'open' ? 'bad' : entry.state === 'resolved' ? 'good' : 'warn';
   const label = warning ? kind : t(Object.hasOwn(healthStates, entry.state) ? healthStates[entry.state] : 'unknown') + ' · ' + kind;
-  healthRow(row, 'b', Number.isSafeInteger(entry.accounts) ? label + ' · ' + entry.accounts : label, tone);
+  const count = entry.kind === 'devices' ? entry.count : entry.accounts;
+  healthRow(row, 'b', Number.isSafeInteger(count) ? label + ' · ' + count : label, tone);
   healthRow(row, 'time', healthDate(warning ? entry.since : entry.at));
   if (entry.domain) healthRow(row, 'strong', entry.domain);
   if (entry.kind === 'speed' && validHealthNumber(entry.tunnel_mbps) && validHealthNumber(entry.tunnel_baseline)
@@ -8984,7 +9408,7 @@ function healthIncident(entry, warning = false) {
     if (Array.isArray(entry.domains)) healthRow(row,'small',entry.domains.filter(d => typeof d === 'string').join(' · '));
   } else if (entry.kind === 'panel_web') {
     if (entry.reason) healthRow(row, 'small', t(Object.hasOwn(panelWebReasons, entry.reason) ? panelWebReasons[entry.reason] : 'unknown'));
-  } else if (!warning && !['expiring','unclosed'].includes(entry.kind)) {
+  } else if (!warning && !['expiring','unclosed','devices'].includes(entry.kind)) {
     healthReason(row, entry.reason, entry.local, entry.dns_reason);
     const metrics = healthMetrics(entry).map(([name,value]) => name + ' ' + value);
     if (entry.kind === 'certificate' && healthStamp(entry.expires)) metrics.unshift(t('monitorValidUntil') + ' ' + healthDate(entry.expires));
@@ -9034,10 +9458,11 @@ function renderSlowdown(data,now,deadlines) {
   if (s.mode === 'observe' && healthStamp(s.until)) {
     const left = s.until - now;
     if (left > 0) {
-      status.push(t('remaining') + ' ' + measuredDuration(Math.ceil(left/60)*60), t('slowdownUntil') + ' ' + healthDate(s.until));
+      status.push(t('remaining') + ' ' + observationDuration(left), t('slowdownUntil') + ' ' + healthDate(s.until));
       deadlines.push(now + (left % 60 || 60));
     } else status.push(t('slowdownEnded'));
   }
+  if (s.mode === 'observe' && s.until > now) status.push(t('slowdownSilent'));
   if (s.mode === 'alert') status.push(s.notify === true ? 'Telegram · ' + t('monitorOn')
     : t(data.configured ? 'monitorSpeedRequires' : 'health_telegram_required'));
   healthText($('#slowdown-status'),status.join(' · '),s.mode === 'alert' && !s.notify ? 'warn' : '');
@@ -9090,7 +9515,7 @@ function showSlowdownHistory(data,busy) {
   slowdownDomain.disabled = busy;
   const gateway = historyGateway(data);
   sensitivityButton.disabled = busy || ![2,3].includes(gateway?.minimum);
-  if (!slowdownHistory.open || !healthPanel.open || busy) return;
+  if (!slowdownHistory.open || !$('#settings-speed').open || busy) return;
   if (historyView?.report !== data) {
     const selected = slowdownDomain.value;
     slowdownDomain.replaceChildren(...data.gateways.map(g => new Option(g.domain,g.domain)));
@@ -9124,7 +9549,7 @@ async function fetchSlowdownHistory(report, cursors) {
   } catch {
     view.failed = true;
   }
-  if (view === historyView && report === healthReport && slowdownHistory.open && healthPanel.open) {
+  if (view === historyView && report === healthReport && slowdownHistory.open && $('#settings-speed').open) {
     if (!before) slowdownHour.value = '23';
     renderHistoryPage(view);
   }
@@ -9246,6 +9671,14 @@ function renderHealthActions(data) {
     healthAccounts.textContent = t(data.accounts_enabled ? 'monitorAccountsOff' : 'monitorAccountsOn');
     const status = data.enabled && data.configured ? (data.accounts_enabled ? 'monitorOn' : 'monitorOff') : 'monitorSpeedRequires';
     healthText($('#monitor-accounts-status'), t(status));
+  }
+  const devicesAvailable = typeof data?.devices_enabled === 'boolean';
+  $('#monitor-devices').hidden = !devicesAvailable;
+  healthDevices.disabled = busy || !devicesAvailable || !data.enabled || !data.configured;
+  if (devicesAvailable) {
+    healthDevices.textContent = t(data.devices_enabled ? 'monitorDevicesOff' : 'monitorDevicesOn');
+    const status = data.enabled && data.configured ? (data.devices_enabled ? 'monitorOn' : 'monitorOff') : 'monitorSpeedRequires';
+    healthText($('#monitor-devices-status'), t(status));
   }
   const speedAvailable = typeof data?.speed_enabled === 'boolean';
   $('#monitor-speed').hidden = !speedAvailable;
@@ -9457,18 +9890,20 @@ function renderHealth() {
   const status = $('#monitor-status');
   $('#monitor-data').hidden = !data;
   renderHealthActions(data);
+  if (!data) renderReportSummary(null,false);
   if (!data) return healthText(status, t(healthError || 'loading'), healthError ? 'bad' : '');
 
   // Use the server clock even when the administrator's device clock is skewed.
   const now = data.now + Math.floor((Date.now() - healthLoadedAt) / 1000);
   const stale = epoch => !healthStamp(epoch) || epoch > now || now - epoch > 180;
   const current = !stale(data.last_sample);
+  renderReportSummary(data,current,now,stale);
   const label = data.last_sample ? t(current ? 'monitorLatest' : 'monitorStale') + ' · ' + healthDate(data.last_sample) : t('monitorWaiting');
   healthText(status, label, current ? '' : 'warn');
   const deadlines = [data.last_sample, ...data.gateways.flatMap(item => [item.at,item.rate_at,item.loss_at])]
     .filter(epoch => !stale(epoch)).map(epoch => epoch + 181);
   renderSlowdown(data,now,deadlines);
-  if (healthPanel.open && deadlines.length) {
+  if (reportVisible() && deadlines.length) {
     healthExpiry = setTimeout(renderHealth, (Math.min(...deadlines) - now) * 1000);
   }
 
@@ -9480,8 +9915,9 @@ function renderHealth() {
     healthRow(pair, 'dd', value);
   }
   renderHealthCapacity(data,current);
-  $('#monitor-alerts').hidden = !data.alerts.length;
-  $('#monitor-warnings').replaceChildren(...data.alerts.map(item => healthIncident(item, true)));
+  const openAlerts = data.alerts.filter(item => item.kind !== 'devices' && item.state !== 'reminder');
+  $('#monitor-alerts').hidden = !openAlerts.length;
+  $('#monitor-warnings').replaceChildren(...openAlerts.map(item => healthIncident(item, true)));
   const gateways = $('#monitor-gateways');
   gateways.replaceChildren();
   $('#monitor-volume-hint').hidden = !data.gateways.some(g => g.traffic);
@@ -9523,7 +9959,7 @@ function healthAction(action,mode) {
     if (mode === 'observe') {
       body.minutes = slowdownMinutes();
       if (!body.minutes) return null;
-      message = fill('slowdownConfirm',{duration:measuredDuration(body.minutes * 60)}) + ' ' + message;
+      message = fill('slowdownConfirm',{duration:observationDuration(body.minutes * 60,true)}) + ' ' + message;
     }
     return {button:slowdownButtons[mode],title,message,body,valid:data => data.slowdown?.mode === mode
       && (mode !== 'observe' || (data.slowdown.minutes === body.minutes && healthStamp(data.slowdown.until)))};
@@ -9546,9 +9982,15 @@ function healthAction(action,mode) {
     const enabled = !healthReport.enabled;
     const reset = (!enabled && healthReport.speed_enabled === true ? ' ' + t('monitorSpeedReset') : '')
       + (!enabled && ['alert','observe'].includes(healthReport.slowdown?.mode) ? ' ' + t('slowdownReset') : '')
+      + (!enabled && healthReport.devices_enabled === true ? ' ' + t('monitorDevicesStop') : '')
       + (!enabled && healthReport.accounts_enabled === true ? ' ' + t('monitorAccountsReset') : '');
     return {button:healthToggle, title:enabled ? 'monitorEnable' : 'monitorDisable',
       message:t(enabled ? 'monitorConfirm' : 'monitorStop') + reset, body:{enabled}, valid:data => data.enabled === enabled};
+  }
+  if (action === 'devices') {
+    const enabled = !healthReport.devices_enabled;
+    return {button:healthDevices, title:enabled ? 'monitorDevicesOn' : 'monitorDevicesOff',
+      message:t(enabled ? 'monitorDevicesHint' : 'monitorDevicesStop'), body:{enabled}, valid:data => data.devices_enabled === enabled};
   }
   if (action === 'accounts') {
     const enabled = !healthReport.accounts_enabled;
@@ -9578,16 +10020,17 @@ function healthAction(action,mode) {
 }
 
 async function loadHealth(action = '',mode) {
-  if (healthRefresh.disabled || !healthPanel.open || document.body.dataset.view !== 'settings') return;
+  if (healthRefresh.disabled || !reportVisible()) return;
+  const group = reportGroup();
   const change = healthAction(action,mode);
-  if (action && (!change || change.button.disabled)) return;
+  if (action && (!change || change.button.disabled || !group?.contains(change.button) || document.body.dataset.view !== 'settings')) return;
   setBusy(healthRefresh, true);
   renderHealthActions(healthReport);
   try {
     if (change) {
       const {title, message, danger} = change;
       if (!await askAction({title, message, danger, confirmLabel:title})) return;
-      if (!healthPanel.open || document.body.dataset.view !== 'settings') return;
+      if (group !== reportGroup() || document.body.dataset.view !== 'settings') return;
       setBusy(change.button, true);
     } else {
       healthReport = null;
@@ -9624,28 +10067,16 @@ healthRefresh.onclick = () => loadHealth();
 healthToggle.onclick = () => loadHealth('telegram');
 healthTest.onclick = () => loadHealth('telegram-test');
 healthAccounts.onclick = () => loadHealth('accounts');
+healthDevices.onclick = () => loadHealth('devices');
 healthSpeed.onclick = () => loadHealth('speed');
 slowdownDuration.oninput = slowdownUnit.onchange = validateSlowdown;
 for (const [mode,button] of Object.entries(slowdownButtons)) button.onclick = () => loadHealth('slowdown',mode);
 panelWatchToggle.onclick = () => loadHealth('panel-watch');
 healthRecovery.onclick = () => loadHealth('recovery');
 healthVerify.onclick = () => loadHealth('verify-backup');
-$('#monitor-open-backup').onclick = () => {
-  $('#telegram-backups').open = true;
-  $('#telegram-backups > summary').focus();
-  $('#telegram-backups').scrollIntoView({block:'start'});
-};
+$('#monitor-open-backup').onclick = () => openSetting('telegram-backups');
 $('#monitor-more').onclick = () => { healthPageSize += 10; renderHealth(); };
-healthPanel.ontoggle = () => {
-  if (healthPanel.open) void loadHealth();
-  else clearTimeout(healthExpiry);
-};
-$('#open-vpn-health').onclick = () => {
-  showView('settings');
-  healthPanel.open = true;
-  healthPanel.querySelector('summary').focus();
-  healthPanel.scrollIntoView({block:'start'});
-};
+$('#open-vpn-health').onclick = () => openSetting('vpn-health');
 
 function capacityConfirmation(after) {
   const report = diagnosticsReport;
@@ -9984,6 +10415,10 @@ $('#customer-page-size').onchange=event=>{
 $('#customer-search').oninput = $('#customer-filter').onchange = $('#tunnel-filter').onchange = () => {
   customerPage=1;
   renderUsers(cachedState?.users || []);
+};
+$('#customer-traffic-sort').onclick = () => {
+  customerTrafficFirst = !customerTrafficFirst;
+  goToCustomerPage(1);
 };
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;

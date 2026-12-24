@@ -215,6 +215,70 @@ SETUP_LANGUAGES = {
     },
 }
 
+# User-visible labels for the personal card and the mobile setup controls.
+SETUP_CARD_COPY = {
+    "tr": {
+        "theme": "Tema", "auto": "Otomatik", "light": "Açık", "dark": "Koyu",
+        "show": "Parolayı göster", "hide": "Parolayı gizle",
+        "copy_connect": "Parolayı kopyala ve bağlan",
+        "paste": "AnyConnect açılınca kopyalanan parolayı yapıştır.",
+        "manual": "Parolayı elle kopyala ve ardından Bağlan’a dokun.",
+        "online": "Çevrimiçi", "offline": "Çevrimdışı", "unknown": "Durum bilinmiyor",
+        "active": "Abonelik aktif", "expires": "Bitiş", "limit": "Cihaz hakkı", "sessions": "Açık oturum",
+        "connected": "Son bağlantı", "disconnected": "Son ayrılma", "activity": "Son veri aktarımı",
+        "devices": "Cihazlarım", "seen": "Son görülme",
+        "no_model": "Model bildirilmedi", "empty": "Henüz cihaz kaydı yok.",
+        "note": "Saatler yereldir. Son aktarım yaklaşık ölçülür. Aynı cihaz birden fazla oturum açabilir. Geçmişte aynı adla bildirilen cihazlar birlikte görünür.",
+        "partial": "Bazı sunuculardan güncel veri alınamadı.",
+        "unavailable": "Bu kişisel bağlantı artık geçerli değil.",
+    },
+    "en": {
+        "theme": "Theme", "auto": "Automatic", "light": "Light", "dark": "Dark",
+        "show": "Show password", "hide": "Hide password",
+        "copy_connect": "Copy password and connect",
+        "paste": "Paste the copied password when AnyConnect opens.",
+        "manual": "Copy the password manually, then tap Connect.",
+        "online": "Online", "offline": "Offline", "unknown": "Status unknown",
+        "active": "Subscription active", "expires": "Expires", "limit": "Device limit", "sessions": "Open sessions",
+        "connected": "Last connection", "disconnected": "Last disconnect", "activity": "Last data transfer",
+        "devices": "My devices", "seen": "Last seen",
+        "no_model": "Model not reported", "empty": "No device records yet.",
+        "note": "Times are local. Last transfer is approximate. One device may open several sessions. Past devices with the same reported name are grouped.",
+        "partial": "Current data is missing from some servers.",
+        "unavailable": "This personal link is no longer valid.",
+    },
+    "ru": {
+        "theme": "Тема", "auto": "Авто", "light": "Светлая", "dark": "Тёмная",
+        "show": "Показать пароль", "hide": "Скрыть пароль",
+        "copy_connect": "Скопировать пароль и подключиться",
+        "paste": "Когда откроется AnyConnect, вставьте скопированный пароль.",
+        "manual": "Скопируйте пароль вручную и нажмите «Подключиться».",
+        "online": "В сети", "offline": "Не в сети", "unknown": "Статус неизвестен",
+        "active": "Подписка активна", "expires": "Действует до", "limit": "Лимит устройств", "sessions": "Сеансы",
+        "connected": "Последний вход", "disconnected": "Отключение", "activity": "Передача данных",
+        "devices": "Мои устройства", "seen": "Последняя активность",
+        "no_model": "Модель неизвестна", "empty": "Данных об устройствах пока нет.",
+        "note": "Время местное. Время передачи указано приблизительно. На одном устройстве может быть несколько сеансов. Одинаковые названия в истории объединены.",
+        "partial": "Нет свежих данных с некоторых серверов.",
+        "unavailable": "Эта личная ссылка больше не действует.",
+    },
+    "tk": {
+        "theme": "Tema", "auto": "Awtomatik", "light": "Açyk", "dark": "Garaňky",
+        "show": "Paroly görkez", "hide": "Paroly gizle",
+        "copy_connect": "Paroly göçür we birik",
+        "paste": "AnyConnect açylanda göçürilen paroly goý.",
+        "manual": "Paroly el bilen göçür, soň Birik düwmesine bas.",
+        "online": "Onlaýn", "offline": "Oflayn", "unknown": "Ýagdaýy näbelli",
+        "active": "Abuna işjeň", "expires": "Gutarýan wagty", "limit": "Enjam çägi", "sessions": "Açyk sessiýa",
+        "connected": "Soňky birikme", "disconnected": "Soňky aýrylma", "activity": "Soňky maglumat geçirişi",
+        "devices": "Enjamlarym", "seen": "Soňky gezek görülen wagty",
+        "no_model": "Model görkezilmedi", "empty": "Enjam barada entek maglumat ýok.",
+        "note": "Wagt ýerli wagt boýunça görkezilýär. Soňky geçiriş takmynandyr. Bir enjam birnäçe sessiýa açyp biler. Taryhda birmeňzeş atly enjamlar bilelikde görkezilýär.",
+        "partial": "Käbir serwerlerden täze maglumat alynmady.",
+        "unavailable": "Bu şahsy salgy indi güýjüni ýitirdi.",
+    },
+}
+
 SETUP_CLIENT_COPY = {
     "tr": {
         "choose_title": "VPN uygulamanı seç",
@@ -357,6 +421,7 @@ EVENT_LABELS = {
     "set_tunnel_display": "Tünel görünümü güncellendi",
     "set_customer_note": "Müşteri notu güncellendi",
     "vpn_health_accounts": "Abonelik uyarıları güncellendi",
+    "vpn_health_devices": "Cihaz sınırı uyarıları güncellendi",
     "vpn_health_slowdown": "Toplu yavaşlama takibi güncellendi",
     "vpn_health_sensitivity": "Tünel hassasiyeti güncellendi",
     "vpn_health_panel_watch": "Panel kurtarma ayarı güncellendi",
@@ -387,7 +452,7 @@ def record_event(payload):
         detail = f"{payload['domain']} · {payload['minimum']}"
     if op == "vpn_health_slowdown":
         detail = {"off": "Kapalı", "alert": "Uyarı", "observe": f"Gözlem · {payload.get('minutes')} dk"}[payload["mode"]]
-    if op in ("vpn_health_recovery", "vpn_health_speed", "vpn_health_accounts", "vpn_health_panel_watch"):
+    if op in ("vpn_health_recovery", "vpn_health_speed", "vpn_health_accounts", "vpn_health_devices", "vpn_health_panel_watch"):
         detail = "Açık" if payload["enabled"] else "Kapalı"
     if op == "set_limit":
         detail += f" · Sınır {payload['max_same_clients']} · Kapatılması istenen {len(payload.get('disconnect', []))}"
@@ -447,7 +512,7 @@ def helper(payload):
         raise RuntimeError((p.stderr or p.stdout or "The privileged helper returned an invalid response.").strip())
     if p.returncode or not data.get("ok"):
         message = data.get("error", "Operation failed.")
-        if payload.get("op") in {"customer_profile", "customer_setup"} and message in {
+        if payload.get("op") in {"customer_profile", "customer_setup", "customer_status"} and message in {
             "Profile not found.",
             "Profile is inactive or expired.",
         }:
@@ -580,6 +645,9 @@ def add_customer_profile_urls(state):
             con.close()
     for user in state.get("users", []):
         token = user.get("profile_token")
+        if isinstance(token, str) and token:
+            # Browser favorites must not persist a profile URL or a bearer token.
+            user["favorite_id"] = sha256(b"favorite.v1:" + token.encode()).hexdigest()
         if base and token:
             user["profile_url"] = customer_profile_url(token, base)
         report = reports.get(user.get("username"))
@@ -896,9 +964,57 @@ def setup_summary(details, language):
     return {"remaining": remaining, "used": used}
 
 
+def setup_card(details, language):
+    """Whitelist the small, credential-free view used by visible personal pages."""
+    now = int(time.time())
+
+    def stamp(value):
+        return value if type(value) is int and 0 < value <= now else None
+
+    sessions = details.get("sessions")
+    complete = details.get("complete") is True
+    if type(sessions) is not int or sessions < 0 or (not complete and sessions == 0):
+        sessions = None
+    limit = details.get("limit")
+    devices = []
+    for item in (details.get("devices") or [])[:15]:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("label")
+        live = item.get("live") is True
+        seen = stamp(item.get("seen"))
+        if (not isinstance(name, str) or not re.fullmatch(r"[\w ()+.,-]{0,64}", name)
+                or re.search(r"\d+\.\d+\.\d+\.\d+|[A-Za-z0-9_-]{32}", name)):
+            continue
+        if live and not sessions or not live and not seen:
+            continue
+        devices.append({"label": name, "live": live, "seen": seen})
+    expires = details.get("expires_at")
+    return {**setup_summary(details, language), "expires": expires if type(expires) is int and expires > 0 else None,
+            "limit": limit if type(limit) is int and limit > 0 else None,
+            "sessions": sessions, "complete": complete, "devices": devices,
+            **{key: stamp(details.get(key)) for key in ("connected", "disconnected", "activity")}}
+
+
+def setup_status_response(token):
+    if not token or len(token) > 128 or not PROFILE_TOKEN_RE.fullmatch(token):
+        return jsonify({}), 404
+    try:
+        # Keep this under the existing /setup/<token> proxy path. There is no
+        # username selector and no setup credential generation on this read.
+        data = helper({"op": "customer_status", "token": token})
+        return jsonify(setup_card(data, setup_language()))
+    except CustomerProfileNotFound:
+        return jsonify({}), 404
+    except (RuntimeError, KeyError, TypeError, ValueError, OSError, subprocess.TimeoutExpired):
+        return jsonify({}), 503
+
+
 @app.get("/setup", defaults={"token": None})
 @app.get("/setup/<token>")
 def setup_page(token):
+    if request.args.get("status") == "1":
+        return setup_status_response(token)
     choice = request.args.get("lang")
     if choice in SETUP_LANGUAGES:
         client = request.args.get("client")
@@ -941,7 +1057,7 @@ def setup_page(token):
             connect["prefill_password"] = web_login_code
         content = {
             "username": username,
-            "summary": setup_summary(details, language) if username and "expires_at" in details else None,
+            "summary": setup_card(details, language) if username and "expires_at" in details else None,
             "password": details.get("password") if username else None,
             "server": server,
             "standby_servers": [vpn_server_address(item) for item in endpoints[1:]],
@@ -960,6 +1076,7 @@ def setup_page(token):
     nonce = secrets.token_urlsafe(24) if content else None
     response = Response(render_template("login.html", setup=content, panel_version=PANEL_VERSION,
                                         setup_language=language, setup_copy=SETUP_LANGUAGES[language],
+                                        card_copy=SETUP_CARD_COPY[language],
                                         setup_client_copy=SETUP_CLIENT_COPY[language],
                                         setup_languages=SETUP_LANGUAGES, setup_copy_nonce=nonce,
                                         setup_app_logos=SETUP_APP_LOGOS,
@@ -1495,6 +1612,7 @@ def health_test_confirmation(pairs):
 @app.get("/api/diagnostics/health/slowdown-history")
 @app.post("/api/diagnostics/health/sensitivity")
 @app.post("/api/diagnostics/health/accounts")
+@app.post("/api/diagnostics/health/devices")
 @app.post("/api/diagnostics/health/slowdown")
 @app.post("/api/diagnostics/health/panel-watch")
 @app.post("/api/diagnostics/health/speed")
@@ -1521,7 +1639,8 @@ def api_vpn_health():
                 payload = {"op": op, **agent_json(64, object_pairs_hook=health_test_confirmation)}
             else:
                 op = {"recovery": "vpn_health_recovery", "speed": "vpn_health_speed",
-                      "accounts": "vpn_health_accounts", "panel-watch": "vpn_health_panel_watch",
+                      "accounts": "vpn_health_accounts", "devices": "vpn_health_devices",
+                      "panel-watch": "vpn_health_panel_watch",
                       "telegram": "vpn_health_telegram"}[request.path.rsplit("/", 1)[-1]]
                 payload = {"op": op, **agent_json(64, object_pairs_hook=health_confirmation)}
     except (ValueError, RecursionError):
@@ -1535,7 +1654,7 @@ def api_vpn_health():
         report = {key: result[key] for key in ("now", "last_sample", "enabled", "configured",
                                                "delivery", "metrics", "gateways", "alerts", "events")}
         report.update({k: result[k] for k in ("test", "recovery", "standby", "capacity", "speed_enabled",
-                                               "accounts_enabled", "slowdown", "panel_watch")
+                                               "accounts_enabled", "devices_enabled", "slowdown", "panel_watch")
                        if k in result})
         return jsonify(report)
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError, AttributeError) as exc:

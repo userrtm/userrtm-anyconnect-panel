@@ -16,6 +16,7 @@ def test_only_verified_release_is_offered(panel):
     dashboard(page)
     page.click("#panel-menu > summary")
     page.click('a[href="#settings"]')
+    page.click("#settings-update > summary")
     install = page.locator("#install-update")
     banner = page.locator("#update-banner")
     pw.expect(install).to_be_visible()

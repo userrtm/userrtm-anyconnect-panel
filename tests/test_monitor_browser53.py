@@ -24,8 +24,7 @@ def report():
 
 
 def open_health(page):
-    with page.expect_response(URL):
-        page.click('#vpn-health > summary')
+    page.click('#vpn-health > summary')
     page.wait_for_selector('#monitor-refresh:enabled')
 
 
@@ -45,7 +44,7 @@ def test_health_loads_on_demand_and_localizes_observations_and_alerts(panel):
     reads = []
     page.route(URL, lambda r: reads.append(r.request.method) or r.fulfill(json=data))
     settings(page)
-    assert not reads
+    assert reads == ['GET']
     open_health(page)
     pw.expect(page.locator('#monitor-gateways li')).to_have_count(2)
     assert '66 ms' in page.inner_text('#monitor-gateways')
@@ -59,7 +58,7 @@ def test_health_loads_on_demand_and_localizes_observations_and_alerts(panel):
         events = page.inner_text('#monitor-events')
         for key in ('monitorOpen', 'monitorObserved', 'monitorResolved', 'probeTimeoutBadge', 'probeHubTlsTimeout'):
             assert tr(page, key) in events
-        assert tr(page, 'monitorEnable') == page.inner_text('#monitor-toggle')
+        assert tr(page, 'monitorEnable') == page.text_content('#monitor-toggle')
         assert page.evaluate("d => dateText(d,{dateStyle:'short',timeStyle:'medium'})", data['gateways'][0]['expires']) in page.inner_text('#monitor-gateways')
         assert page.evaluate("document.querySelector('#vpn-health').scrollWidth <= document.querySelector('#vpn-health').clientWidth")
         fits(page)
@@ -84,6 +83,7 @@ def test_telegram_requires_config_and_confirmation_does_not_change_backups(panel
     page.route(URL + '/telegram', submit)
     settings(page)
     open_health(page)
+    page.click('#settings-notify > summary')
     toggle = page.locator('#monitor-toggle')
     pw.expect(toggle).to_be_disabled()
     assert tr(page, 'health_telegram_required') in page.inner_text('#monitor-delivery')
@@ -151,11 +151,12 @@ def test_overview_link_private_errors_safe_domain_text_and_history_paging(panel)
     pw.expect(page.locator('#monitor-events li')).to_have_count(12)
     assert page.locator('#monitor-gateways img').count() == 0
     assert '<img' in page.inner_text('#monitor-gateways')
+    page.click('#settings-notify > summary')
     page.click('#monitor-toggle')
     page.click('#submit-action')
     pw.expect(page.locator('#monitor-status')).to_have_text(tr(page, 'health_invalid'))
-    assert 'secret text' not in page.inner_text('#vpn-health')
+    assert 'secret text' not in page.text_content('#settings')
     page.route(URL, lambda r: r.fulfill(status=500, json={'error':'secret text'}))
     refresh(page)
     pw.expect(page.locator('#monitor-status')).to_have_text(tr(page, 'health_unavailable'))
-    assert 'secret text' not in page.inner_text('#vpn-health')
+    assert 'secret text' not in page.text_content('#settings')

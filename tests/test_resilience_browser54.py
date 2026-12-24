@@ -65,8 +65,8 @@ def test_seven_day_chart_respects_gaps_bounds_language_and_stale_samples(panel):
         assert page.input_value('#monitor-metric') == 'rx_mbps'
         assert 'Mbps' in page.inner_text('#monitor-value')
         assert page.inner_text('#monitor-chart-title') == tr(page, 'monitorPerformance')
-        assert tr(page, 'monitorUnarmed') in page.inner_text('#monitor-standby-status')
-        assert tr(page, 'backup5h') in page.inner_text('#monitor-standby-backup')
+        assert tr(page, 'monitorUnarmed') in page.text_content('#monitor-standby-status')
+        assert tr(page, 'backup5h') in page.text_content('#monitor-standby-backup')
         assert page.evaluate("document.querySelector('#vpn-health').scrollWidth <= document.querySelector('#vpn-health').clientWidth")
         fits(page)
     page.select_option('#monitor-metric', 'tx_mbps')
@@ -93,6 +93,7 @@ def test_recovery_requires_confirmation_and_preserves_backup_and_telegram(panel)
         route.fulfill(json=data)
 
     page.route(URL + '/recovery', toggle)
+    page.click('#settings-advanced > summary')
     control = page.locator('#monitor-recovery-toggle')
     control.click()
     assert tr(page, 'monitorRecoveryHint') in page.inner_text('#action-message')
@@ -143,6 +144,7 @@ def test_test_message_and_backup_verification_require_explicit_consent(panel):
             ('test', 'telegram-test', 'monitorTestConfirm', 'send_test', 'monitorTestFailed'),
             ('verify', 'verify-backup', 'monitorVerifyConfirm', 'verify_backup', 'monitorVerifyOk')]:
         page.route(URL + '/' + endpoint, submit)
+        page.click('#settings-notify > summary' if name == 'test' else '#settings-advanced > summary')
         button = page.locator('#monitor-' + name)
         before = len(actions)
         button.click()
@@ -154,17 +156,19 @@ def test_test_message_and_backup_verification_require_explicit_consent(panel):
         page.click('#submit-action')
         pw.expect(page.locator('#monitor-' + name + '-status')).to_contain_text(tr(page, result))
         assert actions[before:] == [('POST', {'confirm': payload}, 'mock')]
-    assert tr(page, 'monitorArmed') in page.inner_text('#monitor-standby-status')
+    assert tr(page, 'monitorArmed') in page.text_content('#monitor-standby-status')
     data['test']['ok'] = True
     data['standby']['verify']['ok'] = False
     refresh(page)
-    assert tr(page, 'monitorTestOk') in page.inner_text('#monitor-test-status')
+    assert tr(page, 'monitorTestOk') in page.text_content('#monitor-test-status')
     assert tr(page, 'monitorVerifyFailed') in page.inner_text('#monitor-verify-status')
     page.route(URL + '/telegram-test', lambda r: r.fulfill(status=429, json={'code':'health_cooldown','error':'secret'}))
+    page.click('#settings-notify > summary')
     page.click('#monitor-test')
     page.click('#submit-action')
     pw.expect(page.locator('#toast')).to_have_text(tr(page, 'health_cooldown'))
     pw.expect(page.locator('#monitor-test')).to_be_enabled()
+    page.click('#settings-advanced > summary')
     page.click('#monitor-open-backup')
     pw.expect(page.locator('#backup-summary')).to_be_visible()
     assert not [path for path, method, _ in calls if method != 'GET']

@@ -34,12 +34,12 @@ def test_health_evidence_forecast_encrypted_copy_and_utc_volumes(panel):
     for language in LABELS:
         set_language(page, language)
         assert tr(page, 'monitorSpeedDrop') in page.inner_text('#monitor-events')
-        assert tr(page, 'monitorSpeedOn') == page.inner_text('#monitor-speed-toggle')
+        assert tr(page, 'monitorSpeedOn') == page.text_content('#monitor-speed-toggle')
         assert tr(page, 'monitorLoadNormal') in page.inner_text('#monitor-load')
         assert tr(page, 'monitorDelayRetry') in page.locator('.monitor-delay').first.inner_text()
         assert tr(page, 'monitorDelayLocal') in page.locator('.monitor-delay').last.inner_text()
-        assert tr(page, 'backupAutoKind') in page.inner_text('#monitor-verify-status')
-        assert tr(page, 'monitorVerifyNote') == page.inner_text('#monitor-verify-note')
+        assert tr(page, 'backupAutoKind') in page.text_content('#monitor-verify-status')
+        assert tr(page, 'monitorVerifyNote') == page.text_content('#monitor-verify-note')
         assert page.evaluate("""() => [...document.querySelectorAll(
           '#vpn-health, #monitor-outlook, .monitor-volume, .monitor-delay, #monitor-speed'
         )].every(el => el.scrollWidth <= el.clientWidth + 1)""")
@@ -50,7 +50,7 @@ def test_health_evidence_forecast_encrypted_copy_and_utc_volumes(panel):
     data['gateways'][0]['delay']['reason'] = '<img src=x>'
     data['gateways'][1]['traffic'].update(month_bytes=0, month_seconds=1000)
     refresh(page)
-    assert tr(page, 'monitorPreviousCopy') in page.inner_text('#monitor-verify-status')
+    assert tr(page, 'monitorPreviousCopy') in page.text_content('#monitor-verify-status')
     assert tr(page, 'monitorDelayUnknown') in page.inner_text('#monitor-gateways')
     assert '<img' not in page.inner_text('#monitor-gateways')
     assert totals.last.inner_text() == '0 GB'
@@ -70,6 +70,7 @@ def test_speed_telegram_alert_is_opt_in_and_independent_from_recovery(panel):
     data = overview()
     data['enabled'] = False
     visit(page, data)
+    page.click('#settings-notify > summary')
     button = page.locator('#monitor-speed-toggle')
     pw.expect(button).to_be_disabled()
     assert tr(page,'monitorSpeedRequires') == page.inner_text('#monitor-speed-status')
@@ -100,7 +101,7 @@ def test_speed_telegram_alert_is_opt_in_and_independent_from_recovery(panel):
     pw.expect(page.locator('#action-message')).to_have_text(tr(page, 'monitorSpeedStop'))
     page.click('#submit-action')
     pw.expect(button).to_have_text(tr(page, 'monitorSpeedOn'))
-    assert tr(page, 'monitorOff') == page.inner_text('#monitor-recovery-status')
+    assert tr(page, 'monitorOff') == page.text_content('#monitor-recovery-status')
     assert tr(page, 'monitorDisable') == page.inner_text('#monitor-toggle')
     assert posts == [('POST', {'enabled': True}, 'mock'), ('POST', {'enabled': False}, 'mock')]
     assert not [path for path, method, _ in calls if method != 'GET']
@@ -199,11 +200,12 @@ def test_subscription_notifications_confirm_destination_and_stay_independent(pan
     data.update(enabled=False, accounts_enabled=False)
     data['events'].insert(0, dict(kind='expiring', at=data['now'], accounts=23, state='reminder', domain=None))
     visit(page, data)
+    page.click('#settings-notify > summary')
     button = page.locator('#monitor-accounts-toggle')
     pw.expect(button).to_be_disabled()
     for language in LABELS:
         set_language(page, language)
-        assert tr(page, 'monitorExpiring') + ' · 23' in page.inner_text('#monitor-events')
+        assert tr(page, 'monitorExpiring') + ' · 23' in page.text_content('#monitor-events')
         assert tr(page, 'monitorAccountsOn') == button.inner_text()
         fits(page)
     data['enabled'] = True
@@ -225,5 +227,5 @@ def test_subscription_notifications_confirm_destination_and_stay_independent(pan
     page.click('#submit-action')
     pw.expect(button).to_have_text(tr(page, 'monitorAccountsOff'))
     assert posts == [{'enabled': True}]
-    assert tr(page, 'monitorOff') == page.inner_text('#monitor-recovery-status')
+    assert tr(page, 'monitorOff') == page.text_content('#monitor-recovery-status')
     assert tr(page, 'monitorOff') == page.inner_text('#monitor-speed-status')

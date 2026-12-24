@@ -15,6 +15,7 @@ def settings(page):
     dashboard(page)
     page.click('#panel-menu > summary')
     page.click('a[href="#settings"]')
+    page.click('#settings-network > summary')
     pw.expect(page.locator('#device-probe-start')).to_be_visible()
 
 
