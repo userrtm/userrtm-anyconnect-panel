@@ -51,8 +51,8 @@
         <small data-i18n="activeMetricHint">Süresi geçmemiş açık hesaplar</small>
       </article>
       <article class="dashboard-metric">
-        <span data-i18n="onlineNow">Şu an çevrimiçi</span>
-        <strong id="metric-online">—</strong>
+        <span id="online-title" data-i18n="onlineNow">Şu an çevrimiçi</span>
+        <strong><button type="button" id="metric-online" aria-labelledby="online-title metric-online" data-customers="online">—</button></strong>
         <button type="button" class="metric-drill" data-presence="online" aria-haspopup="dialog" aria-controls="presence-dialog" aria-label="onlineNow">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>
         </button>
@@ -65,14 +65,14 @@
         <button type="button" class="metric-drill" data-presence="keys" aria-haspopup="dialog" aria-controls="presence-dialog" aria-label="totalKeys">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="16" r="5"/><path d="m11.5 12.5 9-9M16 8l3 3m0-6 3 3"/></svg>
         </button>
-        <div class="metric-key-speed">
+        <button type="button" class="metric-key-speed" data-settings="settings-speed">
           <small data-i18n="totalLiveSpeed">Toplam VPN hızı</small>
-          <div id="metric-key-rates" class="metric-key-rates" hidden>
+          <span id="metric-key-rates" class="metric-key-rates" hidden>
             <span id="metric-key-download"></span>
             <span id="metric-key-upload"></span>
-          </div>
+          </span>
           <small id="metric-key-rate-status">—</small>
-        </div>
+        </button>
       </article>
       <article class="dashboard-metric">
         <span data-i18n="dataUsage">Veri kullanımı</span>
@@ -94,13 +94,30 @@
     </section>
 
     <section id="overview" class="stats-grid">
-      <article class="stat-card">
+      <article class="stat-card overview-status">
         <span class="stat-label" data-i18n="serverStatus">SUNUCU DURUMU</span>
         <div class="stat-row"><span id="service-dot" class="status-dot"></span><strong id="service-status" data-i18n="loading">Yükleniyor</strong></div>
         <small id="service-since" class="muted" data-i18n="checkingService">Servis kontrol ediliyor</small>
         <button id="open-vpn-health" type="button" class="text-button" aria-controls="vpn-health"><span data-i18n="monitorTitle">VPN sağlık takibi</span> <span aria-hidden="true">→</span></button>
       </article>
-      <article class="stat-card"><span class="stat-label" data-i18n="customerAccounts">MÜŞTERİ HESAPLARI</span><div class="stat-row"><strong id="user-count">—</strong></div><small class="muted" data-i18n="activeAndDisabled">Aktif ve devre dışı hesaplar</small></article>
+      <button type="button" class="overview-link" data-customers="all">
+        <span data-i18n="totalCustomers59"></span><strong id="user-count">—</strong><span aria-hidden="true">→</span>
+      </button>
+      <button type="button" class="overview-link" data-customers="expiry1">
+        <span data-i18n="expiryToday"></span><strong id="overview-today">—</strong><span aria-hidden="true">→</span>
+      </button>
+      <button type="button" class="overview-link" data-customers="expired">
+        <span data-i18n="expired"></span><strong id="overview-expired">—</strong><span aria-hidden="true">→</span>
+      </button>
+      <button type="button" class="overview-link" data-settings="vpn-health" data-target="monitor-gateways">
+        <span data-i18n="gatewayProblems"></span><strong id="overview-problems">—</strong><span aria-hidden="true">→</span>
+      </button>
+      <button type="button" class="overview-link" data-settings="vpn-health" data-target="monitor-alerts">
+        <span data-i18n="monitorAlerts"></span><strong id="overview-alerts">—</strong><span aria-hidden="true">→</span>
+      </button>
+      <button type="button" class="overview-link" data-settings="telegram-backups">
+        <span data-i18n="backupLastSuccess"></span><strong id="overview-backup">—</strong><span aria-hidden="true">→</span>
+      </button>
     </section>
     <div id="domain-warning" class="overview-notice notice warning hidden" role="status" data-i18n="domainWarning">VPN alan adı sertifika ayarlarından bulunamadı. Profil URL’leri çalışmayabilir; kurulum betiğini aynı VPN alan adıyla güncelle.</div>
     <div id="auth-warning" class="overview-notice notice error hidden" role="alert"><span data-i18n="authWarning">VPN kullanıcı dosyası</span> <code id="auth-path"></code> <span data-i18n="authWarningEnd">bulunamadı. Panelde oluşturulan hesaplar bağlanamayabilir.</span></div>
@@ -150,15 +167,52 @@
         <label><span data-i18n="subscriptionTerm">Abonelik süresi</span><select id="new-expiry-mode"><option value="days" selected data-i18n="byDays">Gün sayısı</option><option value="date" data-i18n="specificDate">Bitiş tarihi</option><option value="unlimited" data-i18n="unlimited">Sınırsız</option></select></label>
         <label id="new-days-wrap"><span data-i18n="days">Gün</span><input name="days" type="number" min="1" max="3650" value="30" inputmode="numeric" required></label>
         <label id="new-date-wrap" class="hidden"><span data-i18n="expiryDate">Bitiş tarihi</span><input name="expiry_date" type="date"></label>
+        <label class="credential-preference"><span data-i18n="credentialAuto">Otomatik kopyalama</span>
+          <select id="credential-auto" aria-describedby="credential-hint">
+            <option value="separate" data-i18n="credentialSeparate">Türkmence, ardından Rusça</option>
+            <option value="tk" lang="tk">Türkmençe</option>
+            <option value="ru" lang="ru">Русский</option>
+            <option value="both" data-i18n="credentialTogether">İki dil tek metinde</option>
+            <option value="panel" data-i18n="credentialPanel">Panel dili</option>
+            <option value="off" data-i18n="credentialOff">Yalnız elle</option>
+          </select>
+          <small id="credential-hint" class="muted" data-i18n="credentialHint">Son yapıştırmada Rusça çıkar. Pano geçmişi telefona bağlıdır.</small>
+        </label>
         <button class="button primary" type="submit"><span data-i18n="createCustomer">Müşteri oluştur</span></button><button class="button ghost" id="cancel-add" type="button" data-i18n="cancel">Vazgeç</button>
       </form></div>
+      <section id="credential-receipt" aria-labelledby="credential-title" hidden>
+        <div><strong id="credential-title"></strong><button id="credential-dismiss" type="button" class="text-button" data-i18n="closeModal"></button></div>
+        <p id="credential-status" role="status"></p>
+        <div class="credential-choices">
+          <button type="button" class="button ghost" data-credential="tk" lang="tk">Türkmençe</button>
+          <button type="button" class="button ghost" data-credential="ru" lang="ru">Русский</button>
+          <button type="button" class="button ghost" data-credential="both" data-i18n="credentialBoth"></button>
+          <button type="button" class="button ghost" data-credential="panel" data-i18n="credentialPanel" hidden></button>
+        </div>
+        <textarea readonly autocomplete="off" spellcheck="false" rows="4" id="credential-fallback" aria-labelledby="credential-title" hidden></textarea>
+      </section>
       <div class="customer-toolbar">
-        <label><span data-i18n="searchCustomers">Müşteri ara</span><input id="customer-search" type="search" autocomplete="off"></label>
-        <label><span data-i18n="customerFilter">Müşterileri filtrele</span><select id="customer-filter"><option value="all" data-i18n="allCustomers">Tüm müşteriler</option><option value="online" data-i18n="online">Çevrimiçi</option><option value="offline" data-i18n="offline">Çevrimdışı</option><option value="expired" data-i18n="expired">Süresi doldu</option><option value="disabled" data-i18n="accountPaused">Durduruldu</option><option value="closing" data-i18n="reviewAccess">Oturumu açık, erişimi kapalı</option><option value="expiry1" data-i18n="expiryToday">Bugün bitecekler</option><option value="expiry3" data-i18n="expiryThree">3 gün içinde bitecekler</option><option value="expiry7" data-i18n="expirySeven">7 gün içinde bitecekler</option></select></label>
+        <label><span data-i18n="searchCustomers">Müşteri ara</span><input id="customer-search" type="search" autocomplete="off" data-i18n-placeholder="customerQuery"></label>
+        <label><span data-i18n="customerFilter">Müşterileri filtrele</span><select id="customer-filter">
+          <option value="all" data-i18n="allCustomers">Tüm müşteriler</option>
+          <option value="favorites" data-i18n="customerFavorites"></option>
+          <option value="online" data-i18n="online">Çevrimiçi</option>
+          <option value="offline" data-i18n="offline">Çevrimdışı</option>
+          <option value="inactive7" data-i18n="customerInactive"></option>
+          <option value="expired" data-i18n="expired">Süresi doldu</option>
+          <option value="disabled" data-i18n="accountPaused">Durduruldu</option>
+          <option value="closing" data-i18n="reviewAccess">Oturumu açık, erişimi kapalı</option>
+          <option value="expiry1" data-i18n="expiryToday">Bugün bitecekler</option>
+          <option value="expiry3" data-i18n="expiryThree">3 gün içinde bitecekler</option>
+          <option value="expiry7" data-i18n="expirySeven">7 gün içinde bitecekler</option>
+        </select></label>
         <label id="tunnel-filter-field" hidden><span data-i18n="customerTunnel">Müşteri tüneli</span><select id="tunnel-filter"></select></label>
         <button id="customer-bulk-access" type="button" class="button ghost" data-i18n="accessBulk" aria-haspopup="dialog" hidden></button>
       </div>
-        <div class="customer-register-head" aria-hidden="true"><span data-i18n="username">Kullanıcı adı</span><span data-i18n="connection">Bağlantı</span><span data-i18n="dataUsage">Veri kullanımı</span><span></span></div>
+        <p id="customer-inactive-hint" class="muted" data-i18n="customerInactiveHint" hidden></p>
+        <div class="customer-register-head"><span data-i18n="username">Kullanıcı adı</span><span data-i18n="connection">Bağlantı</span>
+          <button type="button" id="customer-traffic-sort" aria-pressed="false" aria-controls="users-body"><span data-i18n="customerBytesShort">Trafik</span><span aria-hidden="true"></span></button>
+        </div>
       </div>
       <div class="customer-register">
         <div id="users-body"><p class="customer-empty muted" data-i18n="customersLoading">Müşteriler yükleniyor…</p></div>
@@ -177,39 +231,21 @@
     </section>
 
     <section id="settings" class="panel">
-      <div class="panel-head"><p class="eyebrow" data-i18n="serverSettings">SUNUCU YAPILANDIRMASI</p><span class="muted" data-i18n="dnsNote">DNS değişikliği yeni VPN oturumlarında uygulanır.</span></div>
-      <div class="settings-grid">
-        <article class="setting-block panel-tool">
-          <h3 data-i18n="panelUpdate">Panel güncellemesi</h3>
-          <p class="muted" id="update-details" data-i18n="checkingUpdate" role="status">Sürüm kontrol ediliyor…</p>
-          <p class="muted last-version-check" id="update-checked-at"></p>
-          <div id="update-job" class="update-job hidden">
-            <progress id="update-progress" max="6" aria-label="Update progress"></progress>
-            <p id="update-step" role="status" aria-live="polite"></p>
-            <p class="muted" id="update-reconnecting"></p>
-          </div>
-          <button id="check-update" type="button" class="button ghost" data-i18n="checkUpdate">Sürümü kontrol et</button>
-          <button id="install-update" type="button" class="button primary hidden" data-i18n="installUpdate">Güncellemeyi yükle</button>
-        </article>
-        <article class="setting-block panel-tool quality-box">
-          <h3 data-i18n="deviceTitle">Bu cihazdan hız testi</h3>
-          <p class="muted" data-i18n="deviceHint"></p>
-          <div class="quality-actions">
-            <button type="button" class="button primary" id="device-probe-start" data-i18n="deviceStart">Hızı ölç</button>
-            <button type="button" class="button ghost" id="device-probe-cancel" data-i18n="deviceStop" hidden>Durdur</button>
-          </div>
-          <div id="device-probe-result" role="status" class="quality-results"></div>
-        </article>
-        <details id="vpn-health" class="setting-block compact-setting">
+      <label class="settings-search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input id="settings-search" type="search" autocomplete="off" aria-controls="settings-groups" data-i18n-placeholder="findSetting">
+      </label>
+      <p id="settings-empty" class="muted" role="status" hidden data-i18n="noSetting"></p>
+      <div class="settings-grid" id="settings-groups">
+        <details id="vpn-health" name="settings-group" class="setting-block compact-setting setting-group" data-report>
           <summary>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>
-            <span data-i18n="monitorTitle">VPN sağlık takibi</span>
-            <small data-i18n="monitorWeek">Son 7 gün</small>
+            <span><span data-i18n="monitorTitle"></span><small class="setting-status"></small></span>
             <i class="history-chevron" aria-hidden="true"></i>
           </summary>
           <div class="compact-setting-body">
             <p class="muted" data-i18n="monitorHint"></p>
-            <div class="monitor-toolbar">
+            <div class="monitor-toolbar" id="report-toolbar">
               <span id="monitor-status" role="status"></span>
               <button id="monitor-refresh" type="button" class="button ghost" data-i18n="refresh">Yenile</button>
             </div>
@@ -226,130 +262,6 @@
               <section id="monitor-alerts" hidden>
                 <h3 data-i18n="monitorAlerts">Açık uyarılar</h3>
                 <ul id="monitor-warnings"></ul>
-              </section>
-              <section class="monitor-toolbar monitor-notifications">
-                <div>
-                  <h3 data-i18n="monitorTelegram">Telegram bildirimleri</h3>
-                  <p id="monitor-delivery" role="status"></p>
-                  <p id="monitor-test-status" role="status" hidden></p>
-                </div>
-                <button id="monitor-test" class="button ghost" type="button" aria-haspopup="dialog" data-i18n="monitorTest" disabled></button>
-                <button id="monitor-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
-              </section>
-              <section id="monitor-speed" class="monitor-toolbar monitor-notifications" hidden>
-                <div>
-                  <h3 data-i18n="monitorSpeedAlerts"></h3>
-                  <p id="monitor-speed-status" role="status"></p>
-                  <p class="muted" data-i18n="monitorSpeedHint"></p>
-                </div>
-                <button id="monitor-speed-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
-              </section>
-              <section id="monitor-slowdown" class="monitor-notifications" aria-labelledby="slowdown-title" hidden>
-                <h3 id="slowdown-title" data-i18n="slowdownTitle"></h3>
-                <p id="slowdown-status" role="status"></p>
-                <p id="slowdown-counts" class="muted"></p>
-                <table id="slowdown-table" aria-labelledby="slowdown-title" hidden>
-                  <thead><tr>
-                    <th scope="col" data-i18n="tunnelTitle"></th>
-                    <th scope="col" data-i18n="online"></th>
-                    <th scope="col" data-i18n="slowdownActive"></th>
-                    <th scope="col" data-i18n="slowdownEligible"></th>
-                    <th scope="col" data-i18n="slowdownSlow"></th>
-                    <th scope="col" data-i18n="slowdownMedian"></th>
-                    <th scope="col" data-i18n="slowdownBaseline"></th>
-                  </tr></thead>
-                  <tbody></tbody>
-                </table>
-                <p class="muted" data-i18n="slowdownHint"></p>
-                <details>
-                  <summary data-i18n="slowdownHow"></summary>
-                  <p class="muted" data-i18n="slowdownRule"></p>
-                </details>
-                <details id="slowdown-history" hidden>
-                  <summary><span data-i18n="slowdownHistory"></span> · <span data-i18n="monitorWindow"></span></summary>
-                  <div class="slowdown-selection">
-                    <label><span data-i18n="tunnelTitle"></span><select id="slowdown-domain"></select></label>
-                    <div class="slowdown-sensitivity">
-                      <span id="slowdown-threshold"></span>
-                      <button id="slowdown-change" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
-                    </div>
-                  </div>
-                  <p id="slowdown-history-status" role="status"></p>
-                  <div id="slowdown-history-data" hidden>
-                    <div id="slowdown-plot">
-                      <div class="monitor-toolbar">
-                        <strong data-i18n="slowdownHourly"></strong>
-                        <small id="slowdown-peak"></small>
-                      </div>
-                      <svg id="slowdown-graph" viewBox="0 0 240 80" preserveAspectRatio="none" aria-hidden="true">
-                        <path d="M0 1H240M0 39H240M0 78H240M60 1V78M120 1V78M180 1V78"/>
-                        <path id="slowdown-bars"/>
-                        <path id="slowdown-flags"/>
-                        <path id="slowdown-cursor"/>
-                      </svg>
-                      <div id="slowdown-times" aria-hidden="true"></div>
-                      <label for="slowdown-hour" data-i18n="monitorHour"></label>
-                      <input id="slowdown-hour" type="range" min="0" max="23" value="23" step="1" aria-describedby="slowdown-legend">
-                      <strong id="slowdown-hour-value"></strong>
-                      <p id="slowdown-hour-counts"></p>
-                      <p id="slowdown-legend" class="muted" data-i18n="slowdownLegend"></p>
-                    </div>
-                    <p id="slowdown-no-data" class="muted" data-i18n="monitorWaiting"></p>
-                    <div class="slowdown-incident-heading">
-                      <strong data-i18n="slowdownSuspects"></strong>
-                      <span id="slowdown-total"></span>
-                    </div>
-                    <ol id="slowdown-log"></ol>
-                    <div class="monitor-toolbar" id="slowdown-pages">
-                      <button class="button ghost" id="slowdown-newer" type="button" data-i18n="slowdownNewer"></button>
-                      <button class="button ghost" id="slowdown-older" type="button" data-i18n="slowdownOlder"></button>
-                    </div>
-                    <p class="muted" data-i18n="slowdownRetention"></p>
-                  </div>
-                </details>
-                <p class="muted" data-i18n="slowdownSchedule"></p>
-                <div class="monitor-toolbar">
-                  <div class="slowdown-duration">
-                    <label><span data-i18n="slowdownDuration"></span>
-                      <input id="slowdown-duration" type="number" inputmode="numeric" min="1" max="8760" step="1" value="24" required aria-describedby="slowdown-error">
-                    </label>
-                    <label><span data-i18n="slowdownUnit"></span>
-                      <select id="slowdown-unit">
-                        <option value="1" data-i18n="slowdownMinutes"></option>
-                        <option value="60" data-i18n="slowdownHours" selected></option>
-                        <option value="1440" data-i18n="days"></option>
-                      </select>
-                    </label>
-                    <small id="slowdown-error" role="alert" data-tone="bad" hidden></small>
-                  </div>
-                  <button id="slowdown-observe" class="button primary" type="button" aria-haspopup="dialog" disabled></button>
-                  <button id="slowdown-alert" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
-                  <button id="slowdown-off" class="button ghost" type="button" aria-haspopup="dialog" data-i18n="slowdownOff" disabled></button>
-                </div>
-              </section>
-              <section id="monitor-accounts" class="monitor-toolbar monitor-notifications" hidden>
-                <div>
-                  <h3 data-i18n="monitorAccountsAlerts"></h3>
-                  <p id="monitor-accounts-status" role="status"></p>
-                  <p class="muted" data-i18n="monitorAccountsHint"></p>
-                </div>
-                <button id="monitor-accounts-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
-              </section>
-              <section id="monitor-recovery" class="monitor-toolbar monitor-notifications" hidden>
-                <div>
-                  <h3 data-i18n="monitorRecovery">Otomatik kurtarma</h3>
-                  <p id="monitor-recovery-status" role="status"></p>
-                  <p class="muted" data-i18n="monitorRecoveryHint"></p>
-                </div>
-                <button id="monitor-recovery-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
-              </section>
-              <section id="monitor-panel-watch" class="monitor-toolbar monitor-notifications" hidden>
-                <div>
-                  <h3 data-i18n="panelWatchTitle"></h3>
-                  <p id="panel-watch-status" role="status"></p>
-                  <p class="muted" data-i18n="panelWatchHint"></p>
-                </div>
-                <button id="panel-watch-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
               </section>
               <section>
                 <div class="monitor-toolbar">
@@ -392,19 +304,6 @@
                   <p id="monitor-hour-hint" class="muted" data-i18n="monitorChartHint"></p>
                 </div>
               </section>
-              <section id="monitor-standby" hidden>
-                <h3 data-i18n="monitorStandby">Yedek ana sunucu</h3>
-                <p id="monitor-standby-backup"></p>
-                <p id="monitor-standby-status"></p>
-                <p id="monitor-verify-status" role="status" hidden></p>
-                <p id="monitor-verify-note" class="muted" data-i18n="monitorVerifyNote" hidden></p>
-                <p class="muted" data-i18n="monitorStandbyHint"></p>
-                <div class="monitor-toolbar">
-                  <button type="button" id="monitor-verify" class="button ghost" data-i18n="monitorVerify" aria-haspopup="dialog" disabled></button>
-                  <button type="button" id="monitor-open-backup" class="button ghost" data-i18n="backupOpen" aria-controls="telegram-backups"></button>
-                  <a href="https://github.com/userrtm/userrtm-anyconnect-panel/blob/v1.8.55/RELEASE-1.8.55.md" rel="noopener noreferrer" target="_blank" data-i18n="monitorGuide"></a>
-                </div>
-              </section>
               <section>
                 <div class="monitor-toolbar">
                   <h3 data-i18n="monitorEvents">Uyarı geçmişi</h3>
@@ -416,102 +315,327 @@
             </div>
           </div>
         </details>
-        <article class="setting-block panel-tool">
-          <h3 data-i18n="diagnostics">VPN bağlantı teşhisi</h3>
-          <p class="muted" data-i18n="diagnosticsHint">Kontroller VPS üzerinde çalışır. Telefonda uygulama hızını ölçmez.</p>
-          <label><span data-i18n="testServer">Test edilecek VPN sunucusu</span><select id="diagnostic-target"><option value="local" data-i18n="testLocal">Ana panel sunucusu</option></select></label>
-          <p id="diagnostic-note" class="muted" hidden></p>
-          <ul id="diagnostic-list" class="diagnostic-list" aria-live="polite"></ul>
-          <ul id="resolver-list" class="diagnostic-list resolver-list"></ul>
-          <p id="dns-repair-hint" class="muted hidden" data-i18n="dnsRepairHint">Bazı VPN DNS adresleri yanıt vermiyor. Onarım yanıt veren DNS’leri kaydeder. Değişikliği almak için VPN’e yeniden bağlan.</p>
-          <button id="run-diagnostics" type="button" class="button ghost" data-i18n="runDiagnostics">Bağlantıyı test et</button>
-          <button id="raise-capacity" type="button" class="button ghost hidden" data-i18n="raiseCapacity">Bağlantı sınırını 64’e çıkar</button>
-          <button id="raise-capacity-100" type="button" class="button ghost hidden" data-i18n="raiseCapacity100">Bağlantı sınırını 100’e çıkar</button>
-          <button id="gateway-traffic" type="button" class="button ghost hidden" data-i18n="gatewayTraffic">Gateway trafiğini ölç</button>
-          <p id="gateway-traffic-note" role="status" class="muted" hidden></p>
-          <ul id="gateway-traffic-result" class="diagnostic-list" aria-live="polite" hidden></ul>
-          <button id="run-tunnel-speed" type="button" class="button ghost hidden" data-i18n="detailedSpeedTest">WireGuard hız testi</button>
-          <p id="tunnel-speed-status" class="muted" role="status" hidden></p>
-          <ul id="tunnel-speed-list" class="diagnostic-list" aria-live="polite"></ul>
-          <button id="repair-network" type="button" class="button ghost hidden" data-i18n="repairNetwork">Yönlendirmeyi onar</button>
-          <button id="repair-dns" type="button" class="button ghost hidden" data-i18n="repairDns">VPN DNS’ini onar</button>
-        </article>
-        <div class="setting-block profile-settings"><h3 data-i18n="subscriptionAndServers">Sabit abonelik ve VPN sunucuları</h3><p class="muted" data-i18n="subscriptionNote">Bu adres ortak ve kişisel kurulum linklerinde kullanılır. XML, seçtiğin aktif VPN sunucusunu önce, yedeği sonra gösterir.</p><label><span data-i18n="subscriptionBase">Ana abonelik adresi</span><small data-i18n="subscriptionExample">Örnek: https://sub.example.com. HTTPS kullanan Fly.io gibi bir ters proxy adresi de girebilirsin.</small><input id="subscription-base" type="url" required placeholder="https://sub.example.com" autocomplete="url"></label><div class="endpoint-grid"><label><span data-i18n="primaryVpn">Birincil VPN domain/IP</span><input id="primary-host" placeholder="vpn.example.com or IP" data-i18n-placeholder="hostPlaceholder" autocomplete="off"></label><label><span data-i18n="port">Port</span><input id="primary-port" type="number" min="1" max="65535" value="443"></label><label><span data-i18n="backupVpn">Yedek VPN domain/IP</span><input id="backup-host" placeholder="Backup domain or IP" data-i18n-placeholder="backupPlaceholder" autocomplete="off"></label><label><span data-i18n="backupPort">Yedek port</span><input id="backup-port" type="number" min="1" max="65535" value="443"></label></div><label><span data-i18n="activeServer">Profilde ilk gösterilecek sunucu</span><select id="active-endpoint"><option value="primary" data-i18n="primary">Birincil</option><option value="backup" data-i18n="backup">Yedek</option></select></label><button id="save-profile-settings" class="button primary" type="button" data-i18n="saveServers">Abonelik ve sunucuları kaydet</button></div>
-        <div class="setting-block">
-          <label><span data-i18n="dnsServers">DNS sunucuları</span><small data-i18n="dnsHelp">Her satıra bir IPv4 veya IPv6 adresi yaz</small><textarea id="dns-input" rows="3" spellcheck="false"></textarea></label>
-          <button id="adguard-preset" class="button ghost" type="button" data-i18n="aghPublic">AdGuard DNS adreslerini doldur</button>
-          <p class="muted" data-i18n="aghPublicHint"></p>
-          <button id="save-dns" class="button primary" type="button" data-i18n="saveDns">DNS ayarını kaydet</button>
-          <button id="default-dns" class="button ghost" type="button" data-i18n="defaultDns">Varsayılan VPN DNS’ini uygula</button>
-          <p class="muted dns-default-help" data-i18n="defaultDnsHelp">1.1.1.1 ve 8.8.8.8 VPS’ten test edilir. Yalnızca yanıt veren adresler kaydedilir.</p>
-          <div class="button-row"><button id="dns-presets" class="button ghost" type="button" data-i18n="dnsPresets">Yedek DNS’leri ekle</button><button id="dns-test" class="button ghost" type="button" data-i18n="dnsTest">DNS adreslerini test et</button></div>
-          <p id="dns-test-result" class="muted" role="status" hidden></p>
-          <button id="repair-whatsapp-dns" class="button ghost" type="button" data-i18n="repairWhatsAppDns">WhatsApp medya DNS’ini onar</button>
-        </div>
-        {# v1.8.40–41 updaters check template source for the retired yt-create and adguard-home controls. #}
-        <details class="setting-block maintenance-block compact-setting">
-          <summary><span data-i18n="smartDnsTitle">Platform / alan adına göre akıllı DNS</span><i class="history-chevron" aria-hidden="true"></i></summary>
+        <details id="settings-speed" name="settings-group" class="setting-block compact-setting setting-group" data-report>
+          <summary>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19a10 10 0 1 1 18 0H3ZM12 14l4-6M6 12h1m10 0h1"/></svg>
+            <span><span data-i18n="speedTracking"></span><small class="setting-status"></small></span>
+            <i class="history-chevron" aria-hidden="true"></i>
+          </summary>
           <div class="compact-setting-body">
-          <p class="muted" data-i18n="smartDnsHint">Her satır bir JSON kuralı: domains alanına domainleri, upstream alanına IP veya HTTPS DoH adresi yaz. Diğer domainler varsayılan DNS’i kullanır.</p>
-          <label><span data-i18n="dnsFallbackLabel">Varsayılan DNS / DoH</span><textarea id="dns-routing-defaults" rows="2" spellcheck="false" placeholder="1.1.1.1"></textarea></label>
-          <label><span data-i18n="dnsRulesLabel">Kurallar (JSON listesi)</span><textarea id="dns-routing-rules" rows="4" spellcheck="false" placeholder='[{"domains":["example.org"],"upstream":"https://dns.google/dns-query"}]'></textarea></label>
-          <p id="smart-dns-status" class="muted" role="status"></p>
-          <div class="button-row"><button id="save-smart-dns" class="button primary" type="button" data-i18n="saveSmartDns">Akıllı DNS’i etkinleştir ve kaydet</button><button id="disable-smart-dns" class="button ghost" type="button" data-i18n="disableSmartDns">Akıllı DNS’i kapat</button></div>
+            <section id="monitor-slowdown" class="monitor-notifications" aria-labelledby="slowdown-title" hidden>
+              <h3 id="slowdown-title" data-i18n="slowdownTitle"></h3>
+              <p id="slowdown-status" role="status"></p>
+              <p class="muted" data-i18n="slowdownSchedule"></p>
+              <p id="slowdown-counts" class="muted"></p>
+              <table id="slowdown-table" aria-labelledby="slowdown-title" hidden>
+                <thead><tr>
+                  <th scope="col" data-i18n="tunnelTitle"></th>
+                  <th scope="col" data-i18n="online"></th>
+                  <th scope="col" data-i18n="slowdownActive"></th>
+                  <th scope="col" data-i18n="slowdownEligible"></th>
+                  <th scope="col" data-i18n="slowdownSlow"></th>
+                  <th scope="col" data-i18n="slowdownMedian"></th>
+                  <th scope="col" data-i18n="slowdownBaseline"></th>
+                </tr></thead>
+                <tbody></tbody>
+              </table>
+              <p class="muted" data-i18n="slowdownHint"></p>
+              <details>
+                <summary data-i18n="slowdownHow"></summary>
+                <p class="muted" data-i18n="slowdownRule"></p>
+              </details>
+              <details id="slowdown-history" hidden>
+                <summary><span data-i18n="slowdownHistory"></span> · <span data-i18n="monitorWindow"></span></summary>
+                <div class="slowdown-selection">
+                  <label><span data-i18n="tunnelTitle"></span><select id="slowdown-domain"></select></label>
+                  <div class="slowdown-sensitivity">
+                    <span id="slowdown-threshold"></span>
+                    <button id="slowdown-change" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
+                  </div>
+                </div>
+                <p id="slowdown-history-status" role="status"></p>
+                <div id="slowdown-history-data" hidden>
+                  <div id="slowdown-plot">
+                    <div class="monitor-toolbar">
+                      <strong data-i18n="slowdownHourly"></strong>
+                      <small id="slowdown-peak"></small>
+                    </div>
+                    <svg id="slowdown-graph" viewBox="0 0 240 80" preserveAspectRatio="none" aria-hidden="true">
+                      <path d="M0 1H240M0 39H240M0 78H240M60 1V78M120 1V78M180 1V78"/>
+                      <path id="slowdown-bars"/>
+                      <path id="slowdown-flags"/>
+                      <path id="slowdown-cursor"/>
+                    </svg>
+                    <div id="slowdown-times" aria-hidden="true"></div>
+                    <label for="slowdown-hour" data-i18n="monitorHour"></label>
+                    <input id="slowdown-hour" type="range" min="0" max="23" value="23" step="1" aria-describedby="slowdown-legend">
+                    <strong id="slowdown-hour-value"></strong>
+                    <p id="slowdown-hour-counts"></p>
+                    <p id="slowdown-legend" class="muted" data-i18n="slowdownLegend"></p>
+                  </div>
+                  <p id="slowdown-no-data" class="muted" data-i18n="monitorWaiting"></p>
+                  <div class="slowdown-incident-heading">
+                    <strong data-i18n="slowdownSuspects"></strong>
+                    <span id="slowdown-total"></span>
+                  </div>
+                  <ol id="slowdown-log"></ol>
+                  <div class="monitor-toolbar" id="slowdown-pages">
+                    <button class="button ghost" id="slowdown-newer" type="button" data-i18n="slowdownNewer"></button>
+                    <button class="button ghost" id="slowdown-older" type="button" data-i18n="slowdownOlder"></button>
+                  </div>
+                  <p class="muted" data-i18n="slowdownRetention"></p>
+                </div>
+              </details>
+              <div class="monitor-toolbar">
+                <div class="slowdown-duration">
+                  <label><span data-i18n="slowdownDuration"></span>
+                    <input id="slowdown-duration" type="number" inputmode="numeric" min="1" max="8760" step="1" value="24" required aria-describedby="slowdown-error">
+                  </label>
+                  <label><span data-i18n="slowdownUnit"></span>
+                    <select id="slowdown-unit">
+                      <option value="1" data-i18n="slowdownMinutes"></option>
+                      <option value="60" data-i18n="slowdownHours" selected></option>
+                      <option value="1440" data-i18n="days"></option>
+                    </select>
+                  </label>
+                  <small id="slowdown-error" role="alert" data-tone="bad" hidden></small>
+                </div>
+                <button id="slowdown-observe" class="button primary" type="button" aria-haspopup="dialog" disabled></button>
+                <button id="slowdown-alert" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
+                <button id="slowdown-off" class="button ghost" type="button" aria-haspopup="dialog" data-i18n="slowdownOff" disabled></button>
+              </div>
+            </section>
           </div>
         </details>
-        <details id="telegram-backups" class="setting-block maintenance-block compact-setting">
-          <summary><span data-i18n="telegramBackupTitle">Telegram yedekleme ve geri yükleme</span><i class="history-chevron" aria-hidden="true"></i></summary>
+        <details id="settings-notify" name="settings-group" class="setting-block compact-setting setting-group" data-report>
+          <summary>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3v-4Zm5 10a2.8 2.8 0 0 0 4 0"/></svg>
+            <span><span data-i18n="alertSettings"></span><small class="setting-status"></small></span>
+            <i class="history-chevron" aria-hidden="true"></i>
+          </summary>
           <div class="compact-setting-body">
-          <section id="backup-summary" aria-labelledby="backup-summary-title">
-            <header>
-              <h3 id="backup-summary-title" data-i18n="backupSummaryTitle">Yedekleme durumu</h3>
-              <button id="backup-summary-refresh" type="button" class="button ghost" data-i18n="refresh">Yenile</button>
-            </header>
-            <dl aria-live="polite">
-              <div id="backup-last-success">
-                <dt><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span data-i18n="backupLastSuccess">Son başarılı yedek</span></dt>
-                <dd><span class="backup-value">—</span><small></small></dd>
+            <section class="monitor-toolbar monitor-notifications">
+              <div>
+                <h3 data-i18n="monitorTelegram">Telegram bildirimleri</h3>
+                <p id="monitor-delivery" role="status"></p>
+                <p id="monitor-test-status" role="status" hidden></p>
               </div>
-              <div id="backup-next-run">
-                <dt><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span data-i18n="backupNextRun">Sonraki otomatik yedek</span></dt>
-                <dd><span class="backup-value">—</span><small></small></dd>
+              <button id="monitor-test" class="button ghost" type="button" aria-haspopup="dialog" data-i18n="monitorTest" disabled></button>
+              <button id="monitor-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
+            </section>
+            <section id="monitor-speed" class="monitor-toolbar monitor-notifications" hidden>
+              <div>
+                <h3 data-i18n="monitorSpeedAlerts"></h3>
+                <p id="monitor-speed-status" role="status"></p>
+                <p class="muted" data-i18n="monitorSpeedHint"></p>
               </div>
-              <div id="backup-last-failure">
-                <dt><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v.2"/></svg><span data-i18n="backupLastFailure">Son hata</span></dt>
-                <dd><span class="backup-value">—</span><small></small></dd>
+              <button id="monitor-speed-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
+            </section>
+            <section id="monitor-accounts" class="monitor-toolbar monitor-notifications" hidden>
+              <div>
+                <h3 data-i18n="monitorAccountsAlerts"></h3>
+                <p id="monitor-accounts-status" role="status"></p>
+                <p class="muted" data-i18n="monitorAccountsHint"></p>
               </div>
-            </dl>
-            <p id="backup-summary-error" data-i18n="backupRefreshFailed" role="status" hidden></p>
-            <p class="muted" data-i18n="backupScheduleNote"></p>
-          </section>
-          <p id="backup-key-status" class="notice warning" role="status"></p>
-          <p class="muted" data-i18n="telegramBackupHint">Telegram yedeğini yalnızca güvendiğin özel bir sohbete veya gruba gönder.</p>
-          <label><span data-i18n="telegramTokenLabel">Telegram Bot Token</span><input id="telegram-token" type="password" autocomplete="off" spellcheck="false" aria-describedby="backup-key-rules"></label>
-          <label><span data-i18n="telegramChatLabel">Telegram Chat ID</span><input id="telegram-chat-id" inputmode="numeric" autocomplete="off"></label>
-          <label><span data-i18n="backupKeyLabel">Yeni yedek parolası</span><input id="backup-passphrase" type="password" autocomplete="off" spellcheck="false" aria-describedby="backup-key-rules backup-key-storage"></label>
-          <label><span data-i18n="backupKeyConfirm">Yeni parolayı tekrarla</span><input id="backup-confirm" type="password" autocomplete="off" spellcheck="false"></label>
-          <p id="backup-key-rules" class="muted" data-i18n="backupKeyRules"></p>
-          <p id="backup-key-storage" class="muted" data-i18n="backupKeyStorage"></p>
-          <label><span data-i18n="backupIntervalLabel">Otomatik yedekleme aralığı</span><select id="backup-interval"><option value="off" data-i18n="backupOff">Kapalı</option><option value="5" data-i18n="backup5h">5 saat</option><option value="10" data-i18n="backup10h">10 saat</option><option value="24" data-i18n="backup24h">24 saat</option></select></label>
-          <div class="button-row"><button id="save-backup-settings" class="button primary" type="button" data-i18n="saveBackupSettings">Yedekleme ayarlarını kaydet</button><button id="send-backup-now" disabled class="button ghost" type="button" data-i18n="sendBackupNow">Şimdi yedekle ve Telegram’a gönder</button></div>
-          <p id="backup-status" class="muted" role="status"></p>
-          <label><span data-i18n="restoreBackupLabel">Şifreli .ugbackup veya eski .zip yedeğini seç</span><input id="restore-backup-file" type="file" accept=".ugbackup,.zip,application/zip"></label>
-          <p id="restore-legacy-hint" class="notice warning" data-i18n="restoreLegacyHint" hidden></p>
-          <div id="restore-key-fields" hidden>
-            <label><span data-i18n="restoreKeyLabel">Bu yedeğin parolası</span><input id="restore-passphrase" type="password" autocomplete="off" spellcheck="false" aria-describedby="restore-key-hint"></label>
-            <p id="restore-key-hint" class="muted" data-i18n="restoreKeyHint"></p>
-          </div>
-          <button id="restore-backup" class="button danger" type="button" data-i18n="restoreBackupButton">Yedekten geri yükle</button>
-          <p id="restore-status" class="muted" role="status"></p>
+              <button id="monitor-accounts-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
+            </section>
+            <section id="monitor-devices" class="monitor-toolbar monitor-notifications" hidden>
+              <div>
+                <h3 data-i18n="monitorDevicesAlerts"></h3>
+                <p id="monitor-devices-status" role="status"></p>
+                <p class="muted" data-i18n="monitorDevicesHint"></p>
+              </div>
+              <button id="monitor-devices-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
+            </section>
           </div>
         </details>
-        <div class="setting-block maintenance-block">
-          <div class="panel-head"><h3 data-i18n="rollbackTitle">Panel sürümleri ve geri alma</h3><button id="refresh-snapshots" class="button ghost" type="button" data-i18n="refresh">Yenile</button></div>
-          <p class="muted" data-i18n="rollbackHint">Her panel güncellemesinden önce kod ve VPN yapılandırması için geri dönüş kopyası oluşturulur. Müşteri veritabanı korunur.</p>
-          <div id="snapshot-list" class="snapshot-list" aria-live="polite"></div>
-        </div>
-        <div class="setting-block"><label data-i18n="vpnService">VPN servisi</label><p class="muted" data-i18n="serviceCheckNote">Yeniden başlatmadan önce yapılandırmayı kontrol edebilirsin.</p><div class="button-row"><button id="check-config" class="button ghost" type="button" data-i18n="checkConfig">Yapılandırmayı kontrol et</button><button id="restart-service" class="button danger" type="button" data-i18n="restartVpn">VPN’i yeniden başlat</button></div></div>
-        <form id="admin-password-form" class="setting-block"><label><span data-i18n="changePanelPassword">Panel şifresini değiştir</span><input name="current" type="password" placeholder="Mevcut panel şifresi" data-i18n-placeholder="currentPassword" required autocomplete="current-password"></label><label><span data-i18n="newPassword">Yeni şifre</span><input name="new" type="password" placeholder="İstediğin parolayı gir" data-i18n-placeholder="newPasswordPlaceholder" required autocomplete="new-password"></label><button class="button primary" type="submit" data-i18n="updatePanelPassword">Panel şifresini güncelle</button></form>
+        <details id="settings-sub" name="settings-group" class="setting-block compact-setting setting-group">
+          <summary>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6m-2.5 8.5-2 2a5 5 0 0 1-7-7l3-3a5 5 0 0 1 7 0m-3 5a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2"/></svg>
+            <span><span data-i18n="subscriptionSettings"></span><small class="setting-status"></small></span>
+            <i class="history-chevron" aria-hidden="true"></i>
+          </summary>
+          <div class="compact-setting-body">
+            <div class="setting-block profile-settings"><h3 data-i18n="subscriptionAndServers">Sabit abonelik ve VPN sunucuları</h3><p class="muted" data-i18n="subscriptionNote">Bu adres ortak ve kişisel kurulum linklerinde kullanılır. XML, seçtiğin aktif VPN sunucusunu önce, yedeği sonra gösterir.</p><label><span data-i18n="subscriptionBase">Ana abonelik adresi</span><small data-i18n="subscriptionExample">Örnek: https://sub.example.com. HTTPS kullanan Fly.io gibi bir ters proxy adresi de girebilirsin.</small><input id="subscription-base" type="url" required placeholder="https://sub.example.com" autocomplete="url"></label><div class="endpoint-grid"><label><span data-i18n="primaryVpn">Birincil VPN domain/IP</span><input id="primary-host" placeholder="vpn.example.com or IP" data-i18n-placeholder="hostPlaceholder" autocomplete="off"></label><label><span data-i18n="port">Port</span><input id="primary-port" type="number" min="1" max="65535" value="443"></label><label><span data-i18n="backupVpn">Yedek VPN domain/IP</span><input id="backup-host" placeholder="Backup domain or IP" data-i18n-placeholder="backupPlaceholder" autocomplete="off"></label><label><span data-i18n="backupPort">Yedek port</span><input id="backup-port" type="number" min="1" max="65535" value="443"></label></div><label><span data-i18n="activeServer">Profilde ilk gösterilecek sunucu</span><select id="active-endpoint"><option value="primary" data-i18n="primary">Birincil</option><option value="backup" data-i18n="backup">Yedek</option></select></label><button id="save-profile-settings" class="button primary" type="button" data-i18n="saveServers">Abonelik ve sunucuları kaydet</button></div>
+          </div>
+        </details>
+        <details id="settings-network" name="settings-group" class="setting-block compact-setting setting-group">
+          <summary>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v6H3zM3 14h18v6H3zM6 8h1m-1 9h1"/></svg>
+            <span><span data-i18n="networkSettings"></span><small class="setting-status"></small></span>
+            <i class="history-chevron" aria-hidden="true"></i>
+          </summary>
+          <div class="compact-setting-body">
+            <article class="setting-block panel-tool quality-box">
+              <h3 data-i18n="deviceTitle">Bu cihazdan hız testi</h3>
+              <p class="muted" data-i18n="deviceHint"></p>
+              <div class="quality-actions">
+                <button type="button" class="button primary" id="device-probe-start" data-i18n="deviceStart">Hızı ölç</button>
+                <button type="button" class="button ghost" id="device-probe-cancel" data-i18n="deviceStop" hidden>Durdur</button>
+              </div>
+              <div id="device-probe-result" role="status" class="quality-results"></div>
+            </article>
+            <article class="setting-block panel-tool">
+              <h3 data-i18n="diagnostics">VPN bağlantı teşhisi</h3>
+              <p class="muted" data-i18n="diagnosticsHint">Kontroller VPS üzerinde çalışır. Telefonda uygulama hızını ölçmez.</p>
+              <label><span data-i18n="testServer">Test edilecek VPN sunucusu</span><select id="diagnostic-target"><option value="local" data-i18n="testLocal">Ana panel sunucusu</option></select></label>
+              <p id="diagnostic-note" class="muted" hidden></p>
+              <ul id="diagnostic-list" class="diagnostic-list" aria-live="polite"></ul>
+              <ul id="resolver-list" class="diagnostic-list resolver-list"></ul>
+              <p id="dns-repair-hint" class="muted hidden" data-i18n="dnsRepairHint">Bazı VPN DNS adresleri yanıt vermiyor. Onarım yanıt veren DNS’leri kaydeder. Değişikliği almak için VPN’e yeniden bağlan.</p>
+              <button id="run-diagnostics" type="button" class="button ghost" data-i18n="runDiagnostics">Bağlantıyı test et</button>
+              <button id="raise-capacity" type="button" class="button ghost hidden" data-i18n="raiseCapacity">Bağlantı sınırını 64’e çıkar</button>
+              <button id="raise-capacity-100" type="button" class="button ghost hidden" data-i18n="raiseCapacity100">Bağlantı sınırını 100’e çıkar</button>
+              <button id="gateway-traffic" type="button" class="button ghost hidden" data-i18n="gatewayTraffic">Gateway trafiğini ölç</button>
+              <p id="gateway-traffic-note" role="status" class="muted" hidden></p>
+              <ul id="gateway-traffic-result" class="diagnostic-list" aria-live="polite" hidden></ul>
+              <button id="run-tunnel-speed" type="button" class="button ghost hidden" data-i18n="detailedSpeedTest">WireGuard hız testi</button>
+              <p id="tunnel-speed-status" class="muted" role="status" hidden></p>
+              <ul id="tunnel-speed-list" class="diagnostic-list" aria-live="polite"></ul>
+              <button id="repair-network" type="button" class="button ghost hidden" data-i18n="repairNetwork">Yönlendirmeyi onar</button>
+              <button id="repair-dns" type="button" class="button ghost hidden" data-i18n="repairDns">VPN DNS’ini onar</button>
+            </article>
+            <p class="muted" data-i18n="dnsNote"></p>
+            <div class="setting-block">
+              <label><span data-i18n="dnsServers">DNS sunucuları</span><small data-i18n="dnsHelp">Her satıra bir IPv4 veya IPv6 adresi yaz</small><textarea id="dns-input" rows="3" spellcheck="false"></textarea></label>
+              <button id="adguard-preset" class="button ghost" type="button" data-i18n="aghPublic">AdGuard DNS adreslerini doldur</button>
+              <p class="muted" data-i18n="aghPublicHint"></p>
+              <button id="save-dns" class="button primary" type="button" data-i18n="saveDns">DNS ayarını kaydet</button>
+              <button id="default-dns" class="button ghost" type="button" data-i18n="defaultDns">Varsayılan VPN DNS’ini uygula</button>
+              <p class="muted dns-default-help" data-i18n="defaultDnsHelp">1.1.1.1 ve 8.8.8.8 VPS’ten test edilir. Yalnızca yanıt veren adresler kaydedilir.</p>
+              <div class="button-row"><button id="dns-presets" class="button ghost" type="button" data-i18n="dnsPresets">Yedek DNS’leri ekle</button><button id="dns-test" class="button ghost" type="button" data-i18n="dnsTest">DNS adreslerini test et</button></div>
+              <p id="dns-test-result" class="muted" role="status" hidden></p>
+              <button id="repair-whatsapp-dns" class="button ghost" type="button" data-i18n="repairWhatsAppDns">WhatsApp medya DNS’ini onar</button>
+            </div>
+            {# v1.8.40–41 updaters check template source for the retired yt-create and adguard-home controls. #}
+            <details class="setting-block maintenance-block compact-setting">
+              <summary><span data-i18n="smartDnsTitle">Platform / alan adına göre akıllı DNS</span><i class="history-chevron" aria-hidden="true"></i></summary>
+              <div class="compact-setting-body">
+              <p class="muted" data-i18n="smartDnsHint">Her satır bir JSON kuralı: domains alanına domainleri, upstream alanına IP veya HTTPS DoH adresi yaz. Diğer domainler varsayılan DNS’i kullanır.</p>
+              <label><span data-i18n="dnsFallbackLabel">Varsayılan DNS / DoH</span><textarea id="dns-routing-defaults" rows="2" spellcheck="false" placeholder="1.1.1.1"></textarea></label>
+              <label><span data-i18n="dnsRulesLabel">Kurallar (JSON listesi)</span><textarea id="dns-routing-rules" rows="4" spellcheck="false" placeholder='[{"domains":["example.org"],"upstream":"https://dns.google/dns-query"}]'></textarea></label>
+              <p id="smart-dns-status" class="muted" role="status"></p>
+              <div class="button-row"><button id="save-smart-dns" class="button primary" type="button" data-i18n="saveSmartDns">Akıllı DNS’i etkinleştir ve kaydet</button><button id="disable-smart-dns" class="button ghost" type="button" data-i18n="disableSmartDns">Akıllı DNS’i kapat</button></div>
+              </div>
+            </details>
+          </div>
+        </details>
+        <details id="telegram-backups" name="settings-group" class="setting-block compact-setting setting-group">
+          <summary>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16v4h18v-4M12 3v12m-5-5 5 5 5-5"/></svg>
+            <span><span data-i18n="telegramBackupTitle"></span><small class="setting-status"></small></span>
+            <i class="history-chevron" aria-hidden="true"></i>
+          </summary>
+          <div class="compact-setting-body">
+            <section id="backup-summary" aria-labelledby="backup-summary-title">
+              <header>
+                <h3 id="backup-summary-title" data-i18n="backupSummaryTitle">Yedekleme durumu</h3>
+                <button id="backup-summary-refresh" type="button" class="button ghost" data-i18n="refresh">Yenile</button>
+              </header>
+              <dl aria-live="polite">
+                <div id="backup-last-success">
+                  <dt><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span data-i18n="backupLastSuccess">Son başarılı yedek</span></dt>
+                  <dd><span class="backup-value">—</span><small></small></dd>
+                </div>
+                <div id="backup-next-run">
+                  <dt><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span data-i18n="backupNextRun">Sonraki otomatik yedek</span></dt>
+                  <dd><span class="backup-value">—</span><small></small></dd>
+                </div>
+                <div id="backup-last-failure">
+                  <dt><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v.2"/></svg><span data-i18n="backupLastFailure">Son hata</span></dt>
+                  <dd><span class="backup-value">—</span><small></small></dd>
+                </div>
+              </dl>
+              <p id="backup-summary-error" data-i18n="backupRefreshFailed" role="status" hidden></p>
+              <p class="muted" data-i18n="backupScheduleNote"></p>
+            </section>
+            <p id="backup-key-status" class="notice warning" role="status"></p>
+            <p class="muted" data-i18n="telegramBackupHint">Telegram yedeğini yalnızca güvendiğin özel bir sohbete veya gruba gönder.</p>
+            <label><span data-i18n="telegramTokenLabel">Telegram Bot Token</span><input id="telegram-token" type="password" autocomplete="off" spellcheck="false" aria-describedby="backup-key-rules"></label>
+            <label><span data-i18n="telegramChatLabel">Telegram Chat ID</span><input id="telegram-chat-id" inputmode="numeric" autocomplete="off"></label>
+            <label><span data-i18n="backupKeyLabel">Yeni yedek parolası</span><input id="backup-passphrase" type="password" autocomplete="off" spellcheck="false" aria-describedby="backup-key-rules backup-key-storage"></label>
+            <label><span data-i18n="backupKeyConfirm">Yeni parolayı tekrarla</span><input id="backup-confirm" type="password" autocomplete="off" spellcheck="false"></label>
+            <p id="backup-key-rules" class="muted" data-i18n="backupKeyRules"></p>
+            <p id="backup-key-storage" class="muted" data-i18n="backupKeyStorage"></p>
+            <label><span data-i18n="backupIntervalLabel">Otomatik yedekleme aralığı</span><select id="backup-interval"><option value="off" data-i18n="backupOff">Kapalı</option><option value="5" data-i18n="backup5h">5 saat</option><option value="10" data-i18n="backup10h">10 saat</option><option value="24" data-i18n="backup24h">24 saat</option></select></label>
+            <div class="button-row"><button id="save-backup-settings" class="button primary" type="button" data-i18n="saveBackupSettings">Yedekleme ayarlarını kaydet</button><button id="send-backup-now" disabled class="button ghost" type="button" data-i18n="sendBackupNow">Şimdi yedekle ve Telegram’a gönder</button></div>
+            <p id="backup-status" class="muted" role="status"></p>
+            <label><span data-i18n="restoreBackupLabel">Şifreli .ugbackup veya eski .zip yedeğini seç</span><input id="restore-backup-file" type="file" accept=".ugbackup,.zip,application/zip"></label>
+            <p id="restore-legacy-hint" class="notice warning" data-i18n="restoreLegacyHint" hidden></p>
+            <div id="restore-key-fields" hidden>
+              <label><span data-i18n="restoreKeyLabel">Bu yedeğin parolası</span><input id="restore-passphrase" type="password" autocomplete="off" spellcheck="false" aria-describedby="restore-key-hint"></label>
+              <p id="restore-key-hint" class="muted" data-i18n="restoreKeyHint"></p>
+            </div>
+            <button id="restore-backup" class="button danger" type="button" data-i18n="restoreBackupButton">Yedekten geri yükle</button>
+            <p id="restore-status" class="muted" role="status"></p>
+          </div>
+        </details>
+        <details id="settings-update" name="settings-group" class="setting-block compact-setting setting-group">
+          <summary>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.5 7M3 5v6h6M12 8v8m-3-3 3 3 3-3"/></svg>
+            <span><span data-i18n="updateSettings"></span><small class="setting-status"></small></span>
+            <i class="history-chevron" aria-hidden="true"></i>
+          </summary>
+          <div class="compact-setting-body">
+            <article class="setting-block panel-tool">
+              <h3 data-i18n="panelUpdate">Panel güncellemesi</h3>
+              <p class="muted" id="update-details" data-i18n="checkingUpdate" role="status">Sürüm kontrol ediliyor…</p>
+              <p class="muted last-version-check" id="update-checked-at"></p>
+              <div id="update-job" class="update-job hidden">
+                <progress id="update-progress" max="6" aria-label="Update progress"></progress>
+                <p id="update-step" role="status" aria-live="polite"></p>
+                <p class="muted" id="update-reconnecting"></p>
+              </div>
+              <button id="check-update" type="button" class="button ghost" data-i18n="checkUpdate">Sürümü kontrol et</button>
+              <button id="install-update" type="button" class="button primary hidden" data-i18n="installUpdate">Güncellemeyi yükle</button>
+            </article>
+            <div class="setting-block maintenance-block">
+              <div class="panel-head"><h3 data-i18n="rollbackTitle">Panel sürümleri ve geri alma</h3><button id="refresh-snapshots" class="button ghost" type="button" data-i18n="refresh">Yenile</button></div>
+              <p class="muted" data-i18n="rollbackHint">Her panel güncellemesinden önce kod ve VPN yapılandırması için geri dönüş kopyası oluşturulur. Müşteri veritabanı korunur.</p>
+              <div id="snapshot-list" class="snapshot-list" aria-live="polite"></div>
+            </div>
+          </div>
+        </details>
+        <details id="settings-advanced" name="settings-group" class="setting-block compact-setting setting-group" data-report>
+          <summary>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h6m4 0h6M4 18h6m4 0h6M4 12h10m4 0h2M10 4h4v4h-4zM14 10h4v4h-4zM10 16h4v4h-4z"/></svg>
+            <span><span data-i18n="advancedSettings"></span><small class="setting-status"></small></span>
+            <i class="history-chevron" aria-hidden="true"></i>
+          </summary>
+          <div class="compact-setting-body">
+            <section id="monitor-recovery" class="monitor-toolbar monitor-notifications" hidden>
+              <div>
+                <h3 data-i18n="monitorRecovery">Otomatik kurtarma</h3>
+                <p id="monitor-recovery-status" role="status"></p>
+                <p class="muted" data-i18n="monitorRecoveryHint"></p>
+              </div>
+              <button id="monitor-recovery-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
+            </section>
+            <section id="monitor-panel-watch" class="monitor-toolbar monitor-notifications" hidden>
+              <div>
+                <h3 data-i18n="panelWatchTitle"></h3>
+                <p id="panel-watch-status" role="status"></p>
+                <p class="muted" data-i18n="panelWatchHint"></p>
+              </div>
+              <button id="panel-watch-toggle" class="button ghost" type="button" aria-haspopup="dialog" disabled></button>
+            </section>
+            <section id="monitor-standby" hidden>
+              <h3 data-i18n="monitorStandby">Yedek ana sunucu</h3>
+              <p id="monitor-standby-backup"></p>
+              <p id="monitor-standby-status"></p>
+              <p id="monitor-verify-status" role="status" hidden></p>
+              <p id="monitor-verify-note" class="muted" data-i18n="monitorVerifyNote" hidden></p>
+              <p class="muted" data-i18n="monitorStandbyHint"></p>
+              <div class="monitor-toolbar">
+                <button type="button" id="monitor-verify" class="button ghost" data-i18n="monitorVerify" aria-haspopup="dialog" disabled></button>
+                <button type="button" id="monitor-open-backup" class="button ghost" data-i18n="backupOpen" aria-controls="telegram-backups"></button>
+                <a href="https://github.com/userrtm/userrtm-anyconnect-panel/blob/v1.8.55/RELEASE-1.8.55.md" rel="noopener noreferrer" target="_blank" data-i18n="monitorGuide"></a>
+              </div>
+            </section>
+            <div class="setting-block"><label data-i18n="vpnService">VPN servisi</label><p class="muted" data-i18n="serviceCheckNote">Yeniden başlatmadan önce yapılandırmayı kontrol edebilirsin.</p><div class="button-row"><button id="check-config" class="button ghost" type="button" data-i18n="checkConfig">Yapılandırmayı kontrol et</button><button id="restart-service" class="button danger" type="button" data-i18n="restartVpn">VPN’i yeniden başlat</button></div></div>
+            <form id="admin-password-form" class="setting-block"><label><span data-i18n="changePanelPassword">Panel şifresini değiştir</span><input name="current" type="password" placeholder="Mevcut panel şifresi" data-i18n-placeholder="currentPassword" required autocomplete="current-password"></label><label><span data-i18n="newPassword">Yeni şifre</span><input name="new" type="password" placeholder="İstediğin parolayı gir" data-i18n-placeholder="newPasswordPlaceholder" required autocomplete="new-password"></label><button class="button primary" type="submit" data-i18n="updatePanelPassword">Panel şifresini güncelle</button></form>
+          </div>
+        </details>
       </div>
     </section>
     <section id="nodes" class="panel" aria-labelledby="view-title">
@@ -833,6 +957,14 @@
           </select>
         </label>
         <label id="expiry-days-wrap"><span data-i18n="days">Gün</span><input id="expiry-days" type="number" min="1" max="3650" inputmode="numeric"></label>
+        <div id="expiry-quick" hidden>
+          <span data-i18n="customerQuickTitle"></span>
+          <div>
+            <button type="button" class="button ghost" data-extend-days="7"></button>
+            <button type="button" class="button ghost" data-extend-days="15"></button>
+            <button type="button" class="button ghost" data-extend-days="30"></button>
+          </div>
+        </div>
         <label id="expiry-date-wrap" class="hidden"><span data-i18n="expiryDate">Bitiş tarihi</span><input id="expiry-date" type="date"></label>
         <div class="expiry-review">
           <dl>

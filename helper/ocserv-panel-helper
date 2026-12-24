@@ -108,7 +108,7 @@ USERNAME_RE = re.compile(r'^[A-Za-z0-9_-]{1,32}$')
 PROFILE_TOKEN_RE = re.compile(r'[A-Za-z0-9_-]{40,}')
 CUSTOMER_OPERATIONS = {
     'session_admission', 'node_admission', 'state', 'customers', 'add_user', 'delete_user', 'disable_user', 'enable_user', 'set_expiry', 'extend_expiry',
-    'reset_password', 'disconnect_user_sessions', 'set_limit', 'limit_preview', 'expire', 'customer_profile', 'customer_setup',
+    'reset_password', 'disconnect_user_sessions', 'set_limit', 'limit_preview', 'expire', 'customer_profile', 'customer_setup', 'customer_status',
     'nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key',
 }
 CUSTOMER_OPERATIONS.update(TUNNEL_OPERATIONS)
@@ -3554,8 +3554,12 @@ def customer_profile(token):
     return {'username': username, **profile_details(meta, record)}
 
 
-def setup_usage(username):
-    """Return only the authenticated customer's counters, excluding device and session details."""
+def setup_usage(username, *, presence=None):
+    """Count bytes and optionally reuse the same inventory for the personal card."""
+    def incomplete():
+        if presence is not None:
+            presence['complete'] = False
+
     total = 0
     partial = False
     # Read one indexed record, without creating or migrating a traffic database on a public GET.
@@ -3575,8 +3579,14 @@ def setup_usage(username):
     # hook above covers finished sessions, occtl covers only the ones still connected.
     try:
         for session in read_tunnel_sessions(timeout=0.35):
+            if not session.get('State') or (session['State'] == 'connected' and not session.get('Username')):
+                incomplete()
             if session.get('Username') != username or session.get('State') != 'connected':
                 continue
+            if presence is not None:
+                if session_started_before(session, presence['created']):
+                    continue
+                presence['local'].append(session)
             for key in ('RX', 'TX'):
                 value = str(session.get(key))
                 if re.fullmatch(r'[0-9]{1,20}', value):
@@ -3585,6 +3595,7 @@ def setup_usage(username):
                     partial = True
     except ValueError:
         partial = True
+        incomplete()
     # Each node already includes its live bytes in the last cumulative sample.
     try:
         now = time.time()
@@ -3595,16 +3606,147 @@ def setup_usage(username):
             partial |= retired['partial']
         for node_id, node in registry['nodes'].items():
             if not node.get('last_seen') and not node_usage_path(node_id).is_file():
+                if node.get('usage_pending'):
+                    incomplete()
                 continue
             report = read_node_usage(node_id)
             row = report.get('users', {}).get(username, {})
+            if presence is not None:
+                # A retired or unscoped report cannot identify a replacement account.
+                seen = node.get('last_seen')
+                scoped = node.get('usage_scoped') or not (registry.get('usage_epoch') or
+                                                         username in registry.get('usage_resets', {}))
+                if (node.get('usage_pending') or not scoped or report.get('available') is not True
+                        or not isinstance(report.get('users'), dict) or type(seen) is not int
+                        or not 0 <= now - seen <= NODE_HEARTBEAT_MAX_AGE or not node_usage_fresh(report, now)):
+                    incomplete()
+                elif (report.get('sampled_at') or report['received_at']) >= presence['created']:
+                    if row and (type(row.get('sessions')) is not int or not 0 <= row['sessions'] <= 1024):
+                        incomplete()
+                    else:
+                        presence['nodes'].append(row)
             total += row.get('upload', 0) + row.get('download', 0)
             if (not report.get('recording') or not report.get('available') or row.get('partial')
                     or not node_usage_fresh(report, now)):
                 partial = True
     except (OSError, ValueError, TypeError, AttributeError, KeyError, RuntimeError):
         partial = True
+        incomplete()
     return {'bytes': total if total or not partial else None, 'partial': partial}
+
+
+def setup_session_info(username, sample):
+    """Expose just device labels and timestamps for one active subscription."""
+    now = int(time.time())
+    created = sample['created']
+    current, previous, active = [], [], {}
+    connected = disconnected = 0
+
+    def stamp(value):
+        return value if type(value) is int and created <= value <= now else 0
+
+    def label(device):
+        if not isinstance(device, dict):
+            return ''
+        for key in ('model', 'platform'):
+            value = device.get(key)
+            if (isinstance(value, str) and re.fullmatch(r'[\w ()+.,-]{2,64}', value)
+                    and not re.search(r'\d+\.\d+\.\d+\.\d+|[A-Za-z0-9_-]{32}', value)):
+                return value.strip()
+        return ''
+
+    def remember(device, seen):
+        name = label(device)
+        if name and stamp(seen):
+            previous.append((seen, name))
+
+    try:
+        traffic = runpy.run_path(TRAFFIC)
+    except (OSError, ImportError, ValueError):
+        traffic = {}
+    try:
+        path = META.with_name('traffic.db')
+        if path.is_file():
+            with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=0.03)) as db:
+                row = db.execute('SELECT connected_at,disconnected_at FROM client_history WHERE username=?',
+                                 (username,)).fetchone()
+                if row:
+                    connected, disconnected = map(stamp, row)
+                for worker, start, model, platform, agent in db.execute(
+                        'SELECT session_id,connected_at,model,platform,agent FROM active_devices WHERE username=?',
+                        (username,)):
+                    if stamp(start):
+                        active[username, str(worker)] = (start, traffic['client_details'](model, platform, agent))
+                for model, platform, agent, seen in db.execute(
+                        'SELECT model,platform,agent,last_seen FROM device_history WHERE username=? '
+                        'UNION ALL SELECT model,platform,agent,last_seen FROM parallel_history WHERE username=? '
+                        'ORDER BY last_seen DESC LIMIT 30', (username, username)):
+                    device = traffic['client_details'](model, platform, agent)
+                    device['model'] = traffic['iphone_model_name'](device['model'])
+                    remember(device, seen)
+    except (OSError, sqlite3.Error, TypeError, ValueError, KeyError):
+        # A missing/legacy hook DB does not make the VPN service offline.
+        pass
+
+    count = 0
+    for session in sample['local']:
+        # The local occtl datetime may not be UTC. Never attribute old hook
+        # records to a recycled worker using an ambiguous text timestamp.
+        start = str(session.get('raw_connected_at', ''))
+        timed = re.fullmatch(r'[1-9][0-9]{0,11}', start) and int(start) <= now
+        if timed and int(start) < created:
+            continue
+        count += 1
+        if timed:
+            connected = max(connected, int(start))
+        display = ''
+        if traffic and len(current) < 10:
+            public = {key: session.get(key) for key in ('ID', 'Username', 'User-Agent', 'User Agent',
+                      'Device Type', 'Device Platform', 'raw_connected_at')}
+            display = label(traffic['session_detail'](public, active if timed else {}, now))
+        if len(current) < 10:
+            current.append(display)
+    for row in sample['nodes']:
+        connected = max(connected, stamp(row.get('connected_at')))
+        disconnected = max(disconnected, stamp(row.get('disconnected_at')))
+        for item in normalize_device_history(row.get('device_history'), now):
+            remember(item, item['last_seen'])
+        remember(row.get('last_device'), max(stamp(row.get('connected_at')), stamp(row.get('disconnected_at'))))
+        sessions = row.get('sessions', 0)
+        if sessions and row.get('connected_at') and not stamp(row['connected_at']):
+            sample['complete'] = False
+            continue
+        count += sessions
+        devices = row.get('devices') or []
+        for index in range(min(sessions, 10 - len(current))):
+            current.append(label(devices[index]) if isinstance(devices, list) and index < len(devices) else '')
+
+    # Reconnects do not imply more physical devices. Preserve every active
+    # session but show only the most recent past observation for each label.
+    seen_labels = set(current)
+    devices = [{'label': name, 'live': True} for name in current]
+    for seen, name in sorted(previous, reverse=True):
+        if len(devices) >= 15:
+            break
+        if name not in seen_labels:
+            devices.append({'label': name, 'live': False, 'seen': seen})
+            seen_labels.add(name)
+    return {'connected': connected, 'disconnected': disconnected, 'devices': devices,
+            'sessions': count if count or sample['complete'] else None, 'complete': sample['complete']}
+
+
+def setup_account_info(username, record):
+    sample = {'complete': True, 'created': int(record.get('created_at') or 0), 'local': [], 'nodes': []}
+    usage = setup_usage(username, presence=sample)
+    result = {'expires_at': record.get('expires_at'), 'usage': usage,
+              'limit': record.get('max_same_clients', 1)}
+    try:
+        result.update(setup_session_info(username, sample))
+        result['activity'] = last_activity_for(username, record)
+    except (sqlite3.Error, OSError, TypeError, KeyError, AttributeError, RuntimeError, ValueError):
+        # A monitoring failure must never block access to the setup page.
+        pass
+    return result
 
 
 def customer_setup(token, *, include_usage=False):
@@ -3621,7 +3763,7 @@ def customer_setup(token, *, include_usage=False):
         code = issue_web_login_code(meta, record, entry)
     return {
         'username': username, 'password': password, 'profile_token': record['profile_token'],
-        **({'expires_at': record.get('expires_at'), 'usage': setup_usage(username)} if include_usage else {}),
+        **(setup_account_info(username, record) if include_usage else {}),
         'web_login_code': code,
         'web_login_refresh_seconds': WEB_CODE_TTL - 30 if code else None,
         **details,
@@ -5210,6 +5352,7 @@ def _health_message(events):
               'slowdown': 'Toplu yavaşlama şüphesi',
               'panel_sync': 'Panel ve tüneller arasında durum bildirimi',
               'panel_web': 'Panel web erişimi (yerel kontrol)',
+              'devices': 'Cihaz sınırına ulaşan hesaplar',
               'unclosed': 'Kapanmayan veya eşleşmeyen açık oturumlar',
               'expiring': '24 saat içinde süresi dolacak hesaplar'}
     reasons = {'dns': 'DNS hatası', 'public_tcp': 'TCP hatası', 'public_timeout': 'TLS zaman aşımı',
@@ -5227,8 +5370,8 @@ def _health_message(events):
         if not stamp:
             return None
         parts = [time.strftime('%d.%m %H:%M UTC', time.gmtime(stamp)), state, label]
-        if event['kind'] in ('expiring', 'unclosed'):
-            count = event.get('accounts')
+        if event['kind'] in ('expiring', 'unclosed', 'devices'):
+            count = event.get('count' if event['kind'] == 'devices' else 'accounts')
             if type(count) is not int or not 0 <= count <= 10000000:
                 return None
             lines.append(' · '.join([*parts, str(count)]))
@@ -6324,6 +6467,8 @@ def health_database():
         db.execute('PRAGMA trusted_schema = OFF')
         db.executescript("""
             CREATE TABLE IF NOT EXISTS summary (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS last_activity (account TEXT PRIMARY KEY, at INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS by_activity ON last_activity(at);
             CREATE TABLE IF NOT EXISTS samples (
                 at INTEGER, domain TEXT, ms INTEGER, attempts INTEGER,
                 expires INTEGER, error TEXT, local TEXT);
@@ -7371,6 +7516,152 @@ def health_sample(db, state, now, domain, raw):
     return 'fresh'
 
 
+# Keep only the last observed byte movement per account. The separate short-lived
+# counter baseline is never included in a customer, monitoring or backup response.
+ACTIVITY_TTL = 30 * 86400
+
+
+def activity_key(secret, username, record):
+    profile = record.get('profile_token')
+    if not secret or not isinstance(profile, str) or not PROFILE_TOKEN_RE.fullmatch(profile):
+        return None
+    data = json.dumps([username, profile, record.get('created_at')]).encode()
+    return hmac.digest(secret, b'customer-activity-v1\0' + data, 'sha256').hex()
+
+
+def last_activity_for(username, record):
+    """Read only one account. Unavailable or stale data must not prevent setup."""
+    try:
+        if not HEALTH_DB.is_file() or HEALTH_DB.is_symlink():
+            return None
+        key = activity_key(SECRET_KEY.read_bytes().strip(), username, record)
+        if not key:
+            return None
+        now = int(time.time())
+        with closing(sqlite3.connect(HEALTH_DB.as_uri() + '?mode=ro', uri=True, timeout=0.05)) as db:
+            db.execute('PRAGMA trusted_schema = OFF')
+            row = db.execute('SELECT at FROM last_activity WHERE account=?', (key,)).fetchone()
+            if (row and type(row[0]) is int and 0 <= now - row[0] < ACTIVITY_TTL
+                    and row[0] >= int(record.get('created_at') or 0)):
+                return row[0]
+    except (OSError, sqlite3.Error, TypeError, ValueError, OverflowError):
+        pass
+    return None
+
+
+def activity_observation(rows, now):
+    """Reuse the timer inventory and fresh node samples. No new network probes."""
+    if not isinstance(rows, list) or len(rows) > 1024 or not META.is_file():
+        return None
+    try:
+        secret = SECRET_KEY.read_bytes().strip()
+        if not secret:
+            return None
+        accounts = load_meta()['users']
+        current = {}
+        identifiers = set()
+
+        def observe(name, source, identity, started, rx, tx, at):
+            entry = accounts.get(name)
+            if (not entry or entry.get('status', 'active') != 'active'
+                    or (entry.get('expires_at') and entry['expires_at'] <= now)
+                    or not 0 < started <= now or started < int(entry.get('created_at') or 0)):
+                return
+            key = activity_key(secret, name, entry)
+            if not key:
+                return
+            limit = validate_connection_limit(entry.get('max_same_clients', 1))
+            sample = current.setdefault(key, dict(limit=limit, sessions=0, counters={}))
+            sample['sessions'] += 1
+            if all(re.fullmatch(r'[0-9]{1,20}', str(v)) and int(v) < 2**64 for v in (rx, tx)):
+                worker = hmac.digest(secret, json.dumps([key, source, identity, started]).encode(), 'sha256')
+                sample['counters'][worker[:16].hex()] = [at, int(rx), int(tx)]
+
+        for row in rows:
+            if row.get('State') != 'connected':
+                continue
+            name, pid = row.get('Username'), str(row.get('ID'))
+            if (not isinstance(name, str) or not USERNAME_RE.fullmatch(name)
+                    or not re.fullmatch(r'[1-9][0-9]{0,9}', pid) or pid in identifiers):
+                return None
+            identifiers.add(pid)
+            # Missing counters do not turn an otherwise valid worker into a free slot.
+            worker = slowdown_worker({**row, 'TX': 0}, now, None)
+            if worker:
+                observe(name, 'main', pid, worker[1], row.get('RX'), row.get('TX'), now)
+
+        nodes = load_nodes()['nodes']
+        if nodes:
+            members, revision = node_accounts()
+            for source, node in nodes.items():
+                if (not node.get('usage_scoped') or node.get('usage_pending')
+                        or node.get('revision') != revision or not node.get('last_seen')):
+                    continue
+                report = read_node_usage(source)
+                if not report.get('available') or not node_usage_fresh(report, now):
+                    continue
+                at = min(now, report.get('sampled_at') or report['received_at'])
+                for name, item in report.get('users', {}).items():
+                    if name not in members or not item.get('sessions'):
+                        continue
+                    keys = item.get('session_keys', [])
+                    if (not keys or len(keys) != item['sessions'] or len(set(keys)) != len(keys)
+                            or not all(SESSION_KEY.fullmatch(k) for k in keys)):
+                        continue
+                    for identity in keys:
+                        rx, tx = item.get('live_counters', {}).get(identity, [None, None])
+                        observe(name, source, identity, int(identity.split(':')[1]), rx, tx, at)
+        return current
+    except (OSError, KeyError, TypeError, AttributeError, ValueError, RuntimeError, OverflowError):
+        return None
+
+
+def health_reset_devices(db, state):
+    for key in ('devices_enabled', 'device_watch', 'devices_at'):
+        state.pop(key, None)
+    for row in db.execute('SELECT id,data FROM events WHERE pending=1').fetchall():
+        if json.loads(row['data']).get('kind') == 'devices':
+            db.execute('UPDATE events SET pending=0 WHERE id=?', (row['id'],))
+
+
+def record_activity(db, state, now, samples):
+    db.execute('DELETE FROM last_activity WHERE at<=? OR at>?', (now - ACTIVITY_TTL, now))
+    prev = state.pop('activity_counters', {})
+    watch = state.pop('device_watch', {})
+    if samples is None:
+        return
+    counters, full = {}, {}
+    enabled = state.get('destination') and state.get('devices_enabled') is True
+    for key, sample in samples.items():
+        for worker, pair in sample['counters'].items():
+            counters[worker] = pair
+            old = prev.get(worker)
+            # A new worker, a repeated reading or a reset is not observed usage.
+            if (old and 0 < pair[0] - old[0] <= HEALTH_GAP and pair[1] >= old[1]
+                    and pair[2] >= old[2] and pair[1:] != old[1:]):
+                db.execute('''INSERT INTO last_activity(account, at) VALUES(?, ?)
+                              ON CONFLICT(account) DO UPDATE SET at=max(at, excluded.at)''', (key, pair[0]))
+        if enabled and sample['sessions'] >= sample['limit']:
+            full[key] = sample['limit']
+    if counters:
+        state['activity_counters'] = counters
+    if not full:
+        return
+    # Notify once per newly saturated account, after two distinct observations.
+    # No account identifiers leave this helper. One reminder per 15 min at most.
+    previous = watch.get('full', {}) if 0 < now - watch.get('at', 0) <= HEALTH_GAP else {}
+    confirmed = {k for k, limit in full.items() if previous.get(k) == limit}
+    sent = set(watch.get('sent', [])) & confirmed
+    due = confirmed - sent
+    last = state.get('devices_at', 0)
+    if due and (now - last >= HEALTH_COOLDOWN or last > now):
+        data = dict(kind='devices', domain=None, state='reminder', at=now, count=len(due))
+        db.execute('INSERT INTO events(at,data,pending) VALUES(?,?,1)', (now, json.dumps(data)))
+        state['devices_at'] = now
+        sent.update(due)
+    state['device_watch'] = dict(at=now, full=full, sent=sorted(sent))
+
+
 def health_reset_accounts(db, state):
     state.pop('accounts_enabled', None)
     state.pop('reminder_at', None)
@@ -7397,6 +7688,7 @@ def health_reset_delivery(db, state, destination):
     health_reset_speed(db, state)
     state.pop('speed_enabled', None)
     health_reset_accounts(db, state)
+    health_reset_devices(db, state)
     if state.get('destination') and state.get('slowdown'):
         slowdown_set(db, state, int(time.time()), 'off')
     elif destination and slowdown_mode(state, int(time.time())) == 'alert':
@@ -7507,6 +7799,7 @@ def record_vpn_health(samples):
     metrics = dict(snapshot)
     peers = metrics.pop('_peers', {})
     accounts = metrics.pop('_accounts', None)
+    activity = activity_observation(getattr(snapshot, 'inventory', None), now)
     with health_database() as (db, state):
         if state.get('destination') and state['destination'] != health_destination():
             health_reset_delivery(db, state, None)
@@ -7520,6 +7813,7 @@ def record_vpn_health(samples):
         state.update(last_sample=now, counters=counters, metrics=metrics)
         record_health_load(db, now, metrics)
         record_account_alerts(db, state, now, accounts)
+        record_activity(db, state, now, activity)
         for field in ('cpu', 'ram'):
             percent = metrics[field]
             if percent is not None:
@@ -7599,6 +7893,7 @@ def health_report(db, state, now, destination, registered, paths=None):
             'slowdown': slowdown_settings(state, now, enabled),
             'panel_watch': panel_watch_report(state, now),
             'speed_enabled': enabled and state.get('speed_enabled') is True,
+            'devices_enabled': enabled and state.get('devices_enabled') is True,
             'accounts_enabled': enabled and state.get('accounts_enabled') is True,
             'enabled': enabled, 'delivery': delivery, 'gateways': summaries,
             'test': state.get('last_test') if enabled else None,
@@ -7624,7 +7919,7 @@ def vpn_health_request(req):
                  or (set(req) == {'op', 'mode', 'minutes'} and req['mode'] == 'observe'
                      and type(req['minutes']) is int and 1 <= req['minutes'] <= 525600))
     elif op in ('vpn_health_telegram', 'vpn_health_recovery', 'vpn_health_speed', 'vpn_health_accounts',
-                'vpn_health_panel_watch'):
+                'vpn_health_panel_watch', 'vpn_health_devices'):
         valid = set(req) == {'op', 'enabled'} and type(req['enabled']) is bool
     elif op == 'vpn_health_verify':
         valid = req == {'op': 'vpn_health_verify', 'confirm': 'verify_backup'}
@@ -7664,6 +7959,12 @@ def vpn_health_request(req):
                 state['panel_watch_enabled'] = req['enabled']
                 state['panel_watch_epoch'] = state.get('panel_watch_epoch', 0) + 1
                 state.setdefault('panel_watch', {})['count'] = 0
+        elif op == 'vpn_health_devices':
+            if req['enabled'] and (not destination or destination != state.get('destination')):
+                raise ValueError('health_telegram_required')
+            if req['enabled'] != state.get('devices_enabled', False):
+                health_reset_devices(db, state)
+                state['devices_enabled'] = req['enabled']
         elif op == 'vpn_health_accounts':
             if req['enabled'] and (not destination or destination != state.get('destination')):
                 raise ValueError('health_telegram_required')
@@ -8686,7 +8987,7 @@ def action(req, *, include_service=True):
     if op == 'diagnostic_targets':
         return diagnostic_targets()
     if op in ('vpn_health', 'vpn_health_telegram', 'vpn_health_test', 'vpn_health_recovery', 'vpn_health_verify',
-              'vpn_health_speed', 'vpn_health_accounts', 'vpn_health_slowdown', 'vpn_health_panel_watch',
+              'vpn_health_speed', 'vpn_health_accounts', 'vpn_health_devices', 'vpn_health_slowdown', 'vpn_health_panel_watch',
               'vpn_health_history', 'vpn_health_sensitivity'):
         return vpn_health_request(req)
     if op == 'raise_capacity':
@@ -8800,6 +9101,12 @@ def action(req, *, include_service=True):
         return profile_details()
     if op == 'customer_profile':
         return customer_profile(req.get('token'))
+    if op == 'customer_status':
+        # This shared-lock operation must never decrypt a password or issue a code.
+        username, record, _ = active_customer(req.get('token'), 'setup_token')
+        if not network_settings()['subscription_base_url']:
+            raise ValueError('Profile not found.')
+        return setup_account_info(username, record)
     if op == 'customer_setup':
         return customer_setup(req.get('token'), include_usage=req.get('include_usage') is True)
     if op == 'save_network':
@@ -9003,7 +9310,7 @@ def locked_action(req):
                         return {'allowed': False}
                     time.sleep(0.02)
         elif req['op'] in ('youtube_sync', 'tunnel_policy', 'tunnel_metrics', 'server_presence', 'tunnel_status',
-                           'nodes', 'profile', 'customer_profile'):
+                           'nodes', 'profile', 'customer_profile', 'customer_status'):
             fcntl.flock(lock, fcntl.LOCK_SH)
         else:
             fcntl.flock(lock, fcntl.LOCK_EX)

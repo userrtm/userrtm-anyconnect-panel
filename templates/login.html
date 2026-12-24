@@ -28,6 +28,9 @@
         {% endif %}
       </div>
       {% endif %}
+      <select id="setup-theme" aria-label="{{ card_copy.theme }}">
+        {% for mode in ('auto', 'light', 'dark') %}<option value="{{ mode }}">{{ card_copy[mode] }}</option>{% endfor %}
+      </select>
       <details class="setup-language">
         <summary aria-label="{{ setup_copy.language }}: {{ setup_copy.name }}">{{ setup_copy.name }}</summary>
         <ul aria-label="{{ setup_copy.language }}">
@@ -39,9 +42,27 @@
     </div>
     {% if setup.summary %}
     <dl class="setup-summary">
-      <div><dt>{{ setup_copy.remaining }}</dt><dd>{{ setup.summary.remaining }}</dd></div>
-      <div><dt>{{ setup_copy.used }}</dt><dd>{{ setup.summary.used }}</dd></div>
+      <div><dt>{{ setup_copy.remaining }}</dt><dd id="subscription-time">{{ setup.summary.remaining }}</dd></div>
+      <div><dt>{{ setup_copy.used }}</dt><dd id="subscription-usage">{{ setup.summary.used }}</dd></div>
     </dl>
+    <details class="subscription-card">
+      <summary>
+        <span id="subscription-state" role="status">{{ card_copy.unknown }}</span>
+        <span>{{ card_copy.devices }} · <b id="subscription-count">— / {{ setup.summary.limit or '—' }}</b></span>
+      </summary>
+      <div class="subscription-info">
+        <strong id="subscription-valid">{{ card_copy.active }}</strong>
+        <dl>
+          {% for field in ('expires', 'limit', 'sessions', 'connected', 'disconnected', 'activity') %}
+          <div><dt>{{ card_copy[field] }}</dt><dd id="subscription-{{ field }}">—</dd></div>
+          {% endfor %}
+        </dl>
+        <p id="subscription-partial" hidden>{{ card_copy.partial }}</p>
+        <h2>{{ card_copy.devices }} · {{ card_copy.seen }}</h2>
+        <ul id="subscription-devices"></ul>
+        <p>{{ card_copy.note }}</p>
+      </div>
+    </details>
     {% endif %}
     {% if setup.connect_uri and not setup_selected_client %}
     <div class="setup-brand"><img src="{{ setup_app_logos.brand }}" alt=""><span>UserrTM Servers</span></div>
@@ -58,7 +79,14 @@
       </a>
     </nav>
     {% elif setup.connect_uri %}
+    <div class="setup-client-head">
     <a class="setup-change-app" href="{{ url_for('setup_page', token=request.view_args.get('token')) }}"><span aria-hidden="true">‹</span> {{ setup_client_copy.change_app }}</a>
+    <div class="setup-brand"><img src="{{ setup_app_logos.brand }}" alt=""><span>UserrTM Servers</span></div>
+    </div>
+    <h1>{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %}</h1>
+    {% set has_password = setup.password is not none %}
+    {% set combined = has_password and not setup.web_login_refresh_seconds and setup_selected_client == 'cisco' %}
+    <p class="setup-steps muted">{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_steps }}{% else %}{{ setup_copy.steps_web_login if setup.web_login_refresh_seconds else card_copy.paste if combined else setup_copy.steps }}{% endif %}</p>
     {% if setup_selected_client == 'openconnect' %}
     <p class="setup-openconnect-note muted" id="setup-openconnect-target">
       <span lang="en">Connect → Selected server</span>
@@ -70,25 +98,11 @@
       <span>{{ setup_client_copy.openconnect_add }}</span>
     </a>
     {% else %}
-    <a class="setup-connect" href="{{ setup.connect_uri }}" aria-label="{{ setup_copy.connect }}">
+    <a class="setup-connect" href="{{ setup.connect_uri }}" aria-label="{{ setup_copy.connect }}"{% if combined %} id="setup-combined"{% endif %}>
       <img class="setup-connect-app-icon" src="{{ setup_app_logos.cisco }}" alt="" width="62" height="62">
-      <span>{{ setup_copy.connect_label }}</span>
+      <span>{{ setup_copy.connect }}</span>
     </a>
     {% endif %}
-    <div class="setup-brand"><img src="{{ setup_app_logos.brand }}" alt=""><span>UserrTM Servers</span></div>
-    <h1>{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %}</h1>
-    {% set has_password = setup.password is not none %}
-    <p class="setup-steps muted">{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_steps }}{% else %}{{ setup_copy.steps_web_login if setup.web_login_refresh_seconds else setup_copy.steps_personal if has_password else setup_copy.steps }}{% endif %}</p>
-    {% if setup_selected_client == 'openconnect' and setup.standby_servers %}
-    <section class="setup-account setup-backups" aria-labelledby="setup-backups-title">
-      <h2 id="setup-backups-title">{{ setup_client_copy.backup_servers }}</h2>
-      <p class="muted">{{ setup_client_copy.backup_steps }}</p>
-      {% for server in setup.standby_servers %}
-      <a class="button ghost" href="openconnect://{{ server }}" data-openconnect dir="ltr">{{ server }}</a>
-      {% endfor %}
-    </section>
-    {% endif %}
-    {% if setup_selected_client == 'openconnect' and request.view_args.get('token') %}<p class="setup-device-model-note muted">{{ setup_copy.device_model_note }}</p>{% endif %}
     {% if setup.username is not none %}
     <section class="setup-account" aria-labelledby="setup-account-title">
       <h2 id="setup-account-title">{{ setup_copy.account }}</h2>
@@ -99,16 +113,35 @@
       </div>
       <label for="setup-password">{{ setup_copy.password }}</label>
       <div class="setup-copy-row">
-        <input id="setup-password" value="{{ setup.password if has_password else '' }}" readonly autocomplete="off" spellcheck="false"{% if not has_password %} placeholder="{{ setup_copy.password_not_saved }}" aria-describedby="setup-missing-password"{% endif %}>
-        <button type="button" class="button ghost" id="setup-copy-password"{% if has_password %} data-copy="setup-password" data-copied="{{ setup_copy.copied }}" data-selected="{{ setup_copy.copy_manually }}"{% else %} disabled aria-describedby="setup-missing-password"{% endif %}>{{ setup_copy.copy_password }}</button>
+        <div class="setup-secret">
+        <input id="setup-password" value="{{ setup.password if has_password else '' }}" type="password" readonly autocomplete="off" spellcheck="false"{% if not has_password %} placeholder="{{ setup_copy.password_not_saved }}" aria-describedby="setup-missing-password"{% endif %}>
+        {% if has_password %}
+        <button type="button" id="setup-reveal" aria-label="{{ card_copy.show }}" aria-pressed="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/>
+            <path class="setup-eye-line" d="M3 3L21 21"/>
+          </svg>
+        </button>
+        {% endif %}
+        </div>
+        <button type="button" class="button ghost" id="setup-copy-password"{% if has_password %} data-copy="setup-password" data-copied="{{ setup_copy.copied }}" data-selected="{{ setup_copy.copy_manually }}"{% else %} disabled aria-describedby="setup-missing-password"{% endif %} aria-label="{{ setup_copy.copy_password }}">{{ setup_copy.copy_username }}</button>
       </div>
-      {% if has_password %}
       <p class="setup-copy-status muted" role="status"></p>
-      {% else %}
+      {% if not has_password %}
       <p id="setup-missing-password" class="muted">{{ setup_copy.missing_password }}</p>
       {% endif %}
     </section>
     {% endif %}
+    {% if setup_selected_client == 'openconnect' and setup.standby_servers %}
+    <section class="setup-account setup-backups" aria-labelledby="setup-backups-title">
+      <h2 id="setup-backups-title">{{ setup_client_copy.backup_servers }}</h2>
+      <p class="muted">{{ setup_client_copy.backup_steps }}</p>
+      {% for server in setup.standby_servers %}
+      <a class="button ghost" href="openconnect://{{ server }}" data-openconnect dir="ltr">{{ server }}</a>
+      {% endfor %}
+    </section>
+    {% endif %}
+    {% if setup_selected_client == 'openconnect' and request.view_args.get('token') %}<p class="setup-device-model-note muted">{{ setup_copy.device_model_note }}</p>{% endif %}
     <section class="setup-help" aria-labelledby="setup-help-title">
       <h2 id="setup-help-title">{{ setup_copy.help_title }}</h2>
       {% if setup_selected_client != 'openconnect' %}
@@ -169,6 +202,94 @@
   </main>
   {% if setup_copy_nonce %}
   <script nonce="{{ setup_copy_nonce }}">
+    const theme = document.querySelector('#setup-theme');
+    try {
+      const mode = localStorage.getItem('oc-setup-theme');
+      if (['auto', 'light', 'dark'].includes(mode)) theme.value = mode;
+    } catch {}
+    document.body.dataset.theme = theme.value;
+    theme.addEventListener('change', () => {
+      document.body.dataset.theme = theme.value;
+      try { localStorage.setItem('oc-setup-theme', theme.value); } catch {}
+    });
+
+    {% if setup.summary %}
+    const labels = {{ card_copy|tojson }};
+    const subscriptionText = (key, text) => {
+      document.getElementById('subscription-' + key).textContent = text;
+    };
+    const localDate = document.documentElement.lang === 'tk' ? null :
+      new Intl.DateTimeFormat(document.documentElement.lang, {dateStyle:'medium',timeStyle:'short'});
+    function stamp(time) {
+      if (!time) return '—';
+      const date = new Date(time * 1000);
+      if (localDate) return localDate.format(date);
+      // Some mobile browsers silently substitute English for Turkmen.
+      const two = n => String(n).padStart(2, '0');
+      return [two(date.getDate()), two(date.getMonth() + 1), date.getFullYear()].join('.') +
+        ' ' + two(date.getHours()) + ':' + two(date.getMinutes());
+    }
+    const subscriptionState = document.getElementById('subscription-state');
+    const deviceList = document.getElementById('subscription-devices');
+    function showSubscription(data) {
+      const state = data.sessions == null ? 'unknown' : data.sessions > 0 ? 'online' : 'offline';
+      const count = data.sessions == null ? '—' : (data.complete ? '' : '≥ ') + data.sessions;
+      subscriptionState.dataset.state = state;
+      subscriptionState.textContent = labels[state];
+      subscriptionText('valid', data.stale ? labels.unknown : labels.active);
+      subscriptionText('count', count + ' / ' + (data.limit || '—'));
+      subscriptionText('limit', data.limit || '—');
+      subscriptionText('sessions', count);
+      subscriptionText('time', data.remaining || '—');
+      subscriptionText('usage', data.used || '—');
+      subscriptionText('expires', data.stale ? '—' : data.expires ? stamp(data.expires) : {{ setup_copy.unlimited|tojson }});
+      document.getElementById('subscription-partial').hidden = Boolean(data.complete);
+      for (const key of ['connected', 'disconnected', 'activity']) subscriptionText(key, stamp(data[key]));
+      deviceList.replaceChildren();
+      for (const device of data.devices || []) {
+        const li = document.createElement('li');
+        const title = document.createElement('strong');
+        const value = document.createElement('span');
+        title.textContent = device.label || labels.no_model;
+        value.textContent = device.live ? labels.online : stamp(device.seen);
+        li.append(title, value);
+        deviceList.append(li);
+      }
+      if (!deviceList.childElementCount) {
+        const item = document.createElement('li');
+        item.textContent = data.complete ? labels.empty : labels.unknown;
+        deviceList.append(item);
+      }
+    }
+    showSubscription({{ setup.summary|tojson }});
+    async function refreshSubscription() {
+      if (document.visibilityState !== 'visible') return;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 9000);
+      try {
+        const response = await fetch('?status=1', {
+          cache:'no-store', credentials:'same-origin', redirect:'error', signal:controller.signal
+        });
+        if (response.status === 404) {
+          const message = document.createElement('p');
+          message.textContent = labels.unavailable;
+          document.querySelector('.setup-card').replaceChildren(message);
+          return;
+        }
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!Array.isArray(data.devices)) throw new Error();
+        showSubscription(data);
+      } catch {
+        showSubscription({stale:true});
+      } finally {
+        clearTimeout(timeout);
+      }
+      window.setTimeout(refreshSubscription, 30000);
+    }
+    window.setTimeout(refreshSubscription, 30000);
+    {% endif %}
+
     window.addEventListener('pageshow', event => {
       if (event.persisted) window.location.reload();
     });
@@ -211,6 +332,46 @@
       });
     });
     {% endif %}
+    {% if setup_selected_client and setup.username is not none and setup.password is not none %}
+    const password = document.getElementById('setup-password');
+    const reveal = document.getElementById('setup-reveal');
+    function showPassword(visible) {
+      password.type = visible ? 'text' : 'password';
+      reveal.setAttribute('aria-pressed', String(visible));
+      reveal.setAttribute('aria-label', visible ? {{ card_copy.hide|tojson }} : {{ card_copy.show|tojson }});
+    }
+    reveal.addEventListener('click', () => showPassword(password.type === 'password'));
+    document.addEventListener('visibilitychange', () => { if (document.hidden) showPassword(false); });
+    {% if combined %}
+    const connect = document.getElementById('setup-combined');
+    const connectLabel = connect.querySelector('span');
+    const normal = connectLabel.textContent;
+    connectLabel.textContent = {{ card_copy.copy_connect|tojson }};
+    connect.setAttribute('aria-label', connectLabel.textContent);
+    let copying = false, direct = false;
+    connect.addEventListener('click', async event => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || direct) return;
+      event.preventDefault();
+      if (copying) return;
+      copying = true;
+      const note = document.querySelector('.setup-steps');
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(password.value);
+        copied = true;
+        note.textContent = {{ setup_copy.copied|tojson }};
+      } catch {
+        note.textContent = {{ card_copy.manual|tojson }};
+      }
+      // A second, direct tap also works if a webview blocks external navigation
+      // after an asynchronous clipboard call. Never open on a rejected write.
+      direct = true;
+      connectLabel.textContent = normal;
+      connect.setAttribute('aria-label', normal);
+      if (copied && connect.isConnected && !document.hidden) window.location.assign(connect.href);
+    });
+    {% endif %}
+    {% endif %}
     document.querySelectorAll('[data-copy]').forEach(button => {
       button.addEventListener('click', async () => {
         const field = document.getElementById(button.dataset.copy);
@@ -219,6 +380,7 @@
           await navigator.clipboard.writeText(field.value);
           copyStatus.textContent = button.dataset.copied;
         } catch {
+          if (field.type === 'password') showPassword(true);
           field.focus();
           field.select();
           copyStatus.textContent = button.dataset.selected;

@@ -29,6 +29,7 @@ def test_observation_status_group_metrics_expiry_and_legacy(panel):
     page, calls = panel
     data = observed()
     visit(page, data)
+    page.click('#settings-speed > summary')
     assert page.input_value('#slowdown-duration') == '24'
     assert page.input_value('#slowdown-unit') == '60'
     page.click('#monitor-slowdown summary')
@@ -43,8 +44,8 @@ def test_observation_status_group_metrics_expiry_and_legacy(panel):
         assert '23' in page.inner_text('#slowdown-status')
         assert tr(page, 'slowdownSuspect') in rows.first.inner_text()
         assert tr(page, 'monitorStale') in rows.last.inner_text()
-        assert tr(page, 'panelTimeout') in page.inner_text('#monitor-warnings')
-        events = page.inner_text('#monitor-events')
+        assert tr(page, 'panelTimeout') in page.text_content('#monitor-warnings')
+        events = page.text_content('#monitor-events')
         for key in ('panelWeb', 'panelSync', 'slowdownSuspect', 'slowdownMedian'):
             assert tr(page, key) in events
         assert data['gateways'][1]['domain'] in events and '240 Kbps' in events
@@ -65,9 +66,9 @@ def test_observation_status_group_metrics_expiry_and_legacy(panel):
     data['enabled'] = False
     refresh(page)
     assert tr(page, 'monitorSpeedRequires') in page.inner_text('#slowdown-status')
-    assert tr(page, 'panelDeferred') in page.inner_text('#panel-watch-status')
+    assert tr(page, 'panelDeferred') in page.text_content('#panel-watch-status')
     assert '555' not in rows.first.inner_text()
-    assert '<bad>' not in page.inner_text('#panel-watch-status')
+    assert '<bad>' not in page.text_content('#panel-watch-status')
     del data['slowdown'], data['panel_watch']
     refresh(page)
     pw.expect(page.locator('#monitor-slowdown')).to_be_hidden()
@@ -90,16 +91,19 @@ def test_custom_observation_change_alert_early_off_and_reenable(panel):
 
     page.route(URL + '/slowdown', submit)
     visit(page, data)
+    page.click('#settings-speed > summary')
     duration = page.locator('#slowdown-duration')
     observe = page.locator('#slowdown-observe')
     observe.click()
     pw.expect(page.locator('#action-message')).to_contain_text(tr(page, 'slowdownPrivacy'))
     page.click('#cancel-action')
     pw.expect(observe).to_be_enabled()
+    page.click('#settings-notify > summary')
     page.click('#monitor-toggle')
     pw.expect(page.locator('#action-message')).to_contain_text(tr(page, 'slowdownReset'))
     page.click('#cancel-action')
     pw.expect(observe).to_be_enabled()
+    page.click('#settings-speed > summary')
     for unit, invalid in [('1', '525601'), ('60', '8761'), ('1440', '366')]:
         page.select_option('#slowdown-unit', unit)
         for value in (invalid, '0', '-1', '1.5', '', '1e2'):
@@ -136,7 +140,7 @@ def test_custom_observation_change_alert_early_off_and_reenable(panel):
     change('#slowdown-observe', {'mode':'observe', 'minutes':1440})
     change('#slowdown-off', {'mode':'off'})
     assert len(posts) == 6
-    assert tr(page, 'monitorOff') == page.inner_text('#monitor-recovery-status')
+    assert tr(page, 'monitorOff') == page.text_content('#monitor-recovery-status')
     assert not [path for path, method, _ in calls if method != 'GET']
 
 
@@ -154,6 +158,7 @@ def test_panel_watch_opt_in_cancel_and_confirm_is_independent_of_vpn(panel):
 
     page.route(URL + '/panel-watch', submit)
     visit(page, data)
+    page.click('#settings-advanced > summary')
     toggle = page.locator('#panel-watch-toggle')
     toggle.click()
     pw.expect(page.locator('#action-message')).to_have_text(tr(page, 'panelWatchHint'))
@@ -164,7 +169,7 @@ def test_panel_watch_opt_in_cancel_and_confirm_is_independent_of_vpn(panel):
         page.click('#submit-action')
         pw.expect(toggle).to_have_text(tr(page, 'panelWatchOff' if enabled else 'panelWatchOn'))
         assert posts[-1] == ('POST', {'enabled':enabled}, 'mock')
-        assert tr(page, 'monitorOff') == page.inner_text('#monitor-recovery-status')
-        assert tr(page, 'slowdownObserving') in page.inner_text('#slowdown-status')
+        assert tr(page, 'monitorOff') == page.text_content('#monitor-recovery-status')
+        assert tr(page, 'slowdownObserving') in page.text_content('#slowdown-status')
     assert len(posts) == 2
     assert not [path for path, method, _ in calls if method != 'GET']

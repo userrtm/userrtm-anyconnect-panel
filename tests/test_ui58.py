@@ -51,6 +51,7 @@ def install(page, data):
 
     page.route(URL + '/slowdown-history?*', serve)
     visit(page, data)
+    page.click('#settings-speed > summary')
     assert not reads
     page.click('#slowdown-history > summary')
     page.wait_for_selector('#slowdown-history-data')
@@ -76,14 +77,14 @@ def test_chart_window_gaps_pagination_languages_and_legacy(panel):
     pw.expect(items).to_have_count(30)
     assert '1,5 Mbps → 320 Kbps' in items.first.inner_text()
     assert page.evaluate('t => healthDate(t)', data['now'] - 15) in items.first.inner_text()
-    assert '280 Kbps' in page.inner_text('#monitor-events')
-    assert 'secret' not in page.inner_text('#vpn-health')
+    assert '280 Kbps' in page.text_content('#monitor-events')
+    assert 'secret' not in page.text_content('#vpn-health')
     for lang in LABELS:
         set_language(page, lang)
         for label in ('dnsIPv6','dnsMultiple'):
-            assert tr(page,label) in page.inner_text('#monitor-gateways')
+            assert tr(page,label) in page.text_content('#monitor-gateways')
         for label in ('dnsTemporary', 'slowdownTraffic'):
-            assert tr(page,label) in page.inner_text('#monitor-events')
+            assert tr(page,label) in page.text_content('#monitor-events')
         for label in ('slowdownHistory','slowdownHourly','slowdownSuspects','slowdownStandard','slowdownEligible'):
             assert tr(page,label) in page.inner_text('#slowdown-history')
         assert page.evaluate("activityLabel('Tünel hassasiyeti güncellendi')") == tr(page,'sensitivityEdited')
@@ -164,6 +165,7 @@ def test_outdated_or_invalid_history_never_replaces_selected_tunnel(panel):
 
     page.route(URL + '/slowdown-history?*',defer)
     visit(page,data)
+    page.click('#settings-speed > summary')
     with page.expect_request(URL + '/slowdown-history?*'):
         page.click('#slowdown-history > summary')
     page.select_option('#slowdown-domain', second)

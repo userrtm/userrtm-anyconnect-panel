@@ -6,6 +6,7 @@ def open_settings(page):
     dashboard(page)
     page.click("#panel-menu > summary")
     page.click('a[href="#settings"]')
+    page.click("#settings-network > summary")
     page.wait_for_selector("#adguard-preset")
 
 
@@ -26,7 +27,7 @@ def test_only_public_dns_controls_remain_in_settings(panel):
         assert "AdGuard Home" not in page.inner_text("#settings")
         assert "YouTube" not in page.inner_text("#settings")
         for selector in ("#save-dns", "#default-dns", "#dns-presets", "#dns-test", "#repair-whatsapp-dns",
-                         "#save-profile-settings", "#telegram-backups > summary"):
+                         "#settings-sub > summary", "#telegram-backups > summary"):
             assert page.is_visible(selector)
         smart = page.locator('summary:has([data-i18n="smartDnsTitle"])')
         smart.click()
@@ -37,6 +38,8 @@ def test_only_public_dns_controls_remain_in_settings(panel):
         assert page.input_value("#dns-input").splitlines() == ["94.140.14.14", "94.140.15.15"]
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         fits(page)
+    page.click("#settings-sub > summary")
+    assert page.is_visible("#save-profile-settings")
     page.click("#panel-menu > summary")
     page.click('a[href="#customers"]')
     assert page.is_visible("#refresh-customers")
