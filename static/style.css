@@ -1317,3 +1317,17 @@ body.setup-page[data-theme=light] #subscription-state[data-state=online]{color:#
   .setup-client-head .setup-brand img{display:none}
   .setup-card .setup-copy-row button{padding-inline:6px}
 }
+
+/* OneConnect uses a native configuration link, also usable without JavaScript. */
+.setup-card .one-icon{background:transparent;padding:0;border-radius:24%;box-shadow:none}
+.setup-card .one-add{background:linear-gradient(112deg,#244669,#142b46);margin-bottom:6px;min-height:56px}
+.one-add span{min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:center}
+.one-target,.one-backup{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}
+.one-target{color:var(--muted);padding:3px 4px}
+.one-target strong,.one-backup span:first-child{min-width:0;overflow-wrap:anywhere}
+.one-target span{white-space:nowrap;font-variant-numeric:tabular-nums}
+.one-backup{border:1px solid var(--border);border-radius:10px;padding:10px 12px;color:var(--text);min-height:44px;text-decoration:none;margin-top:8px}
+.one-backup span+span{font-size:19px;color:var(--accent)}
+.setup-card .one-keychain{padding:9px 11px;background:var(--surface-2);border-radius:9px;margin-bottom:12px}
+#oneconnect-qr img:not([hidden]){display:block;width:min(100%,240px);height:auto;margin:10px auto;border-radius:8px;image-rendering:pixelated}
+#oneconnect-qr[hidden],#oneconnect-qr img[hidden]{display:none}

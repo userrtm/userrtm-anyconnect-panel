@@ -1,5 +1,6 @@
 """Web administration UI for an ocserv server."""
 import hmac
+import ipaddress
 import base64
 import json
 import os
@@ -343,6 +344,62 @@ SETUP_CLIENT_COPY = {
         "backup_servers": "Backup servers",
         "backup_steps": "You can add a backup address to OpenConnect now. If you can’t reconnect to the main server, select the backup from the app’s server list and use the same VPN account.",
         "loopback_help": "If the connection log shows 127.0.0.1, try another network. If the problem continues, ask your VPN provider for a backup server address.",
+    },
+}
+
+# Keep the application's English control labels recognizable in all four guides.
+ONECONNECT_COPY = {
+    "tr": {
+        "title": "OneConnect kurulumu", "choice": "Otomatik profil ekle",
+        "add": "OneConnect’e profil ekle", "copy_add": "Kullanıcı adını kopyala ve profil ekle",
+        "start": "Sunucu ve port hazır. OneConnect’te kullanıcı adını yapıştır. İlk girişte parolayı aşağıdan kopyala.",
+        "plain": "Sunucu ve port hazır. OneConnect’te giriş bilgilerini gir, profili kaydet ve Connect’e dokun.",
+        "save": "İlk girişte bilgilerini yapıştır, profili kaydet ve istenirse VPN iznini onayla. Ardından Connect’e dokun.",
+        "remember": "Kendi iPhone’unda parolanın hatırlanması için “Don’t save passwords in Keychain” kapalı kalsın.",
+        "manual": "Uygulama açılmadı mı?", "port": "Port",
+        "help": "Bağlantıyı telefonun tarayıcısında aç veya OneConnect’te Add Configuration’a dokun. Bir profil adı seçip aşağıdaki sunucuyu ve portu gir.",
+        "qr": "Başka telefonda QR ile ekle",
+        "qr_hint": "OneConnect’te Scan QR Code’u dene. Kod sadece profil adı, sunucu ve port içerir. Okunmazsa elle ekle.",
+        "backups": "Yedek profiller", "other": "Yedek profili eklemek için adresine dokun.",
+    },
+    "tk": {
+        "title": "OneConnect sazlamasy", "choice": "Profili awtomatik goş",
+        "add": "OneConnect-e profil goş", "copy_add": "Ulanyjy adyny göçür we profil goş",
+        "start": "Serwer we port taýýar. Ulanyjy adyny OneConnect-e goý. Ilkinji gezek gireniňde paroly aşakdan göçür.",
+        "plain": "Serwer we port taýýar. OneConnect-de giriş maglumatlaryňy giriz, profili ýatda sakla we Connect-e bas.",
+        "save": "Ilkinji gezek gireniňde maglumatlaryňy goý, profili ýatda sakla we soralsa VPN-e rugsat ber. Soňra Connect-e bas.",
+        "remember": "Öz iPhone-yňda parolyň ýatda galmagy üçin “Don’t save passwords in Keychain” sazlamasyny öçürilen ýagdaýda goý.",
+        "manual": "Programma açylmadymy?", "port": "Port",
+        "help": "Baglanyşygy telefonyň brauzerinde aç ýa-da OneConnect-de Add Configuration-a bas. Profile at ber, aşakdaky serweri we porty giriz.",
+        "qr": "Başga telefonda QR kod bilen goş",
+        "qr_hint": "OneConnect-de Scan QR Code-y synap gör. Kodda diňe profiliň ady, serwer we port bar. Okalmasa, el bilen goş.",
+        "backups": "Ätiýaçlyk profiller", "other": "Ätiýaçlyk profili goşmak üçin salgysyna bas.",
+    },
+    "ru": {
+        "title": "Настройка OneConnect", "choice": "Автоматическая настройка профиля",
+        "add": "Добавить профиль в OneConnect", "copy_add": "Скопировать логин и добавить профиль",
+        "start": "Сервер и порт уже указаны. Вставьте логин в OneConnect. При первом входе скопируйте пароль ниже.",
+        "plain": "Сервер и порт уже указаны. Введите данные в OneConnect, сохраните профиль и нажмите Connect.",
+        "save": "При первом входе вставьте данные, сохраните профиль и разрешите добавление VPN, если появится запрос. Затем нажмите Connect.",
+        "remember": "Чтобы ваш iPhone запомнил пароль, оставьте «Don’t save passwords in Keychain» выключенным.",
+        "manual": "Приложение не открылось?", "port": "Порт",
+        "help": "Откройте ссылку в браузере телефона или нажмите Add Configuration в OneConnect. Назовите профиль и укажите сервер и порт ниже.",
+        "qr": "Добавить по QR-коду на другом телефоне",
+        "qr_hint": "Выберите Scan QR Code в OneConnect. Код содержит только название профиля, сервер и порт. Если он не читается, добавьте профиль вручную.",
+        "backups": "Резервные профили", "other": "Нажмите на адрес, чтобы добавить резервный профиль.",
+    },
+    "en": {
+        "title": "OneConnect setup", "choice": "Add a profile automatically",
+        "add": "Add profile to OneConnect", "copy_add": "Copy username and add profile",
+        "start": "The server and port are ready. Paste your username in OneConnect. Copy your password below for the first sign-in.",
+        "plain": "The server and port are ready. Enter your credentials in OneConnect, save the profile and tap Connect.",
+        "save": "On first sign-in, paste your credentials, save the profile and allow the VPN configuration if prompted. Then tap Connect.",
+        "remember": "To remember your password on your own iPhone, leave “Don’t save passwords in Keychain” switched off.",
+        "manual": "App didn’t open?", "port": "Port",
+        "help": "Open the link in your phone’s browser or tap Add Configuration in OneConnect. Name the profile and enter the server and port below.",
+        "qr": "Add on another phone with QR",
+        "qr_hint": "Try Scan QR Code in OneConnect. The code only contains the profile name, server and port. Add the profile manually if scanning fails.",
+        "backups": "Backup profiles", "other": "Tap an address to add its backup profile.",
     },
 }
 
@@ -800,6 +857,44 @@ def vpn_server_address(endpoint):
     return address if port == 443 else f"{address}:{port}"
 
 
+def oneconnect_profile(endpoint):
+    """Clavister's configuration link accepts profile metadata only."""
+    host = endpoint["host"]
+    port = endpoint.get("port", 443)
+    if not isinstance(host, str) or not re.fullmatch(r"[0-9]{1,5}", str(port)) or not 1 <= int(port) <= 65535:
+        raise ValueError("Invalid VPN endpoint.")
+    if ":" in host:
+        if host.startswith("[") and host.endswith("]"):
+            host = host[1:-1]
+        if "%" in host:
+            raise ValueError("Unexpected address scope.")
+        ipaddress.IPv6Address(host)
+    elif (len(host) > 253 or not all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+                                     for label in host.split("."))):
+        raise ValueError("Invalid VPN server.")
+    address = vpn_server_address(endpoint)
+    code = sha256(address.encode()).hexdigest()[:8].upper()
+    fields = {"desc": f"{SETUP_CONNECTION_NAME} {code}", "server": host, "port": int(port)}
+    uri = "oneconnect://configuration?" + urlencode(fields, quote_via=quote)
+    return {**fields, "address": address, "uri": uri}
+
+
+@lru_cache(maxsize=1)
+def setup_qr_library():
+    """Only reuse the bundled, licensed QR encoder. Never serve the admin UI here."""
+    try:
+        # Keep the existing updater's asset list and the setup-only public route.
+        source = (Path(__file__).parent / "static" / "app.js").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return ""
+    library, marker, _ = source.partition("\nreturn qrcode;\n})();")
+    if (marker and library.startswith("/* Bundled QR Code Generator")
+            and "const panelQr = (() => {" in library and "</script" not in library.lower()
+            and len(library) < 100_000):
+        return library + marker
+    return ""
+
+
 def build_profile(endpoints, *, backups=False):
     namespace = "http://schemas.xmlsoap.org/encoding/"
     ET.register_namespace("", namespace)
@@ -824,7 +919,7 @@ def build_profile(endpoints, *, backups=False):
 
 
 def profile_servers(details):
-    """Validate the full private list for XML and both mobile setup links."""
+    """Validate the full private list before building XML or app links."""
     endpoints = details["endpoints"]
     if not endpoints:
         raise ValueError("No VPN endpoint is available.")
@@ -1025,12 +1120,15 @@ def setup_page(token):
     language = setup_language()
     platform = setup_platform()
     selected_client = request.args.get("client")
-    if selected_client not in {"cisco", "openconnect"}:
+    if selected_client not in {"cisco", "openconnect", "oneconnect"}:
         selected_client = None
     status = 200
     content = {}
     try:
-        details = helper({"op": "customer_setup", "token": token, "include_usage": True} if token else {"op": "profile"})
+        query = {"op": "customer_setup", "token": token, "include_usage": True} if token else {"op": "profile"}
+        if token and selected_client != "cisco":
+            query["skip_web_login"] = True
+        details = helper(query)
         base = details["network"]["subscription_base_url"]
         if not base:
             raise SubscriptionNotConfigured()
@@ -1052,7 +1150,7 @@ def setup_page(token):
         connect = {"name": f"{SETUP_CONNECTION_NAME} {server_code}", "host": server}
         if username:
             connect["prefill_username"] = username
-        web_login_code = details.get("web_login_code") if username else None
+        web_login_code = details.get("web_login_code") if username and selected_client == "cisco" else None
         if web_login_code:
             connect["prefill_password"] = web_login_code
         content = {
@@ -1063,6 +1161,7 @@ def setup_page(token):
             "standby_servers": [vpn_server_address(item) for item in endpoints[1:]],
             "profile": profile,
             "openconnect_uri": f"openconnect://{server}",
+            "oneconnect": [oneconnect_profile(item) for item in endpoints] if selected_client == "oneconnect" else [],
             "model_saved": model_saved,
             "import_uri": "anyconnect:import?" + urlencode({"type": "profile", "uri": profile}),
             "connect_uri": "anyconnect:connect?" + urlencode(connect, quote_via=quote),
@@ -1080,6 +1179,8 @@ def setup_page(token):
                                         setup_client_copy=SETUP_CLIENT_COPY[language],
                                         setup_languages=SETUP_LANGUAGES, setup_copy_nonce=nonce,
                                         setup_app_logos=SETUP_APP_LOGOS,
+                                        one_copy=ONECONNECT_COPY[language],
+                                        qr_library=setup_qr_library() if content.get("oneconnect") else "",
                                         setup_platform=platform, setup_selected_client=selected_client),
                         status=status, mimetype="text/html", headers={"Content-Language": language})
     response.headers["Accept-CH"] = "Sec-CH-UA-Model, Sec-CH-UA-Platform"
