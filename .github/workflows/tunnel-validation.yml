@@ -73,7 +73,7 @@ jobs:
       - run: |
           python3 -m py_compile app.py update_panel.py helper/ocserv-panel-helper helper/panel-traffic scripts/*.py
           node --check static/app.js
-          for script in install.sh scripts/*.sh scripts/ocserv-nat tests/check-*.sh; do bash -n "$script" || exit; done
+          for script in install.sh scripts/*.sh scripts/ocserv-nat tests/check-*.sh tests/build-ocserv.sh; do bash -n "$script" || exit; done
       - run: |
           sudo apt-get -q update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ocserv
@@ -123,10 +123,55 @@ jobs:
           sudo ip -n userrtm-fleet-test link set lo up
           sudo ip netns exec userrtm-fleet-test /usr/bin/python3 tests/check-fleet.py
 
-  release-1863:
-    name: Publish v1.8.63 after main checks
+  five-tunnels:
+    name: Five WireGuard tunnels and 100 sessions / ocserv ${{ matrix.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['1.3.0', '1.6.1']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build and isolated network test requirements
+        run: |
+          set -euo pipefail
+          printf 'iperf3 iperf3/start_daemon boolean false\n' | sudo debconf-set-selections
+          sudo apt-get -q update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential meson ninja-build pkg-config autoconf automake libtool libtool-bin \
+            libgnutls28-dev libev-dev libreadline-dev libtasn1-bin libtasn1-6-dev libpam0g-dev \
+            liblz4-dev libseccomp-dev libnl-route-3-dev libprotobuf-c-dev libtalloc-dev \
+            protobuf-c-compiler gperf gnutls-bin libhttp-parser-dev nettle-dev libcrypt-dev \
+            ipcalc-ng gawk iptables nftables wireguard-tools dnsmasq-base conntrack iperf3 iputils-ping openconnect
+      - name: Check release digest and build without production data
+        run: bash tests/build-ocserv.sh "${{ matrix.version }}"
+      - name: Verify daemon and traffic with the panel in disposable namespaces
+        run: |
+          set -euo pipefail
+          prefix="/opt/ocserv-lab-${{ matrix.version }}"
+          export PATH="$prefix/sbin:$prefix/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          for executable in ocserv occtl ocpasswd; do
+            [[ "$(command -v "$executable")" == "$prefix/"* ]]
+          done
+          ocserv --version 2>&1 | tee "$RUNNER_TEMP/actual-version"
+          grep -F "${{ matrix.version }}" "$RUNNER_TEMP/actual-version"
+          openconnect --version
+          sudo env PATH="$PATH" LAB_VERSION="${{ matrix.version }}" bash tests/check-five-ocserv.sh
+      - name: Validate 100 concurrent sessions on this exact build
+        run: |
+          set -euo pipefail
+          prefix="/opt/ocserv-lab-${{ matrix.version }}"
+          export PATH="$prefix/sbin:$prefix/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          sudo env PATH="$PATH" bash tests/check-tunnel-linux.sh 2>&1 | tee "$RUNNER_TEMP/capacity.log"
+          grep -q '^100 concurrent OpenConnect DTLS sessions verified' "$RUNNER_TEMP/capacity.log"
+
+  release-1864:
+    name: Publish v1.8.64 after main checks
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'userrtm/userrtm-anyconnect-panel'
-    needs: [ubuntu, multi-server, youtube-linux, capacity]
+    needs: [ubuntu, multi-server, youtube-linux, capacity, five-tunnels]
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:
@@ -139,10 +184,10 @@ jobs:
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
           value=$(gh api "$repo/contents/VERSION?ref=$GITHUB_SHA" --jq .content | base64 -d)
-          [[ "$value" == 1.8.63 ]] || exit 0
+          [[ "$value" == 1.8.64 ]] || exit 0
           [[ "$(gh api "$repo/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
-          if gh release view v1.8.63 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
-          gh api "$repo/contents/RELEASE-1.8.63.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
+          if gh release view v1.8.64 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh api "$repo/contents/RELEASE-1.8.64.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
           test -s "$RUNNER_TEMP/notes.md"
-          gh release create v1.8.63 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "UserrTM AnyConnect Panel v1.8.63 · iPhone bağlantı profili ve otomatik mağaza seçimi" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create v1.8.64 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "UserrTM AnyConnect Panel v1.8.64 · ocserv 1.6.1 uyumluluğu" --notes-file "$RUNNER_TEMP/notes.md"

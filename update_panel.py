@@ -439,6 +439,16 @@ def mtu_guard():
                               check=False, timeout=5)
             if process.returncode == 0 and process.stdout.strip() == '0':
                 text = text[:start] + text[finish:]
+    # Upgrading the panel alone must leave the running daemon's config intact.
+    # Convert the old port copies only at start, with the new daemon installed.
+    if has_vhost_udp(text) and modern_vhost_udp():
+        normalized = remove_vhost_udp_ports(text)
+        if normalized != text:
+            process = command('systemctl', 'show', '-p', 'MainPID', '--value', 'ocserv.service',
+                              check=False, timeout=5)
+            if process.returncode or process.stdout.strip() != '0':
+                raise RuntimeError('Cannot migrate UDP listeners while ocserv may be running.')
+            text = normalized
     # The boot hook must not undo the administrator's MTU after an update.
     sections = re.split(r"(?m)(?=^[ \t]*\[|^# BEGIN UserrTM ingress vhosts$)", text, maxsplit=1)
     if not re.search(r"(?m)^[ \t]*mtu[ \t]*=", sections[0]):
@@ -452,6 +462,8 @@ def mtu_guard():
         staged.write(candidate)
         staged.flush()
         command('ocserv', '-t', '-c', staged.name)
+    if CONFIG.read_bytes() != original:
+        raise RuntimeError('VPN configuration changed during startup validation.')
     backup = CONFIG.with_name(f'{CONFIG.name}.mtu-backup.{time.time_ns()}')
     replace_file(backup, original, 0o600, owner)
     replace_file(CONFIG, candidate, stat.st_mode & 0o777, owner)
@@ -547,27 +559,63 @@ def enforce_mtu(text):
     return "".join(parts)
 
 
+def has_vhost_udp(text):
+    section = re.search(r'(?im)^[ \t]*\[vhost:', text)
+    return bool(section and re.search(r'(?im)^[ \t]*udp-port[ \t]*=', text[section.end():]))
+
+
 def remove_vhost_udp_ports(text):
-    """Remove only active udp-port directives within virtual hosts, never global ports."""
-    in_vhost = False
+    """Drop only copies of the global UDP listener. Refuse ambiguous migrations."""
     output = []
+    global_ports = set()
+    scope = 'global'
     for line in text.splitlines(keepends=True):
-        if re.match(r"^\s*\[", line):
-            in_vhost = bool(re.match(r"^\s*\[vhost:", line, re.I))
-        if in_vhost and re.match(r"^[ \t]*udp-port[ \t]*=", line, re.I):
-            continue
+        if line.lstrip().startswith('['):
+            scope = 'vhost' if line.lstrip().lower().startswith('[vhost:') else 'other'
+        if re.match(r'^[ \t]*udp-port[ \t]*=', line, re.I):
+            value = re.fullmatch(r'("?)0*([0-9]{1,5})\1\s*(?:[#;].*)?', line.partition('=')[2].strip())
+            port = int(value[2]) if value and int(value[2]) <= 65535 else None
+            if scope == 'global':
+                global_ports.add(port)
+            elif scope == 'vhost':
+                if port is None or global_ports != {port}:
+                    raise ValueError('Cannot migrate a vhost udp-port that differs from the global listener.')
+                continue
         output.append(line)
-    return "".join(output)
+    return ''.join(output)
+
+
+def ocserv_version(binary='ocserv'):
+    result = command(binary, '--version', check=False, timeout=5)
+    match = re.search(r'(?im)^[ \t]*(?:OpenConnect VPN Server|ocserv)[ \t]+v?(\d+)\.(\d+)\.(\d+)',
+                      (result.stdout or '') + '\n' + (result.stderr or ''))
+    return tuple(map(int, match.groups())) if match and not result.returncode else None
 
 
 def modern_vhost_udp():
     try:
-        version = command("ocserv", "--version", check=False)
-        match = re.search(r"(?im)^(?:OpenConnect VPN Server|ocserv)\s+(\d+)\.(\d+)\.(\d+)",
-                          version.stdout + "\n" + version.stderr)
-        return bool(match and tuple(map(int, match.groups())) >= (1, 4, 1))
+        version = ocserv_version()
+        return version is not None and version >= (1, 4, 1)
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+def check_ocserv(binary):
+    """Test a local candidate executable without installing it or changing the running service."""
+    version = ocserv_version(binary)
+    if version is None:
+        raise ValueError('Cannot identify the candidate ocserv version.')
+    original = CONFIG.read_bytes().decode()
+    text = remove_vhost_udp_ports(original) if version >= (1, 4, 1) else original
+    with tempfile.NamedTemporaryFile(dir=CONFIG.parent) as staged:
+        staged.write(text.encode())
+        staged.flush()
+        command(binary, '-t', '-c', staged.name)
+    if CONFIG.read_bytes() != original.encode():
+        raise RuntimeError('VPN configuration changed during the check. Run the check again.')
+    return {'version': '.'.join(map(str, version)),
+            'vhosts': len(re.findall(r'(?im)^[ \t]*\[vhost:[^\]\n]+\]', text)),
+            'udp_copies_removed': len(original.splitlines()) - len(text.splitlines())}
 
 
 def ocserv_configuration(text):
@@ -591,10 +639,11 @@ def ocserv_configuration(text):
         if not re.search(rf"(?m)^[ \t]*{name}[ \t]*=", global_config):
             global_config = global_config.rstrip() + f"\n{name} = {HOOK}\n"
     result = enforce_mtu(global_config + vhosts)
-    cleaned = remove_vhost_udp_ports(result)
     # Older ocserv releases require the duplicated directive for vhost DTLS (#612).
     # Existing upgrader/installer validates the staged result with ocserv -t.
-    return cleaned if cleaned != result and modern_vhost_udp() else result
+    if has_vhost_udp(result) and modern_vhost_udp():
+        return remove_vhost_udp_ports(result)
+    return result
 
 
 def wait_for_panel(version):
@@ -1213,6 +1262,8 @@ def main():
     source.add_argument("--speed-sysctl", choices=("auto", "fq", "bbr"))
     source.add_argument("--restore-speed-sysctl", nargs=3, metavar=("FILE", "QDISC", "CONGESTION"))
     source.add_argument("--mtu-guard", action="store_true")
+    source.add_argument("--check-ocserv", type=Path, metavar="BINARY",
+                        help="Validate the VPN configuration with a trusted local ocserv binary, without installing it")
     source.add_argument("--renew-certificate", metavar="PRIMARY_LINEAGE")
     source.add_argument("--node-local", type=Path)
     source.add_argument("--node-online", action="store_true")
@@ -1246,6 +1297,11 @@ def main():
             except Exception as exc:
                 update_status('failed', error=str(exc)[:400], stage='rollback')
                 raise
+        return
+    if options.check_ocserv is not None:
+        if not options.check_ocserv.is_absolute():
+            parser.error("Provide the absolute path to the candidate ocserv binary.")
+        print(json.dumps(check_ocserv(str(options.check_ocserv))))
         return
     if options.mtu_guard:
         mtu_guard()
