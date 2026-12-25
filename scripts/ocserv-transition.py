@@ -259,7 +259,9 @@ def restore(directory, record):
     sync_dir(DROP.parent)
     write(config, original, mode, owner)
     run('systemctl', 'daemon-reload', timeout=45)
-    run('systemctl', 'reset-failed', SERVICE)
+    # A cleanly stopped unit may already have been garbage-collected on daemon-reload.
+    if service_property('ActiveState') == 'failed':
+        run('systemctl', 'reset-failed', SERVICE)
     run('systemctl', 'start', SERVICE, timeout=90)
     # An unrelated failed peer check must never restart an already restored service in a loop.
     write(directory / 'status', b'restored-unverified')
@@ -335,6 +337,9 @@ def dispatch(action, token=None):
         print('Transition:', status)
         if directory:
             print('Backup:', directory)
+        if status == 'pending':
+            timer_state = run('systemctl', 'show', '-p', 'ActiveState', '--value', TIMER + directory.name + '.timer')
+            print('Rollback timer:', timer_state)
         return
     if action == 'expire' and status != 'pending':
         return
@@ -355,6 +360,9 @@ def dispatch(action, token=None):
     record = read_record(directory)
     if action == 'confirm':
         require(digest(config.read_bytes()) == record['candidate'], 'Configuration changed during trial.')
+        require(not DROP.is_symlink() and DROP.read_text() == record['override'] and
+                all(a.is_symlink() and a.readlink() == t for a, t in TOOLS.items()),
+                'VPN tools or service configuration changed during trial.')
         health(NEW, record['layout'])
         run('systemctl', 'is-active', '--quiet', TIMER + directory.name + '.timer')
         write(directory / 'status', b'confirmed')
@@ -401,6 +409,8 @@ if __name__ == '__main__':
         # Never dump raw occtl, private configuration, or command output to the journal.
         reason = str(error) if isinstance(error, RuntimeError) else type(error).__name__
         if isinstance(error, (subprocess.CalledProcessError, subprocess.TimeoutExpired)):
-            reason += ' (' + Path(error.cmd[0]).name + ')'
+            program = Path(error.cmd[0]).name
+            operation = str(error.cmd[1]) if program == 'systemctl' else ''
+            reason += ' (' + (program + ' ' + operation).strip() + ')'
         print('VPN maintenance stopped:', reason, file=sys.stderr)
         sys.exit(1)

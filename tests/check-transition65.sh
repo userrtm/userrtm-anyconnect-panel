@@ -26,6 +26,15 @@ if ip link show userrtm-hub &>/dev/null; then exit 1; fi
 cleanup() {
     local rc=$? key
     set +e
+    if (( rc )); then
+        echo "Test service state at failure:"
+        systemctl show -p ActiveState -p SubState -p Result ocserv.service
+        if [[ -f $state/current ]]; then
+            key=$(cat "$state/current")
+            cat "$state/$key/status"
+            journalctl -u "userrtm-ocserv-revert-$key.service" --no-pager -n 8 | grep 'VPN maintenance stopped' || :
+        fi
+    fi
     for key in "$state"/????????????????????????; do
         [[ -d $key ]] && systemctl stop "userrtm-ocserv-revert-${key##*/}."{timer,service} 2>/dev/null
     done

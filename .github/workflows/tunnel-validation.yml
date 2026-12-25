@@ -66,7 +66,7 @@ jobs:
         run: |
           export USERRTM_PRIOR_RELEASE="$RUNNER_TEMP/previous-panel"
           mkdir -p "$USERRTM_PRIOR_RELEASE"
-          git archive 7ddc26f9ea42122ad092bacb413989fdc180dcbb | tar -x -C "$USERRTM_PRIOR_RELEASE"
+          git archive 7506692a3d64b147fa294481edfe0ca17d64b238 | tar -x -C "$USERRTM_PRIOR_RELEASE"
           export CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
           test -x "$CHROMIUM_EXECUTABLE"
           python3 -m pytest -q -rs
