@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/oc161-lab-host.yml'
       - 'scripts/oc161-lab.sh'
+      - 'scripts/oc161-wg.sh'
       - 'tests/oc161-host-smoke.sh'
 permissions:
   contents: read
@@ -20,15 +21,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 2
           persist-credentials: false
+      - name: Keep the interrupted-bootstrap test when the base installer changes
+        id: coverage
+        env:
+          PREVIOUS: ${{ github.event.before }}
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          set -eu
+          for script in scripts/oc161-lab.sh scripts/oc161-wg.sh tests/oc161-host-smoke.sh; do bash -n "$script"; done
+          if [[ "$SCENARIO" == resume ]] && git cat-file -e "$PREVIOUS^{commit}" 2>/dev/null && git diff --quiet "$PREVIOUS" HEAD -- scripts/oc161-lab.sh; then
+            echo 'skip=true' >>"$GITHUB_OUTPUT"
+          fi
       - name: Install Linux test tools on this fresh runner
+        if: steps.coverage.outputs.skip != 'true'
         run: |
           set -eu
           sudo apt-get -o Acquire::Retries=3 update -qq
-          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nftables iproute2 iputils-ping openconnect curl openssl
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nftables iproute2 iputils-ping openconnect curl openssl wireguard-tools
           sudo iptables -S FORWARD
-      - name: Validate install, concurrent DTLS, routing and removal
+      - name: Validate direct and WireGuard paths, concurrent DTLS, routing and removal
+        if: steps.coverage.outputs.skip != 'true'
         run: |
           set -eu
-          for script in scripts/oc161-lab.sh tests/oc161-host-smoke.sh; do bash -n "$script"; done
           sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted SCENARIO=${{ matrix.scenario }} bash tests/oc161-host-smoke.sh
