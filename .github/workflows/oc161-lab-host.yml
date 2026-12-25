@@ -13,6 +13,10 @@ jobs:
     if: github.repository == 'userrtm/userrtm-anyconnect-panel'
     runs-on: ubuntu-24.04
     timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [fresh, resume]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,4 +31,4 @@ jobs:
         run: |
           set -eu
           for script in scripts/oc161-lab.sh tests/oc161-host-smoke.sh; do bash -n "$script"; done
-          sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted bash tests/oc161-host-smoke.sh
+          sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted SCENARIO=${{ matrix.scenario }} bash tests/oc161-host-smoke.sh

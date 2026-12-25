@@ -50,6 +50,21 @@ inside() {
     umask 022
     exec env -i HOME=/root TERM="${TERM:-xterm}" PATH="$PATH" LANG=C.UTF-8 LC_ALL=C.UTF-8 chroot "$R" "$@"
 }
+bootstrap_ca() {
+    # Retry even on a previously unpacked lab. Only paths inside the lab
+    # become traversable by _apt. Its parent on the gateway remains 0700.
+    local bundle=/etc/ssl/certs/ca-certificates.crt
+    [[ -s $bundle ]] && openssl x509 -in "$bundle" -noout >/dev/null 2>&1 ||
+        fatal 'VPS üzerinde geçerli bir CA paketi bulunamadı. Doğrulama kapatılmadı.'
+    [[ -d $R && ! -L $R && -d $R/etc && ! -L $R/etc && ! -L $R/etc/ssl && ! -L $R/etc/ssl/certs ]] ||
+        fatal 'Beklenmeyen deneme dizini. Sertifikalar değiştirilmedi.'
+    chmod 0755 "$R" "$R/etc"
+    install -d -m 0755 "$R/etc/ssl" "$R/etc/ssl/certs"
+    install -m 0644 "$bundle" "$R$bundle"
+    chroot --userspec=_apt "$R" /bin/sh -ec 'test -r "$1" && test -s "$1" && head -c 1 "$1"' sh "$bundle" >/dev/null ||
+        fatal 'Deneme ortamında _apt CA paketini okuyamıyor.'
+    echo 'APT sertifika paketi doğrulandı. HTTPS güven denetimi açık.'
+}
 build() {
     local arch hash mirror pockets srcsum
     case "$(uname -m)" in
@@ -76,22 +91,28 @@ build() {
     install -m 644 /etc/resolv.conf "$R/etc/resolv.conf"
     printf '127.0.0.1 localhost\n::1 localhost\n' > "$R/etc/hosts"
     chmod 644 "$R/etc/hosts"
-    install -d -m 755 "$R/etc/ssl/certs"
-    install -m 644 /etc/ssl/certs/ca-certificates.crt "$R/etc/ssl/certs/ca-certificates.crt"
+    bootstrap_ca
     printf 'deb %s noble main universe\ndeb %s noble-updates main universe\ndeb %s noble-security main universe\n' "$mirror" "$mirror" "$pockets" > "$R/etc/apt/sources.list"
     chmod 644 "$R/etc/apt/sources.list"
     printf '#!/bin/sh\nexit 101\n' >"$R/usr/sbin/policy-rc.d"
     chmod 755 "$R/usr/sbin/policy-rc.d"
     srcsum=a4d9952852e6db7b2607af9187d34ce5559a4bf21873826a876a1c71ba6fa2af
-    download https://www.infradead.org/ocserv/download/ocserv-1.6.1.tar.xz "$R/source.tar.xz" "$srcsum" ||
-    download https://archive.ubuntu.com/ubuntu/pool/universe/o/ocserv/ocserv_1.6.1.orig.tar.xz "$R/source.tar.xz" "$srcsum" ||
-        fatal 'ocserv 1.6.1 kaynağı doğrulanamadı.'
+    if [[ -f $R/source.tar.xz && ! -L $R/source.tar.xz ]] &&
+       printf '%s  %s\n' "$srcsum" "$R/source.tar.xz" | sha256sum --status -c -; then
+        echo 'Mevcut ocserv 1.6.1 arşivi doğrulandı, indirme atlandı.'
+    else
+        download https://www.infradead.org/ocserv/download/ocserv-1.6.1.tar.xz "$R/source.tar.xz" "$srcsum" ||
+        download https://archive.ubuntu.com/ubuntu/pool/universe/o/ocserv/ocserv_1.6.1.orig.tar.xz "$R/source.tar.xz" "$srcsum" ||
+            fatal 'ocserv 1.6.1 kaynağı doğrulanamadı.'
+    fi
     echo 'Yalnızca deneme ortamında derleniyor. Bu adım birkaç dakika sürebilir.'
     if ! sandbox /usr/bin/nice -n 15 /bin/bash -se >"$D/build.log" 2>&1 <<'BUILD'
 set -eu
 export DEBIAN_FRONTEND=noninteractive TZ=Etc/UTC
-apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
-apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+apt_flags=(-o Acquire::Retries=3 -o Acquire::https::CAInfo=/etc/ssl/certs/ca-certificates.crt
+           -o Acquire::https::Verify-Peer=true -o Acquire::https::Verify-Host=true)
+apt-get "${apt_flags[@]}" -o APT::Update::Error-Mode=any update
+apt-get "${apt_flags[@]}" install -y --no-install-recommends \
     ca-certificates build-essential meson ninja-build pkg-config xz-utils libgnutls28-dev libev-dev \
     libreadline-dev libtasn1-bin libtasn1-6-dev libpam0g-dev liblz4-dev libseccomp-dev \
     libnl-route-3-dev libprotobuf-c-dev libtalloc-dev protobuf-c-compiler gperf gnutls-bin \

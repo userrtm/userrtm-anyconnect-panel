@@ -159,8 +159,39 @@ for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
         assert p.returncode and b'4443' in p.stdout+p.stderr
 PY
 check_legacy
+if [[ ${SCENARIO:-fresh} == resume ]]; then
+    step=simulate-incomplete-bootstrap
+    # Model a failed initial apt update before the VPN or ACME ever starts.
+    # Only the disposable lab's copy of /etc/ssl is affected.
+    python3 - "$tmp/interrupted" <<'PY'
+import pathlib,sys
+src=pathlib.Path('scripts/oc161-lab.sh').read_text()
+anchor='    if ! sandbox /usr/bin/nice'
+assert src.count(anchor) == 1
+pathlib.Path(sys.argv[1]).write_text(src[:src.index(anchor)] + '''
+    chmod 0700 "$R/etc/ssl"
+    if chroot --userspec=_apt "$R" /bin/sh -c 'test -r /etc/ssl/certs/ca-certificates.crt'; then exit 90; fi
+    sandbox /usr/bin/apt-get -o Acquire::Retries=0 -o APT::Update::Error-Mode=any update >"$D/build.log" 2>&1 || true
+    exit 91
+}
+''' + src[src.index('precheck() {'):])
+PY
+    rc=0
+    bash "$tmp/interrupted" install "$domain" </dev/null >"$tmp/install" 2>&1 || rc=$?
+    [[ $rc == 91 && -f ${lab%/*}/unpacked && ! -e ${lab%/*}/built && ! -e $unit ]]
+    grep -Ei 'No system certificates available|Certificate verification failed' "${lab%/*}/build.log" | head -1 || true
+    grep -Eiq 'No system certificates available|Certificate verification failed' "${lab%/*}/build.log"
+    inode=$(stat -c '%d:%i' "${lab%/*}/os/source.tar.xz")
+    check_legacy
+fi
 step=install
 bash scripts/oc161-lab.sh install "$domain" </dev/null >"$tmp/install" 2>&1
+grep -q 'APT sertifika paketi doğrulandı' "$tmp/install"
+if [[ ${SCENARIO:-fresh} == resume ]]; then
+    grep -q 'indirme atlandı' "$tmp/install"
+    [[ -n $inode && $(stat -c %a "${lab%/*}") == 700 ]]
+    echo 'APT HTTPS recovered using the existing extracted system and verified ocserv source.'
+fi
 [[ -x $lab && -e $unit && -e /run/netns/ut161ns ]]
 "$lab" status >"$tmp/status" 2>&1
 systemctl is-active --quiet userrtm-oc161.service
