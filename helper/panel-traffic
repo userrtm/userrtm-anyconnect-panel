@@ -597,7 +597,7 @@ def live_sessions(timeout=5):
 
 def dtls_session(session):
     cipher = text(session.get("DTLS cipher"))
-    return bool(cipher and cipher.lower() not in ("none", "(none)", "(no dtls)"))
+    return bool(cipher and cipher.lower() not in ("-", "none", "(none)", "(no dtls)"))
 
 
 def session_identity(session, now):

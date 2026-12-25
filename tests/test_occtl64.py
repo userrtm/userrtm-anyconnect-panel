@@ -114,3 +114,8 @@ def test_five_gateway_diagnostics_follow_current_wireguard_peer(traffic, install
         assert report == dict(ocserv_connected=5, ocserv_other_states=1, sessions_dtls=int(i != 5),
                               sessions_tls=int(i == 5), mtu_sessions={f"vpns{i}": 1300 + i})
         assert details[host]["alice"]["session_traffic"] == dict(upload=i, download=i * 3, measured=1)
+
+
+@pytest.mark.parametrize("missing", ["", "-", "None", "(none)", "(No DTLS)", None])
+def test_placeholder_is_not_a_datagram_cipher(traffic, missing):
+    assert not traffic.dtls_session({"DTLS cipher": missing, "TLS ciphersuite": "TLS1.3"})

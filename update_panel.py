@@ -441,7 +441,7 @@ def mtu_guard():
                 text = text[:start] + text[finish:]
     # Upgrading the panel alone must leave the running daemon's config intact.
     # Convert the old port copies only at start, with the new daemon installed.
-    if re.search(r'(?im)^[ \t]*\[vhost:', text) and modern_vhost_udp():
+    if has_vhost_udp(text) and modern_vhost_udp():
         normalized = remove_vhost_udp_ports(text)
         if normalized != text:
             process = command('systemctl', 'show', '-p', 'MainPID', '--value', 'ocserv.service',
@@ -559,6 +559,11 @@ def enforce_mtu(text):
     return "".join(parts)
 
 
+def has_vhost_udp(text):
+    section = re.search(r'(?im)^[ \t]*\[vhost:', text)
+    return bool(section and re.search(r'(?im)^[ \t]*udp-port[ \t]*=', text[section.end():]))
+
+
 def remove_vhost_udp_ports(text):
     """Drop only copies of the global UDP listener. Refuse ambiguous migrations."""
     output = []
@@ -583,7 +588,7 @@ def remove_vhost_udp_ports(text):
 def ocserv_version(binary='ocserv'):
     result = command(binary, '--version', check=False, timeout=5)
     match = re.search(r'(?im)^[ \t]*(?:OpenConnect VPN Server|ocserv)[ \t]+v?(\d+)\.(\d+)\.(\d+)',
-                      result.stdout + '\n' + result.stderr)
+                      (result.stdout or '') + '\n' + (result.stderr or ''))
     return tuple(map(int, match.groups())) if match and not result.returncode else None
 
 
@@ -636,7 +641,7 @@ def ocserv_configuration(text):
     result = enforce_mtu(global_config + vhosts)
     # Older ocserv releases require the duplicated directive for vhost DTLS (#612).
     # Existing upgrader/installer validates the staged result with ocserv -t.
-    if re.search(r'(?im)^[ \t]*\[vhost:', result) and modern_vhost_udp():
+    if has_vhost_udp(result) and modern_vhost_udp():
         return remove_vhost_udp_ports(result)
     return result
 
