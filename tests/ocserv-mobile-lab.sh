@@ -78,10 +78,10 @@ for os_tag in apple-ios android; do
             # A stopped client approximates a period without processing packets.
             # Resume the same pid and validate application data, not just status.
             kill -STOP "$client"
-            sleep 35
+            sleep 90
             kill -CONT "$client"
-            lab_payload "$os_tag-resumed-35s" 8
-            for round in 1 2 3; do
+            lab_payload "$os_tag-resumed-90s" 8
+            for round in 1 2 3 4 5; do
                 before=$(grep -ci 'Established DTLS connection' "$log")
                 kill -USR2 "$client"
                 for _ in {1..150}; do

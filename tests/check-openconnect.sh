@@ -21,6 +21,11 @@ cleanup_vpn() {
         ip netns del "$load_ns" || true
     fi
     if (( rc )); then
+        # Log only non-sensitive failure categories for the current load iteration.
+        if [[ -n "${LAB_VERSION:-}" && "${index:-}" =~ ^[0-9]+$ ]]; then
+            echo "LAB capacity or login failed at iteration $index"
+            grep -Eio 'DTLS handshake failed|authentication failed|login failed|connection timed out|connection refused|too many clients|address already in use|connection reset|no address available|no free IP|failed to obtain cookie|Resource temporarily unavailable|cannot assign requested address' "$tmp_dir"/client-load-"$index".log "$tmp_dir/server.log" 2>/dev/null | tail -10 || true
+        fi
         # Do not log full connection credentials or cookies.
         grep -Eiv 'cookie|passwd|password|token|secret|session[- ]?id|authorization|set-cookie|key material|session:|app-id|X-DTLS' "$tmp_dir"/server.log "$tmp_dir"/client*.log 2>/dev/null | tail -55 || true
     fi

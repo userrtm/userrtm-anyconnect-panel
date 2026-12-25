@@ -1,7 +1,12 @@
-name: Isolated ocserv comparison
+name: Standalone ocserv 1.6.1 verification
 on:
   push:
-    branches: [lab/ocserv-130-150]
+    branches: [lab/ocserv-161]
+    paths:
+      - '.github/workflows/ocserv-compare.yml'
+      - 'tests/check-openconnect.sh'
+      - 'tests/ocserv-mobile-lab.sh'
+      - 'tests/ocserv-udp-pause.py'
 
 permissions:
   contents: read
@@ -9,13 +14,14 @@ permissions:
 jobs:
   compare:
     if: github.repository == 'userrtm/userrtm-anyconnect-panel'
-    name: Linux OpenConnect with ocserv ${{ matrix.version }}
+    name: ocserv ${{ matrix.version }} / ${{ matrix.trial }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 26
     strategy:
       fail-fast: false
       matrix:
-        version: ['1.3.0', '1.5.0', '1.6.1']
+        version: ['1.6.1']
+        trial: ['long', 'repeat', 'recovery']
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,9 +50,10 @@ jobs:
           ocserv --version 2>&1 | tee "$RUNNER_TEMP/actual-version"
           grep -F "${{ matrix.version }}" "$RUNNER_TEMP/actual-version"
           openconnect --version
-          sudo env PATH="$PATH" USERRTM_SOAK_SECONDS=30 LAB_VERSION="${{ matrix.version }}" \
+          sudo env PATH="$PATH" USERRTM_SOAK_SECONDS="${{ matrix.trial == 'long' && 300 || 90 }}" LAB_VERSION="${{ matrix.version }}" \
             bash tests/check-tunnel-linux.sh 2>&1 | tee "$RUNNER_TEMP/compare.log"
           grep -q '^LAB passed both' "$RUNNER_TEMP/compare.log"
+          grep -q '^100 concurrent OpenConnect DTLS sessions verified' "$RUNNER_TEMP/compare.log"
           if grep -q '^LAB BLOCKED' "$RUNNER_TEMP/compare.log"; then
             echo '::error::Multi-host configuration failed. Single-host traffic tests cannot certify the upgrade.'
             exit 1
