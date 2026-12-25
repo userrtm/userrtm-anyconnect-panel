@@ -127,11 +127,11 @@ precheck() {
         fatal 'Bu komut yalnızca giriş VPS’i içindir. Panelde veya çıkış sunucusunda çalıştırmayın.'
     [[ -d /run/systemd/system && -c /dev/net/tun && $(cat /proc/sys/net/ipv4/ip_forward) == 1 ]] ||
         fatal 'systemd, TUN ve açık IPv4 yönlendirmesi gerekli.'
-    for cmd in ip nft ss unshare python3 curl tar chroot openssl sha256sum mount systemctl flock; do
+    for cmd in ip nft ss unshare python3 curl tar chroot openssl sha256sum mount systemctl flock findmnt; do
         command -v "$cmd" >/dev/null || fatal "$cmd eksik."
     done
     [[ "$HOST" =~ ^[a-z0-9][a-z0-9.-]{1,248}\.[a-z]{2,63}$ && "$HOST" != *..* ]] || fatal 'Geçersiz alan adı.'
-    if [[ -e "$U" ]] || systemctl cat "$S" >/dev/null 2>&1; then
+    if [[ -e "$U" || -L "$U" ]] || systemctl cat "$S" >/dev/null 2>&1; then
         fatal "Deneme servisi zaten kayıtlı. sudo $D/lab status veya sudo $D/lab remove"
     fi
     [[ -z $(ss -H -lntu "sport = :$PORT") ]] || fatal "TCP/UDP $PORT dolu. Mevcut işlem durdurulmadı."
@@ -239,11 +239,17 @@ CONF
 }
 
 
+namespace_id() {
+    cat /proc/sys/kernel/random/boot_id
+    stat -Lc '%d:%i' "/run/netns/$NS"
+}
 net_up() {
+    local marker
+    marker=owner_$(openssl rand -hex 12)
     read -r WAN ADDRESS < "$D/uplink"
     [[ -z $(ss -H -lntu "sport = :$PORT") ]] || fatal 'Deneme portu dolu.'
     ip netns add "$NS"
-    touch "$D/ours-ns"
+    namespace_id > "$D/ours-ns"
     ip link add "$V" type veth peer name ut161peer netns "$NS"
     ip addr add 10.254.161.1/30 dev "$V"
     ip link set "$V" up
@@ -268,9 +274,11 @@ table inet session_guard {
   }
 }
 RULES
+    printf '%s\n' "$marker" > "$D/ours-table"
     nft -f - <<RULES
 create table inet $TABLE
 table inet $TABLE {
+  chain $marker { }
   chain inbound {
     type nat hook prerouting priority dstnat; policy accept;
     iifname "$WAN" ip daddr $ADDRESS tcp dport $PORT counter dnat ip to 10.254.161.2:$PORT
@@ -297,11 +305,21 @@ table inet $TABLE {
   }
 }
 RULES
-    touch "$D/ours-table"
 }
 net_down() {
+    local tables marker id
+    if [[ -f $D/ours-ns && -e /run/netns/$NS ]]; then
+        id=$(namespace_id)
+        [[ $(cat "$D/ours-ns") == "$id" ]] || fatal 'Ağ kimliği değişmiş. Hiçbir ağ silinmedi.'
+    fi
     if [[ -e $D/ours-table ]]; then
-        if nft list table inet "$TABLE" >/dev/null 2>&1; then nft delete table inet "$TABLE"; fi
+        tables=$(nft list tables)
+        if grep -Fxq "table inet $TABLE" <<<"$tables"; then
+            marker=$(cat "$D/ours-table")
+            [[ $marker =~ ^owner_[0-9a-f]{24}$ ]] || fatal 'Kural kimliği geçersiz.'
+            # One transaction. A different table with the same name is never removed.
+            printf 'delete chain inet %s %s\ndelete table inet %s\n' "$TABLE" "$marker" "$TABLE" | nft -f -
+        fi
         rm -f "$D/ours-table"
     fi
     if [[ -e $D/ours-ns ]]; then
@@ -310,7 +328,9 @@ net_down() {
     fi
 }
 start_unit() {
-    cat > "$U" <<UNIT
+    local tmpunit
+    tmpunit=$(mktemp /run/systemd/system/.ut161.XXXXXXXX) || return 1
+    cat > "$tmpunit" <<UNIT || { rm -f "$tmpunit"; return 1; }
 [Unit]
 Description=UserrTM isolated ocserv 1.6.1 test (six hours)
 After=network.target
@@ -329,9 +349,12 @@ CPUQuota=80%
 LimitCORE=0
 UMask=0077
 UNIT
-    chmod 644 "$U"
-    touch "$D/ours-unit"
-    systemctl daemon-reload || exit 1
+    chmod 644 "$tmpunit" || { rm -f "$tmpunit"; return 1; }
+    cp -- "$tmpunit" "$D/ours-unit" || { rm -f "$tmpunit"; return 1; }
+    ln -T "$tmpunit" "$U" || { rm -f "$tmpunit" "$D/ours-unit"; return 1; }
+    rm -f -- "$tmpunit" || return 1
+    systemctl daemon-reload || return 1
+    [[ $(systemctl show -p FragmentPath --value "$S") == "$U" ]] || return 1
     systemctl start "$S" || return 1
     local i
     for i in {1..40}; do
@@ -346,8 +369,9 @@ UNIT
 }
 stop_unit() {
     if [[ -f $D/ours-unit ]]; then
-        if [[ -e $U ]]; then
-            grep -Fxq "ExecStart=/bin/bash $D/lab __serve" "$U" || fatal 'Başka bir birim dosyasına dokunulmadı.'
+        if [[ -e $U || -L $U ]]; then
+            [[ ! -L $U ]] && cmp -s "$D/ours-unit" "$U" || fatal 'Başka bir birim dosyasına dokunulmadı.'
+            [[ $(systemctl show -p FragmentPath --value "$S") == "$U" ]] || fatal 'Servis konumu değişti. İşlem durduruldu.'
             systemctl stop "$S"
             systemctl reset-failed "$S" 2>/dev/null || true
             rm -f -- "$U"
@@ -413,7 +437,8 @@ case "${1:-}" in
     remove)
         owned
         stop_unit
-        if findmnt -rn -o TARGET | grep -E "^$D(/|$)" >/dev/null; then fatal 'Deneme dizininde bağlı dosya sistemi var.'; fi
+        mounts=$(findmnt -rn -o TARGET) || fatal 'Bağlama noktaları sorgulanamadı. Silinmedi.'
+        if grep -Eq "^$D(/|$)" <<<"$mounts"; then fatal 'Deneme dizininde bağlı dosya sistemi var.'; fi
         rm -rf --one-file-system -- "$D"
         echo 'Deneme kaldırıldı.'
         ;;

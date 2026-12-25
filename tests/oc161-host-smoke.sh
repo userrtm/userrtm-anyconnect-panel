@@ -29,11 +29,7 @@ cleanup() {
     local rc=$?
     trap - EXIT
     set +e
-    if (( rc )); then
-        echo "Smoke failed during $step. Client and installer logs kept private." >&2
-        grep -Ehoi 'DTLS handshake failed|authentication failed|connection timed out|connection refused|connection reset|failed to obtain cookie|certificate verification failed|permission denied|no such file or directory|address already in use|failed to start|connection failed|operation not permitted|syntax error|network is unreachable|not found|[[:digit:]]+ packages can be upgraded' \
-            "$tmp"/{install,status,simios,simandroid,remove} 2>/dev/null | sort -u >&2
-    fi
+    if (( rc )); then echo "Smoke failed during $step. Client and installer logs kept private." >&2; fi
     if (( rc )); then
         for f in "$tmp/install" "$tmp/status" "$tmp/repeat-status" "$tmp/remove" "$tmp/simios" "$tmp/simandroid" /opt/userrtm-oc161/build.log; do
             if [[ -s $f ]]; then grep -Eiv "iphone:|android:|cookie|secret|password|token|key material|session.id|authorization|set-cookie|credential" "$f" | tail -18; fi
@@ -171,6 +167,17 @@ systemctl is-active --quiet userrtm-oc161.service
 nft list table inet ut161lab >/dev/null
 check_legacy
 echo 'Existing HTTP, HTTPS and UDP listeners survived installation.'
+step=protection
+for what in ns table; do
+    tag="${lab%/*}/ours-$what"
+    cp "$tag" "$tmp/marker"
+    echo owner_000000000000000000000000 >"$tag"
+    if "$lab" __down >"$tmp/refused" 2>&1; then exit 1; fi
+    cp "$tmp/marker" "$tag"
+    nft list table inet ut161lab >/dev/null
+    ip netns exec ut161ns ss -H -ltn "sport = :4443" | grep -q 10.254.161.2
+done
+echo 'Cleanup correctly refused mismatched network and firewall identities.'
 step=TLS-hostname
 ip netns exec labphone python3 - "$domain" <<'PY'
 import socket, ssl, sys
@@ -221,6 +228,8 @@ pid_before=$(systemctl show -p MainPID --value userrtm-oc161.service)
 if bash scripts/oc161-lab.sh install "$domain" </dev/null >"$tmp/repeat" 2>&1; then exit 1; fi
 [[ $pid_before != 0 && $(systemctl show -p MainPID --value userrtm-oc161.service) == "$pid_before" ]]
 "$lab" status >"$tmp/repeat-status" 2>&1
+grep -q '^iphone connected ' "$tmp/repeat-status"
+grep -q '^android connected ' "$tmp/repeat-status"
 step=traffic
 ip -n labphone route get 198.51.100.5 | grep -qw simios
 ip -n labphone route get 198.51.100.6 | grep -qw simandroid
