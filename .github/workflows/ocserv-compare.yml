@@ -30,7 +30,7 @@ jobs:
             libgnutls28-dev libev-dev libreadline-dev libtasn1-bin libtasn1-6-dev libpam0g-dev \
             liblz4-dev libseccomp-dev libnl-route-3-dev libprotobuf-c-dev libtalloc-dev \
             protobuf-c-compiler gperf gnutls-bin libhttp-parser-dev nettle-dev libcrypt-dev \
-            iptables nftables wireguard-tools dnsmasq-base conntrack iperf3 iputils-ping openconnect
+            ipcalc-ng gawk iptables nftables wireguard-tools dnsmasq-base conntrack iperf3 iputils-ping openconnect
       - name: Check release digest and build without production data
         run: bash tests/ocserv-compare-build.sh "${{ matrix.version }}"
       - name: Verify daemon and traffic with the panel in disposable namespaces
@@ -44,4 +44,10 @@ jobs:
           ocserv --version 2>&1 | tee "$RUNNER_TEMP/actual-version"
           grep -F "${{ matrix.version }}" "$RUNNER_TEMP/actual-version"
           openconnect --version
-          sudo env PATH="$PATH" USERRTM_SOAK_SECONDS=30 LAB_VERSION="${{ matrix.version }}" bash tests/check-tunnel-linux.sh
+          sudo env PATH="$PATH" USERRTM_SOAK_SECONDS=30 LAB_VERSION="${{ matrix.version }}" \
+            bash tests/check-tunnel-linux.sh 2>&1 | tee "$RUNNER_TEMP/compare.log"
+          grep -q '^LAB passed both' "$RUNNER_TEMP/compare.log"
+          if grep -q '^LAB BLOCKED' "$RUNNER_TEMP/compare.log"; then
+            echo '::error::Multi-host configuration failed. Single-host traffic tests cannot certify the upgrade.'
+            exit 1
+          fi

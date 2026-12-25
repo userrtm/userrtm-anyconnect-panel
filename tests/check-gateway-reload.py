@@ -152,7 +152,24 @@ def main():
         os.kill(server, 0)
 
     print('Activating gateway SNI', flush=True)
-    assert hub['reconcile_vhosts'](helper, {domain})
+    try:
+        assert hub['reconcile_vhosts'](helper, {domain})
+    except RuntimeError as err:
+        # A failed dry run remains a hard failure. In this disposable lab
+        # only, also measure the initial single-host profile on its own.
+        if not os.getenv('LAB_VERSION') or signals or helper['CONFIG'].read_text() != original:
+            raise
+        print('LAB BLOCKED gateway configuration rejected before reload:', err, flush=True)
+        candidate = hub['vhost_config'](original, {domain}, copy_legacy_udp=hub['legacy_vhost_udp']())
+        probe = directory / 'probe-gateway.conf'
+        probe.write_text(candidate)
+        result = subprocess.run(['ocserv', '-t', '-c', str(probe)], capture_output=True, timeout=7)
+        print('LAB repeated gateway config_exit', result.returncode, flush=True)
+        check_primary()
+        check_capacity_reload(helper, fixture_command, server)
+        check_primary()
+        print('LAB single-host control only, gateway compatibility still FAILED', flush=True)
+        return
     hub['wait_for_ingress']('192.0.2.2', 443, domain, path / 'fullchain.pem')
     check_primary()
     # Simulate a main listener accepting TCP in the kernel but unable to
