@@ -148,6 +148,7 @@ echo "VPN server restart, new login and payload verified."
 kill -TERM "$client"
 wait "$client" || true
 client=
+if [[ -n "${LAB_VERSION:-}" ]]; then source tests/ocserv-mobile-lab.sh; fi
 kill "$echo_pid"
 wait "$echo_pid" || true
 ip netns del "$mobile"

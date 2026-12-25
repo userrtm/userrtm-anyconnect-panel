@@ -1,0 +1,47 @@
+name: Isolated ocserv comparison
+on:
+  push:
+    branches: [lab/ocserv-130-150]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.repository == 'userrtm/userrtm-anyconnect-panel'
+    name: Linux OpenConnect with ocserv ${{ matrix.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['1.3.0', '1.5.0', '1.6.1']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build and isolated network test requirements
+        run: |
+          set -euo pipefail
+          printf 'iperf3 iperf3/start_daemon boolean false\n' | sudo debconf-set-selections
+          sudo apt-get -q update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential meson ninja-build pkg-config autoconf automake libtool libtool-bin \
+            libgnutls28-dev libev-dev libreadline-dev libtasn1-bin libtasn1-6-dev libpam0g-dev \
+            liblz4-dev libseccomp-dev libnl-route-3-dev libprotobuf-c-dev libtalloc-dev \
+            protobuf-c-compiler gperf gnutls-bin libhttp-parser-dev nettle-dev libcrypt-dev \
+            iptables nftables wireguard-tools dnsmasq-base conntrack iperf3 iputils-ping openconnect
+      - name: Check release digest and build without production data
+        run: bash tests/ocserv-compare-build.sh "${{ matrix.version }}"
+      - name: Verify daemon and traffic with the panel in disposable namespaces
+        run: |
+          set -euo pipefail
+          prefix="/opt/ocserv-lab-${{ matrix.version }}"
+          export PATH="$prefix/sbin:$prefix/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          for executable in ocserv occtl ocpasswd; do
+            [[ "$(command -v "$executable")" == "$prefix/"* ]]
+          done
+          ocserv --version 2>&1 | tee "$RUNNER_TEMP/actual-version"
+          grep -F "${{ matrix.version }}" "$RUNNER_TEMP/actual-version"
+          openconnect --version
+          sudo env PATH="$PATH" USERRTM_SOAK_SECONDS=30 LAB_VERSION="${{ matrix.version }}" bash tests/check-tunnel-linux.sh
