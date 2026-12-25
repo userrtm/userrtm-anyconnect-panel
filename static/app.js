@@ -4231,6 +4231,8 @@ const monitorWords = {
   disconnectIdle:['İşlem yapılmadığı için kapandı','Idle timeout','Тайм-аут бездействия','Hereketsizlik sebäpli ýapyldy'],
   disconnectTimeout:['Oturum süresi doldu','Session time limit reached','Время сеанса истекло','Sessiýanyň möhleti gutardy'],
   disconnectError:['Oturum hatası','Session error','Ошибка сеанса','Sessiýa ýalňyşlygy'],
+  disconnectReconnect:['Geçici kesinti · AnyConnect','Temporary disconnect · AnyConnect','Временное отключение · AnyConnect','Wagtlaýyn kesildi · AnyConnect'],
+  ocservVersion:['ocserv sürümü','ocserv version','Версия ocserv','ocserv wersiýasy'],
   disconnectShutdown:['Sunucu bağlantıyı kapattı','Server closed the connection','Сервер закрыл соединение','Serwer birikmäni ýapdy'],
   sessionDuration:['Oturum süresi','Session duration','Длительность сеанса','Sessiýanyň dowamlylygy'],
   elapsedSeconds:['{seconds} sn','{seconds} s','{seconds} с','{seconds} sek'],
@@ -5082,7 +5084,7 @@ function measuredDuration(seconds) {
 }
 
 const disconnectLabels = {user:'disconnectUser', network:'disconnectNetwork', idle:'disconnectIdle',
-  timeout:'disconnectTimeout', error:'disconnectError', shutdown:'disconnectShutdown'};
+  timeout:'disconnectTimeout', error:'disconnectError', reconnect:'disconnectReconnect', shutdown:'disconnectShutdown'};
 function closeDisconnects(row) {
   row.querySelector('.disconnect-toggle')?.setAttribute('aria-expanded','false');
   const box = row.querySelector('.disconnect-history');
@@ -10123,6 +10125,9 @@ function renderDiagnostics() {
   $('#diagnostic-list').innerHTML = fields.map(([key, title]) =>
     `<li><span>${escapeHtml(t(title))}${key === 'udp' && result.udp_port ? ' · ' + escapeHtml(result.udp_port) : ''}</span><b data-result="${result[key]}">${escapeHtml(t(result[key] === true ? 'testOk' : result[key] === false ? 'testFail' : 'unknown'))}</b></li>`
   ).join('');
+  if (Object.hasOwn(result, 'ocserv_version')) {
+    $('#diagnostic-list').insertAdjacentHTML('beforeend', diagnosticRow('ocservVersion', result.ocserv_version || t('unknown')));
+  }
   for (const [field, label] of [['reconnect_window', 'reconnectWindow'], ['ocserv_restarts', 'ocservRestarts']]) {
     if (result[field] !== undefined) $('#diagnostic-list').insertAdjacentHTML('beforeend', diagnosticRow(label, result[field]));
   }
