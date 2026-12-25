@@ -25,7 +25,7 @@
   <summary aria-label="{{ setup_copy.language }}: {{ setup_copy.name }}">{% if landing %}{{ icon('globe') }}{% endif %}{{ setup_copy.name }}</summary>
   <ul aria-label="{{ setup_copy.language }}">
     {% for code, option in setup_languages.items() %}
-    <li><a href="?lang={{ code }}{% if setup_selected_client %}&amp;client={{ setup_selected_client }}{% endif %}{% if selected_device %}&amp;platform={{ selected_device }}{% endif %}" lang="{{ code }}"{% if code == setup_language %} aria-current="true"{% endif %}>{{ option.name }}</a></li>
+    <li><a href="?lang={{ code }}{% if setup_selected_client %}&amp;client={{ setup_selected_client }}{% endif %}" lang="{{ code }}"{% if code == setup_language %} aria-current="true"{% endif %}>{{ option.name }}</a></li>
     {% endfor %}
   </ul>
 </details>
@@ -74,7 +74,7 @@
         {% if setup_selected_client == 'openconnect' and setup_platform == 'android' %}
         <a class="setup-store setup-store-play" href="https://play.google.com/store/apps/details?id=com.github.digitalsoftwaresolutions.openconnect" rel="noreferrer">
           <span class="setup-store-icon" aria-hidden="true"></span>
-          <span class="setup-store-label"><small>{{ setup_copy.download }}</small><strong>OpenConnect</strong></span>
+          <span class="setup-store-label"><small>{{ setup_copy.download }}</small><strong>Google Play</strong></span>
         </a>
         {% endif %}
         {% if setup_selected_client == 'cisco' and setup_platform != 'android' %}
@@ -93,16 +93,6 @@
       {% endif %}
       {{ theme_picker() }}
       {{ language_picker() }}
-      {% if setup.connect_uri %}
-      <div class="portal-platform">
-        <select id="setup-platform" aria-label="{{ portal.platform }}">
-          {% for key, name in [('auto', card_copy.auto), ('ios', 'iPhone'), ('ipad','iPad'), ('android','Android')] %}
-          <option value="{{ key }}"{% if key == device_label %} selected{% endif %}>{{ name }}</option>
-          {% endfor %}
-        </select>
-        {{ icon('next') }}
-      </div>
-      {% endif %}
     </div>
     {% endif %}
     {% if setup.summary %}
@@ -144,7 +134,7 @@
     </div>
     <nav class="setup-app-choices" aria-label="{{ setup_client_copy.choose_title }}">
       {% for client in ('oneconnect', 'cisco', 'openconnect') %}
-      <a class="setup-app-choice setup-app-{{ client }}" href="{{ url_for('setup_page', token=page_token, client=client, platform=selected_device) }}">
+      <a class="setup-app-choice setup-app-{{ client }}" href="{{ url_for('setup_page', token=page_token, client=client) }}">
         <img class="setup-app-logo" src="{{ setup_app_logos[client] }}" alt="" width="50" height="50">
         <strong>{{ 'Clavister OneConnect' if client == 'oneconnect' else setup_client_copy[client] }}</strong>{{ icon('next') }}
       </a>
@@ -152,12 +142,13 @@
     </nav>
     {% elif setup.connect_uri %}
     <div class="setup-client-head">
-    <a class="setup-change-app" href="{{ url_for('setup_page', token=page_token, platform=selected_device) }}"><span aria-hidden="true">‹</span> {{ setup_client_copy.change_app }}</a>
+    <a class="setup-change-app" href="{{ url_for('setup_page', token=page_token) }}"><span aria-hidden="true">‹</span> {{ setup_client_copy.change_app }}</a>
     <div class="setup-brand"><img src="{{ setup_app_logos.brand }}" alt=""><span>UserrTM Servers</span></div>
     </div>
     <h1>{% if setup_selected_client == 'oneconnect' %}{{ one_copy.title }}{% elif setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %}</h1>
     {% set has_password = setup.password is not none %}
     {% set combined = has_password and not setup.web_login_refresh_seconds and setup_selected_client == 'cisco' %}
+    {% if setup.ios_reordered %}<p class="muted">{{ portal.ios_changed }}</p>{% endif %}
     {% if is_one %}
     {% set primary = setup.oneconnect[0] %}
     <p class="setup-steps muted" id="oneconnect-steps">{{ one_copy.plain }}</p>
@@ -183,6 +174,20 @@
       <img class="setup-connect-app-icon" src="{{ setup_app_logos.cisco }}" alt="" width="62" height="62">
       <span>{{ setup_copy.connect }}</span>
     </a>
+    {% endif %}
+    {% endif %}
+    {% if setup.ios_cisco %}
+    <div class="setup-guide-xml">
+      <p class="muted" id="ios-profile-hint">{{ portal.ios_hint }}</p>
+      <a class="button ghost" id="ios-reconnect-profile" href="{{ setup.import_uri }}" aria-describedby="ios-profile-hint" rel="noreferrer">{{ portal.ios_reconnect }}</a>
+    </div>
+    {% if setup.ios_backup_links %}
+    <details class="setup-guide">
+      <summary>{{ setup_client_copy.backup_servers }}</summary>
+      {% for address, uri in setup.ios_backup_links %}
+      <a class="one-backup ios-backup-link" href="{{ uri }}" rel="noreferrer"><span dir="ltr">{{ address }}</span><span aria-hidden="true">›</span></a>
+      {% endfor %}
+    </details>
     {% endif %}
     {% endif %}
     {% if setup.username is not none %}
@@ -292,7 +297,7 @@
       <details class="setup-guide">
         <summary>{{ setup_copy.xml_options }}</summary>
         <div class="setup-guide-xml">
-          <a class="button ghost" href="{{ setup.import_uri }}">{{ setup_copy.import_xml }}</a>
+          {% if not setup.ios_cisco %}<a class="button ghost" href="{{ setup.import_uri }}">{{ setup_copy.import_xml }}</a>{% endif %}
           <p class="setup-xml"><code>{{ setup.profile }}</code></p>
         </div>
       </details>
@@ -364,14 +369,18 @@
             event.clientY < box.top || event.clientY > box.bottom) contact.close();
       });
     }
-    const picker = document.getElementById('setup-platform');
-    if (picker) {
-      picker.addEventListener('change', () => {
-        const url = new URL(location.href);
-        url.searchParams.set('platform', picker.value);
-        location.replace(url);
-      });
+    {% if setup_selected_client and not setup_platform %}
+    // Desktop browsing on iPadOS can present exactly the same user agent as macOS.
+    if (navigator.maxTouchPoints > 1 &&
+        (navigator.platform === 'MacIntel' || /Macintosh/i.test(navigator.userAgent))) {
+      document.querySelector('.setup-store-play')?.remove();
+      const guide = document.querySelector('.setup-guide[data-platform="ios"]');
+      if (guide) {
+        document.querySelector('.setup-guide[data-platform="android"]')?.before(guide);
+        guide.open = true;
+      }
     }
+    {% endif %}
     const languages = document.querySelector('.setup-language');
     document.addEventListener('click', event => {
       if (languages && !languages.contains(event.target)) languages.open = false;

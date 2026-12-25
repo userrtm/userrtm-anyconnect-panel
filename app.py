@@ -285,26 +285,34 @@ SETUP_CARD_COPY = {
 
 SETUP_PORTAL = {
     "tk": {
+        "ios_reconnect": "Cisco profilini import et",
+        "ios_hint": "Ekran açylanda gaýtadan birikmegi synap görmek üçin profili bir gezek import et. Ol öňki Cisco profiliniň ornuny tutup biler.",
+        "ios_changed": "Esasy serwerde gaýtalanýan gijikme ýa-da näsazlyk sebäpli ätiýaçlyk serwer birinji görkezilýär.",
         "title": "VPN-i sazla", "status": "Işjeň", "devices": "Enjamlar",
-        "platform": "Enjam",
         "help": "Kömek", "close": "Ýap",
         "contact": "Bu abunalygy haýsy administratordan satyn alan bolsaňyz, şol administratora ýazyň.",
     },
     "tr": {
+        "ios_reconnect": "Cisco profilini içe aktar",
+        "ios_hint": "Ekran açıldığında yeniden bağlanmayı denemesi için profili bir kez içe aktar. Mevcut Cisco profilinin yerini alabilir.",
+        "ios_changed": "Ana girişte tekrarlayan gecikme veya hata görüldüğü için yedek giriş ilk sırada.",
         "title": "VPN’i kur", "status": "Aktif", "devices": "Cihazlar",
-        "platform": "Cihaz",
         "help": "Yardım", "close": "Kapat",
         "contact": "Bu aboneliği hangi yöneticiden aldıysanız lütfen ona yazın.",
     },
     "ru": {
+        "ios_reconnect": "Импортировать профиль Cisco",
+        "ios_hint": "Чтобы Cisco пытался восстановить соединение после пробуждения, один раз импортируйте профиль. Он может заменить текущий профиль Cisco.",
+        "ios_changed": "Из-за повторяющихся задержек или ошибок на основном сервере первым показан резервный сервер.",
         "title": "Настройка VPN", "status": "Активна", "devices": "Устройства",
-        "platform": "Устройство",
         "help": "Помощь", "close": "Закрыть",
         "contact": "Обратитесь к администратору, у которого вы приобрели подписку.",
     },
     "en": {
+        "ios_reconnect": "Import Cisco profile",
+        "ios_hint": "Import once to let Cisco try reconnecting when the phone wakes up. This may replace your current Cisco profile.",
+        "ios_changed": "A backup is shown first because the primary server had repeated delays or errors.",
         "title": "Set up VPN", "status": "Active", "devices": "Devices",
-        "platform": "Device",
         "help": "Help", "close": "Close",
         "contact": "Please contact the administrator who provided your subscription.",
     },
@@ -976,7 +984,11 @@ def profile_response(details, filename, *, cache_control):
 def customer_profile(token):
     """Serve a private, revocable Cisco Secure Client profile URL per customer."""
     try:
-        details = helper({"op": "customer_profile", "token": token})
+        query = {"op": "customer_profile", "token": token}
+        # Cisco's own profile downloader may not send the browser's user agent.
+        if setup_platform() == "ios" or request.args.get("ios") == "1":
+            query["prefer_stable_ios"] = True
+        details = helper(query)
         return profile_response(details, f'{details["username"]}.xml', cache_control="no-store, private")
     except CustomerProfileNotFound:
         return Response("Profile not found or inactive.", status=404, mimetype="text/plain", headers={"Cache-Control": "no-store"})
@@ -1000,9 +1012,11 @@ def setup_platform():
     user_agent = request.user_agent.string.lower()
     if "android" in user_agent:
         return "android"
-    if any(device in user_agent for device in ("iphone", "ipad", "ipod")):
+    if (any(device in user_agent for device in ("iphone", "ipad", "ipod"))
+            or ("macintosh" in user_agent and "mobile/" in user_agent)):
         return "ios"
-    return None
+    hint = request.headers.get("Sec-CH-UA-Platform", "").strip().strip('"').lower()
+    return {"android": "android", "ios": "ios", "ipados": "ios"}.get(hint)
 
 
 def valid_setup_model(value):
@@ -1135,24 +1149,30 @@ def setup_status_response(token):
         return jsonify({}), 503
 
 
+def cisco_connection(server, username):
+    # Keep the name stable across reorders. Login codes apply to the primary only.
+    code = sha256(server.encode()).hexdigest()[:8].upper()
+    fields = {"name": f"{SETUP_CONNECTION_NAME} {code}", "host": server}
+    if username:
+        fields["prefill_username"] = username
+    return fields
+
+
 @app.get("/setup", defaults={"token": None})
 @app.get("/setup/<token>")
 def setup_page(token):
     if request.args.get("status") == "1":
         return setup_status_response(token)
-    # A guide preference must not override the actual device used for model reporting.
-    device = request.args.get("platform")
-    if device not in {"ios", "ipad", "android", "auto"}:
-        device = None
+    # Old bookmarks may have a platform parameter for a different phone.
     choice = request.args.get("lang")
     if choice in SETUP_LANGUAGES:
         client = request.args.get("client")
-        response = redirect(url_for("setup_page", token=token, client=client, platform=device), code=303)
+        response = redirect(url_for("setup_page", token=token, client=client), code=303)
         response.set_cookie(SETUP_LANGUAGE_COOKIE, choice, max_age=31536000, path="/setup",
                             secure=True, httponly=True, samesite="Lax")
         return response
     language = setup_language()
-    platform = setup_platform() if device in (None, "auto") else ("ios" if device == "ipad" else device)
+    platform = setup_platform()
     selected_client = request.args.get("client")
     if selected_client not in {"cisco", "openconnect", "oneconnect"}:
         selected_client = None
@@ -1162,6 +1182,9 @@ def setup_page(token):
         query = {"op": "customer_setup", "token": token, "include_usage": True} if token else {"op": "profile"}
         if token and selected_client != "cisco":
             query["skip_web_login"] = True
+        ios_setup = bool(token and platform == "ios" and selected_client in ("oneconnect", "cisco"))
+        if ios_setup:
+            query["prefer_stable_ios"] = True
         details = helper(query)
         base = details["network"]["subscription_base_url"]
         if not base:
@@ -1179,11 +1202,11 @@ def setup_page(token):
                 model_saved = True
             except sqlite3.Error:
                 app.logger.warning("Unable to save the setup device model")
-        # Cisco only creates a connection when its name is unique.
-        server_code = sha256(server.encode()).hexdigest()[:8].upper()
-        connect = {"name": f"{SETUP_CONNECTION_NAME} {server_code}", "host": server}
-        if username:
-            connect["prefill_username"] = username
+        connect = cisco_connection(server, username)
+        ios_cisco = ios_setup and selected_client == "cisco"
+        standby = [vpn_server_address(item) for item in endpoints[1:]]
+        if ios_cisco:
+            profile += "?ios=1"
         web_login_code = details.get("web_login_code") if username and selected_client == "cisco" else None
         if web_login_code:
             connect["prefill_password"] = web_login_code
@@ -1192,7 +1215,13 @@ def setup_page(token):
             "summary": setup_card(details, language) if username and "expires_at" in details else None,
             "password": details.get("password") if username else None,
             "server": server,
-            "standby_servers": [vpn_server_address(item) for item in endpoints[1:]],
+            "standby_servers": standby,
+            "ios_cisco": ios_cisco,
+            "ios_reordered": ios_setup and details.get("ios_reordered") is True,
+            "ios_backup_links": [
+                (address, "anyconnect:connect?" + urlencode(cisco_connection(address, username), quote_via=quote))
+                for address in standby
+            ] if ios_cisco and details.get("tunnel_domains") else [],
             "profile": profile,
             "openconnect_uri": f"openconnect://{server}",
             "oneconnect": [oneconnect_profile(item) for item in endpoints] if selected_client == "oneconnect" else [],
@@ -1210,10 +1239,6 @@ def setup_page(token):
     response = Response(render_template("login.html", setup=content, panel_version=PANEL_VERSION,
                                         setup_language=language, setup_copy=SETUP_LANGUAGES[language],
                                         card_copy=SETUP_CARD_COPY[language], portal=SETUP_PORTAL[language],
-                                        selected_device=device,
-                                        device_label=device or ("ipad" if platform == "ios" and
-                                                                "ipad" in request.user_agent.string.lower()
-                                                                else platform or "auto"),
                                         setup_client_copy=SETUP_CLIENT_COPY[language],
                                         setup_languages=SETUP_LANGUAGES, setup_copy_nonce=nonce,
                                         setup_app_logos=SETUP_APP_LOGOS,

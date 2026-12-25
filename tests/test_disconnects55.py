@@ -54,7 +54,7 @@ def disconnect(h, age=0, rx=5, tx=6, seconds=100):
 
 
 @pytest.mark.parametrize('message,code', [
-    ('user disconnected','user'), ('anyconnect client disconnected','user'), ('idle timeout','idle'),
+    ('user disconnected','user'), ('anyconnect client disconnected','reconnect'), ('idle timeout','idle'),
     ('session timeout','timeout'), ('server disconnected','shutdown'), ('DPD timeout','network'),
     ('unspecified error','error'), ('unknown (88)','unknown'), ('unspecified','unknown')])
 def test_local_hook_correlates_with_sanitized_journal(observed, message, code):

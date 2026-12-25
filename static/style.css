@@ -1261,7 +1261,6 @@ body.setup-page{
 }
 .setup-page .setup-card{padding:clamp(12px,4vw,20px);min-width:0;overflow-wrap:anywhere}
 .setup-card-header{gap:6px}
-.setup-card-header .setup-language{margin-inline-start:0}
 .setup-language summary{min-height:40px;padding:7px 9px}
 .setup-client-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:9px 0}
 .setup-client-head .setup-brand{margin:0;gap:5px;font-size:12px}
@@ -1408,7 +1407,7 @@ body.setup-page.portal {
 .portal-theme button[data-theme-mode=light]{color:#f79705}
 .portal-theme button[aria-pressed=true]{color:white;background:#095ff1;box-shadow:0 1px 3px #03389a40}
 .portal-theme .portal-icon{font-size:1.55em}
-.portal-theme button:focus-visible,.portal-platform:focus-within{outline:2px solid var(--accent);outline-offset:3px}
+.portal-theme button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .portal-balance{margin:calc(2.05 * var(--v)) 0 0 calc(.4 * var(--u))}
 #portal-active {
   display:inline-flex;align-items:center;gap:.45em;padding:.26em .68em;background:var(--active-bg);color:var(--active);
@@ -1447,13 +1446,6 @@ body.setup-page.portal {
 .portal .subscription-card[open] summary>.portal-icon{transform:rotate(90deg)}
 .portal-title{min-height:calc(9.25 * var(--v));padding-top:calc(1.15 * var(--v))}
 .portal-title h1{font-size:min(calc(6.6 * var(--u)),calc(4.2 * var(--v)));line-height:1.16;letter-spacing:-.029em;font-weight:765}
-.portal-platform{position:relative;flex:none;border-radius:9px;max-width:48%}
-.portal-platform select {
-  display:block;border-radius:inherit;border:1px solid var(--line);color:inherit;background:var(--surface);
-  min-height:40px;width:auto;max-width:100%;cursor:pointer;appearance:none;-webkit-appearance:none;
-  padding:5px 30px 5px 10px;font:inherit;font-size:16px;
-}
-.portal-platform svg {position:absolute;right:9px;top:50%;transform:translateY(-50%) rotate(90deg);pointer-events:none;font-size:16px}
 .portal .setup-app-choices {gap:0;margin:0}
 .portal .setup-app-choice {
   display:grid;grid-template-columns:min(calc(12.1 * var(--u)),calc(7.55 * var(--v))) minmax(0,1fr) auto;

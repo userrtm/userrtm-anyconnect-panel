@@ -122,39 +122,107 @@ def test_customer_landing(browser, private_web, width, height, lang, path):
         page.close()
 
 
-def test_device_picker_changes_only_the_guide(browser, private_web):
+IOS_LINKS = {
+    'oneconnect': ['https://apps.apple.com/app/id1565970099'],
+    'cisco': ['https://apps.apple.com/app/id1135064690'],
+    'openconnect': [],
+}
+PLAY = 'https://play.google.com/store/apps/details?id='
+ANDROID_LINKS = {
+    'oneconnect': [PLAY + 'com.clavister.oneconnect'],
+    'cisco': [PLAY + 'com.cisco.anyconnect.vpn.android.avf'],
+    'openconnect': [PLAY + 'com.github.digitalsoftwaresolutions.openconnect'],
+}
+
+
+@pytest.mark.parametrize('device,hint,links', [
+    ('iPhone', '', IOS_LINKS), ('iPad', '', IOS_LINKS),
+    ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Mobile/15E148', '', IOS_LINKS),
+    ('Mozilla/5.0 (Linux; Android 15)', '', ANDROID_LINKS),
+    ('Mozilla/5.0', '"Android"', ANDROID_LINKS),
+    ('Mozilla/5.0', '"iOS"', IOS_LINKS),
+])
+def test_store_selection_without_javascript(private_web, device, hint, links):
+    _, client, _ = private_web
+    headers = {'User-Agent': device, 'Sec-CH-UA-Platform': hint}
+    stale = 'ios' if links == ANDROID_LINKS else 'android'
+    for path in (URL, '/setup'):
+        for app, expected in links.items():
+            response = client.get(path, query_string={'client': app, 'platform': stale},
+                                  base_url=BASE, headers=headers)
+            assert response.status_code == 200
+            html = response.get_data(as_text=True)
+            assert 'setup-platform' not in html and 'platform=' + stale not in html
+            assert html.count('class="setup-store ') == len(expected)
+            for url in expected:
+                assert f'href="{url}" rel="noreferrer"' in html
+        response = client.get(path + '?client=cisco&platform=' + stale + '&lang=tk',
+                              base_url=BASE, headers=headers)
+        assert response.status_code == 303
+        assert response.headers['Location'] == path + '?client=cisco'
+
+
+MAC_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15'
+
+
+@pytest.mark.parametrize('device,touch,expected', [
+    ('iPhone', True, 'ios'), ('Android', True, 'android'),
+    (MAC_UA, True, 'ios'), (MAC_UA, False, None), ('Windows NT', True, None),
+])
+def test_automatic_stores_and_preferences(browser, private_web, device, touch, expected):
     web, client, _ = private_web
-    page = browser.new_page(viewport={'width': 360, 'height': 780}, user_agent='iPhone')
+    page = browser.new_page(viewport={'width': 360, 'height': 780}, user_agent=device, has_touch=touch)
     page.set_default_timeout(4000)
+    if touch:
+        page.add_init_script("Object.defineProperty(navigator,'maxTouchPoints',{value:5})")
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
 
     def serve(route):
         target = urlsplit(route.request.url)
+        if target.netloc != urlsplit(BASE).netloc or route.request.method != 'GET':
+            errors.append('Unexpected external request or write')
+            return route.abort()
         if target.path == '/static/style.css':
             return route.fulfill(path=ROOT/'static/style.css')
         response = client.get(target.path+'?'+target.query, base_url=BASE,
-                              headers={'User-Agent': 'iPhone', 'Accept-Language': 'tk'}, follow_redirects=True)
+                              headers={'User-Agent': device, 'Accept-Language': 'tk'}, follow_redirects=True)
         route.fulfill(status=response.status_code, headers=dict(response.headers), body=response.data)
 
     page.route('**/*', serve)
     try:
-        page.goto(BASE+URL)
-        page.locator('.setup-app-oneconnect').click()
-        assert page.locator('#setup-platform').input_value() == 'ios'
-        page.locator('#setup-platform').select_option('android')
-        page.wait_for_url(BASE+URL+'?client=oneconnect&platform=android')
-        page.locator('.setup-language summary').click()
-        page.locator('.setup-language a[lang="tr"]').click()
-        assert page.locator('html').get_attribute('lang') == 'tr'
-        assert page.locator('#setup-platform').input_value() == 'android'
-        assert page.locator('a[href*="play.google.com"]').is_visible()
-        assert page.locator('a[href*="apps.apple.com"]').count() == 0
-        assert web.helper.call_args.args[0]['skip_web_login'] is True
-        page.locator('.setup-change-app').click()
-        assert page.locator('#setup-platform').count() == 0
-        page.locator('.setup-app-oneconnect').click()
-        assert page.locator('#setup-platform').input_value() == 'android'
-        page.locator('#setup-platform').select_option('auto')
-        page.wait_for_url(BASE+URL+'?client=oneconnect&platform=auto')
-        assert page.locator('a[href*="apps.apple.com"]').is_visible()
+        page.goto(BASE+URL+'?platform=android')
+        page.locator('.portal-theme button[data-theme-mode="dark"]').click()
+        for app in ('oneconnect', 'cisco', 'openconnect'):
+            page.locator('.setup-app-'+app).click()
+            assert page.url == BASE+URL+'?client='+app
+            assert page.locator('#setup-platform, .portal-platform, .setup-card-header select').count() == 0
+            assert page.locator('body').get_attribute('data-theme') == 'dark'
+            stores = page.locator('a.setup-store')
+            if expected == 'ios':
+                links = IOS_LINKS[app]
+            elif expected == 'android':
+                links = ANDROID_LINKS[app]
+            else:
+                links = [] if app == 'openconnect' else IOS_LINKS[app] + ANDROID_LINKS[app]
+            assert stores.evaluate_all('aa => aa.map(a => a.href)') == links
+            assert stores.locator('strong').all_text_contents() == [
+                'App Store' if 'apps.apple.com' in url else 'Google Play' for url in links]
+            if app == 'oneconnect':
+                assert web.helper.call_args.args[0]['skip_web_login'] is True
+                page.locator('.setup-language summary').click()
+                box = page.locator('.setup-language ul').bounding_box()
+                assert box['x'] >= 0 and box['x'] + box['width'] <= 360
+                page.locator('.setup-language a[lang="tr"]').click()
+                assert stores.evaluate_all('aa => aa.map(a => a.href)') == links
+            if app == 'cisco':
+                guides = page.locator('.setup-guide[data-platform][open]')
+                assert guides.evaluate_all('els => els.map(el => el.dataset.platform)') == (
+                    [expected] if expected else [])
+            assert page.locator('html').get_attribute('lang') == 'tr'
+            fits(page)
+            page.locator('.setup-change-app').click()
+            assert page.url == BASE+URL
+        assert not errors
     finally:
         page.close()
