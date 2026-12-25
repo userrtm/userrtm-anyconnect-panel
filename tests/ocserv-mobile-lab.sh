@@ -92,6 +92,9 @@ for os_tag in apple-ios android; do
                 (( $(grep -ci 'Established DTLS connection' "$log") > before ))
                 lab_payload "$os_tag-reconnected-$round" 8
             done
+            mobile_run python3 -u tests/ocserv-udp-pause.py "$os_tag"
+            kill -0 "$client"
+            lab_payload "$os_tag-after-udp-restored" 8
         fi
         kill -TERM "$client"
         wait "$client" || true
