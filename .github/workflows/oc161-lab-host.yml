@@ -1,0 +1,30 @@
+name: Standalone installation on a disposable gateway
+on:
+  push:
+    branches: [lab/ocserv-161]
+    paths:
+      - '.github/workflows/oc161-lab-host.yml'
+      - 'scripts/oc161-lab.sh'
+      - 'tests/oc161-host-smoke.sh'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.repository == 'userrtm/userrtm-anyconnect-panel'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Linux test tools on this fresh runner
+        run: |
+          set -eu
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nftables iproute2 iputils-ping openconnect curl openssl
+          sudo iptables -S FORWARD
+      - name: Validate install, concurrent DTLS, routing and removal
+        run: |
+          set -eu
+          for script in scripts/oc161-lab.sh tests/oc161-host-smoke.sh; do bash -n "$script"; done
+          sudo env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted bash tests/oc161-host-smoke.sh
