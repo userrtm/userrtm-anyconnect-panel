@@ -87,12 +87,16 @@ wait_for_dtls() {
     local -a ns=()
     if [[ -n "${3:-}" ]]; then ns=(-n "$3"); fi
     for _ in {1..100}; do
-        kill -0 "$client"
-        if grep -qi 'Established DTLS connection' "$log"; then break; fi
+        if ! kill -0 "$client" 2>/dev/null; then break; fi
+        if grep -qi 'Established DTLS connection' "$log" && ip "${ns[@]}" link show "$interface" >/dev/null 2>&1; then
+            return 0
+        fi
         sleep .2
     done
-    grep -qi 'Established DTLS connection' "$log"
-    ip "${ns[@]}" link show "$interface" >/dev/null
+    # Report the failing client, not the last log in alphabetical order.
+    echo "DTLS readiness failed for $interface, ${#active[@]} clients already started." >&2
+    grep -Eio 'CSTP connected|Established DTLS connection|DTLS handshake failed|DTLS setup failed|authentication failed|login failed|connection timed out|connection refused|too many clients|address already in use|connection reset|no address available|no free IP|resource temporarily unavailable|cannot assign requested address|failed to bind|handshake was interrupted|DTLS connection failed|failed to connect|cannot open tun' "$log" 2>/dev/null | tail -10 >&2 || true
+    return 1
 }
 
 # The test doesn't install client routes or change the runner's DNS.
@@ -184,11 +188,14 @@ if [[ "$reason" == connect || "$reason" == reconnect ]]; then
 fi
 SCRIPT
 chmod 700 "$tmp_dir/load.sh"
+# This network namespace sends all 100 clients through the same two NAT
+# steps as the earlier login tests. Use distinct UDP ports outside the
+# ephemeral range so the load stage cannot reuse earlier test tuples.
 for index in {1..100}; do
     log="$tmp_dir/client-load-$index.log"
     ip netns exec "$load_ns" openconnect --protocol=anyconnect --user="load$index" \
         --non-inter --passwd-on-stdin --servercert="pin-sha256:$pin" \
-        --script="$tmp_dir/load.sh" --interface="load$index" \
+        --script="$tmp_dir/load.sh" --interface="load$index" --dtls-local-port="$((21000 + index))" \
         --resolve=relay.example.test:192.0.2.2 https://relay.example.test \
         <<< "$password" > "$log" 2>&1 &
     client=$!
