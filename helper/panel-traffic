@@ -130,7 +130,7 @@ def number(value):
 
 def byte_counter(value):
     value = str(value)
-    return int(value) if re.fullmatch(r"[0-9]{1,20}", value) else None
+    return int(value) if re.fullmatch(r"[0-9]{1,20}", value) and int(value) < 2**64 else None
 
 
 def text(value):
@@ -605,11 +605,13 @@ def session_identity(session, now):
     worker = byte_counter(session.get("ID"))
     if not worker or worker > 2**31 - 1:
         worker = None
+    # Session started at can predate a reconnect. Only the worker's own
+    # connection time can identify a target for device-limit enforcement.
     raw = byte_counter(session.get("raw_connected_at"))
-    if not raw or raw > now:
-        raw = None
     minute = (live_connected_at(session.get("Connected at"), now)
               or live_connected_at(session.get("Last connected at"), now))
+    if "raw_connected_at" in session and (not raw or raw > now):
+        return worker, None, minute
     # Do not let an ambiguous clock identify a target for disconnection.
     connected = minute or raw
     if minute and raw and not minute <= raw < minute + 60:
@@ -717,11 +719,10 @@ def disconnect_sessions(requested, *, budget=None):
     candidates = live_sessions(timeout=budget) if deadline is not None else live_sessions()
     if candidates is None:
         raise RuntimeError("The VPN session list is unavailable.")
-    if budget is not None:
-        identifiers = [str(row["ID"]) for row in candidates
-                       if isinstance(row, dict) and row.get("State") == "connected" and "ID" in row]
-        if len(identifiers) != len(set(identifiers)):
-            raise RuntimeError("The VPN session list is ambiguous.")
+    identifiers = [byte_counter(row.get("ID")) for row in candidates
+                   if isinstance(row, dict) and row.get("State") == "connected"]
+    if len(identifiers) != len(set(identifiers)):
+        raise RuntimeError("The VPN session list is ambiguous.")
     disconnected = 0
     if deadline is None:
         deadline = time.monotonic() + 4
@@ -739,7 +740,9 @@ def disconnect_sessions(requested, *, budget=None):
             if remaining <= 0:
                 break
             try:
-                result = subprocess.run(["occtl", "--", "disconnect", "id", identifier],
+                # Numeric ID from session_key only. An option separator is
+                # unnecessary and is not portable across occtl versions.
+                result = subprocess.run(["occtl", "disconnect", "id", identifier],
                                         capture_output=True, timeout=min(remaining, 2))
             except subprocess.TimeoutExpired:
                 continue
@@ -849,7 +852,7 @@ def session_detail(session, active=None, now=None):
                     started, saved = row[0], client_details(*row[1:])
         except (sqlite3.Error, OSError, ValueError):
             pass
-    if start and started < start:
+    if (start and started < start) or (not start and "raw_connected_at" in session):
         saved = {}
     platform = session.get("Device Platform") or saved.get("platform")
     device_type = reported_type(session.get("Device Type"), platform) or saved.get("model")

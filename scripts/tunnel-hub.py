@@ -36,7 +36,7 @@ BEGIN = '# BEGIN UserrTM ingress vhosts'
 END = '# END UserrTM ingress vhosts'
 NETWORK_DEFAULTS = '# UserrTM ingress network defaults '
 # Never copy authentication, certificate, listener or security policy from an old vhost.
-NETWORK_OVERRIDES = {'mtu', 'dns', 'ipv4-dns', 'ipv6-dns', 'split-dns', 'default-domain', 'route', 'no-route'}
+NETWORK_OVERRIDES = {'mtu', 'dns', 'ipv4-dns', 'ipv6-dns', 'nbns', 'split-dns', 'default-domain', 'route', 'no-route'}
 RETIRED_BEGIN = '# BEGIN UserrTM retired ingress vhosts'
 RETIRED_END = '# END UserrTM retired ingress vhosts'
 LOCK = Path('/run/userrtm-hub.lock')
@@ -48,18 +48,18 @@ RECOVERY_OPTIONS = {
 }
 
 # Older ocserv releases require authentication and a VPN subnet in each vhost.
-# Carry over vhost settings that affect authentication, connectivity and user policy.
+# On 1.6.1 an explicit auth requires its complete enable-auth and acct policy.
+# Multi-value options also replace the whole inherited list, including group labels.
 VHOST_SETTINGS = {
     'auth', 'enable-auth', 'acct', 'ca-cert', 'crl', 'cert-user-oid', 'cert-group-oid',
     'config-per-user', 'config-per-group', 'default-user-config', 'default-group-config',
     'select-group', 'default-select-group', 'auto-select-group', 'max-same-clients',
     'ipv4-network', 'ipv4-netmask', 'ipv6-network', 'ipv6-prefix', 'ipv6-subnet-prefix',
-    'dns', 'ipv4-dns', 'ipv6-dns', 'split-dns', 'default-domain', 'tunnel-all-dns',
-    'route', 'no-route', 'append-routes', 'restrict-user-to-routes', 'restrict-user-to-ports',
+    'tunnel-all-dns', 'append-routes', 'restrict-user-to-routes', 'restrict-user-to-ports',
     'cisco-client-compat', 'cisco-svc-client-compat', 'dtls-legacy', 'match-tls-dtls-ciphers',
-    'tls-priorities', 'mtu', 'predictable-ips', 'rekey-time', 'rekey-method',
+    'tls-priorities', 'predictable-ips', 'rekey-time', 'rekey-method',
     'rx-data-per-sec', 'tx-data-per-sec',
-} | RECOVERY_OPTIONS
+} | RECOVERY_OPTIONS | NETWORK_OVERRIDES
 
 
 def command(*args, check=True, data=None, timeout=15):
@@ -306,14 +306,37 @@ def cert_request(domain, email):
 
 def legacy_vhost_udp():
     try:
-        version = command('ocserv', '--version', check=False)
-        match = re.search(r'(?im)^(?:OpenConnect VPN Server|ocserv)\s+(\d+)\.(\d+)\.(\d+)',
+        version = command('ocserv', '--version', check=False, timeout=5)
+        if version.returncode:
+            return True
+        match = re.search(r'(?im)^[ \t]*(?:OpenConnect VPN Server|ocserv)[ \t]+v?(\d+)\.(\d+)\.(\d+)',
                           version.stdout + '\n' + version.stderr)
     except (OSError, subprocess.SubprocessError):
         return True
     # 1.4.1 fixes vhost DTLS (#612); 1.4.2 rejects global-only vhost directives.
     # Unknown versions use the conservative legacy compatibility path.
     return match is None or tuple(map(int, match.groups())) < (1, 4, 1)
+
+
+def remove_vhost_udp_ports(text):
+    """Drop only copies of the global UDP listener. Refuse ambiguous migrations."""
+    output = []
+    global_ports = set()
+    scope = 'global'
+    for line in text.splitlines(keepends=True):
+        if line.lstrip().startswith('['):
+            scope = 'vhost' if line.lstrip().lower().startswith('[vhost:') else 'other'
+        if re.match(r'^[ \t]*udp-port[ \t]*=', line, re.I):
+            value = re.fullmatch(r'("?)0*([0-9]{1,5})\1\s*(?:[#;].*)?', line.partition('=')[2].strip())
+            port = int(value[2]) if value and int(value[2]) <= 65535 else None
+            if scope == 'global':
+                global_ports.add(port)
+            elif scope == 'vhost':
+                if port is None or global_ports != {port}:
+                    raise ValueError('Cannot migrate a vhost udp-port that differs from the global listener.')
+                continue
+        output.append(line)
+    return ''.join(output)
 
 
 def managed_names(text):
@@ -383,18 +406,9 @@ def vhost_settings(settings, overrides):
 
 def vhost_config(original, domains, *, copy_legacy_udp=False, retired=frozenset()):
     managed = re.compile(r'^' + re.escape(BEGIN) + r'\n.*?^' + re.escape(END) + r'\n?', re.M | re.S)
-    stripped = managed.sub('', original).rstrip()
     if not copy_legacy_udp:
-        # Keep global listener configuration and remove only vhost duplicates.
-        in_vhost = False
-        lines = []
-        for line in stripped.splitlines(keepends=True):
-            if re.match(r'^\s*\[', line):
-                in_vhost = bool(re.match(r'^\s*\[vhost:', line, re.I))
-            if in_vhost and re.match(r'^[ \t]*udp-port[ \t]*=', line, re.I):
-                continue
-            lines.append(line)
-        stripped = ''.join(lines).rstrip()
+        original = remove_vhost_udp_ports(original)
+    stripped = managed.sub('', original).rstrip()
     if not domains and not retired:
         return stripped + '\n' if stripped != original.rstrip() else original
     own = set(re.findall(r'^\s*\[vhost:([^\]]+)\]', stripped, re.M | re.I))
@@ -480,9 +494,13 @@ def reconcile_vhosts(helper, domains):
             staged.write(updated)
             staged.flush()
             helper['config_check'](Path(staged.name))
-        rollback_text = original
+        # A pre-upgrade file can fail validation on the new binary. Keep its
+        # exact bytes in the backup, but never HUP a rejected udp-port back in.
+        previous = original if compatible else remove_vhost_udp_ports(original)
+        rollback_text = previous
         if domains - installed:
             rollback_text = vhost_config(original, active, copy_legacy_udp=compatible, retired=(installed | domains) - active)
+        if rollback_text not in (original, updated):
             with tempfile.NamedTemporaryFile(dir=config.parent, mode='w') as staged:
                 staged.write(rollback_text)
                 staged.flush()
@@ -490,9 +508,10 @@ def reconcile_vhosts(helper, domains):
         # Reclassifying already-loaded names changes comments and ordering
         # only. There is no runtime configuration change to signal in this case.
         normalized = vhost_config(original, active, copy_legacy_udp=compatible, retired=retired)
-        # Installing or refreshing inheritance metadata alone never needs HUP.
+        # Neither metadata nor removal of a redundant global-only listener
+        # changes runtime state. No HUP is needed for either migration.
         baseline = re.compile(r'(?m)^' + re.escape(NETWORK_DEFAULTS.rstrip()) + r'[^\n]*\n')
-        signal_required = bool(domains - installed) or baseline.sub('', original) != baseline.sub('', normalized)
+        signal_required = bool(domains - installed) or baseline.sub('', previous) != baseline.sub('', normalized)
         owner = config.stat()
         write_config = helper['write_config_file']
         write_config(config.with_name(config.name + '.userrtm-previous'), original.encode(), 0o600)
@@ -500,7 +519,7 @@ def reconcile_vhosts(helper, domains):
         try:
             if signal_required:
                 reload_vhosts()
-            if not reloadable_vhost_change(baseline.sub('', original), baseline.sub('', updated)):
+            if not reloadable_vhost_change(baseline.sub('', previous), baseline.sub('', updated)):
                 port = vpn_ports(helper)[0]
                 for domain in sorted(domains - active):
                     wait_for_ingress(HUB, port, domain, lineage(domain) / 'fullchain.pem')

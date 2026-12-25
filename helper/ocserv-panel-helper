@@ -1290,6 +1290,14 @@ def tunnel_allows(meta, source, request):
     return True
 
 
+def session_byte_count(value):
+    """occtl reports per-interface uint64 counters. A missing netlink sample is unknown."""
+    value = str(value)
+    if re.fullmatch(r'[0-9]{1,20}', value) and int(value) < 2**64:
+        return int(value)
+    return None
+
+
 def read_tunnel_sessions(*, timeout=5):
     try:
         result = run(['occtl', '--json', 'show', 'users'], timeout=timeout)
@@ -3677,9 +3685,9 @@ def setup_usage(username, *, presence=None):
                     continue
                 presence['local'].append(session)
             for key in ('RX', 'TX'):
-                value = str(session.get(key))
-                if re.fullmatch(r'[0-9]{1,20}', value):
-                    total += int(value)
+                value = session_byte_count(session.get(key))
+                if value is not None:
+                    total += value
                 else:
                     partial = True
     except ValueError:
@@ -7062,9 +7070,8 @@ def slowdown_report(state, now, domain):
 def slowdown_worker(row, now, registered_at):
     """occtl TX counts bytes sent to this client. Never subtract across a reused PID."""
     worker = str(row.get('ID'))
-    tx = str(row.get('TX'))
-    if (not re.fullmatch(r'[1-9][0-9]{0,9}', worker) or int(worker) > 2**31 - 1
-            or not re.fullmatch(r'[0-9]{1,20}', tx) or int(tx) >= 2**64):
+    tx = session_byte_count(row.get('TX'))
+    if not re.fullmatch(r'[1-9][0-9]{0,9}', worker) or int(worker) > 2**31 - 1 or tx is None:
         return None
     raw = row.get('raw_connected_at')
     # Older occtl prints the local time to minute precision.
@@ -7086,7 +7093,7 @@ def slowdown_worker(row, now, registered_at):
         return None
     if not 0 < start <= now or (type(registered_at) is int and end < registered_at):
         return None
-    return worker, start, int(tx)
+    return worker, start, tx
 
 
 def slowdown_median(values):
@@ -7679,9 +7686,10 @@ def activity_observation(rows, now):
             limit = validate_connection_limit(entry.get('max_same_clients', 1))
             sample = current.setdefault(key, dict(limit=limit, sessions=0, counters={}))
             sample['sessions'] += 1
-            if all(re.fullmatch(r'[0-9]{1,20}', str(v)) and int(v) < 2**64 for v in (rx, tx)):
+            rx, tx = session_byte_count(rx), session_byte_count(tx)
+            if rx is not None and tx is not None:
                 worker = hmac.digest(secret, json.dumps([key, source, identity, started]).encode(), 'sha256')
-                sample['counters'][worker[:16].hex()] = [at, int(rx), int(tx)]
+                sample['counters'][worker[:16].hex()] = [at, rx, tx]
 
         for row in rows:
             if row.get('State') != 'connected':
@@ -8621,9 +8629,9 @@ def tunnel_presence_details(sessions, traffic, active, now):
         counters = {}
         # RX/TX are seen by the VPN server, so TX is the customer's download.
         for field, name in (('TX', 'download'), ('RX', 'upload')):
-            value = str(row.get(field, ''))
-            if re.fullmatch(r'[0-9]{1,20}', value):
-                counters[name] = int(value)
+            value = session_byte_count(row.get(field))
+            if value is not None:
+                counters[name] = value
         if len(counters) == 2:
             totals['measured'] += 1
             for name, value in counters.items():
