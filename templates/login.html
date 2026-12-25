@@ -1,18 +1,62 @@
 <!doctype html>
-<html lang="{{ setup_language|default('tr') }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% if setup is defined %}{% if setup_selected_client == 'oneconnect' %}{{ one_copy.title }}{% elif setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %} · UserrTM{% else %}Giriş · Sunucu Paneli{% endif %}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=panel_version|default(None)) }}">{% if setup is not defined %}<link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('panel_icon') }}">
+<html lang="{{ setup_language|default('tr') }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% if setup is defined %}{% if not setup_selected_client %}{{ portal.title }}{% elif setup_selected_client == 'oneconnect' %}{{ one_copy.title }}{% elif setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %} · UserrTM{% else %}Giriş · Sunucu Paneli{% endif %}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=panel_version|default(None)) }}">{% if setup is not defined %}<link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('panel_icon') }}">
   <link rel="apple-touch-icon" href="{{ url_for('panel_icon') }}">
   <link rel="manifest" href="{{ url_for('panel_manifest') }}">{% endif %}</head>
 {% if setup is defined %}
 {% set is_one = setup_selected_client == 'oneconnect' and setup.oneconnect %}
-{% macro one_icon(css) -%}
-<svg class="{{ css }} one-icon" viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
-  <rect width="48" height="48" rx="12" fill="#192f48"/>
-  <path d="M33 12a15 15 0 1 0 0 24" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
-  <path d="M38 18.5a15 15 0 0 1 0 11" fill="none" stroke="#ff9026" stroke-width="7" stroke-linecap="round"/>
+{% set landing = setup.connect_uri and not setup_selected_client %}
+{% set page_token = request.view_args.get('token') %}
+{% macro icon(name) -%}
+<svg class="portal-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  {% if name == 'sun' %}<circle cx="12" cy="12" r="4.3"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
+  {% elif name == 'moon' %}<path d="M20.8 14.2A9.2 9.2 0 0 1 9.9 3.1a9 9 0 1 0 10.9 11.1Z"/>
+  {% elif name == 'traffic' %}<ellipse cx="12" cy="5.5" rx="8.5" ry="3.5"/><path d="M3.5 5.5v13c0 4.7 17 4.7 17 0v-13M3.5 12c0 4.7 17 4.7 17 0"/>
+  {% elif name == 'phone' %}<rect x="5.6" y="2" width="12.8" height="20" rx="2.6"/><path d="M10 3h4m-3 16h2"/>
+  {% elif name == 'globe' %}<circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2.6 9h18.8m-18.8 6h18.8"/>
+  {% elif name == 'help' %}<circle fill="currentColor" stroke="none" cx="12" cy="12" r="12"/><path fill="white" stroke="none" d="M5 11.5 18.5 6q.9-.3.7.9L17 17.6q-.2 1.1-1.4.4l-5-3.8 5-5q.5-.6-.3-.2l-7 4.2L5 12.1q-1-.3 0-.6Z"/>
+  {% elif name == 'check' %}<path d="m4 12 5 5L20 6" stroke-width="3.5"/>
+  {% elif name == 'arrow' %}<path d="M3 12h17m-7-7 7 7-7 7" stroke-width="2.7"/>
+  {% else %}<path d="m9 5 7 7-7 7" stroke-width="2.7"/>{% endif %}
 </svg>
 {%- endmacro %}
-<body class="login-page setup-page" data-theme="auto">
+{% macro one_icon(css) -%}
+<img class="{{ css }} one-icon" src="{{ setup_app_logos.oneconnect }}" alt="" width="58" height="58">
+{%- endmacro %}
+{% macro language_picker() -%}
+<details class="setup-language">
+  <summary aria-label="{{ setup_copy.language }}: {{ setup_copy.name }}">{% if landing %}{{ icon('globe') }}{% endif %}{{ setup_copy.name }}</summary>
+  <ul aria-label="{{ setup_copy.language }}">
+    {% for code, option in setup_languages.items() %}
+    <li><a href="?lang={{ code }}{% if setup_selected_client %}&amp;client={{ setup_selected_client }}{% endif %}{% if selected_device %}&amp;platform={{ selected_device }}{% endif %}" lang="{{ code }}"{% if code == setup_language %} aria-current="true"{% endif %}>{{ option.name }}</a></li>
+    {% endfor %}
+  </ul>
+</details>
+{%- endmacro %}
+{% macro theme_picker() -%}
+<div class="portal-theme">
+  {{ icon('sun') }}{{ icon('moon') }}
+  <select id="setup-theme" aria-label="{{ card_copy.theme }}">
+    {% for mode in ('auto', 'light', 'dark') %}<option value="{{ mode }}">{{ card_copy[mode] }}</option>{% endfor %}
+  </select>
+</div>
+{%- endmacro %}
+<body class="login-page setup-page{% if landing %} portal{% endif %}" data-theme="auto">
   <main class="login-card setup-card">
+    {% if landing %}
+    <header class="portal-hero{% if not setup.summary %} portal-shared{% endif %}">
+      <div class="portal-bar">
+        <div class="setup-brand"><img src="{{ setup_app_logos.brand }}" alt="" width="44" height="44"><span>UserrTM Servers</span></div>
+        {{ theme_picker() }}
+      </div>
+      {% if setup.summary %}
+      <div class="portal-balance">
+        <span id="portal-active" role="status">{{ portal.status }}</span>
+        <div class="portal-time-label">{{ setup_copy.remaining }}</div>
+        <div id="subscription-time">{{ setup.summary.remaining }}</div>
+      </div>
+      {% endif %}
+    </header>
+    {% else %}
     <div class="setup-card-header">
       {% if setup.connect_uri %}
       <div class="setup-stores">
@@ -48,29 +92,30 @@
         {% endif %}
       </div>
       {% endif %}
-      <select id="setup-theme" aria-label="{{ card_copy.theme }}">
-        {% for mode in ('auto', 'light', 'dark') %}<option value="{{ mode }}">{{ card_copy[mode] }}</option>{% endfor %}
-      </select>
-      <details class="setup-language">
-        <summary aria-label="{{ setup_copy.language }}: {{ setup_copy.name }}">{{ setup_copy.name }}</summary>
-        <ul aria-label="{{ setup_copy.language }}">
-          {% for code, option in setup_languages.items() %}
-          <li><a href="?lang={{ code }}{% if setup_selected_client %}&amp;client={{ setup_selected_client }}{% endif %}" lang="{{ code }}"{% if code == setup_language %} aria-current="true"{% endif %}>{{ option.name }}</a></li>
-          {% endfor %}
-        </ul>
-      </details>
+      {{ theme_picker() }}
+      {{ language_picker() }}
     </div>
+    {% endif %}
     {% if setup.summary %}
+    {% if not landing %}
     <dl class="setup-summary">
       <div><dt>{{ setup_copy.remaining }}</dt><dd id="subscription-time">{{ setup.summary.remaining }}</dd></div>
       <div><dt>{{ setup_copy.used }}</dt><dd id="subscription-usage">{{ setup.summary.used }}</dd></div>
     </dl>
+    {% endif %}
     <details class="subscription-card">
       <summary>
+        {% if landing %}
+        <span class="portal-stat">{{ icon('traffic') }}<span>{{ setup_copy.used }}</span><b id="subscription-usage">{{ setup.summary.used }}</b></span>
+        <span class="portal-stat">{{ icon('phone') }}<span>{{ portal.devices }}</span><b id="subscription-count">—/{{ setup.summary.limit or '—' }}</b></span>
+        {{ icon('next') }}
+        {% else %}
         <span id="subscription-state" role="status">{{ card_copy.unknown }}</span>
         <span>{{ card_copy.devices }} · <b id="subscription-count">— / {{ setup.summary.limit or '—' }}</b></span>
+        {% endif %}
       </summary>
       <div class="subscription-info">
+        {% if landing %}<span id="subscription-state" role="status">{{ card_copy.unknown }}</span> · {% endif %}
         <strong id="subscription-valid">{{ card_copy.active }}</strong>
         <dl>
           {% for field in ('expires', 'limit', 'sessions', 'connected', 'disconnected', 'activity') %}
@@ -84,27 +129,34 @@
       </div>
     </details>
     {% endif %}
-    {% if setup.connect_uri and not setup_selected_client %}
-    <div class="setup-brand"><img src="{{ setup_app_logos.brand }}" alt=""><span>UserrTM Servers</span></div>
-    <h1>{{ setup_client_copy.choose_title }}</h1>
-    <p class="setup-steps muted">{{ setup_client_copy.choose_hint }}</p>
+    {% if landing %}
+    <div class="portal-title">
+      <h1>{{ portal.title }}</h1>
+      <div class="portal-platform">
+        <select id="setup-platform" aria-label="{{ portal.platform }}">
+          {% for key, name in [('auto', card_copy.auto), ('ios', 'iPhone'), ('ipad','iPad'), ('android','Android')] %}
+          <option value="{{ key }}"{% if key == device_label %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+        {{ icon('next') }}
+      </div>
+    </div>
     <nav class="setup-app-choices" aria-label="{{ setup_client_copy.choose_title }}">
-      <a class="setup-app-choice setup-app-cisco" href="{{ url_for('setup_page', token=request.view_args.get('token'), client='cisco') }}">
-        <img class="setup-app-logo" src="{{ setup_app_logos.cisco }}" alt="" width="50" height="50">
-        <span><strong>{{ setup_client_copy.cisco }}</strong><small>{{ setup_copy.connect }}</small></span><span class="setup-app-arrow" aria-hidden="true">›</span>
-      </a>
-      <a class="setup-app-choice setup-app-openconnect" href="{{ url_for('setup_page', token=request.view_args.get('token'), client='openconnect') }}">
-        <img class="setup-app-logo" src="{{ setup_app_logos.openconnect }}" alt="" width="50" height="50">
-        <span><strong>{{ setup_client_copy.openconnect }}</strong><small>{{ setup_client_copy.choose }}</small></span><span class="setup-app-arrow" aria-hidden="true">›</span>
-      </a>
-      <a class="setup-app-choice setup-app-oneconnect" href="{{ url_for('setup_page', token=request.view_args.get('token'), client='oneconnect') }}">
+      <a class="setup-app-choice setup-app-oneconnect" href="{{ url_for('setup_page', token=page_token, client='oneconnect', platform=selected_device) }}">
         {{ one_icon('setup-app-logo') }}
-        <span><strong>Clavister OneConnect</strong><small>{{ one_copy.choice }}</small></span><span class="setup-app-arrow" aria-hidden="true">›</span>
+        <span><strong>Clavister OneConnect</strong><small>{{ icon('check') }}{{ portal.recommended }}</small></span>
+        <span class="portal-guide">{{ portal.guide }}{{ icon('arrow') }}</span>
       </a>
+      {% for client in ('cisco', 'openconnect') %}
+      <a class="setup-app-choice setup-app-{{ client }}" href="{{ url_for('setup_page', token=page_token, client=client, platform=selected_device) }}">
+        <img class="setup-app-logo" src="{{ setup_app_logos[client] }}" alt="" width="50" height="50">
+        <strong>{{ setup_client_copy[client] }}</strong>{{ icon('next') }}
+      </a>
+      {% endfor %}
     </nav>
     {% elif setup.connect_uri %}
     <div class="setup-client-head">
-    <a class="setup-change-app" href="{{ url_for('setup_page', token=request.view_args.get('token')) }}"><span aria-hidden="true">‹</span> {{ setup_client_copy.change_app }}</a>
+    <a class="setup-change-app" href="{{ url_for('setup_page', token=page_token, platform=selected_device) }}"><span aria-hidden="true">‹</span> {{ setup_client_copy.change_app }}</a>
     <div class="setup-brand"><img src="{{ setup_app_logos.brand }}" alt=""><span>UserrTM Servers</span></div>
     </div>
     <h1>{% if setup_selected_client == 'oneconnect' %}{{ one_copy.title }}{% elif setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %}</h1>
@@ -267,6 +319,19 @@
     {% else %}
     <p class="muted">{{ setup_copy.unavailable }}</p>
     {% endif %}
+    {% if setup.connect_uri %}
+    <footer class="portal-footer">
+      {% if landing %}{{ language_picker() }}{% endif %}
+      <button id="setup-support" type="button" aria-haspopup="dialog" aria-controls="setup-contact">{{ icon('help') }}{{ portal.help }}</button>
+    </footer>
+    <dialog id="setup-contact" aria-labelledby="contact-title" aria-describedby="contact-message">
+      <h2 id="contact-title">{{ portal.help }}</h2>
+      <p id="contact-message">{{ portal.contact }}</p>
+      <button type="button" autofocus>{{ portal.close }}</button>
+    </dialog>
+    {% else %}
+    <p class="muted">{{ portal.contact }}</p>
+    {% endif %}
   </main>
   {% if setup_copy_nonce %}
   <script nonce="{{ setup_copy_nonce }}">
@@ -281,6 +346,38 @@
       try { localStorage.setItem('oc-setup-theme', theme.value); } catch {}
     });
 
+    const contact = document.getElementById('setup-contact');
+    if (contact) {
+      document.getElementById('setup-support').addEventListener('click', () => {
+        if (typeof contact.showModal === 'function') contact.showModal();
+        else window.alert(document.getElementById('contact-message').textContent);
+      });
+      contact.querySelector('button').addEventListener('click', () => contact.close());
+      contact.addEventListener('click', event => {
+        if (event.target !== contact) return;
+        const box = contact.getBoundingClientRect();
+        if (event.clientX < box.left || event.clientX > box.right ||
+            event.clientY < box.top || event.clientY > box.bottom) contact.close();
+      });
+    }
+    const picker = document.getElementById('setup-platform');
+    if (picker) {
+      picker.addEventListener('change', () => {
+        const url = new URL(location.href);
+        url.searchParams.set('platform', picker.value);
+        location.replace(url);
+      });
+    }
+    const languages = document.querySelector('.setup-language');
+    document.addEventListener('click', event => {
+      if (languages && !languages.contains(event.target)) languages.open = false;
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && languages?.open) {
+        languages.open = false;
+        languages.querySelector('summary').focus();
+      }
+    });
     {% if setup.summary %}
     const labels = {{ card_copy|tojson }};
     const subscriptionText = (key, text) => {
@@ -299,16 +396,30 @@
     }
     const subscriptionState = document.getElementById('subscription-state');
     const deviceList = document.getElementById('subscription-devices');
+    const badge = document.getElementById('portal-active');
+    const timeLabel = document.getElementById('subscription-time');
     function showSubscription(data) {
       const state = data.sessions == null ? 'unknown' : data.sessions > 0 ? 'online' : 'offline';
       const count = data.sessions == null ? '—' : (data.complete ? '' : '≥ ') + data.sessions;
       subscriptionState.dataset.state = state;
       subscriptionState.textContent = labels[state];
       subscriptionText('valid', data.stale ? labels.unknown : labels.active);
-      subscriptionText('count', count + ' / ' + (data.limit || '—'));
+      if (badge) {
+        badge.textContent = data.stale ? labels.unknown : {{ portal.status|tojson }};
+        badge.classList.toggle('is-stale', Boolean(data.stale));
+      }
+      subscriptionText('count', count + (badge ? '/' : ' / ') + (data.limit || '—'));
       subscriptionText('limit', data.limit || '—');
       subscriptionText('sessions', count);
-      subscriptionText('time', data.remaining || '—');
+      const remaining = data.remaining || '—';
+      const units = badge && remaining.match(/^(\d+ \S+) (\d+ \S+)$/);
+      if (units) {
+        const tail = document.createElement('small');
+        tail.textContent = units[2];
+        timeLabel.replaceChildren(units[1] + ' ', tail);
+      } else {
+        timeLabel.textContent = remaining;
+      }
       subscriptionText('usage', data.used || '—');
       subscriptionText('expires', data.stale ? '—' : data.expires ? stamp(data.expires) : {{ setup_copy.unlimited|tojson }});
       document.getElementById('subscription-partial').hidden = Boolean(data.complete);
@@ -341,6 +452,7 @@
         if (response.status === 404) {
           const message = document.createElement('p');
           message.textContent = labels.unavailable;
+          if (contact?.open) contact.close();
           document.querySelector('.setup-card').replaceChildren(message);
           return;
         }
@@ -554,4 +666,3 @@
 </body>
 {% endif %}
 </html>
-
