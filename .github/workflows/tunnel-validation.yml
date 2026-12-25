@@ -123,8 +123,8 @@ jobs:
           sudo ip -n userrtm-fleet-test link set lo up
           sudo ip netns exec userrtm-fleet-test /usr/bin/python3 tests/check-fleet.py
 
-  release-1861:
-    name: Publish v1.8.61 after main checks
+  release-1862:
+    name: Publish v1.8.62 after main checks
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'userrtm/userrtm-anyconnect-panel'
     needs: [ubuntu, multi-server, youtube-linux, capacity]
     runs-on: ubuntu-24.04
@@ -139,10 +139,10 @@ jobs:
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
           value=$(gh api "$repo/contents/VERSION?ref=$GITHUB_SHA" --jq .content | base64 -d)
-          [[ "$value" == 1.8.61 ]] || exit 0
+          [[ "$value" == 1.8.62 ]] || exit 0
           [[ "$(gh api "$repo/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
-          if gh release view v1.8.61 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
-          gh api "$repo/contents/RELEASE-1.8.61.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
+          if gh release view v1.8.62 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh api "$repo/contents/RELEASE-1.8.62.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
           test -s "$RUNNER_TEMP/notes.md"
-          gh release create v1.8.61 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "UserrTM AnyConnect Panel v1.8.61 · Gündüz ve gece temalı abonelik sayfası" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create v1.8.62 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "UserrTM AnyConnect Panel v1.8.62 · Abonelik bilgileri ve VPN seçenekleri tek ekranda" --notes-file "$RUNNER_TEMP/notes.md"

@@ -14,8 +14,6 @@
   {% elif name == 'phone' %}<rect x="5.6" y="2" width="12.8" height="20" rx="2.6"/><path d="M10 3h4m-3 16h2"/>
   {% elif name == 'globe' %}<circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2.6 9h18.8m-18.8 6h18.8"/>
   {% elif name == 'help' %}<circle fill="currentColor" stroke="none" cx="12" cy="12" r="12"/><path fill="white" stroke="none" d="M5 11.5 18.5 6q.9-.3.7.9L17 17.6q-.2 1.1-1.4.4l-5-3.8 5-5q.5-.6-.3-.2l-7 4.2L5 12.1q-1-.3 0-.6Z"/>
-  {% elif name == 'check' %}<path d="m4 12 5 5L20 6" stroke-width="3.5"/>
-  {% elif name == 'arrow' %}<path d="M3 12h17m-7-7 7 7-7 7" stroke-width="2.7"/>
   {% else %}<path d="m9 5 7 7-7 7" stroke-width="2.7"/>{% endif %}
 </svg>
 {%- endmacro %}
@@ -33,11 +31,12 @@
 </details>
 {%- endmacro %}
 {% macro theme_picker() -%}
-<div class="portal-theme">
-  {{ icon('sun') }}{{ icon('moon') }}
-  <select id="setup-theme" aria-label="{{ card_copy.theme }}">
-    {% for mode in ('auto', 'light', 'dark') %}<option value="{{ mode }}">{{ card_copy[mode] }}</option>{% endfor %}
-  </select>
+<div class="portal-theme" role="group" aria-label="{{ card_copy.theme }}">
+  {% for mode in ('auto', 'dark', 'light') %}
+  <button type="button" data-theme-mode="{{ mode }}" aria-label="{{ card_copy[mode] }}" aria-pressed="{{ 'true' if mode == 'auto' else 'false' }}">
+    {% if mode == 'auto' %}Auto{% else %}{{ icon('moon' if mode == 'dark' else 'sun') }}{% endif %}
+  </button>
+  {% endfor %}
 </div>
 {%- endmacro %}
 <body class="login-page setup-page{% if landing %} portal{% endif %}" data-theme="auto">
@@ -94,6 +93,16 @@
       {% endif %}
       {{ theme_picker() }}
       {{ language_picker() }}
+      {% if setup.connect_uri %}
+      <div class="portal-platform">
+        <select id="setup-platform" aria-label="{{ portal.platform }}">
+          {% for key, name in [('auto', card_copy.auto), ('ios', 'iPhone'), ('ipad','iPad'), ('android','Android')] %}
+          <option value="{{ key }}"{% if key == device_label %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+        {{ icon('next') }}
+      </div>
+      {% endif %}
     </div>
     {% endif %}
     {% if setup.summary %}
@@ -132,25 +141,12 @@
     {% if landing %}
     <div class="portal-title">
       <h1>{{ portal.title }}</h1>
-      <div class="portal-platform">
-        <select id="setup-platform" aria-label="{{ portal.platform }}">
-          {% for key, name in [('auto', card_copy.auto), ('ios', 'iPhone'), ('ipad','iPad'), ('android','Android')] %}
-          <option value="{{ key }}"{% if key == device_label %} selected{% endif %}>{{ name }}</option>
-          {% endfor %}
-        </select>
-        {{ icon('next') }}
-      </div>
     </div>
     <nav class="setup-app-choices" aria-label="{{ setup_client_copy.choose_title }}">
-      <a class="setup-app-choice setup-app-oneconnect" href="{{ url_for('setup_page', token=page_token, client='oneconnect', platform=selected_device) }}">
-        {{ one_icon('setup-app-logo') }}
-        <span><strong>Clavister OneConnect</strong><small>{{ icon('check') }}{{ portal.recommended }}</small></span>
-        <span class="portal-guide">{{ portal.guide }}{{ icon('arrow') }}</span>
-      </a>
-      {% for client in ('cisco', 'openconnect') %}
+      {% for client in ('oneconnect', 'cisco', 'openconnect') %}
       <a class="setup-app-choice setup-app-{{ client }}" href="{{ url_for('setup_page', token=page_token, client=client, platform=selected_device) }}">
         <img class="setup-app-logo" src="{{ setup_app_logos[client] }}" alt="" width="50" height="50">
-        <strong>{{ setup_client_copy[client] }}</strong>{{ icon('next') }}
+        <strong>{{ 'Clavister OneConnect' if client == 'oneconnect' else setup_client_copy[client] }}</strong>{{ icon('next') }}
       </a>
       {% endfor %}
     </nav>
@@ -335,16 +331,24 @@
   </main>
   {% if setup_copy_nonce %}
   <script nonce="{{ setup_copy_nonce }}">
-    const theme = document.querySelector('#setup-theme');
+    const themeButtons = document.querySelectorAll('.portal-theme button');
+    function applyTheme(mode) {
+      document.body.dataset.theme = mode;
+      for (const button of themeButtons) {
+        button.setAttribute('aria-pressed', String(button.dataset.themeMode === mode));
+      }
+    }
     try {
       const mode = localStorage.getItem('oc-setup-theme');
-      if (['auto', 'light', 'dark'].includes(mode)) theme.value = mode;
+      if (['auto', 'light', 'dark'].includes(mode)) applyTheme(mode);
     } catch {}
-    document.body.dataset.theme = theme.value;
-    theme.addEventListener('change', () => {
-      document.body.dataset.theme = theme.value;
-      try { localStorage.setItem('oc-setup-theme', theme.value); } catch {}
-    });
+    for (const button of themeButtons) {
+      button.addEventListener('click', () => {
+        const mode = button.dataset.themeMode;
+        applyTheme(mode);
+        try { localStorage.setItem('oc-setup-theme', mode); } catch {}
+      });
+    }
 
     const contact = document.getElementById('setup-contact');
     if (contact) {
@@ -381,7 +385,11 @@
     {% if setup.summary %}
     const labels = {{ card_copy|tojson }};
     const subscriptionText = (key, text) => {
-      document.getElementById('subscription-' + key).textContent = text;
+      const field = document.getElementById('subscription-' + key);
+      field.textContent = text;
+      if (key === 'usage' || key === 'count') {
+        field.classList.toggle('long-value', text.length > (key === 'usage' ? 8 : 5));
+      }
     };
     const localDate = document.documentElement.lang === 'tk' ? null :
       new Intl.DateTimeFormat(document.documentElement.lang, {dateStyle:'medium',timeStyle:'short'});
