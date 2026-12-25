@@ -297,6 +297,28 @@ for i in indexes:
     delta = [a-b for a, b in zip(counters(i), baseline[i])]
     assert min(delta) >= size, f'relay{i}: insufficient WG/{proto} traffic {delta}'
     print(f'{phase} relay{i} echo={size} each way, occtl rx/tx={usage}, WG/{proto} deltas={delta}')
+
+if phase == 'android tcp':
+    # Route only the control socket to the fixture. The panel chooses the
+    # numeric worker from a fresh inventory and runs the real occtl binary.
+    from types import SimpleNamespace
+    def local_control(args, **kw):
+        assert args[0] == 'occtl'
+        return subprocess.run(['occtl', '-s', str(control), *args[1:]], **kw)
+
+    disconnect = traffic['disconnect_sessions']
+    disconnect.__globals__['subprocess'] = SimpleNamespace(run=local_control, TimeoutExpired=subprocess.TimeoutExpired)
+    target = traffic['session_key'](after[5])
+    assert target, 'Cannot identify test worker for relay5'
+    assert disconnect({'fixture5': [target]}) == 1
+    expected = {after[i]['ID'] for i in range(1, 5)}
+    for _ in range(40):
+        live = {row['ID'] for row in traffic['live_sessions']() if row.get('State') == 'connected'}
+        if live == expected:
+            break
+        time.sleep(.1)
+    assert live == expected, 'Unexpected workers after targeted disconnect'
+    print('Panel disconnected relay5 via occtl and preserved the other four sessions.')
 PY
 }
 
@@ -334,7 +356,7 @@ for policy in apple-ios android; do
             phase="$policy $channel after reconnect"
             payload
         fi
-        kill -TERM "${client[@]}"
+        for pid in "${client[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
         for pid in "${client[@]}"; do wait "$pid" || true; done
         kill -0 "$server"
         sleep 1

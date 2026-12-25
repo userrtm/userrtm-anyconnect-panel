@@ -26,7 +26,7 @@ def fake_occtl(t, label, rows, calls):
     t.live_sessions = lambda **kwargs: list(rows)
 
     def invoke(args, **kw):
-        assert args[:-1] == ['occtl', '--', 'disconnect', 'id']
+        assert args[:-1] == ['occtl', 'disconnect', 'id']
         calls.append((label, int(args[-1])))
         return SimpleNamespace(returncode=0)
     t.subprocess = SimpleNamespace(run=invoke, TimeoutExpired=t.subprocess.TimeoutExpired)

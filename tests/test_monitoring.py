@@ -97,7 +97,7 @@ class TrafficTests(unittest.TestCase):
                 patch.object(traffic.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
             self.assertEqual(traffic.disconnect_sessions({"alice": [target]}), 1)
             run.assert_called_once()
-            self.assertEqual(run.call_args.args[0], ["occtl", "--", "disconnect", "id", "30"])
+            self.assertEqual(run.call_args.args[0], ["occtl", "disconnect", "id", "30"])
             rows.pop(0)
             self.assertEqual(traffic.disconnect_sessions({"alice": [target]}), 0)
             self.assertEqual(run.call_count, 1)
