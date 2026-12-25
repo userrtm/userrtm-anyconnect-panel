@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# Disposable GitHub-hosted Ubuntu only. No live credentials or external listeners.
+set -Eeuo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+umask 077
+cd "$(dirname "$0")/.."
+[[ $EUID == 0 && ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
+[[ -d /run/systemd/system && -d /home/runner/work/_temp && -c /dev/net/tun ]]
+old=/opt/ocserv-lab-1.3.0
+new=/opt/userrtm-ocserv/1.6.1
+app=/opt/ocserv-panel
+state=/var/lib/userrtm-ocserv-transition
+config=/etc/ocserv/ocserv.conf
+unit=/etc/systemd/system/ocserv.service
+agent=/usr/local/sbin/ocserv-panel-helper
+hub=/usr/local/sbin/userrtm-tunnel-hub
+traffic=/usr/local/sbin/ocserv-panel-traffic
+wgfile=/etc/wireguard/userrtm-hub.conf
+[[ -x $old/sbin/ocserv && -x $new/sbin/ocserv && $(cat VERSION) == 1.8.65 ]]
+[[ $(systemctl show -p LoadState --value ocserv.service) == not-found ]]
+for item in "$app" "$state" /etc/ocserv /etc/ocserv-panel "$unit" "$unit.d" "$agent" "$hub" "$traffic" "$wgfile" \
+            /usr/{,local/}sbin/ocserv{,-worker} /usr/{,local/}bin/{ocpasswd,occtl}; do
+    [[ ! -e $item && ! -L $item ]] || { echo "Existing installation, refusing CI fixture" >&2; exit 1; }
+done
+if ip link show userrtm-hub &>/dev/null; then exit 1; fi
+cleanup() {
+    local rc=$? key
+    set +e
+    for key in "$state"/????????????????????????; do
+        [[ -d $key ]] && systemctl stop "userrtm-ocserv-revert-${key##*/}."{timer,service} 2>/dev/null
+    done
+    systemctl stop ocserv.service 2>/dev/null
+    ip link del userrtm-hub 2>/dev/null
+    exit "$rc"
+}
+trap cleanup EXIT
+# This is the last step on a single-use VM. Model a distro install using the
+# exact CI build. Keep the upstream prefix intact for compiled helper paths.
+install -d -m 755 "$app" /etc/ocserv /etc/ocserv-panel "$old/var/run"
+[[ -d /etc/wireguard ]] || install -d -m 700 /etc/wireguard
+install -m 755 "$old"/sbin/ocserv{,-worker} /usr/sbin/
+install -m 755 "$old"/bin/{occtl,ocpasswd} /usr/bin/
+install -m 644 VERSION update_panel.py scripts/{ocserv-transition.py,prepare-ocserv-161.sh} "$app/"
+install -m 755 helper/ocserv-panel-helper "$agent"
+install -m 755 helper/panel-traffic "$traffic"
+install -m 755 scripts/tunnel-hub.py "$hub"
+# Keep the real panel registry, device policy, service checks and CLI. Supply
+# only a dummy customer archive, since this VM has no customer database.
+cat >> "$agent" <<'PY'
+
+def backup_sources():
+    return (), {}
+
+def pack_backup(*args):
+    result = io.BytesIO()
+    with zipfile.ZipFile(result, 'w') as archive:
+        archive.writestr('fixture.txt', b'CI')
+    return result.getvalue()
+
+def get_settings():
+    return {'port': 29443}
+PY
+printf '\nHUB = "127.0.0.1"\nLE = Path("/etc/ocserv")\n' >> "$hub"
+# An administratively down link allows an actual wg inventory query without
+# exposing a WireGuard listener. The other jobs exercise real peer traffic.
+ip link add userrtm-hub type wireguard
+python3 -I - <<'PY'
+import json, runpy, subprocess
+from pathlib import Path
+hub = runpy.run_path('/usr/local/sbin/userrtm-tunnel-hub')
+root = Path('/etc/ocserv')
+gates = {}
+for i in range(1, 6):
+    name = f'entry{i}.example.test'
+    path = hub['lineage'](name)
+    path.mkdir()
+    subprocess.run(['openssl', 'req', '-newkey', 'rsa:2048', '-nodes', '-x509', '-days', '1',
+                    '-subj', f'/CN={name}', '-addext', f'subjectAltName=DNS:{name}',
+                    '-keyout', path / 'privkey.pem', '-out', path / 'fullchain.pem'],
+                   check=True, stderr=subprocess.DEVNULL)
+    pub = subprocess.check_output(['wg', 'pubkey'], input=subprocess.check_output(['wg', 'genkey'])).decode().strip()
+    addr = f'10.78.0.{i+1}'
+    subprocess.run(['wg', 'set', 'userrtm-hub', 'peer', pub, 'allowed-ips', addr+'/32'], check=True)
+    gates[name] = dict(hub_key=pub, hub_address=addr, applied=dict(target='local', domain=name))
+Path('/etc/ocserv-panel/tunnel.json').write_text(json.dumps({'gateways': gates}))
+hub['WG_FILE'].write_text('[Interface]\n')
+(root/'ocpasswd').touch()
+config = f"""auth = "plain[passwd=/etc/ocserv/ocpasswd]"
+listen-host = 127.0.0.1
+tcp-port = 29443
+udp-port = 29443
+run-as-user = nobody
+run-as-group = nogroup
+socket-file = /run/ocserv-socket
+use-occtl = true
+server-cert = {path}/fullchain.pem
+server-key = {path}/privkey.pem
+device = vpns
+max-clients = 16
+max-same-clients = 1
+ipv4-network = 10.20.30.0/24
+mtu = 1320
+route = default
+connect-script = /usr/local/sbin/ocserv-panel-traffic
+disconnect-script = /usr/local/sbin/ocserv-panel-traffic
+"""
+rendered = hub['vhost_config'](config, set(gates), copy_legacy_udp=True)
+assert rendered.count('udp-port = 29443') == 6
+(root/'ocserv.conf').write_text(rendered)
+PY
+cat > "$unit" <<'UNIT'
+[Service]
+Type=exec
+ExecStart=/usr/sbin/ocserv --foreground --pid-file /run/ocserv.pid --config /etc/ocserv/ocserv.conf
+UNIT
+chmod 644 "$unit"
+systemctl daemon-reload
+systemctl start ocserv.service
+for _ in {1..50}; do occtl --json show users >/dev/null 2>&1 && break; sleep .1; done
+before=$(sha256sum "$config")
+vpn() { python3 -I "$app/ocserv-transition.py" "$@"; }
+restored() {
+    [[ $(cat "$dir/status") == restored && $(sha256sum "$config") == "$before" ]]
+    [[ ! -e "$unit.d/95-userrtm-161.conf" && ! -L /usr/local/sbin/ocserv ]]
+    vpn check
+}
+vpn check
+vpn trial
+key=$(cat "$state/current")
+dir=$state/$key
+[[ $(cat "$dir/status") == pending && $(grep -c '^udp-port' "$config") == 1 ]]
+[[ -s $dir/panel.zip && -s $dir/manifest.json && $(stat -c %a "$dir/panel.zip") == 600 ]]
+vpn confirm
+vpn expire "$key"
+[[ $(cat "$dir/status") == confirmed && /usr/local/sbin/ocserv -ef "$new/sbin/ocserv" ]]
+vpn rollback
+restored
+echo 'Confirmed 1.6.1 and restored 1.3.0, including all five SNI names.'
+# Shorten only the second trial in this VM. Let the actual systemd timer
+# execute the saved guard after the foreground process has gone away.
+sed -i 's/^WINDOW = 600$/WINDOW = 25/' "$app/ocserv-transition.py"
+grep -qx 'WINDOW = 25' "$app/ocserv-transition.py"
+vpn trial
+dir=$state/$(cat "$state/current")
+vpn expire "$key"
+[[ $(cat "$dir/status") == pending ]]
+for _ in {1..80}; do [[ $(cat "$dir/status") == restored ]] && break; sleep 1; done
+restored
+echo 'Unconfirmed 1.6.1 trial was restored automatically by systemd.'

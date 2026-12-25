@@ -126,7 +126,7 @@ jobs:
   five-tunnels:
     name: Five WireGuard tunnels and 100 sessions / ocserv ${{ matrix.version }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 22
     strategy:
       fail-fast: false
       matrix:
@@ -150,6 +150,10 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${{ matrix.version }}" == 1.6.1 ]]; then
+            [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+            # Model root-owned system prefixes on this throwaway VM only.
+            sudo chown root:root /opt /usr/local /usr/local/bin /usr/local/sbin
+            sudo chmod go-w /opt /usr/local /usr/local/bin /usr/local/sbin
             sudo bash scripts/prepare-ocserv-161.sh
             sudo bash scripts/prepare-ocserv-161.sh --verify
             echo "LAB_PREFIX=/opt/userrtm-ocserv/1.6.1" >> "$GITHUB_ENV"
@@ -177,10 +181,33 @@ jobs:
           sudo env PATH="$PATH" bash tests/check-tunnel-linux.sh 2>&1 | tee "$RUNNER_TEMP/capacity.log"
           grep -q '^100 concurrent OpenConnect DTLS sessions verified' "$RUNNER_TEMP/capacity.log"
 
+  transition:
+    name: Trial with systemd and automatic return to 1.3.0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise trial and recovery on an isolated GitHub machine
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          # Model root-owned system prefixes on this throwaway VM only.
+          sudo chown root:root /opt /usr/local /usr/local/bin /usr/local/sbin
+          sudo chmod go-w /opt /usr/local /usr/local/bin /usr/local/sbin
+          sudo apt-get -q update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            autoconf automake libtool libtool-bin wireguard-tools iproute2 openssl \
+            $(bash scripts/prepare-ocserv-161.sh --dependencies)
+          sudo bash scripts/prepare-ocserv-161.sh
+          bash tests/build-ocserv.sh 1.3.0
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tests/check-transition65.sh
+
   release-1865:
     name: Publish v1.8.65 after main checks
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'userrtm/userrtm-anyconnect-panel'
-    needs: [ubuntu, multi-server, youtube-linux, capacity, five-tunnels]
+    needs: [ubuntu, multi-server, youtube-linux, capacity, five-tunnels, transition]
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:

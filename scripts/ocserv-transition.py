@@ -15,7 +15,6 @@ import re
 import runpy
 import secrets
 import shutil
-import signal
 import stat
 import subprocess
 import sys
@@ -76,7 +75,11 @@ def write(path, data, mode=0o600, owner=(0, 0)):
 
 
 def dropin():
-    return (f'[Service]\nBindReadOnlyPaths={NEW}:{OLD}\n'
+    mounts = f'{NEW}:{OLD}'
+    worker = OLD.with_name('ocserv-worker')
+    if worker.is_file():
+        mounts += f' {NEW.with_name("ocserv-worker")}:{worker}'
+    return (f'[Service]\nBindReadOnlyPaths={mounts}\n'
             f'Environment="PATH={SAFE_PATH}"\n').encode()
 
 
@@ -84,7 +87,13 @@ def service_property(key):
     return run('systemctl', 'show', '-p', key, '--value', SERVICE, timeout=6)
 
 
+def no_socket_activation():
+    state = run('systemctl', 'show', '-p', 'ActiveState', '--value', 'ocserv.socket')
+    require(state in ('failed', 'inactive'), 'Socket-activated VPN services need separate maintenance.')
+
+
 def tools_before():
+    no_socket_activation()
     require(not os.path.lexists(DROP), 'Existing service override. No migration performed.')
     trusted(OLD)
     require(Path(shutil.which('ocserv') or '') == OLD and updater['ocserv_version'](str(OLD)) == (1, 3, 0),
@@ -98,8 +107,15 @@ def tools_before():
 
 
 def require_idle():
-    rows = json.loads(run('occtl', '--json', 'show', 'users', timeout=6))
-    require(isinstance(rows, list) and not rows, 'VPN sessions are present or unknown. Retry during maintenance.')
+    # TLS probes can briefly leave pre-auth workers. Never terminate a client to get a free slot.
+    for attempt in range(6):
+        rows = json.loads(run('occtl', '--json', 'show', 'users', timeout=6))
+        if isinstance(rows, list) and not rows:
+            return
+        if not isinstance(rows, list) or not all(isinstance(row, dict) and row.get('State') == 'pre-auth' for row in rows):
+            break
+        time.sleep(0.3)
+    raise RuntimeError('VPN sessions are present or unknown. Retry during maintenance.')
 
 
 def topology():
@@ -126,9 +142,15 @@ def health(binary, layout):
     pid = int(service_property('MainPID'))
     require(pid > 1 and Path(f'/proc/{pid}/exe').samefile(binary), 'Unexpected running VPN binary.')
     require(topology() == layout, 'Gateway inventory or port changed.')
+    # Type=simple and Type=exec return before the daemon has opened both sockets.
+    deadline = time.monotonic() + 10
     for proto, flag in [('tcp', '-Hlntp'), ('udp', '-Hlnup')]:
-        sockets = run('ss', flag, 'sport = :' + str(layout[proto]))
-        require('pid=' + str(pid) + ',' in sockets, 'Missing VPN listener ' + proto)
+        while True:
+            sockets = run('ss', flag, 'sport = :' + str(layout[proto]), timeout=4)
+            if 'pid=' + str(pid) + ',' in sockets:
+                break
+            require(time.monotonic() < deadline, 'Missing VPN listener ' + proto)
+            time.sleep(0.15)
     for name in layout['names']:
         hub['wait_for_ingress'](hub['HUB'], layout['tcp'], name,
                                 hub['lineage'](name) / 'fullchain.pem', timeout=4)
@@ -141,11 +163,18 @@ def validate_original():
     tools_before()
     require((APP / 'VERSION').read_text().strip() == '1.8.65', 'Install panel 1.8.65 first.')
     require(helper['tunnel_hook_ready'](), 'Panel authorization hook is not active.')
+    # install.sh extracts the release under a private mktemp directory.
+    for member in (STAGE, STAGE.parent, STAGE.parent.parent):
+        info = member.lstat()
+        require(info.st_uid == 0 and not info.st_mode & 0o022 and not member.is_symlink(),
+                'The maintenance bundle must be root-owned and protected.')
     run('/bin/bash', STAGE, '--verify', timeout=60)
     require(updater['ocserv_version'](str(NEW)) == (1, 6, 1), 'Unexpected candidate build.')
     original = config.read_bytes()
     text = original.decode()
     require(hub['RETIRED_BEGIN'] not in text, 'Retired host entries require review before maintenance.')
+    require(re.search(r'(?m)^[ \t]*mtu[ \t]*=', re.split(r'(?m)^[ \t]*\[', text, maxsplit=1)[0]),
+            'Set the global MTU before migration to prevent an unexpected startup rewrite.')
     layout = topology()
     names = set(re.findall(r'(?im)^[ \t]*\[vhost:([^\]]+)\]', text))
     require(set(layout['names']) <= names, 'Missing ingress vhost.')
@@ -232,6 +261,8 @@ def restore(directory, record):
     run('systemctl', 'daemon-reload', timeout=45)
     run('systemctl', 'reset-failed', SERVICE)
     run('systemctl', 'start', SERVICE, timeout=90)
+    # An unrelated failed peer check must never restart an already restored service in a loop.
+    write(directory / 'status', b'restored-unverified')
     health(OLD, record['layout'])
     write(directory / 'status', b'restored')
     print('Restored and verified ocserv 1.3.0.', flush=True)
@@ -307,6 +338,11 @@ def dispatch(action, token=None):
         return
     if action == 'expire' and status != 'pending':
         return
+    if status == 'restored-unverified' and action in ('check', 'rollback'):
+        health(OLD, read_record(directory)['layout'])
+        write(directory / 'status', b'restored')
+        print('Rechecked ocserv 1.3.0 without restarting.')
+        return
     if action in ('check', 'trial'):
         require(status in ('none', 'restored', 'aborted'), 'A transition is already in progress or confirmed.')
         if action == 'check':
@@ -326,7 +362,9 @@ def dispatch(action, token=None):
         print('Confirmed 1.6.1. The backup remains available.')
     elif action in ('rollback', 'expire'):
         if status == 'confirmed':
-            require_idle()
+            no_socket_activation()
+            if service_property('ActiveState') not in ('failed', 'inactive') or service_property('MainPID') != '0':
+                require_idle()
         restore(directory, record)
 
 
