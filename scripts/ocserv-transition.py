@@ -1,0 +1,368 @@
+#!/usr/bin/python3 -I
+"""Opt-in maintenance for the panel's systemd-based ocserv 1.3.0 hub.
+
+The original package and unit stay installed. A service-private bind mount
+selects 1.6.1; the panel and admin CLI use the corresponding local tools.
+No network downloads, package management, firewall edits or customer restores.
+"""
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import secrets
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import ExitStack
+
+APP = Path('/opt/ocserv-panel')
+HELPER = Path('/usr/local/sbin/ocserv-panel-helper')
+HUB = Path('/usr/local/sbin/userrtm-tunnel-hub')
+PREFIX = Path('/opt/userrtm-ocserv/1.6.1')
+STAGE = Path(__file__).with_name('prepare-ocserv-161.sh')
+STATE = Path('/var/lib/userrtm-ocserv-transition')
+DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
+OLD = Path('/usr/sbin/ocserv')
+TOOLS = {Path('/usr/local') / f: PREFIX / f for f in ('sbin/ocserv', 'bin/occtl', 'bin/ocpasswd')}
+NEW = PREFIX / 'sbin/ocserv'
+SERVICE = 'ocserv.service'
+TIMER = 'userrtm-ocserv-revert-'
+WINDOW = 600
+SAFE_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+
+
+def run(*args, timeout=25):
+    return subprocess.run([str(x) for x in args], check=True, timeout=timeout, text=True,
+                          capture_output=True, stdin=subprocess.DEVNULL).stdout.strip()
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def trusted(path, directory=False):
+    for entry in [path, *path.parents]:
+        mode = entry.lstat()
+        good = stat.S_ISDIR(mode.st_mode) if directory or entry != path else stat.S_ISREG(mode.st_mode)
+        require(good and mode.st_uid == 0 and not mode.st_mode & 0o022,
+                'Root ownership and protected paths required for ' + str(path))
+
+
+def sync_dir(directory):
+    fd = os.open(directory, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def write(path, data, mode=0o600, owner=(0, 0)):
+    updater['replace_file'](path, data, mode, owner)
+    sync_dir(path.parent)
+    require(path.read_bytes() == data, 'Read-back verification failed for ' + path.name)
+
+
+def dropin():
+    return (f'[Service]\nBindReadOnlyPaths={NEW}:{OLD}\n'
+            f'Environment="PATH={SAFE_PATH}"\n').encode()
+
+
+def service_property(key):
+    return run('systemctl', 'show', '-p', key, '--value', SERVICE, timeout=6)
+
+
+def tools_before():
+    require(not os.path.lexists(DROP), 'Existing service override. No migration performed.')
+    trusted(OLD)
+    require(Path(shutil.which('ocserv') or '') == OLD and updater['ocserv_version'](str(OLD)) == (1, 3, 0),
+            'Only the packaged /usr/sbin/ocserv 1.3.0 layout is supported.')
+    for alias in TOOLS:
+        trusted(alias.parent, directory=True)
+        require(not os.path.lexists(alias), 'An existing local VPN tool would be shadowed.')
+    require('path=' + str(OLD) + ' ' in service_property('ExecStart') + ' ',
+            'Unsupported ocserv systemd command.')
+    require(not service_property('RootDirectory'), 'Custom service root is unsupported.')
+
+
+def require_idle():
+    rows = json.loads(run('occtl', '--json', 'show', 'users', timeout=6))
+    require(isinstance(rows, list) and not rows, 'VPN sessions are present or unknown. Retry during maintenance.')
+
+
+def topology():
+    gateways = helper['load_tunnels']()['gateways']
+    keys = helper['eligible_tunnels'](gateways)
+    expected = hub['peers']({'gateways': gateways})
+    require(len(keys) == len(gateways) == len(expected) and len(keys) >= 5,
+            'Expected at least five fully configured local gateways.')
+    names = sorted(gateways[k]['applied']['domain'] for k in keys)
+    require(len(set(names)) == len(keys), 'Duplicate ingress names.')
+    actual = {}
+    for line in run('wg', 'show', hub['WG'], 'allowed-ips').splitlines():
+        key, *ips = line.split()
+        actual[key] = ips
+    require(all(actual.get(key) == [addr + '/32'] for key, addr in expected.items()),
+            'WireGuard peers and panel differ.')
+    tcp, udp = hub['vpn_ports'](helper)
+    return dict(names=names, tcp=tcp, udp=udp,
+                peers=digest(json.dumps(expected, sort_keys=True).encode()))
+
+
+def health(binary, layout):
+    run('systemctl', 'is-active', '--quiet', SERVICE)
+    pid = int(service_property('MainPID'))
+    require(pid > 1 and Path(f'/proc/{pid}/exe').samefile(binary), 'Unexpected running VPN binary.')
+    require(topology() == layout, 'Gateway inventory or port changed.')
+    for proto, flag in [('tcp', '-Hlntp'), ('udp', '-Hlnup')]:
+        sockets = run('ss', flag, 'sport = :' + str(layout[proto]))
+        require('pid=' + str(pid) + ',' in sockets, 'Missing VPN listener ' + proto)
+    for name in layout['names']:
+        hub['wait_for_ingress'](hub['HUB'], layout['tcp'], name,
+                                hub['lineage'](name) / 'fullchain.pem', timeout=4)
+    require(isinstance(json.loads(run('occtl', '--json', 'show', 'users', timeout=6)), list),
+            'occtl could not read session inventory.')
+    require(int(service_property('MainPID')) == pid, 'VPN restarted during verification.')
+
+
+def validate_original():
+    tools_before()
+    require((APP / 'VERSION').read_text().strip() == '1.8.65', 'Install panel 1.8.65 first.')
+    require(helper['tunnel_hook_ready'](), 'Panel authorization hook is not active.')
+    run('/bin/bash', STAGE, '--verify', timeout=60)
+    require(updater['ocserv_version'](str(NEW)) == (1, 6, 1), 'Unexpected candidate build.')
+    original = config.read_bytes()
+    text = original.decode()
+    require(hub['RETIRED_BEGIN'] not in text, 'Retired host entries require review before maintenance.')
+    layout = topology()
+    names = set(re.findall(r'(?im)^[ \t]*\[vhost:([^\]]+)\]', text))
+    require(set(layout['names']) <= names, 'Missing ingress vhost.')
+    candidate = updater['remove_vhost_udp_ports'](text).encode()
+    report = updater['check_ocserv'](str(NEW))
+    run(OLD, '-t', '-c', config)
+    health(OLD, layout)
+    require(config.read_bytes() == original, 'Configuration changed while validating.')
+    print('Preflight OK. Verified ingress certificates:', len(layout['names']),
+          'UDP duplicates to remove:', report['udp_copies_removed'], flush=True)
+    return original, candidate, layout
+
+
+def save_backup(directory, original, candidate, layout):
+    # This backup is private, not part of Telegram delivery or rotating panel exports.
+    with helper['CUSTOMER_LOCK'].open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        customer = helper['pack_backup'](*helper['backup_sources']())
+        write(directory / 'panel.zip', customer)
+    paths = {OLD, config, hub['WG_FILE'], Path(service_property('FragmentPath')),
+             *map(Path, service_property('DropInPaths').split()),
+             *[Path(shutil.which(binary)) for binary in ('occtl', 'ocpasswd')]}
+    for optional in ('/usr/sbin/ocserv-worker', '/etc/default/ocserv', '/etc/pam.d/ocserv',
+                     '/etc/pam.d/ocserv-panel', '/etc/systemd/system/ocserv-panel.service'):
+        if Path(optional).is_file():
+            paths.add(Path(optional))
+    for root in ('/etc/wireguard', '/etc/systemd/system/ocserv.service.d'):
+        paths.update(p for p in Path(root).rglob('*') if p.is_file())
+    for item in updater['FILES'].values():
+        if item.is_file():
+            paths.add(item)
+    files = {}
+    for idx, path in enumerate(sorted(paths)):
+        require(path.is_absolute() and path.is_file(), 'Backup source is missing.')
+        info = path.stat()
+        data = path.read_bytes()
+        name = f'file-{idx}'
+        write(directory / name, data)
+        files[str(path)] = [name, digest(data), stat.S_IMODE(info.st_mode), info.st_uid, info.st_gid]
+    require(files[str(config)][1] == digest(original), 'Configuration changed during backup.')
+    record = dict(files=files, layout=layout, candidate=digest(candidate), backup=digest(customer),
+                  override=dropin().decode(), created=int(time.time()))
+    write(directory / 'manifest.json', json.dumps(record, sort_keys=True).encode())
+    write(directory / 'guard.py', Path(__file__).read_bytes())
+    print('Verified local maintenance backup:', directory, flush=True)
+    return record
+
+
+def read_record(directory):
+    trusted(directory, directory=True)
+    trusted(directory / 'manifest.json')
+    return json.loads((directory / 'manifest.json').read_bytes())
+
+
+def original_config(directory, record):
+    name, checksum, mode, uid, gid = record['files'][str(config)]
+    data = (directory / name).read_bytes()
+    require(digest(data) == checksum, 'Configuration backup damaged.')
+    return data, mode, (uid, gid)
+
+
+def restore(directory, record):
+    original, mode, owner = original_config(directory, record)
+    require(digest(OLD.read_bytes()) == record['files'][str(OLD)][1], 'Original daemon changed.')
+    current = config.read_bytes()
+    require(current == original or digest(current) == record['candidate'],
+            'VPN configuration changed after staging. Manual review required.')
+    if os.path.lexists(DROP):
+        require(not DROP.is_symlink() and DROP.read_text() == record['override'], 'Unexpected override.')
+    for alias, target in TOOLS.items():
+        if os.path.lexists(alias):
+            require(alias.is_symlink() and alias.readlink() == target, 'Unexpected local VPN tool.')
+    with tempfile.NamedTemporaryFile(dir=config.parent) as tmp:
+        tmp.write(original)
+        tmp.flush()
+        run(OLD, '-t', '-c', tmp.name)
+    run('systemctl', 'stop', SERVICE, timeout=90)
+    for alias in TOOLS:
+        alias.unlink(missing_ok=True)
+        sync_dir(alias.parent)
+    DROP.unlink(missing_ok=True)
+    sync_dir(DROP.parent)
+    write(config, original, mode, owner)
+    run('systemctl', 'daemon-reload', timeout=45)
+    run('systemctl', 'reset-failed', SERVICE)
+    run('systemctl', 'start', SERVICE, timeout=90)
+    health(OLD, record['layout'])
+    write(directory / 'status', b'restored')
+    print('Restored and verified ocserv 1.3.0.', flush=True)
+
+
+def trial():
+    original, candidate, layout = validate_original()
+    require_idle()
+    STATE.mkdir(mode=0o700, exist_ok=True)
+    trusted(STATE, directory=True)
+    require(not STATE.stat().st_mode & 0o077, 'Private maintenance directory required.')
+    key = secrets.token_hex(12)
+    directory = STATE / key
+    directory.mkdir(mode=0o700)
+    record = save_backup(directory, original, candidate, layout)
+    DROP.parent.mkdir(mode=0o755, exist_ok=True)
+    trusted(DROP.parent, directory=True)
+    write(directory / 'status', b'pending')
+    write(STATE / 'current', key.encode())
+    timer = TIMER + key
+    try:
+        run('systemd-run', '--quiet', '--unit=' + timer, '--on-active=' + str(WINDOW) + 's',
+            '--timer-property=AccuracySec=1s', '--property=Restart=on-failure',
+            '--property=RestartSec=10s', '--property=RuntimeMaxSec=360s',
+            '/usr/bin/python3', '-I', directory / 'guard.py', 'expire', key)
+        run('systemctl', 'is-active', '--quiet', timer + '.timer')
+        require(config.read_bytes() == original, 'Configuration changed before stop.')
+        require_idle()
+    except BaseException:
+        write(directory / 'status', b'aborted')
+        raise
+    try:
+        run('systemctl', 'stop', SERVICE, timeout=90)
+        require(service_property('MainPID') == '0', 'Service is still running.')
+        require(config.read_bytes() == original, 'Configuration changed on stop.')
+        for alias, target in TOOLS.items():
+            alias.symlink_to(target)
+            sync_dir(alias.parent)
+        write(DROP, dropin(), 0o644)
+        _, mode, owner = original_config(directory, record)
+        if candidate != original:
+            write(config, candidate, mode, owner)
+        run('systemctl', 'daemon-reload', timeout=45)
+        run('systemctl', 'start', SERVICE, timeout=90)
+        health(NEW, layout)
+        require(digest(config.read_bytes()) == record['candidate'], 'VPN startup changed configuration.')
+        print('Trial 1.6.1 started. Confirm after phone checks within 10 minutes of launch. '
+              'Without confirmation, the timer restores 1.3.0. Do not reboot.', flush=True)
+    except BaseException:
+        restore(directory, record)
+        raise
+
+
+def current():
+    pointer = STATE / 'current'
+    if not pointer.exists():
+        return None
+    trusted(pointer)
+    key = pointer.read_text()
+    require(re.fullmatch('[0-9a-f]{24}', key), 'Invalid backup identifier.')
+    return STATE / key
+
+
+def dispatch(action, token=None):
+    directory = current()
+    if action == 'expire' and (not directory or token != directory.name):
+        return
+    status = (directory / 'status').read_text() if directory else 'none'
+    if action == 'status':
+        print('Transition:', status)
+        if directory:
+            print('Backup:', directory)
+        return
+    if action == 'expire' and status != 'pending':
+        return
+    if action in ('check', 'trial'):
+        require(status in ('none', 'restored', 'aborted'), 'A transition is already in progress or confirmed.')
+        if action == 'check':
+            validate_original()
+        else:
+            trial()
+        return
+    require(status == 'pending' or (action == 'rollback' and status == 'confirmed'),
+            'No eligible trial to confirm or restore.')
+    record = read_record(directory)
+    if action == 'confirm':
+        require(digest(config.read_bytes()) == record['candidate'], 'Configuration changed during trial.')
+        health(NEW, record['layout'])
+        run('systemctl', 'is-active', '--quiet', TIMER + directory.name + '.timer')
+        write(directory / 'status', b'confirmed')
+        # A queued or late timer checks both the transaction ID and the durable state.
+        print('Confirmed 1.6.1. The backup remains available.')
+    elif action in ('rollback', 'expire'):
+        if status == 'confirmed':
+            require_idle()
+        restore(directory, record)
+
+
+def main():
+    global helper, hub, updater, config
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=['check', 'trial', 'confirm', 'rollback', 'status', 'expire'])
+    parser.add_argument('key', nargs='?')
+    args = parser.parse_args()
+    require(os.geteuid() == 0, 'Root required.')
+    require((args.action == 'expire') == bool(args.key), 'Unexpected or missing timer identifier.')
+    os.umask(0o077)
+    os.environ['PATH'] = SAFE_PATH
+    os.environ['LC_ALL'] = 'C.UTF-8'
+    for path in (APP / 'update_panel.py', HELPER, HUB):
+        trusted(path)
+    updater, helper, hub = [runpy.run_path(str(p)) for p in (APP / 'update_panel.py', HELPER, HUB)]
+    config = updater['CONFIG']
+    trusted(config)
+    if STATE.exists():
+        trusted(STATE, directory=True)
+    with ExitStack() as stack:
+        # Same order as the hub, never hold the customer lock across a restart.
+        for path in (hub['LOCK'], updater['CONFIG_LOCK']):
+            lock = stack.enter_context(path.open('a'))
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        dispatch(args.action, args.key)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as error:
+        # Never dump raw occtl, private configuration, or command output to the journal.
+        reason = str(error) if isinstance(error, RuntimeError) else type(error).__name__
+        if isinstance(error, (subprocess.CalledProcessError, subprocess.TimeoutExpired)):
+            reason += ' (' + Path(error.cmd[0]).name + ')'
+        print('VPN maintenance stopped:', reason, file=sys.stderr)
+        sys.exit(1)
