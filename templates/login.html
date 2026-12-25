@@ -25,7 +25,7 @@
   <summary aria-label="{{ setup_copy.language }}: {{ setup_copy.name }}">{% if landing %}{{ icon('globe') }}{% endif %}{{ setup_copy.name }}</summary>
   <ul aria-label="{{ setup_copy.language }}">
     {% for code, option in setup_languages.items() %}
-    <li><a href="?lang={{ code }}{% if setup_selected_client %}&amp;client={{ setup_selected_client }}{% endif %}" lang="{{ code }}"{% if code == setup_language %} aria-current="true"{% endif %}>{{ option.name }}</a></li>
+    <li><a href="?lang={{ code }}{% if setup_selected_client %}&amp;client={{ setup_selected_client }}{% endif %}{% if setup.retry %}&amp;retry={{ setup.retry }}{% endif %}" lang="{{ code }}"{% if code == setup_language %} aria-current="true"{% endif %}>{{ option.name }}</a></li>
     {% endfor %}
   </ul>
 </details>
@@ -157,6 +157,17 @@
       <span>{{ one_copy.add }}</span>
     </a>
     <div class="one-target" dir="ltr"><strong>{{ primary.server }}</strong><span>{{ one_copy.port }} {{ primary.port }}</span></div>
+    {% if setup.ios_retry_link %}
+    <details class="setup-guide" id="oneconnect-retry">
+      <summary>{{ one_copy.stuck }}</summary>
+      <div class="setup-manual-fields">
+        <p class="muted">{{ one_copy.check }}</p>
+        <strong dir="ltr">{{ primary.desc }}</strong>
+        <a class="one-backup" href="{{ setup.ios_retry_link }}" id="oneconnect-cisco" rel="noreferrer"><span>{{ one_copy.retry }}</span>{{ icon('next') }}</a>
+        <p class="muted">{{ one_copy.log }}</p>
+      </div>
+    </details>
+    {% endif %}
     {% else %}
     <p class="setup-steps muted">{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_steps }}{% else %}{{ setup_copy.steps_web_login if setup.web_login_refresh_seconds else card_copy.paste if combined else setup_copy.steps }}{% endif %}</p>
     {% if setup_selected_client == 'openconnect' %}
@@ -177,6 +188,7 @@
     {% endif %}
     {% endif %}
     {% if setup.ios_cisco %}
+    {% if setup.retry %}<div class="one-target" dir="ltr"><strong>{{ setup.server }}</strong></div>{% endif %}
     <div class="setup-guide-xml">
       <p class="muted" id="ios-profile-hint">{{ portal.ios_hint }}</p>
       <a class="button ghost" id="ios-reconnect-profile" href="{{ setup.import_uri }}" aria-describedby="ios-profile-hint" rel="noreferrer">{{ portal.ios_reconnect }}</a>

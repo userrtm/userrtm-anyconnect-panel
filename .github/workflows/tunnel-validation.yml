@@ -126,7 +126,7 @@ jobs:
   five-tunnels:
     name: Five WireGuard tunnels and 100 sessions / ocserv ${{ matrix.version }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 22
     strategy:
       fail-fast: false
       matrix:
@@ -143,15 +143,28 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             build-essential meson ninja-build pkg-config autoconf automake libtool libtool-bin \
             libgnutls28-dev libev-dev libreadline-dev libtasn1-bin libtasn1-6-dev libpam0g-dev \
-            liblz4-dev libseccomp-dev libnl-route-3-dev libprotobuf-c-dev libtalloc-dev \
+            liblz4-dev libsystemd-dev libseccomp-dev libnl-route-3-dev libprotobuf-c-dev libtalloc-dev \
             protobuf-c-compiler gperf gnutls-bin libhttp-parser-dev nettle-dev libcrypt-dev \
             ipcalc-ng gawk iptables nftables wireguard-tools dnsmasq-base conntrack iperf3 iputils-ping openconnect
       - name: Check release digest and build without production data
-        run: bash tests/build-ocserv.sh "${{ matrix.version }}"
+        run: |
+          set -euo pipefail
+          if [[ "${{ matrix.version }}" == 1.6.1 ]]; then
+            [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+            # Model root-owned system prefixes on this throwaway VM only.
+            sudo chown root:root /opt /usr/local /usr/local/bin /usr/local/sbin
+            sudo chmod go-w /opt /usr/local /usr/local/bin /usr/local/sbin
+            sudo bash scripts/prepare-ocserv-161.sh
+            sudo bash scripts/prepare-ocserv-161.sh --verify
+            echo "LAB_PREFIX=/opt/userrtm-ocserv/1.6.1" >> "$GITHUB_ENV"
+          else
+            bash tests/build-ocserv.sh "${{ matrix.version }}"
+            echo "LAB_PREFIX=/opt/ocserv-lab-${{ matrix.version }}" >> "$GITHUB_ENV"
+          fi
       - name: Verify daemon and traffic with the panel in disposable namespaces
         run: |
           set -euo pipefail
-          prefix="/opt/ocserv-lab-${{ matrix.version }}"
+          prefix="$LAB_PREFIX"
           export PATH="$prefix/sbin:$prefix/bin:/usr/sbin:/usr/bin:/sbin:/bin"
           for executable in ocserv occtl ocpasswd; do
             [[ "$(command -v "$executable")" == "$prefix/"* ]]
@@ -163,15 +176,38 @@ jobs:
       - name: Validate 100 concurrent sessions on this exact build
         run: |
           set -euo pipefail
-          prefix="/opt/ocserv-lab-${{ matrix.version }}"
+          prefix="$LAB_PREFIX"
           export PATH="$prefix/sbin:$prefix/bin:/usr/sbin:/usr/bin:/sbin:/bin"
           sudo env PATH="$PATH" bash tests/check-tunnel-linux.sh 2>&1 | tee "$RUNNER_TEMP/capacity.log"
           grep -q '^100 concurrent OpenConnect DTLS sessions verified' "$RUNNER_TEMP/capacity.log"
 
-  release-1864:
-    name: Publish v1.8.64 after main checks
+  transition:
+    name: Trial with systemd and automatic return to 1.3.0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise trial and recovery on an isolated GitHub machine
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          # Model root-owned system prefixes on this throwaway VM only.
+          sudo chown root:root /opt /usr/local /usr/local/bin /usr/local/sbin
+          sudo chmod go-w /opt /usr/local /usr/local/bin /usr/local/sbin
+          sudo apt-get -q update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            autoconf automake libtool libtool-bin wireguard-tools iproute2 openssl \
+            $(bash scripts/prepare-ocserv-161.sh --dependencies)
+          sudo bash scripts/prepare-ocserv-161.sh
+          bash tests/build-ocserv.sh 1.3.0
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tests/check-transition65.sh
+
+  release-1865:
+    name: Publish v1.8.65 after main checks
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'userrtm/userrtm-anyconnect-panel'
-    needs: [ubuntu, multi-server, youtube-linux, capacity, five-tunnels]
+    needs: [ubuntu, multi-server, youtube-linux, capacity, five-tunnels, transition]
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:
@@ -184,10 +220,10 @@ jobs:
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
           value=$(gh api "$repo/contents/VERSION?ref=$GITHUB_SHA" --jq .content | base64 -d)
-          [[ "$value" == 1.8.64 ]] || exit 0
+          [[ "$value" == 1.8.65 ]] || exit 0
           [[ "$(gh api "$repo/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
-          if gh release view v1.8.64 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
-          gh api "$repo/contents/RELEASE-1.8.64.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
+          if gh release view v1.8.65 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh api "$repo/contents/RELEASE-1.8.65.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
           test -s "$RUNNER_TEMP/notes.md"
-          gh release create v1.8.64 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "UserrTM AnyConnect Panel v1.8.64 · ocserv 1.6.1 uyumluluğu" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create v1.8.65 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "UserrTM AnyConnect Panel v1.8.65 · ocserv 1.6.1 kontrollü geçiş" --notes-file "$RUNNER_TEMP/notes.md"

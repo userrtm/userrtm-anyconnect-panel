@@ -16,6 +16,18 @@ if ! grep -qi ubuntu /etc/os-release; then echo "This installer supports Ubuntu 
 
 APP_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROLE="${1:-}"
+# Maintenance commands are independent from --panel and never run during an online update.
+case "$ROLE" in
+  --ocserv-dependencies) exec bash "$APP_SRC/scripts/prepare-ocserv-161.sh" --dependencies ;;
+  --ocserv-prepare|--ocserv-check|--ocserv-trial|--ocserv-confirm|--ocserv-rollback|--ocserv-status)
+    [[ $# == 1 && -f /opt/ocserv-panel/VERSION && -f /etc/systemd/system/ocserv-panel.service ]] ||
+      { echo "Requires the installed main panel and one action."; exit 2; }
+    if [[ "$ROLE" == --ocserv-prepare ]]; then
+      exec bash "$APP_SRC/scripts/prepare-ocserv-161.sh"
+    fi
+    exec /usr/bin/python3 -I "$APP_SRC/scripts/ocserv-transition.py" "${ROLE#--ocserv-}"
+    ;;
+esac
 if [[ -z "$ROLE" ]]; then
   if [[ -f /opt/ocserv-panel/VERSION && -f /etc/systemd/system/ocserv-panel.service ]]; then
     ROLE=--panel

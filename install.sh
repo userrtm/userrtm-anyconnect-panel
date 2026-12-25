@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+umask 022
 
 # Reject retired roles before downloads, package changes, or panel auto-detection.
 for option in "$@"; do
@@ -12,7 +13,7 @@ for option in "$@"; do
 done
 
 REPO="userrtm/userrtm-anyconnect-panel"
-BRANCH="${USERRTM_INSTALL_REF:-v1.8.64}"
+BRANCH="${USERRTM_INSTALL_REF:-v1.8.65}"
 [[ "$BRANCH" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Invalid update branch."; exit 1; }
 
 if [[ $EUID -ne 0 ]]; then
@@ -35,7 +36,7 @@ else
   ARCHIVE_URL="https://github.com/${REPO}/archive/refs/heads/${BRANCH}.tar.gz"
 fi
 echo "Downloading UserrTM AnyConnect panel installer..."
-curl -fL --retry 3 --connect-timeout 20 "$ARCHIVE_URL" | tar -xz -C "$TMP_DIR" --strip-components=1
+curl -fL --retry 3 --connect-timeout 20 "$ARCHIVE_URL" | tar -xz --no-same-owner --no-same-permissions -C "$TMP_DIR" --strip-components=1
 
 if [[ ! -f "$TMP_DIR/scripts/install-core.sh" ]]; then
   echo "Installer files are missing from the downloaded repository."

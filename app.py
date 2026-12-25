@@ -388,6 +388,10 @@ SETUP_CLIENT_COPY = {
 # Keep the application's English control labels recognizable in all four guides.
 ONECONNECT_COPY = {
     "tr": {
+        "stuck": "“Connecting…” ekranında mı kaldı?",
+        "check": "OneConnect’te Cancel’a dokun. Seçili profilin sunucusunu ve portunu yukarıdaki bilgilerle karşılaştır.",
+        "retry": "Aynı sunucuyu Cisco ile dene",
+        "log": "Settings → Share logs bölümünden yalnızca hata saatini ve kişisel bilgileri gizlenmiş hata metnini yöneticine ilet. Tam kayıt, parola veya abonelik bağlantısı gönderme.",
         "title": "OneConnect kurulumu", "choice": "Otomatik profil ekle",
         "add": "OneConnect’e profil ekle", "copy_add": "Kullanıcı adını kopyala ve profil ekle",
         "start": "Sunucu ve port hazır. OneConnect’te kullanıcı adını yapıştır. İlk girişte parolayı aşağıdan kopyala.",
@@ -401,6 +405,10 @@ ONECONNECT_COPY = {
         "backups": "Yedek profiller", "other": "Yedek profili eklemek için adresine dokun.",
     },
     "tk": {
+        "stuck": "“Connecting…” ekranynda galdymy?",
+        "check": "OneConnect-de Cancel düwmesine bas. Saýlanan profiliň serwerini we portuny ýokardaky maglumatlar bilen deňeşdir.",
+        "retry": "Şol serweri Cisco bilen synap gör",
+        "log": "Settings → Share logs bölüminden diňe ýalňyşlygyň wagtyny we şahsy maglumatlary gizlenen habar tekstini administratora iber. Doly ýazgyny, paroly ýa-da abunalyk baglanyşygyny iberme.",
         "title": "OneConnect sazlamasy", "choice": "Profili awtomatik goş",
         "add": "OneConnect-e profil goş", "copy_add": "Ulanyjy adyny göçür we profil goş",
         "start": "Serwer we port taýýar. Ulanyjy adyny OneConnect-e goý. Ilkinji gezek gireniňde paroly aşakdan göçür.",
@@ -414,6 +422,10 @@ ONECONNECT_COPY = {
         "backups": "Ätiýaçlyk profiller", "other": "Ätiýaçlyk profili goşmak üçin salgysyna bas.",
     },
     "ru": {
+        "stuck": "Зависает на «Connecting…»?",
+        "check": "Нажмите Cancel в OneConnect. Сравните сервер и порт выбранного профиля с указанными выше.",
+        "retry": "Открыть тот же сервер в Cisco",
+        "log": "В Settings → Share logs найдите время и текст ошибки. Скройте личные данные и отправьте администратору только этот фрагмент. Не отправляйте весь журнал, пароль или ссылку на подписку.",
         "title": "Настройка OneConnect", "choice": "Автоматическая настройка профиля",
         "add": "Добавить профиль в OneConnect", "copy_add": "Скопировать логин и добавить профиль",
         "start": "Сервер и порт уже указаны. Вставьте логин в OneConnect. При первом входе скопируйте пароль ниже.",
@@ -427,6 +439,10 @@ ONECONNECT_COPY = {
         "backups": "Резервные профили", "other": "Нажмите на адрес, чтобы добавить резервный профиль.",
     },
     "en": {
+        "stuck": "Stuck on “Connecting…”?",
+        "check": "Tap Cancel in OneConnect. Check that the selected profile matches the server and port above.",
+        "retry": "Try this server in Cisco",
+        "log": "In Settings → Share logs, find the error time and message. Remove personal details and send only that excerpt to your administrator. Never send the full log, password or subscription link.",
         "title": "OneConnect setup", "choice": "Add a profile automatically",
         "add": "Add profile to OneConnect", "copy_add": "Copy username and add profile",
         "start": "The server and port are ready. Paste your username in OneConnect. Copy your password below for the first sign-in.",
@@ -956,7 +972,12 @@ def build_profile(endpoints, *, backups=False):
     return b'<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="utf-8")
 
 
-def profile_servers(details):
+def endpoint_key(endpoint):
+    # This is a selection hint, never a credential or a server address.
+    return sha256(vpn_server_address(endpoint).encode()).hexdigest()[:16]
+
+
+def profile_servers(details, *, retry=None):
     """Validate the full private list before building XML or app links."""
     endpoints = details["endpoints"]
     if not endpoints:
@@ -968,11 +989,19 @@ def profile_servers(details):
                 or len(set(expected)) != len(expected) or expected[0] != details.get("tunnel_domain")
                 or [vpn_server_address(item) for item in endpoints] != expected):
             raise ValueError("Assigned VPN endpoint is unavailable.")
+    if retry is not None:
+        # The iOS helper can reorder a subscription between OneConnect, Cisco
+        # and XML download. Only reorder the freshly validated assignment.
+        matches = [i for i, endpoint in enumerate(endpoints) if endpoint_key(endpoint) == retry]
+        if len(matches) != 1:
+            raise CustomerProfileNotFound()
+        index = matches[0]
+        return [endpoints[index], *endpoints[:index], *endpoints[index + 1:]]
     return endpoints
 
 
-def profile_response(details, filename, *, cache_control):
-    body = build_profile(profile_servers(details), backups=bool(details.get("tunnel_domains")))
+def profile_response(details, filename, *, cache_control, retry=None):
+    body = build_profile(profile_servers(details, retry=retry), backups=bool(details.get("tunnel_domains")))
     disposition = "attachment" if request.args.get("download") == "1" else "inline"
     return Response(body, mimetype="application/xml", headers={
         "Cache-Control": cache_control,
@@ -989,7 +1018,8 @@ def customer_profile(token):
         if setup_platform() == "ios" or request.args.get("ios") == "1":
             query["prefer_stable_ios"] = True
         details = helper(query)
-        return profile_response(details, f'{details["username"]}.xml', cache_control="no-store, private")
+        retry = request.args.get("retry") if request.args.get("ios") == "1" else None
+        return profile_response(details, f'{details["username"]}.xml', cache_control="no-store, private", retry=retry)
     except CustomerProfileNotFound:
         return Response("Profile not found or inactive.", status=404, mimetype="text/plain", headers={"Cache-Control": "no-store"})
     except (RuntimeError, KeyError, TypeError, ValueError, OSError, subprocess.TimeoutExpired):
@@ -1165,22 +1195,23 @@ def setup_page(token):
         return setup_status_response(token)
     # Old bookmarks may have a platform parameter for a different phone.
     choice = request.args.get("lang")
+    platform = setup_platform()
+    selected_client = request.args.get("client")
+    retry = request.args.get("retry") if token and platform == "ios" and selected_client == "cisco" else None
     if choice in SETUP_LANGUAGES:
-        client = request.args.get("client")
-        response = redirect(url_for("setup_page", token=token, client=client), code=303)
+        response = redirect(url_for("setup_page", token=token, client=selected_client,
+                                    retry=retry if retry and re.fullmatch(r"[a-f0-9]{16}", retry) else None), code=303)
         response.set_cookie(SETUP_LANGUAGE_COOKIE, choice, max_age=31536000, path="/setup",
                             secure=True, httponly=True, samesite="Lax")
         return response
     language = setup_language()
-    platform = setup_platform()
-    selected_client = request.args.get("client")
     if selected_client not in {"cisco", "openconnect", "oneconnect"}:
         selected_client = None
     status = 200
     content = {}
     try:
         query = {"op": "customer_setup", "token": token, "include_usage": True} if token else {"op": "profile"}
-        if token and selected_client != "cisco":
+        if token and (selected_client != "cisco" or retry is not None):
             query["skip_web_login"] = True
         ios_setup = bool(token and platform == "ios" and selected_client in ("oneconnect", "cisco"))
         if ios_setup:
@@ -1190,7 +1221,7 @@ def setup_page(token):
         if not base:
             raise SubscriptionNotConfigured()
         profile = customer_profile_url(details["profile_token"], base) if token else shared_profile_url(base)
-        endpoints = profile_servers(details)
+        endpoints = profile_servers(details, retry=retry)
         server = vpn_server_address(endpoints[0])
         username = details.get("username") if token else None
         # A shared link has no account to associate with the browser report.
@@ -1207,7 +1238,9 @@ def setup_page(token):
         standby = [vpn_server_address(item) for item in endpoints[1:]]
         if ios_cisco:
             profile += "?ios=1"
-        web_login_code = details.get("web_login_code") if username and selected_client == "cisco" else None
+            if retry:
+                profile += "&retry=" + retry
+        web_login_code = details.get("web_login_code") if username and selected_client == "cisco" and not retry else None
         if web_login_code:
             connect["prefill_password"] = web_login_code
         content = {
@@ -1217,7 +1250,10 @@ def setup_page(token):
             "server": server,
             "standby_servers": standby,
             "ios_cisco": ios_cisco,
-            "ios_reordered": ios_setup and details.get("ios_reordered") is True,
+            "retry": retry,
+            "ios_retry_link": url_for("setup_page", token=token, client="cisco", retry=endpoint_key(endpoints[0]))
+                              if ios_setup and selected_client == "oneconnect" else None,
+            "ios_reordered": ios_setup and not retry and details.get("ios_reordered") is True,
             "ios_backup_links": [
                 (address, "anyconnect:connect?" + urlencode(cisco_connection(address, username), quote_via=quote))
                 for address in standby
