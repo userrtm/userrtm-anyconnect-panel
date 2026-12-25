@@ -81,6 +81,6 @@ def test_exact_worker_still_rechecked_before_disconnect(inventory, same_worker):
     assert traffic.live_sessions.call_args_list == [call(timeout=0.8), call()]
     assert not registry['nodes']['east'].get('pending_disconnects')
     if same_worker:
-        assert traffic.subprocess.run.call_args.args[0] == ['occtl', '--', 'disconnect', 'id', '51']
+        assert traffic.subprocess.run.call_args.args[0] == ['occtl', 'disconnect', 'id', '51']
     else:
         traffic.subprocess.run.assert_not_called()
