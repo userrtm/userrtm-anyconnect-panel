@@ -286,25 +286,25 @@ SETUP_CARD_COPY = {
 SETUP_PORTAL = {
     "tk": {
         "title": "VPN-i sazla", "status": "Işjeň", "devices": "Enjamlar",
-        "platform": "Enjam", "recommended": "Maslahat berilýär", "guide": "Gurnama gollanmasy",
+        "platform": "Enjam",
         "help": "Kömek", "close": "Ýap",
         "contact": "Bu abunalygy haýsy administratordan satyn alan bolsaňyz, şol administratora ýazyň.",
     },
     "tr": {
         "title": "VPN’i kur", "status": "Aktif", "devices": "Cihazlar",
-        "platform": "Cihaz", "recommended": "Önerilen", "guide": "Kurulum rehberi",
+        "platform": "Cihaz",
         "help": "Yardım", "close": "Kapat",
         "contact": "Bu aboneliği hangi yöneticiden aldıysanız lütfen ona yazın.",
     },
     "ru": {
         "title": "Настройка VPN", "status": "Активна", "devices": "Устройства",
-        "platform": "Устройство", "recommended": "Рекомендуем", "guide": "Инструкция по установке",
+        "platform": "Устройство",
         "help": "Помощь", "close": "Закрыть",
         "contact": "Обратитесь к администратору, у которого вы приобрели подписку.",
     },
     "en": {
         "title": "Set up VPN", "status": "Active", "devices": "Devices",
-        "platform": "Device", "recommended": "Recommended", "guide": "Setup guide",
+        "platform": "Device",
         "help": "Help", "close": "Close",
         "contact": "Please contact the administrator who provided your subscription.",
     },

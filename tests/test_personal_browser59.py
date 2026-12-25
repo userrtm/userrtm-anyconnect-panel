@@ -39,8 +39,9 @@ def test_subscription_mobile(browser, private_web, width, lang, scheme):
         assert page.locator('#setup-password').get_attribute('type') == 'password'
         assert page.locator('#setup-combined').bounding_box()['y'] < 525
         assert page.evaluate('document.body.scrollWidth <= innerWidth')
-        page.locator('#setup-theme').select_option('dark' if scheme == 'light' else 'light')
-        assert page.locator('body').get_attribute('data-theme') != scheme
+        mode = 'dark' if scheme == 'light' else 'light'
+        page.locator(f'.portal-theme button[data-theme-mode="{mode}"]').click()
+        assert page.locator('body').get_attribute('data-theme') == mode
         page.locator('#setup-reveal').click()
         assert page.locator('#setup-password').get_attribute('type') == 'text'
         page.locator('#setup-reveal').click()
