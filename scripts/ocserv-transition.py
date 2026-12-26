@@ -33,10 +33,12 @@ DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 OLD = Path('/usr/sbin/ocserv')
 TOOLS = {Path('/usr/local') / f: PREFIX / f for f in ('sbin/ocserv', 'bin/occtl', 'bin/ocpasswd')}
 NEW = PREFIX / 'sbin/ocserv'
-COMPAT = False  # Both overlays keep the stock 1.6.1 CLI links.
+COMPAT = False  # All overlays keep the stock 1.6.1 CLI links.
 SLEEP = False
+MOBILE = False
 ALTERNATE = PREFIX.with_name('1.6.1-oneconnect') / 'sbin/ocserv'
 SLEEP_BINARY = PREFIX.with_name('1.6.1-sleep') / 'sbin/ocserv'
+MOBILE_BINARY = PREFIX.with_name('1.6.1-mobile') / 'sbin/ocserv'
 SERVICE = 'ocserv.service'
 TIMER = 'userrtm-ocserv-revert-'
 WINDOW = 600
@@ -80,12 +82,21 @@ def write(path, data, mode=0o600, owner=(0, 0)):
 
 
 def candidate_binary():
+    if MOBILE:
+        return MOBILE_BINARY
     if SLEEP:
         return SLEEP_BINARY
     return ALTERNATE if COMPAT else NEW
 
 
 def baseline_binary():
+    if MOBILE:
+        prior = current(STATE.parent / 'sleep')
+        require(prior and (prior / 'status').read_text() == 'confirmed',
+                'First confirm the sleep build.')
+        require(read_record(prior)['override'] == dropin(SLEEP_BINARY).decode(),
+                'Unexpected sleep service override.')
+        return SLEEP_BINARY
     if SLEEP:
         # Only a confirmed v1.8.66 overlay can be the parent. Its original
         # manifest and the exact pre-trial drop-in are checked independently.
@@ -207,7 +218,7 @@ def validate_original():
         stock_layout()
     else:
         tools_before()
-    require((APP / 'VERSION').read_text().strip() == '1.8.67', 'Install panel 1.8.67 first.')
+    require((APP / 'VERSION').read_text().strip() == '1.8.68', 'Install panel 1.8.68 first.')
     require(helper['tunnel_hook_ready'](), 'Panel authorization hook is not active.')
     # install.sh extracts the release under a private mktemp directory.
     for member in (STAGE, STAGE.parent, STAGE.parent.parent):
@@ -215,10 +226,12 @@ def validate_original():
         require(info.st_uid == 0 and not info.st_mode & 0o022 and not member.is_symlink(),
                 'The maintenance bundle must be root-owned and protected.')
     run('/bin/bash', STAGE, '--verify', timeout=60)
-    if COMPAT and (not SLEEP or baseline_binary() == ALTERNATE):
+    if COMPAT and not MOBILE and (not SLEEP or baseline_binary() == ALTERNATE):
         run('/bin/bash', STAGE, '--oneconnect', '--verify', timeout=60)
-    if SLEEP:
+    if SLEEP or MOBILE:
         run('/bin/bash', STAGE, '--sleep', '--verify', timeout=60)
+    if MOBILE:
+        run('/bin/bash', STAGE, '--mobile', '--verify', timeout=60)
     require(updater['ocserv_version'](str(candidate_binary())) == (1, 6, 1), 'Unexpected candidate build.')
     original = config.read_bytes()
     text = original.decode()
@@ -250,9 +263,9 @@ def save_backup(directory, original, candidate, layout):
              *map(Path, service_property('DropInPaths').split()),
              *[Path(shutil.which(binary)) for binary in ('occtl', 'ocpasswd')]}
     if COMPAT:
-        paths.update((NEW, NEW.with_name('ocserv-worker'), DROP))
-        if baseline_binary() == ALTERNATE:
-            paths.update((ALTERNATE, ALTERNATE.with_name('ocserv-worker')))
+        baseline = baseline_binary()
+        paths.update((NEW, NEW.with_name('ocserv-worker'), DROP,
+                      baseline, baseline.with_name('ocserv-worker')))
     for optional in ('/usr/sbin/ocserv-worker', '/etc/default/ocserv', '/etc/pam.d/ocserv',
                      '/etc/pam.d/ocserv-panel', '/etc/systemd/system/ocserv-panel.service'):
         if Path(optional).is_file():
@@ -357,11 +370,12 @@ def trial():
     write(STATE / 'current', key.encode())
     timer = TIMER + key
     try:
+        mode = '--mobile' if MOBILE else '--sleep' if SLEEP else '--oneconnect'
         run('systemd-run', '--quiet', '--unit=' + timer, '--on-active=' + str(WINDOW) + 's',
             '--timer-property=AccuracySec=1s', '--property=Restart=on-failure',
             '--property=RestartSec=10s', '--property=RuntimeMaxSec=360s',
             '/usr/bin/python3', '-I', directory / 'guard.py',
-            *(['--sleep' if SLEEP else '--oneconnect'] if COMPAT else []), 'expire', key)
+            *([mode] if COMPAT else []), 'expire', key)
         run('systemctl', 'is-active', '--quiet', timer + '.timer')
         if COMPAT:
             stock_layout()
@@ -407,7 +421,11 @@ def current(base=None):
 
 
 def dispatch(action, token=None):
-    if not SLEEP and action in ('check', 'trial', 'rollback'):
+    if not MOBILE and action in ('check', 'trial', 'rollback'):
+        other = current((STATE.parent if COMPAT else STATE) / 'mobile')
+        require(not other or (other / 'status').read_text() in ('aborted', 'restored'),
+                'Restore the mobile maintenance trial first.')
+    if not (SLEEP or MOBILE) and action in ('check', 'trial', 'rollback'):
         other = current((STATE.parent if COMPAT else STATE) / 'sleep')
         require(not other or (other / 'status').read_text() in ('aborted', 'restored'),
                 'Restore the sleep maintenance trial first.')
@@ -463,13 +481,14 @@ def dispatch(action, token=None):
 
 
 def main():
-    global helper, hub, updater, config, COMPAT, SLEEP, STATE
+    global helper, hub, updater, config, COMPAT, SLEEP, MOBILE, STATE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['check', 'trial', 'confirm', 'rollback', 'status', 'expire'])
     parser.add_argument('key', nargs='?')
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--oneconnect', action='store_true')
     modes.add_argument('--sleep', action='store_true', help='OneConnect plus iOS sleep fix (#808)')
+    modes.add_argument('--mobile', action='store_true', help='Mobile overlay on a confirmed sleep build')
     args = parser.parse_args()
     require(os.geteuid() == 0, 'Root required.')
     require((args.action == 'expire') == bool(args.key), 'Unexpected or missing timer identifier.')
@@ -485,9 +504,10 @@ def main():
     if STATE.exists():
         trusted(STATE, directory=True)
     SLEEP = args.sleep
-    COMPAT = args.oneconnect or SLEEP
+    MOBILE = args.mobile
+    COMPAT = args.oneconnect or SLEEP or MOBILE
     if COMPAT:
-        STATE = STATE / ('sleep' if SLEEP else 'oneconnect')
+        STATE = STATE / ('mobile' if MOBILE else 'sleep' if SLEEP else 'oneconnect')
         if STATE.exists():
             trusted(STATE, directory=True)
     with ExitStack() as stack:

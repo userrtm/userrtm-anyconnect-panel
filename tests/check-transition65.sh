@@ -16,7 +16,8 @@ agent=/usr/local/sbin/ocserv-panel-helper
 hub=/usr/local/sbin/userrtm-tunnel-hub
 traffic=/usr/local/sbin/ocserv-panel-traffic
 wgfile=/etc/wireguard/userrtm-hub.conf
-[[ -x $old/sbin/ocserv && -x $new/sbin/ocserv && $(cat VERSION) == 1.8.67 ]]
+[[ -x $old/sbin/ocserv && -x $new/sbin/ocserv && $(cat VERSION) == 1.8.68 ]]
+[[ -x $new-mobile/sbin/ocserv ]]
 [[ -x $new-oneconnect/sbin/ocserv && -x $new-sleep/sbin/ocserv ]]
 [[ $(systemctl show -p LoadState --value ocserv.service) == not-found ]]
 for item in "$app" "$state" /etc/ocserv /etc/ocserv-panel "$unit" "$unit.d" "$agent" "$hub" "$traffic" "$wgfile" \
@@ -36,7 +37,7 @@ cleanup() {
             journalctl -u "userrtm-ocserv-revert-$key.service" --no-pager -n 8 | grep 'VPN maintenance stopped' || :
         fi
     fi
-    for key in "$state"/{,oneconnect/,sleep/}????????????????????????; do
+    for key in "$state"/{,oneconnect/,sleep/,mobile/}????????????????????????; do
         [[ -d $key ]] && systemctl stop "userrtm-ocserv-revert-${key##*/}."{timer,service} 2>/dev/null
     done
     systemctl stop ocserv.service 2>/dev/null
@@ -165,10 +166,38 @@ sleep_key=$(cat "$fixed/current")
 [[ $(cat "$fixed/$sleep_key/status") == pending && -s $fixed/$sleep_key/panel.zip ]]
 [[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-sleep/sbin/ocserv" ]]
 if vpn --oneconnect rollback; then echo 'Unexpected parent rollback'; exit 1; fi
+if vpn --mobile check; then echo 'Unexpected use of an unconfirmed parent'; exit 1; fi
 vpn --sleep confirm
 vpn --sleep expire "$sleep_key"
 if vpn rollback; then echo 'Unexpected primary rollback'; exit 1; fi
 [[ $(cat "$fixed/$sleep_key/status") == confirmed && $(cat "$alt/$chosen/status") == confirmed ]]
+# Preserve the exact sleep build and its rollback to OneConnect.
+mobile=$state/mobile
+sleep_layout=$(sha256sum "$config" "$unit.d/95-userrtm-161.conf")
+vpn --mobile check
+vpn --mobile trial
+mobile_key=$(cat "$mobile/current")
+[[ $(cat "$mobile/$mobile_key/status") == pending && -s $mobile/$mobile_key/panel.zip ]]
+[[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-mobile/sbin/ocserv" ]]
+if vpn --sleep rollback; then echo 'Unexpected sleep rollback'; exit 1; fi
+vpn --mobile confirm
+vpn --mobile expire "$mobile_key"
+[[ $(cat "$mobile/$mobile_key/status") == confirmed ]]
+if vpn --oneconnect rollback; then echo 'Unexpected OneConnect rollback'; exit 1; fi
+vpn --mobile rollback
+[[ $(sha256sum "$config" "$unit.d/95-userrtm-161.conf") == "$sleep_layout" ]]
+[[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-sleep/sbin/ocserv" ]]
+echo 'Mobile build confirmed and restored the sleep build on five names.'
+sed -i 's/^WINDOW = 600$/WINDOW = 25/' "$app/ocserv-transition.py"
+vpn --mobile trial
+trial=$mobile/$(cat "$mobile/current")
+vpn --mobile expire "$mobile_key"
+[[ $(cat "$trial/status") == pending ]]
+for _ in {1..80}; do [[ $(cat "$trial/status") == restored ]] && break; sleep 1; done
+[[ $(cat "$trial/status") == restored && $(cat "$fixed/$sleep_key/status") == confirmed ]]
+[[ $(sha256sum "$config" "$unit.d/95-userrtm-161.conf") == "$sleep_layout" ]]
+[[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-sleep/sbin/ocserv" ]]
+echo 'Mobile build automatic return to sleep passed.'
 vpn --sleep rollback
 [[ $(sha256sum "$config" "$unit.d/95-userrtm-161.conf") == "$compat" ]]
 [[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-oneconnect/sbin/ocserv" ]]

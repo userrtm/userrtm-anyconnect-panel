@@ -11,14 +11,16 @@ cd "$(dirname "$0")/.."
 export LAB_VERSION="${LAB_VERSION:-1.6.1}"
 export LAB_ONECONNECT="${LAB_ONECONNECT:-0}"
 export LAB_SLEEP="${LAB_SLEEP:-0}"
+export LAB_MOBILE="${LAB_MOBILE:-0}"
 export LAB_LONG_IDLE="${LAB_LONG_IDLE:-0}"
 [[ $LAB_VERSION == 1.6.1 || $LAB_VERSION == 1.3.0 ]]
 [[ $LAB_ONECONNECT == 0 || ( $LAB_ONECONNECT == 1 && $LAB_VERSION == 1.6.1 ) ]]
 [[ $LAB_SLEEP == 0 || ( $LAB_SLEEP == 1 && $LAB_ONECONNECT == 1 ) ]]
+[[ $LAB_MOBILE == 0 || ( $LAB_MOBILE == 1 && $LAB_SLEEP == 1 ) ]]
 [[ $LAB_LONG_IDLE == 0 || ( $LAB_LONG_IDLE == 1 && $LAB_SLEEP == 1 ) ]]
 version=$(ocserv --version 2>&1 || true)
 [[ $(awk '/^(OpenConnect VPN Server|ocserv) / {print $NF; exit}' <<< "$version") == "$LAB_VERSION" ]]
-echo "Testing ocserv $LAB_VERSION (OneConnect=$LAB_ONECONNECT, #808=$LAB_SLEEP, prolonged idle=$LAB_LONG_IDLE) through five synthetic relays"
+echo "Testing ocserv $LAB_VERSION (OneConnect=$LAB_ONECONNECT, #808=$LAB_SLEEP, mobile=$LAB_MOBILE, prolonged idle=$LAB_LONG_IDLE) through five synthetic relays"
 work=$(mktemp -d)
 prefix="five-$$"
 hub="$prefix-h"
@@ -256,7 +258,7 @@ wait_client() {
 # address occtl reported for that client. Check the actual outer transport too.
 payload() {
     inside "$hub" python3 - "$work" "$prefix" "$channel" "$phase" <<'PY'
-import json, runpy, socket, subprocess, sys, time
+import json, os, runpy, socket, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
@@ -374,7 +376,8 @@ for i in indexes:
     print(f'{phase} relay{i} UDP echo={datagrams} DF each way, WG/{proto} deltas={delta}')
 
 baseline = {i: counters(i) for i in indexes}
-results = runpy.run_path('tests/mobile_downlink66.py')['stream'](prefix, before)
+stream_down = runpy.run_path('tests/mobile_downlink66.py')['stream']
+results = stream_down(prefix, before)
 after = sessions()
 for i, (rounds, delivered) in results.items():
     assert after[i]['ID'] == before[i]['ID'], f'relay{i} restarted during UDP downlink'
@@ -383,6 +386,21 @@ for i, (rounds, delivered) in results.items():
     assert min(delta[0], delta[3]) >= delivered, f'relay{i}: downlink transport mismatch {delta}'
     print(f'{phase} relay{i} paced downlink packets [64B,1200B] of [4,4] per pass={rounds}, '
           f'delivered={delivered} bytes, WG/{proto} deltas={delta}')
+
+if phase == 'apple-ios dtls after reconnect' and os.environ['LAB_MOBILE'] == '1':
+    # DTLS delivery was verified above. Drop only the outer UDP transport,
+    # then check the return to DTLS without a worker replacement.
+    video = runpy.run_path('tests/video68.py')['exercise'](prefix, before)
+    baseline = {i: counters(i) for i in indexes}
+    resumed = stream_down(prefix, before)
+    after = sessions()
+    for i in indexes:
+        assert before[i]['ID'] == after[i]['ID'], f'relay{i} restarted during fallback'
+        delta = [a-b for a, b in zip(counters(i), baseline[i])]
+        assert min(delta[0], delta[3]) >= resumed[i][1], f'relay{i}: DTLS did not resume'
+        delay, drops, size = video[i]
+        print(f'relay{i}: outer DTLS dropped={drops}, first TLS downlink={delay:.3f}s, '
+              f'3 complete bursts={size} bytes, DTLS restored, same worker')
 
 if phase == 'android tcp':
     # Route only the control socket to the fixture. The panel chooses the
