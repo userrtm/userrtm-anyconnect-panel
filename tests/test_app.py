@@ -714,7 +714,7 @@ class PanelRouteTests(unittest.TestCase):
             personal = self.client.get("/setup/" + setup_token, query_string={"client": "cisco"}, base_url=self.base)
         self.assertEqual(helper.call_args_list[0].args[0], {"op": "profile"})
         self.assertEqual(helper.call_args_list[1].args[0],
-                         {"op": "customer_setup", "token": setup_token, "include_usage": True})
+                         {"op": "customer_setup", "token": setup_token, "include_usage": False})
         self.assertNotIn("VPN giriş bilgileri", shared.get_data(as_text=True))
         self.assertIn('value="alice"', personal.get_data(as_text=True))
         self.assertIn("private&lt;&amp;&#34;secret", personal.get_data(as_text=True))
@@ -830,7 +830,7 @@ class PanelRouteTests(unittest.TestCase):
         self.assertIn(b'id="setup-copy-password" disabled', missing_password.data)
         self.assertIn('placeholder="Parola kaydı yok"', missing_password.get_data(as_text=True))
 
-    def test_setup_balance_on_private_choice_and_client_pages_only(self):
+    def test_setup_balance_only_on_private_choice_and_credentials_only_on_private_client(self):
         now = 1800000000
         account = {"username": "alice", "network": {"subscription_base_url": self.base},
                    "endpoints": [{"host": "vpn.example.test"}], "profile_token": "P" * 43,
@@ -840,20 +840,27 @@ class PanelRouteTests(unittest.TestCase):
                  ("tk", "Galan wagt", "3 gün 4 sag", "Ulanylan trafik", "1,25 GB"),
                  ("ru", "Осталось времени", "3 дн. 4 ч", "Расход трафика", "1,25 GB"),
                  ("en", "Time left", "3 d 4 h", "Data used", "1.25 GB"))
-        with patch.object(panel, "helper", return_value=account), patch.object(panel.time, "time", return_value=now):
+        with patch.object(panel, "helper", return_value=account) as helper, patch.object(panel.time, "time", return_value=now):
             for suffix in ("", "?client=cisco", "?client=openconnect"):
                 shared = self.client.get("/setup" + suffix, base_url=self.base)
-                self.assertNotIn(b'setup-summary', shared.data)
+                self.assertNotIn(b'subscription-card', shared.data)
+                self.assertNotIn(b'id="setup-password"', shared.data)
+                self.assertNotIn(account["password"].encode(), shared.data)
                 for language, *labels in cases:
                     response = self.client.get("/setup/" + "S" * 43 + suffix, base_url=self.base,
                                                headers={"Accept-Language": language})
                     body = response.get_data(as_text=True)
                     self.assertEqual(response.status_code, 200)
                     self.assertIn("no-store", response.headers["Cache-Control"])
+                    self.assertIs(helper.call_args.args[0]["include_usage"], not suffix)
+                    self.assertEqual('class="subscription-card"' in body, not suffix)
                     for label in labels:
-                        self.assertIn(f">{label}<", body)
-                    if not suffix:
-                        self.assertNotIn(account["password"], body)
+                        self.assertEqual(f">{label}<" in body, not suffix)
+                    self.assertEqual(account["password"] in body, bool(suffix))
+                    if suffix:
+                        self.assertNotIn("setup-summary", body)
+                        self.assertNotIn('id="setup-reveal"', body)
+                        self.assertNotIn("showSubscription(", body)
 
     def test_setup_balance_unlimited_last_hour_partial_and_unknown_values(self):
         with patch.object(panel.time, "time", return_value=100):

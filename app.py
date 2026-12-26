@@ -223,7 +223,6 @@ SETUP_LANGUAGES = {
 SETUP_CARD_COPY = {
     "tr": {
         "theme": "Tema", "auto": "Otomatik", "light": "Açık", "dark": "Koyu",
-        "show": "Parolayı göster", "hide": "Parolayı gizle",
         "copy_connect": "Parolayı kopyala ve bağlan",
         "paste": "AnyConnect açılınca kopyalanan parolayı yapıştır.",
         "manual": "Parolayı elle kopyala ve ardından Bağlan’a dokun.",
@@ -238,7 +237,6 @@ SETUP_CARD_COPY = {
     },
     "en": {
         "theme": "Theme", "auto": "Automatic", "light": "Light", "dark": "Dark",
-        "show": "Show password", "hide": "Hide password",
         "copy_connect": "Copy password and connect",
         "paste": "Paste the copied password when AnyConnect opens.",
         "manual": "Copy the password manually, then tap Connect.",
@@ -253,7 +251,6 @@ SETUP_CARD_COPY = {
     },
     "ru": {
         "theme": "Тема", "auto": "Авто", "light": "Светлая", "dark": "Тёмная",
-        "show": "Показать пароль", "hide": "Скрыть пароль",
         "copy_connect": "Скопировать пароль и подключиться",
         "paste": "Когда откроется AnyConnect, вставьте скопированный пароль.",
         "manual": "Скопируйте пароль вручную и нажмите «Подключиться».",
@@ -268,7 +265,6 @@ SETUP_CARD_COPY = {
     },
     "tk": {
         "theme": "Tema", "auto": "Awtomatik", "light": "Açyk", "dark": "Garaňky",
-        "show": "Paroly görkez", "hide": "Paroly gizle",
         "copy_connect": "Paroly göçür we birik",
         "paste": "AnyConnect açylanda göçürilen paroly goý.",
         "manual": "Paroly el bilen göçür, soň Birik düwmesine bas.",
@@ -318,6 +314,8 @@ SETUP_PORTAL = {
     },
 }
 
+# Keep OneConnect out of both the chooser and direct setup links while paused.
+SETUP_CLIENTS = ("cisco", "openconnect")
 SETUP_CLIENT_COPY = {
     "tr": {
         "choose_title": "VPN uygulamanı seç",
@@ -1172,6 +1170,10 @@ def setup_status_response(token):
     try:
         # Keep this under the existing /setup/<token> proxy path. There is no
         # username selector and no setup credential generation on this read.
+        if request.method == "HEAD":
+            # Setup screens only need to detect revocation, not fetch usage or devices.
+            helper({"op": "customer_status", "token": token, "check_only": True})
+            return "", 200
         data = helper({"op": "customer_status", "token": token})
         return jsonify(setup_card(data, setup_language()))
     except CustomerProfileNotFound:
@@ -1198,6 +1200,8 @@ def setup_page(token):
     choice = request.args.get("lang")
     platform = setup_platform()
     selected_client = request.args.get("client")
+    if selected_client not in SETUP_CLIENTS:
+        selected_client = None
     retry = request.args.get("retry") if token and platform == "ios" and selected_client == "cisco" else None
     if choice in SETUP_LANGUAGES:
         response = redirect(url_for("setup_page", token=token, client=selected_client,
@@ -1206,12 +1210,10 @@ def setup_page(token):
                             secure=True, httponly=True, samesite="Lax")
         return response
     language = setup_language()
-    if selected_client not in {"cisco", "openconnect", "oneconnect"}:
-        selected_client = None
     status = 200
     content = {}
     try:
-        query = {"op": "customer_setup", "token": token, "include_usage": True} if token else {"op": "profile"}
+        query = {"op": "customer_setup", "token": token, "include_usage": selected_client is None} if token else {"op": "profile"}
         if token and (selected_client != "cisco" or retry is not None):
             query["skip_web_login"] = True
         ios_setup = bool(token and platform == "ios" and selected_client in ("oneconnect", "cisco"))
@@ -1246,7 +1248,8 @@ def setup_page(token):
             connect["prefill_password"] = web_login_code
         content = {
             "username": username,
-            "summary": setup_card(details, language) if username and "expires_at" in details else None,
+            "summary": (setup_card(details, language)
+                        if not selected_client and username and "expires_at" in details else None),
             "password": details.get("password") if username else None,
             "server": server,
             "standby_servers": standby,
@@ -1278,7 +1281,7 @@ def setup_page(token):
                                         card_copy=SETUP_CARD_COPY[language], portal=SETUP_PORTAL[language],
                                         setup_client_copy=SETUP_CLIENT_COPY[language],
                                         setup_languages=SETUP_LANGUAGES, setup_copy_nonce=nonce,
-                                        setup_app_logos=SETUP_APP_LOGOS,
+                                        setup_app_logos=SETUP_APP_LOGOS, setup_clients=SETUP_CLIENTS,
                                         one_copy=ONECONNECT_COPY[language],
                                         qr_library=setup_qr_library() if content.get("oneconnect") else "",
                                         setup_platform=platform, setup_selected_client=selected_client),

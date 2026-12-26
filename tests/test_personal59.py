@@ -85,25 +85,36 @@ def test_partial_local_or_remote_inventory_is_not_offline(personal, monkeypatch)
     assert stale['usage']['partial']
 
 
-def test_status_is_unavailable_after_token_rotation_or_expiry(personal):
+@pytest.mark.parametrize('check_only', [False, True])
+def test_status_is_unavailable_after_token_rotation_or_expiry(personal, check_only):
     h, now, token = personal
     meta = h.load_meta()
     record = meta['users']['sam']
     for invalid in [None, '', record['profile_token']]:
         with pytest.raises(ValueError, match='not found'):
-            call(h, 'customer_status', token=invalid)
+            call(h, 'customer_status', token=invalid, check_only=check_only)
     record['expires_at'] = now - 1
     h.save_meta(meta)
     with pytest.raises(ValueError, match='inactive or expired'):
-        call(h, 'customer_status', token=token)
+        call(h, 'customer_status', token=token, check_only=check_only)
     record.update(setup_token=TOKEN, expires_at=None)
     h.save_meta(meta)
     with pytest.raises(ValueError, match='not found'):
-        call(h, 'customer_status', token=token)
+        call(h, 'customer_status', token=token, check_only=check_only)
     assert call(h, 'customer_status', token=TOKEN)['sessions'] == 0
     h.NETWORK.unlink()
     with pytest.raises(ValueError, match='not found'):
-        call(h, 'customer_status', token=TOKEN)
+        call(h, 'customer_status', token=TOKEN, check_only=check_only)
+
+
+def test_client_validity_check_never_loads_traffic_or_credentials(personal, monkeypatch):
+    h, _, token = personal
+    for name in ('setup_account_info', 'setup_cipher', 'issue_web_login_code'):
+        monkeypatch.setattr(h, name, Mock(side_effect=AssertionError(name)))
+    before = h.META.read_bytes()
+    result = call(h, 'customer_status', token=token, check_only=True)
+    assert not {'password', 'username', 'web_login_code', 'usage', 'devices', 'sessions'}.intersection(result)
+    assert h.META.read_bytes() == before
 
 
 @pytest.fixture
@@ -119,6 +130,22 @@ def private_web(monkeypatch, tmp_path):
                                         dict(label='iPhone 16', live=False, seen=now-7240)], activity=now-3)
     web.helper = Mock(return_value=data)
     return web, web.app.test_client(), data
+
+
+def test_client_validity_head_is_private_and_never_issues_credentials(private_web):
+    web, client, data = private_web
+    assert client.head('/setup?status=1').status_code == 404
+    assert client.head('/setup/bad?status=1').status_code == 404
+    web.helper.assert_not_called()
+    for error, status in [(None, 200), (web.CustomerProfileNotFound(), 404), (RuntimeError('sensitive'), 503)]:
+        web.helper.reset_mock()
+        web.helper.side_effect = error
+        reply = client.head(URL + '?status=1&username=bob', base_url=BASE)
+        web.helper.assert_called_once_with({'op': 'customer_status', 'token': TOKEN, 'check_only': True})
+        assert reply.status_code == status and reply.data == b''
+        assert reply.headers['Cache-Control'] == 'no-store, private'
+        assert reply.headers['Referrer-Policy'] == 'no-referrer'
+        assert all(secret not in str(reply.headers) for secret in (data['password'], data['profile_token'], 'sensitive'))
 
 
 def test_poll_is_credential_free_and_separate_from_setup(private_web):

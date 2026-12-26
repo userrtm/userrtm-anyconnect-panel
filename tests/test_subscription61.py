@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from test_personal59 import BASE, URL, private_web
+from test_personal59 import BASE, TOKEN, URL, private_web
 from test_ui_browser import ROOT, browser, fits
 
 
@@ -76,8 +76,7 @@ def test_customer_landing(browser, private_web, width, height, lang, path):
         assert page.locator('body').get_attribute('data-theme') == 'auto'
         assert page.locator('#setup-platform, .portal-guide').count() == 0
         choices = page.locator('.setup-app-choices a')
-        assert [s.strip() for s in choices.all_inner_texts()] == [
-            'Clavister OneConnect', 'Cisco Secure Client', 'OpenConnect']
+        assert [s.strip() for s in choices.all_inner_texts()] == ['Cisco Secure Client', 'OpenConnect']
         if width == 355:
             # Available viewport with the browser's top and bottom bars showing.
             assert page.evaluate('document.documentElement.scrollHeight <= innerHeight')
@@ -94,7 +93,7 @@ def test_customer_landing(browser, private_web, width, height, lang, path):
         for field in ('username', 'password', 'web_login_code', 'profile_token'):
             assert data[field] not in html
         assert page.locator('.setup-brand img').count() == 1
-        assert page.locator('.setup-app-choices img').count() == 3
+        assert page.locator('.setup-app-choices img').count() == 2
         assert page.locator('.setup-brand img, .setup-app-choices img').evaluate_all(
             'icons => icons.every(img => img.naturalWidth > 0 && img.clientWidth > 0)')
         if path == URL:
@@ -122,14 +121,41 @@ def test_customer_landing(browser, private_web, width, height, lang, path):
         page.close()
 
 
+@pytest.mark.parametrize('path', [URL, '/setup'])
+@pytest.mark.parametrize('lang', ['tk', 'ru', 'tr', 'en'])
+def test_suspended_client_and_old_bookmarks_open_the_chooser(private_web, path, lang):
+    web, client, data = private_web
+    assert web.SETUP_CLIENTS == ('cisco', 'openconnect')
+    data.update(username='private_account', password='private_pass', web_login_code='single-use-secret')
+    if path == '/setup':
+        web.helper.return_value = {key: data[key] for key in ('network', 'endpoints')}
+    for device in ('iPhone', 'Android'):
+        headers = {'User-Agent': device, 'Accept-Language': lang}
+        for suffix in ('', '?client=oneconnect', '?client=oneconnect&retry=' + 'a' * 16):
+            page = client.get(path + suffix, base_url=BASE, headers=headers)
+            assert page.status_code == 200 and page.headers['Content-Language'] == lang
+            assert 'oneconnect' not in page.text.lower() and 'id1565970099' not in page.text
+            assert page.text.count('class="setup-app-choice ') == 2
+            for app in ('cisco', 'openconnect'):
+                assert f'href="{path}?client={app}"' in page.text
+            for field in ('username', 'password', 'web_login_code', 'profile_token'):
+                assert data[field] not in page.text
+            assert ('class="subscription-card"' in page.text) == (path == URL)
+            if path == URL:
+                web.helper.assert_called_with(dict(op='customer_setup', token=TOKEN, include_usage=True,
+                                                   skip_web_login=True))
+            else:
+                web.helper.assert_called_with({'op': 'profile'})
+        changed = client.get(path + '?client=oneconnect&lang=' + lang, base_url=BASE, headers=headers)
+        assert changed.status_code == 303 and changed.location == path
+
+
 IOS_LINKS = {
-    'oneconnect': ['https://apps.apple.com/app/id1565970099'],
     'cisco': ['https://apps.apple.com/app/id1135064690'],
     'openconnect': [],
 }
 PLAY = 'https://play.google.com/store/apps/details?id='
 ANDROID_LINKS = {
-    'oneconnect': [PLAY + 'com.clavister.oneconnect'],
     'cisco': [PLAY + 'com.cisco.anyconnect.vpn.android.avf'],
     'openconnect': [PLAY + 'com.github.digitalsoftwaresolutions.openconnect'],
 }
@@ -152,6 +178,10 @@ def test_store_selection_without_javascript(private_web, device, hint, links):
                                   base_url=BASE, headers=headers)
             assert response.status_code == 200
             html = response.get_data(as_text=True)
+            assert 'oneconnect' not in html.lower()
+            assert 'subscription-card' not in html and 'setup-summary' not in html
+            assert 'setup-reveal' not in html and 'showPassword(' not in html
+            assert ('id="setup-password"' in html) == (path == URL)
             assert 'setup-platform' not in html and 'platform=' + stale not in html
             assert html.count('class="setup-store ') == len(expected)
             for url in expected:
@@ -193,7 +223,7 @@ def test_automatic_stores_and_preferences(browser, private_web, device, touch, e
     try:
         page.goto(BASE+URL+'?platform=android')
         page.locator('.portal-theme button[data-theme-mode="dark"]').click()
-        for app in ('oneconnect', 'cisco', 'openconnect'):
+        for app in ('cisco', 'openconnect'):
             page.locator('.setup-app-'+app).click()
             assert page.url == BASE+URL+'?client='+app
             assert page.locator('#setup-platform, .portal-platform, .setup-card-header select').count() == 0
@@ -208,17 +238,17 @@ def test_automatic_stores_and_preferences(browser, private_web, device, touch, e
             assert stores.evaluate_all('aa => aa.map(a => a.href)') == links
             assert stores.locator('strong').all_text_contents() == [
                 'App Store' if 'apps.apple.com' in url else 'Google Play' for url in links]
-            if app == 'oneconnect':
-                assert web.helper.call_args.args[0]['skip_web_login'] is True
+            if app == 'cisco':
                 page.locator('.setup-language summary').click()
                 box = page.locator('.setup-language ul').bounding_box()
                 assert box['x'] >= 0 and box['x'] + box['width'] <= 360
                 page.locator('.setup-language a[lang="tr"]').click()
                 assert stores.evaluate_all('aa => aa.map(a => a.href)') == links
-            if app == 'cisco':
                 guides = page.locator('.setup-guide[data-platform][open]')
                 assert guides.evaluate_all('els => els.map(el => el.dataset.platform)') == (
                     [expected] if expected else [])
+            else:
+                assert web.helper.call_args.args[0]['skip_web_login'] is True
             assert page.locator('html').get_attribute('lang') == 'tr'
             fits(page)
             page.locator('.setup-change-app').click()

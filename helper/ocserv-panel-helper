@@ -9450,6 +9450,8 @@ def action(req, *, include_service=True):
         username, record, _ = active_customer(req.get('token'), 'setup_token')
         if not network_settings()['subscription_base_url']:
             raise ValueError('Profile not found.')
+        if req.get('check_only') is True:
+            return {}
         return setup_account_info(username, record)
     if op == 'customer_setup':
         return customer_setup(req.get('token'), include_usage=req.get('include_usage') is True,
