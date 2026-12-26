@@ -719,6 +719,8 @@ class PanelRouteTests(unittest.TestCase):
         self.assertIn('value="alice"', personal.get_data(as_text=True))
         self.assertIn("private&lt;&amp;&#34;secret", personal.get_data(as_text=True))
         for response, path in ((shared, "/profile.xml"), (personal, f"/customer-profile/{profile_token}.xml")):
+            if response is personal:
+                path += "?pick=" + panel.endpoint_key(configuration["endpoints"][0])
             self.assertEqual(response.status_code, 200)
             uri = "anyconnect:import?" + urlencode({"type": "profile", "uri": network["subscription_base_url"] + path})
             self.assertEqual(response.get_data(as_text=True).count(f'href="{escape(uri)}"'), 1)

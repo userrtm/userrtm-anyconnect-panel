@@ -65,7 +65,8 @@ def test_private_ios_chooses_stable_authorized_servers(assigned, agent, app, req
         params = parse_qs(urlsplit(profile).query, strict_parsing=True)
         assert params['type'] == ['profile']
         profile, = params['uri']
-    assert profile == BASE + '/customer-profile/' + data['profile_token'] + '.xml?ios=1'
+    assert profile == (BASE + '/customer-profile/' + data['profile_token'] + '.xml?ios=1&pick='
+                       + web.endpoint_key(data['endpoints'][0]))
     assert len(actions.backups) == 2
     for host, url in zip(HOSTS[1:], actions.backups):
         assert url.startswith('anyconnect:connect?')
