@@ -16,7 +16,7 @@ agent=/usr/local/sbin/ocserv-panel-helper
 hub=/usr/local/sbin/userrtm-tunnel-hub
 traffic=/usr/local/sbin/ocserv-panel-traffic
 wgfile=/etc/wireguard/userrtm-hub.conf
-[[ -x $old/sbin/ocserv && -x $new/sbin/ocserv && $(cat VERSION) == 1.8.65 ]]
+[[ -x $old/sbin/ocserv && -x $new/sbin/ocserv && $(cat VERSION) == 1.8.66 ]]
 [[ $(systemctl show -p LoadState --value ocserv.service) == not-found ]]
 for item in "$app" "$state" /etc/ocserv /etc/ocserv-panel "$unit" "$unit.d" "$agent" "$hub" "$traffic" "$wgfile" \
             /usr/{,local/}sbin/ocserv{,-worker} /usr/{,local/}bin/{ocpasswd,occtl}; do
@@ -35,7 +35,7 @@ cleanup() {
             journalctl -u "userrtm-ocserv-revert-$key.service" --no-pager -n 8 | grep 'VPN maintenance stopped' || :
         fi
     fi
-    for key in "$state"/????????????????????????; do
+    for key in "$state"/???????????????????????? "$state"/oneconnect/????????????????????????; do
         [[ -d $key ]] && systemctl stop "userrtm-ocserv-revert-${key##*/}."{timer,service} 2>/dev/null
     done
     systemctl stop ocserv.service 2>/dev/null
@@ -142,10 +142,37 @@ dir=$state/$key
 vpn confirm
 vpn expire "$key"
 [[ $(cat "$dir/status") == confirmed && /usr/local/sbin/ocserv -ef "$new/sbin/ocserv" ]]
+# Independently exercise a compatibility overlay, then restore stock 1.6.1.
+stock=$(sha256sum "$config" "$unit.d/95-userrtm-161.conf")
+alt=$state/oneconnect
+vpn --oneconnect check
+vpn --oneconnect trial
+chosen=$(cat "$alt/current")
+[[ $(cat "$alt/$chosen/status") == pending ]]
+[[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-oneconnect/sbin/ocserv" ]]
+vpn --oneconnect confirm
+vpn --oneconnect expire "$chosen"
+if vpn rollback; then echo 'Unexpected primary rollback'; exit 1; fi
+[[ $(cat "$alt/$chosen/status") == confirmed ]]
+vpn --oneconnect rollback
+[[ $(sha256sum "$config" "$unit.d/95-userrtm-161.conf") == "$stock" ]]
+[[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new/sbin/ocserv" ]]
+[[ $(cat "$dir/status") == confirmed && $(cat "$alt/$chosen/status") == restored ]]
+echo 'OneConnect confirmed and restored stock 1.6.1 on five names.'
+# The saved guard must restore the correct parent build without a terminal.
+sed -i 's/^WINDOW = 600$/WINDOW = 25/' "$app/ocserv-transition.py"
+vpn --oneconnect trial
+trial=$alt/$(cat "$alt/current")
+vpn --oneconnect expire "$chosen"
+[[ $(cat "$trial/status") == pending ]]
+for _ in {1..80}; do [[ $(cat "$trial/status") == restored ]] && break; sleep 1; done
+[[ $(cat "$trial/status") == restored && $(cat "$dir/status") == confirmed ]]
+[[ $(sha256sum "$config" "$unit.d/95-userrtm-161.conf") == "$stock" ]]
+echo 'OneConnect automatic return to stock 1.6.1 passed.'
 vpn rollback
 restored
 echo 'Confirmed 1.6.1 and restored 1.3.0, including all five SNI names.'
-# Shorten only the second trial in this VM. Let the actual systemd timer
+# Use a short deadline for recovery in this VM. Let the actual systemd timer
 # execute the saved guard after the foreground process has gone away.
 sed -i 's/^WINDOW = 600$/WINDOW = 25/' "$app/ocserv-transition.py"
 grep -qx 'WINDOW = 25' "$app/ocserv-transition.py"

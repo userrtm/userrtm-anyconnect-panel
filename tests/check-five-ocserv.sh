@@ -9,15 +9,17 @@ umask 077
 cd "$(dirname "$0")/.."
 [[ $EUID == 0 && -c /dev/net/tun && -f scripts/tunnel-agent.py ]]
 export LAB_VERSION="${LAB_VERSION:-1.6.1}"
+export LAB_ONECONNECT="${LAB_ONECONNECT:-0}"
 [[ $LAB_VERSION == 1.6.1 || $LAB_VERSION == 1.3.0 ]]
+[[ $LAB_ONECONNECT == 0 || ( $LAB_ONECONNECT == 1 && $LAB_VERSION == 1.6.1 ) ]]
 version=$(ocserv --version 2>&1 || true)
 [[ $(awk '/^(OpenConnect VPN Server|ocserv) / {print $NF; exit}' <<< "$version") == "$LAB_VERSION" ]]
-echo "Testing ocserv $LAB_VERSION through five synthetic relays"
+echo "Testing ocserv $LAB_VERSION (OneConnect patch=$LAB_ONECONNECT) through five synthetic relays"
 work=$(mktemp -d)
 prefix="five-$$"
 hub="$prefix-h"
 namespaces=()
-declare -a client secret pin
+declare -a client secret pin clavister cisco
 phase=setup
 cleanup() {
     local rc=$? ns
@@ -90,7 +92,11 @@ rules = agent['hub_rules']('public', {'address': sys.argv[1], 'tcp_port': 443, '
 agent['command']('nft', '-f', '-', text=rules)
 PY
     secret[n]=$(openssl rand -hex 18)
+    clavister[n]=$(openssl rand -hex 18)
+    cisco[n]=$(openssl rand -hex 18)
     printf '%s\n%s\n' "${secret[n]}" "${secret[n]}" | ocpasswd -c "$work/accounts" -- "fixture$n"
+    printf '%s\n%s\n' "${clavister[n]}" "${clavister[n]}" | ocpasswd -c "$work/accounts" -- "clavister$n"
+    printf '%s\n%s\n' "${cisco[n]}" "${cisco[n]}" | ocpasswd -c "$work/accounts" -- "cisco$n"
 done
 
 phase='vhost migration and config validation'
@@ -110,7 +116,8 @@ domains = {f'relay{n}.example.test' for n in range(1, 6)}
 set_limit = runpy.run_path('helper/ocserv-panel-helper')['set_connection_limit']
 set_limit.__globals__['USER_CONFIG_DIR'] = root / 'limits'
 for i in range(1, 6):
-    set_limit(f'fixture{i}', 1)
+    for account in ('fixture', 'clavister', 'cisco'):
+        set_limit(f'{account}{i}', 1)
 for host in sorted(domains | {'hub.example.test'}):
     directory = hub['lineage'](host)
     directory.mkdir()
@@ -165,34 +172,8 @@ for n in {1..5}; do
     domain="relay$n.example.test"
     cert="$work/$domain/fullchain.pem"
     pin[n]=$(openssl x509 -in "$cert" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)
-    inside "$prefix-c$n" python3 - "192.0.2.$((4*n+1))" "$domain" "$cert" <<'PY'
-import http.client, runpy, socket, ssl, sys
-import xml.etree.ElementTree as ET
-from pathlib import Path
-address, host, cert = sys.argv[1:]
-runpy.run_path('scripts/tunnel-hub.py')['wait_for_ingress'](address, 443, host, Path(cert))
-print(f'{host}: expected SNI certificate verified')
-
-# Exercise the shared AnyConnect protocol before credentials are entered.
-# This is a synthetic OneConnect-style request, not the native iOS client.
-# A TLS handshake or an HTTP 200 without an actual login form is insufficient.
-ctx = ssl.create_default_context(cafile=cert)
-ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
-with socket.create_connection((address, 443), timeout=5) as conn:
-    with ctx.wrap_socket(conn, server_hostname=host) as tls:
-        tls.sendall((f'GET / HTTP/1.1\r\nHost: {host}\r\n'
-                     'User-Agent: Clavister OneConnect/3.6.5 (iOS test fixture)\r\n'
-                     'X-AnyConnect-Platform: apple-ios\r\nX-Aggregate-Auth: 1\r\n'
-                     'X-Transcend-Version: 1\r\nConnection: close\r\n\r\n').encode('ascii'))
-        with http.client.HTTPResponse(tls) as response:
-            response.begin()
-            assert response.status == 200, f'{host}: unexpected login status {response.status}'
-            document = ET.fromstring(response.read(65537))
-            form = document.find('.//form')
-            assert form is not None and form.get('method', '').lower() == 'post', f'{host}: missing form'
-            assert form.find(".//input[@name='username']") is not None, f'{host}: missing username prompt'
-print(f'{host}: verified mobile HTTPS pre-auth username form')
-PY
+    printf '%s\n' "${clavister[n]}" "${cisco[n]}" | \
+        inside "$prefix-c$n" python3 -I tests/mobile_login66.py "$n" "$cert"
 done
 kill -0 "$server"
 [[ "$(readlink -f "/proc/$server/exe")" == "$(readlink -f "$(command -v ocserv)")" ]]
@@ -212,6 +193,11 @@ chmod 700 "$work/connect.sh"
 launch() {
     local id=$1 dev=$2 password=$3 log=$4
     local host="relay$id.example.test"
+    local -a options=()
+    # In one TLS case the server must enforce the policy on a DTLS-capable client.
+    if [[ $channel == tcp && ( $policy != apple-ios || $id != 3 ) ]]; then
+        options+=(--no-dtls)
+    fi
     ip netns exec "$prefix-c$id" openconnect --protocol=anyconnect --os="$policy" "${options[@]}" \
         --user="fixture$id" --non-inter --passwd-on-stdin --servercert="pin-sha256:${pin[id]}" \
         --interface="$dev" --script="$work/connect.sh" --resolve="$host:192.0.2.$((4*id+1))" \
@@ -328,6 +314,59 @@ for i in indexes:
     assert min(delta) >= size, f'relay{i}: insufficient WG/{proto} traffic {delta}'
     print(f'{phase} relay{i} echo={size} each way, occtl rx/tx={usage}, WG/{proto} deltas={delta}')
 
+# A TCP echo alone cannot catch dropped unfragmented media datagrams. Force
+# DF on the inner IPv4 packets, then validate each source and echoed payload.
+datagrams = (64, 1200, 1200, 1200)
+udp_probe = """
+import os, socket, sys
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+    sock.settimeout(4)
+    sock.setsockopt(socket.IPPROTO_IP, getattr(socket, 'IP_MTU_DISCOVER', 10), 2)
+    sock.connect(('198.18.1.1', int(sys.argv[1])))
+    for index, n in enumerate(sys.argv[2:]):
+        payload = bytes([index]) + os.urandom(int(n) - 1)
+        sock.send(payload)
+        assert sock.recv(2048) == payload, 'VPN UDP payload mismatch'
+"""
+
+def send_udp(i, port):
+    read('ip', 'netns', 'exec', f'{prefix}-c{i}', sys.executable, '-c', udp_probe,
+         str(port), *map(str, datagrams))
+
+baseline = {i: counters(i) for i in indexes}
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as echo, ThreadPoolExecutor(max_workers=5) as pool:
+    echo.bind(('198.18.1.1', 0))
+    echo.settimeout(5)
+    pending = [pool.submit(send_udp, i, echo.getsockname()[1]) for i in indexes]
+    seen = {row['IPv4']: 0 for row in before.values()}
+    for _ in range(len(indexes) * len(datagrams)):
+        data, peer = echo.recvfrom(2048)
+        seq = seen[peer[0]]
+        assert len(data) == datagrams[seq] and data[0] == seq, 'Unexpected UDP sequence or size'
+        seen[peer[0]] += 1
+        echo.sendto(data, peer)
+    for job in pending:
+        job.result()
+
+after = sessions()
+for i in indexes:
+    assert before[i]['ID'] == after[i]['ID'], f'relay{i} restarted during UDP transfer'
+    assert seen[after[i]['IPv4']] == len(datagrams), f'relay{i}: missing UDP data'
+    delta = [a-b for a, b in zip(counters(i), baseline[i])]
+    assert min(delta) >= sum(datagrams), f'relay{i}: insufficient WG/{proto} UDP echo traffic {delta}'
+    print(f'{phase} relay{i} UDP echo={datagrams} DF each way, WG/{proto} deltas={delta}')
+
+baseline = {i: counters(i) for i in indexes}
+results = runpy.run_path('tests/mobile_downlink66.py')['stream'](prefix, before)
+after = sessions()
+for i, (rounds, delivered) in results.items():
+    assert after[i]['ID'] == before[i]['ID'], f'relay{i} restarted during UDP downlink'
+    delta = [a-b for a, b in zip(counters(i), baseline[i])]
+    # Hub-to-client traffic enters relay WG and exits its public interface.
+    assert min(delta[0], delta[3]) >= delivered, f'relay{i}: downlink transport mismatch {delta}'
+    print(f'{phase} relay{i} paced downlink packets [64B,1200B] of [4,4] per pass={rounds}, '
+          f'delivered={delivered} bytes, WG/{proto} deltas={delta}')
+
 if phase == 'android tcp':
     # Route only the control socket to the fixture. The panel chooses the
     # numeric worker from a fresh inventory and runs the real occtl binary.
@@ -352,10 +391,32 @@ if phase == 'android tcp':
 PY
 }
 
+set_lab_transport() {
+    inside "$hub" python3 -I - "$work/limits" "$1" <<'PY'
+import runpy, sys
+from pathlib import Path
+directory = Path(sys.argv[1])
+mode = sys.argv[2]
+original = b'max-same-clients = 1\n'
+target = directory / 'fixture3'
+if mode == 'tcp':
+    assert target.read_bytes() == original
+change = runpy.run_path('scripts/client-transport.py')['transport_file']
+assert change(target, mode) == mode
+if mode == 'auto':
+    assert target.read_bytes() == original
+else:
+    assert original in target.read_bytes() and b'no-udp' in target.read_bytes()
+for account in directory.iterdir():
+    if account != target:
+        assert account.read_bytes() == original
+print(f'relay3 per-user transport={mode}, all other accounts unchanged')
+PY
+}
+
 for policy in apple-ios android; do
     for channel in dtls tcp; do
-        options=()
-        if [[ $channel == tcp ]]; then options+=(--no-dtls); fi
+        if [[ $policy-$channel == apple-ios-tcp ]]; then set_lab_transport tcp; fi
         if [[ $policy-$channel == apple-ios-dtls ]]; then
             phase='invalid password'
             reject invalid-password "$(openssl rand -hex 18)"
@@ -386,10 +447,16 @@ for policy in apple-ios android; do
             phase="$policy $channel after reconnect"
             payload
         fi
+        if [[ $policy-$channel == apple-ios-tcp ]]; then
+            [[ $(dtls_count "$work/$policy-$channel-3.log") == 0 ]]
+            echo 'relay3 verified server-side TLS-only policy without a client override'
+        fi
         for pid in "${client[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
         for pid in "${client[@]}"; do wait "$pid" || true; done
         kill -0 "$server"
         sleep 1
+        # The next Android DTLS phase must re-establish DTLS on this same account.
+        if [[ $policy-$channel == apple-ios-tcp ]]; then set_lab_transport auto; fi
     done
 done
 echo "ocserv $LAB_VERSION passed all five lab relays for both Linux OpenConnect policy labels."

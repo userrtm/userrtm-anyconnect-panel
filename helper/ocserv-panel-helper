@@ -740,9 +740,10 @@ def ios_entry_health(db, gateways, key, now):
 
     # These windows are optional. A path digest prevents votes crossing a
     # gateway replacement. Three consecutive votes match the alert policy.
+    path = slowdown_history_path(domain, identity)
     windows = db.execute("""SELECT at,eligible,minimum,suspect FROM slowdown_windows
                             WHERE path=? AND at>=? ORDER BY at DESC LIMIT 3""",
-                         (slowdown_history_path(domain, identity), max(now - 170, since))).fetchall()
+                         (path, max(now - 170, since))).fetchall()
     if windows and windows[0][0] > now:
         return None
     suspect = [at for at, eligible, minimum, vote in windows
@@ -757,6 +758,15 @@ def ios_entry_health(db, gateways, key, now):
     if sum(ms >= 500 for ms in timings) >= 4:
         return 'slow'
     if not bad and max(timings) < 500 and sorted(timings)[2] <= 250:
+        # A quick TLS response cannot clear an inconclusive transfer window.
+        # Withhold standby promotion, never flag an idle primary as unhealthy.
+        if windows and now - windows[0][0] <= 60:
+            _, eligible, minimum, vote = windows[0]
+            if minimum not in (2, 3) or eligible < minimum or vote != 0:
+                return None
+        if db.execute('SELECT 1 FROM slowdown_unconfirmed WHERE path=? AND at>=?',
+                      (path, max(since, now - 60))).fetchone():
+            return None
         return 'good'
     return None
 
@@ -6344,10 +6354,10 @@ class ProbeBusy(RuntimeError):
     """No session identity could be confirmed during a short write."""
 
 
-def probe_inventory(req):
+def probe_inventory(req, dtls_session=None):
     # Never hold the account/admission lock while waiting for occtl, ip or ping.
     with CUSTOMER_LOCK.open('a') as lock:
-        # A heartbeat may briefly own the writer lock during any of three
+        # A heartbeat may briefly own the writer lock during any of the
         # identity checks. Re-read the current record after a bounded wait,
         # never trust an earlier sample or repeat an ICMP batch.
         for delay in (0, 0.02, 0.04, 0.06):
@@ -6390,8 +6400,95 @@ def probe_inventory(req):
                        or r.get('Device') == row.get('Device') or r.get('IPv4') == row.get('IPv4'))
                        for r in rows)):
             raise ValueError
-        targets.append((*probe_endpoint(row, pool), identifier, started, ingress_ip))
+        target = (*probe_endpoint(row, pool), identifier, started, ingress_ip)
+        if dtls_session is not None:
+            info = session_transport([row], dtls_session)
+            negotiated = 'dtls' if info.get('dtls') else 'tls' if info.get('tls') else 'unknown'
+            target += (negotiated,)
+        targets.append(target)
     return len(matches), targets
+
+
+def probe_tun_bytes(target):
+    """TUN TX is offered towards the client, not proof of receipt or playback."""
+    device, _, _, index = target[:4]
+    link = Path('/sys/class/net') / device
+    try:
+        before = (link / 'ifindex').read_text().strip()
+        pair = tuple(session_byte_count((link / 'statistics' / field).read_text().strip())
+                     for field in ('tx_bytes', 'rx_bytes'))
+        if before == str(index) == (link / 'ifindex').read_text().strip() and None not in pair:
+            return pair
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def probe_tcp_bytes(targets):
+    """Only keep counters for one established socket per verified worker and ingress.
+
+    TCP includes encrypted control messages. Neither its presence nor a negotiated
+    DTLS cipher establishes which transport carried the client's application data.
+    """
+    try:
+        lines, _ = global_config_lines(CONFIG.read_text(encoding='utf-8'))
+        port, = config_values(''.join(lines), 'tcp-port') or ['443']
+        if not re.fullmatch(r'[1-9][0-9]{0,4}', port) or int(port) > 65535:
+            return {}
+        result = run(['ss', '-HntieOp', 'state', 'established', 'sport = :' + port], timeout=0.5)
+        if result.returncode or result.stderr:
+            return {}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+    found = {}
+    for line in result.stdout.splitlines():
+        parts = line.split(maxsplit=4)
+        if len(parts) != 5 or not parts[2].endswith(':' + port):
+            continue
+        fields = parts[4]
+        for target in targets:
+            pid, _, ingress = target[4:7]
+            if not re.search(r'\("ocserv(?:-worker)?",pid=' + pid + r',fd=[0-9]+\)', fields):
+                continue
+            if pid in found or gateway_session_ip({'IP': parts[3]}) != ingress:
+                found[pid] = None
+                continue
+            found[pid] = None
+            identity = re.findall(r'\bino:([1-9][0-9]*)\s+sk:([a-fA-F0-9]+)\b', fields)
+            tx = re.findall(r'\bbytes_sent:([0-9]+)\b', fields)
+            rx = re.findall(r'\bbytes_received:([0-9]+)\b', fields)
+            if len(identity) == len(tx) == len(rx) == 1:
+                pair = session_byte_count(tx[0]), session_byte_count(rx[0])
+                if None not in pair:
+                    found[pid] = (identity[0], pair)
+    return found
+
+
+def probe_flows(targets):
+    """One bounded, shared interval before any diagnostic packets. Never persist these counters."""
+    flows = [dict(state='unknown', down_bytes=None, up_bytes=None, duration_ms=0,
+                  transport='unknown', tcp_sent_bytes=None, tcp_received_bytes=None) for _ in targets]
+    before = [probe_tun_bytes(t) for t in targets]
+    if not any(before):
+        return flows
+    start = time.monotonic()
+    tcp_before = probe_tcp_bytes(targets)
+    time.sleep(3)
+    tcp_after = probe_tcp_bytes(targets)
+    after = [probe_tun_bytes(t) for t in targets]
+    duration = round((time.monotonic() - start) * 1000)
+    if not 2900 <= duration <= 5000:
+        return flows
+    for target, flow, first, last in zip(targets, flows, before, after):
+        if not first or not last or any(a > b for a, b in zip(first, last)):
+            continue
+        down, up = (b - a for a, b in zip(first, last))
+        state = 'both' if down and up else 'down_only' if down else 'up_only' if up else 'idle'
+        flow.update(state=state, down_bytes=down, up_bytes=up, duration_ms=duration)
+        old, new = tcp_before.get(target[4]), tcp_after.get(target[4])
+        if old and new and old[0] == new[0] and all(a <= b for a, b in zip(old[1], new[1])):
+            flow['tcp_sent_bytes'], flow['tcp_received_bytes'] = (b - a for a, b in zip(old[1], new[1]))
+    return flows
 
 
 def probe_echo(target, *, large=False):
@@ -6407,7 +6504,7 @@ def probe_echo(target, *, large=False):
         raise ValueError
     received = int(summary[2])
     if large:
-        return bool(received)
+        return received
     avg = deviation = None
     if received:
         stats = re.search(r'(?m)^rtt min/avg/max/mdev = [0-9.]+/([0-9.]+)/[0-9.]+/([0-9.]+) ms', result.stdout)
@@ -6426,20 +6523,37 @@ def client_probe(req):
     try:
         if set(req) != {'op', 'username', 'expected_profile', 'gateway'}:
             raise ValueError
-        total, targets = probe_inventory(req)
+        try:
+            dtls_session = runpy.run_path(TRAFFIC).get('dtls_session')
+        except (OSError, ValueError, RuntimeError):
+            dtls_session = None
+        total, targets = probe_inventory(req, dtls_session)
+        flows = probe_flows(targets)
+        status = 'changed'
+        if probe_inventory(req, dtls_session) != (total, targets):
+            raise ValueError
+        status = 'unavailable'
         with ThreadPoolExecutor(max_workers=2) as executor:
             samples = list(executor.map(probe_echo, targets))
+            for sample, flow, target in zip(samples, flows, targets):
+                sample.update(flow=flow, mtu_sent=0, mtu_received=None,
+                              negotiated=target[7] if dtls_session is not None else 'unknown')
             status = 'changed'
-            if probe_inventory(req) != (total, targets):
+            if probe_inventory(req, dtls_session) != (total, targets):
                 raise ValueError
             responding = [(t, s) for t, s in zip(targets, samples) if s['received']]
             if responding:
                 status = 'unavailable'
                 checks = [(s, executor.submit(probe_echo, t, large=True)) for t, s in responding]
                 for sample, future in checks:
-                    sample['mtu_ok'] = future.result()
+                    try:
+                        received = future.result()
+                    except (OSError, ValueError, subprocess.SubprocessError):
+                        # A missing summary is not a measured loss.
+                        continue
+                    sample.update(mtu_sent=2, mtu_received=received, mtu_ok=received == 2)
                 status = 'changed'
-                if probe_inventory(req) != (total, targets):
+                if probe_inventory(req, dtls_session) != (total, targets):
                     raise ValueError
         return {'status': 'ok', 'total': total, 'tested': len(samples), 'samples': samples}
     except ProbeBusy:
@@ -6974,6 +7088,9 @@ def panel_watch_report(state, now):
 
 
 def slowdown_history_schema(db):
+    # One timestamp per path at most. Keep zero windows out of speed and incident history.
+    db.execute("""CREATE TABLE IF NOT EXISTS slowdown_unconfirmed (
+        path BLOB PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID""")
     # One row per completed, non-idle window. At the 30 s minimum this is
     # at most 2,880 rows per ingress in the reporting period.
     db.execute("""CREATE TABLE IF NOT EXISTS slowdown_windows (
@@ -6996,8 +7113,11 @@ def slowdown_history_prune(db, now, paths):
     keep = [slowdown_history_path(d, key) for d, key in paths.items() if d and key]
     if not keep:
         db.execute('DELETE FROM slowdown_windows')
+        db.execute('DELETE FROM slowdown_unconfirmed')
         return
     placeholders = ','.join('?' for _ in keep)
+    db.execute(f"""DELETE FROM slowdown_unconfirmed WHERE at<? OR at>?
+                   OR path NOT IN ({placeholders})""", (now - 60, now, *keep))
     db.execute(f"""DELETE FROM slowdown_windows WHERE at<=? OR at>?
                    OR path NOT IN ({placeholders})""", (now - HEALTH_WINDOW, now, *keep))
 
@@ -7007,6 +7127,10 @@ def slowdown_history_add(db, domain, identity, sample, minimum):
     at, status = sample.get('at'), sample.get('status')
     mbps, baseline = sample.get('mbps'), sample.get('baseline')
     active, eligible, slow = (sample.get(k) for k in ('active', 'eligible', 'slow'))
+    if path and type(at) is int and at > 0 and sample.get('serial') == at and minimum in (2, 3):
+        if status in ('insufficient', 'unknown'):
+            db.execute("""INSERT INTO slowdown_unconfirmed VALUES(?,?)
+                          ON CONFLICT(path) DO UPDATE SET at=max(at,excluded.at)""", (path, at))
     if (not path or type(at) is not int or at <= 0 or sample.get('serial') != at
             or status not in ('normal', 'insufficient', 'suspect') or minimum not in (2, 3)
             or any(type(n) is not int for n in (active, eligible, slow))
@@ -7015,6 +7139,8 @@ def slowdown_history_add(db, domain, identity, sample, minimum):
             or (baseline is not None and (type(baseline) not in (float, int) or not 0 < baseline <= 1_000_000))
             or (status == 'suspect' and (eligible < minimum or baseline is None))):
         return
+    if status in ('normal', 'suspect') and eligible >= minimum:
+        db.execute('DELETE FROM slowdown_unconfirmed WHERE path=? AND at<?', (path, at))
     db.execute("""INSERT OR IGNORE INTO slowdown_windows
                   (path,at,active,eligible,slow,mbps,baseline,minimum,suspect)
                   VALUES(?,?,?,?,?,?,?,?,?)""",

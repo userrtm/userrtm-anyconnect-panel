@@ -32,6 +32,8 @@ DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 OLD = Path('/usr/sbin/ocserv')
 TOOLS = {Path('/usr/local') / f: PREFIX / f for f in ('sbin/ocserv', 'bin/occtl', 'bin/ocpasswd')}
 NEW = PREFIX / 'sbin/ocserv'
+COMPAT = False
+ALTERNATE = PREFIX.with_name('1.6.1-oneconnect') / 'sbin/ocserv'
 SERVICE = 'ocserv.service'
 TIMER = 'userrtm-ocserv-revert-'
 WINDOW = 600
@@ -74,11 +76,20 @@ def write(path, data, mode=0o600, owner=(0, 0)):
     require(path.read_bytes() == data, 'Read-back verification failed for ' + path.name)
 
 
-def dropin():
-    mounts = f'{NEW}:{OLD}'
+def candidate_binary():
+    return ALTERNATE if COMPAT else NEW
+
+
+def baseline_binary():
+    return NEW if COMPAT else OLD
+
+
+def dropin(binary=None):
+    binary = binary or candidate_binary()
+    mounts = f'{binary}:{OLD}'
     worker = OLD.with_name('ocserv-worker')
     if worker.is_file():
-        mounts += f' {NEW.with_name("ocserv-worker")}:{worker}'
+        mounts += f' {binary.with_name("ocserv-worker")}:{worker}'
     return (f'[Service]\nBindReadOnlyPaths={mounts}\n'
             f'Environment="PATH={SAFE_PATH}"\n').encode()
 
@@ -159,9 +170,27 @@ def health(binary, layout):
     require(int(service_property('MainPID')) == pid, 'VPN restarted during verification.')
 
 
+def stock_layout():
+    # Keep the existing confirmed transition and all CLI symlinks untouched.
+    no_socket_activation()
+    primary = current(STATE.parent)
+    require(primary and (primary / 'status').read_text() == 'confirmed',
+            'First confirm the stock 1.6.1 transition.')
+    saved = read_record(primary)
+    trusted(DROP)
+    require(saved['override'] == dropin(NEW).decode() == DROP.read_text() and
+            all(a.is_symlink() and a.readlink() == t for a, t in TOOLS.items()),
+            'Unexpected 1.6.1 override or tools.')
+    require('path=' + str(OLD) + ' ' in service_property('ExecStart') + ' ' and
+            not service_property('RootDirectory'), 'Unsupported VPN service layout.')
+
+
 def validate_original():
-    tools_before()
-    require((APP / 'VERSION').read_text().strip() == '1.8.65', 'Install panel 1.8.65 first.')
+    if COMPAT:
+        stock_layout()
+    else:
+        tools_before()
+    require((APP / 'VERSION').read_text().strip() == '1.8.66', 'Install panel 1.8.66 first.')
     require(helper['tunnel_hook_ready'](), 'Panel authorization hook is not active.')
     # install.sh extracts the release under a private mktemp directory.
     for member in (STAGE, STAGE.parent, STAGE.parent.parent):
@@ -169,7 +198,9 @@ def validate_original():
         require(info.st_uid == 0 and not info.st_mode & 0o022 and not member.is_symlink(),
                 'The maintenance bundle must be root-owned and protected.')
     run('/bin/bash', STAGE, '--verify', timeout=60)
-    require(updater['ocserv_version'](str(NEW)) == (1, 6, 1), 'Unexpected candidate build.')
+    if COMPAT:
+        run('/bin/bash', STAGE, '--oneconnect', '--verify', timeout=60)
+    require(updater['ocserv_version'](str(candidate_binary())) == (1, 6, 1), 'Unexpected candidate build.')
     original = config.read_bytes()
     text = original.decode()
     require(hub['RETIRED_BEGIN'] not in text, 'Retired host entries require review before maintenance.')
@@ -179,9 +210,11 @@ def validate_original():
     names = set(re.findall(r'(?im)^[ \t]*\[vhost:([^\]]+)\]', text))
     require(set(layout['names']) <= names, 'Missing ingress vhost.')
     candidate = updater['remove_vhost_udp_ports'](text).encode()
-    report = updater['check_ocserv'](str(NEW))
-    run(OLD, '-t', '-c', config)
-    health(OLD, layout)
+    if COMPAT:
+        require(candidate == original, 'OneConnect maintenance must preserve the VPN configuration.')
+    report = updater['check_ocserv'](str(candidate_binary()))
+    run(baseline_binary(), '-t', '-c', config)
+    health(baseline_binary(), layout)
     require(config.read_bytes() == original, 'Configuration changed while validating.')
     print('Preflight OK. Verified ingress certificates:', len(layout['names']),
           'UDP duplicates to remove:', report['udp_copies_removed'], flush=True)
@@ -197,6 +230,8 @@ def save_backup(directory, original, candidate, layout):
     paths = {OLD, config, hub['WG_FILE'], Path(service_property('FragmentPath')),
              *map(Path, service_property('DropInPaths').split()),
              *[Path(shutil.which(binary)) for binary in ('occtl', 'ocpasswd')]}
+    if COMPAT:
+        paths.update((NEW, NEW.with_name('ocserv-worker'), DROP))
     for optional in ('/usr/sbin/ocserv-worker', '/etc/default/ocserv', '/etc/pam.d/ocserv',
                      '/etc/pam.d/ocserv-panel', '/etc/systemd/system/ocserv-panel.service'):
         if Path(optional).is_file():
@@ -239,25 +274,37 @@ def original_config(directory, record):
 def restore(directory, record):
     original, mode, owner = original_config(directory, record)
     require(digest(OLD.read_bytes()) == record['files'][str(OLD)][1], 'Original daemon changed.')
+    if COMPAT:
+        for path in (NEW, NEW.with_name('ocserv-worker')):
+            trusted(path)
+            require(digest(path.read_bytes()) == record['files'][str(path)][1], 'Stock binary changed.')
+        trusted(DROP)
+        require(record['files'][str(DROP)][1] == digest(dropin(NEW)), 'Unknown original override.')
     current = config.read_bytes()
     require(current == original or digest(current) == record['candidate'],
             'VPN configuration changed after staging. Manual review required.')
     if os.path.lexists(DROP):
-        require(not DROP.is_symlink() and DROP.read_text() == record['override'], 'Unexpected override.')
+        allowed = {record['override']}
+        if COMPAT:
+            allowed.add(dropin(NEW).decode())
+        require(not DROP.is_symlink() and DROP.read_text() in allowed, 'Unexpected override.')
     for alias, target in TOOLS.items():
-        if os.path.lexists(alias):
+        if COMPAT or os.path.lexists(alias):
             require(alias.is_symlink() and alias.readlink() == target, 'Unexpected local VPN tool.')
     with tempfile.NamedTemporaryFile(dir=config.parent) as tmp:
         tmp.write(original)
         tmp.flush()
-        run(OLD, '-t', '-c', tmp.name)
+        run(baseline_binary(), '-t', '-c', tmp.name)
     run('systemctl', 'stop', SERVICE, timeout=90)
-    for alias in TOOLS:
-        alias.unlink(missing_ok=True)
-        sync_dir(alias.parent)
-    DROP.unlink(missing_ok=True)
-    sync_dir(DROP.parent)
-    write(config, original, mode, owner)
+    if COMPAT:
+        write(DROP, dropin(NEW), 0o644)
+    else:
+        for alias in TOOLS:
+            alias.unlink(missing_ok=True)
+            sync_dir(alias.parent)
+        DROP.unlink(missing_ok=True)
+        sync_dir(DROP.parent)
+        write(config, original, mode, owner)
     run('systemctl', 'daemon-reload', timeout=45)
     # A cleanly stopped unit may already have been garbage-collected on daemon-reload.
     if service_property('ActiveState') == 'failed':
@@ -265,9 +312,9 @@ def restore(directory, record):
     run('systemctl', 'start', SERVICE, timeout=90)
     # An unrelated failed peer check must never restart an already restored service in a loop.
     write(directory / 'status', b'restored-unverified')
-    health(OLD, record['layout'])
+    health(baseline_binary(), record['layout'])
     write(directory / 'status', b'restored')
-    print('Restored and verified ocserv 1.3.0.', flush=True)
+    print('Restored and verified', baseline_binary(), flush=True)
 
 
 def trial():
@@ -289,8 +336,11 @@ def trial():
         run('systemd-run', '--quiet', '--unit=' + timer, '--on-active=' + str(WINDOW) + 's',
             '--timer-property=AccuracySec=1s', '--property=Restart=on-failure',
             '--property=RestartSec=10s', '--property=RuntimeMaxSec=360s',
-            '/usr/bin/python3', '-I', directory / 'guard.py', 'expire', key)
+            '/usr/bin/python3', '-I', directory / 'guard.py',
+            *(['--oneconnect'] if COMPAT else []), 'expire', key)
         run('systemctl', 'is-active', '--quiet', timer + '.timer')
+        if COMPAT:
+            stock_layout()
         require(config.read_bytes() == original, 'Configuration changed before stop.')
         require_idle()
     except BaseException:
@@ -300,35 +350,43 @@ def trial():
         run('systemctl', 'stop', SERVICE, timeout=90)
         require(service_property('MainPID') == '0', 'Service is still running.')
         require(config.read_bytes() == original, 'Configuration changed on stop.')
-        for alias, target in TOOLS.items():
-            alias.symlink_to(target)
-            sync_dir(alias.parent)
+        if COMPAT:
+            stock_layout()
+        else:
+            for alias, target in TOOLS.items():
+                alias.symlink_to(target)
+                sync_dir(alias.parent)
         write(DROP, dropin(), 0o644)
         _, mode, owner = original_config(directory, record)
         if candidate != original:
             write(config, candidate, mode, owner)
         run('systemctl', 'daemon-reload', timeout=45)
         run('systemctl', 'start', SERVICE, timeout=90)
-        health(NEW, layout)
+        health(candidate_binary(), layout)
         require(digest(config.read_bytes()) == record['candidate'], 'VPN startup changed configuration.')
-        print('Trial 1.6.1 started. Confirm after phone checks within 10 minutes of launch. '
-              'Without confirmation, the timer restores 1.3.0. Do not reboot.', flush=True)
+        print('Trial started:', candidate_binary(), 'Confirm after phone checks within 10 minutes of launch.',
+              'Without confirmation, the timer restores', baseline_binary(), 'Do not reboot.', flush=True)
     except BaseException:
         restore(directory, record)
         raise
 
 
-def current():
-    pointer = STATE / 'current'
+def current(base=None):
+    base = base or STATE
+    pointer = base / 'current'
     if not pointer.exists():
         return None
     trusted(pointer)
     key = pointer.read_text()
     require(re.fullmatch('[0-9a-f]{24}', key), 'Invalid backup identifier.')
-    return STATE / key
+    return base / key
 
 
 def dispatch(action, token=None):
+    if not COMPAT and action in ('check', 'trial', 'rollback'):
+        other = current(STATE / 'oneconnect')
+        require(not other or (other / 'status').read_text() in ('aborted', 'restored'),
+                'Restore the OneConnect maintenance trial first.')
     directory = current()
     if action == 'expire' and (not directory or token != directory.name):
         return
@@ -344,9 +402,9 @@ def dispatch(action, token=None):
     if action == 'expire' and status != 'pending':
         return
     if status == 'restored-unverified' and action in ('check', 'rollback'):
-        health(OLD, read_record(directory)['layout'])
+        health(baseline_binary(), read_record(directory)['layout'])
         write(directory / 'status', b'restored')
-        print('Rechecked ocserv 1.3.0 without restarting.')
+        print('Rechecked without restarting:', baseline_binary())
         return
     if action in ('check', 'trial'):
         require(status in ('none', 'restored', 'aborted'), 'A transition is already in progress or confirmed.')
@@ -363,11 +421,11 @@ def dispatch(action, token=None):
         require(not DROP.is_symlink() and DROP.read_text() == record['override'] and
                 all(a.is_symlink() and a.readlink() == t for a, t in TOOLS.items()),
                 'VPN tools or service configuration changed during trial.')
-        health(NEW, record['layout'])
+        health(candidate_binary(), record['layout'])
         run('systemctl', 'is-active', '--quiet', TIMER + directory.name + '.timer')
         write(directory / 'status', b'confirmed')
         # A queued or late timer checks both the transaction ID and the durable state.
-        print('Confirmed 1.6.1. The backup remains available.')
+        print('Confirmed', candidate_binary(), 'The backup remains available.')
     elif action in ('rollback', 'expire'):
         if status == 'confirmed':
             no_socket_activation()
@@ -377,10 +435,11 @@ def dispatch(action, token=None):
 
 
 def main():
-    global helper, hub, updater, config
+    global helper, hub, updater, config, COMPAT, STATE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['check', 'trial', 'confirm', 'rollback', 'status', 'expire'])
     parser.add_argument('key', nargs='?')
+    parser.add_argument('--oneconnect', action='store_true')
     args = parser.parse_args()
     require(os.geteuid() == 0, 'Root required.')
     require((args.action == 'expire') == bool(args.key), 'Unexpected or missing timer identifier.')
@@ -394,6 +453,11 @@ def main():
     trusted(config)
     if STATE.exists():
         trusted(STATE, directory=True)
+    COMPAT = args.oneconnect
+    if COMPAT:
+        STATE = STATE / 'oneconnect'
+        if STATE.exists():
+            trusted(STATE, directory=True)
     with ExitStack() as stack:
         # Same order as the hub, never hold the customer lock across a restart.
         for path in (hub['LOCK'], updater['CONFIG_LOCK']):
