@@ -25,7 +25,7 @@
   <summary aria-label="{{ setup_copy.language }}: {{ setup_copy.name }}">{% if landing %}{{ icon('globe') }}{% endif %}{{ setup_copy.name }}</summary>
   <ul aria-label="{{ setup_copy.language }}">
     {% for code, option in setup_languages.items() %}
-    <li><a href="?lang={{ code }}{% if setup_selected_client %}&amp;client={{ setup_selected_client }}{% endif %}{% if setup.retry %}&amp;retry={{ setup.retry }}{% endif %}" lang="{{ code }}"{% if code == setup_language %} aria-current="true"{% endif %}>{{ option.name }}</a></li>
+    <li><a href="?lang={{ code }}{% if setup_selected_client %}&amp;client={{ setup_selected_client }}{% endif %}{% if setup.pick %}&amp;pick={{ setup.pick }}{% elif setup.retry %}&amp;retry={{ setup.retry }}{% endif %}" lang="{{ code }}"{% if code == setup_language %} aria-current="true"{% endif %}>{{ option.name }}</a></li>
     {% endfor %}
   </ul>
 </details>
@@ -158,7 +158,14 @@
     </details>
     {% endif %}
     {% else %}
-    <p class="setup-steps muted">{% if setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_steps }}{% else %}{{ setup_copy.steps_web_login if setup.web_login_refresh_seconds else card_copy.paste if combined else setup_copy.steps }}{% endif %}</p>
+    {% set is_cisco = setup_selected_client == 'cisco' %}
+    {% set bundle = page_token and (is_cisco or setup.alternates) %}
+    {% if is_cisco and page_token %}
+    <p class="setup-current" id="setup-cisco-target">
+      <span>{{ tunnel_copy.target }}</span><strong dir="ltr">{{ setup.server }}</strong>
+    </p>
+    {% endif %}
+    {% if is_cisco %}<p class="setup-steps muted">{{ setup_copy.steps_web_login if setup.web_login_refresh_seconds else card_copy.paste if combined else setup_copy.steps }}</p>{% endif %}
     {% if setup_selected_client == 'openconnect' %}
     <p class="setup-openconnect-note muted" id="setup-openconnect-target">
       <span lang="en">Connect → Selected server</span>
@@ -175,19 +182,38 @@
       <span>{{ setup_copy.connect }}</span>
     </a>
     {% endif %}
-    {% endif %}
-    {% if setup.ios_cisco %}
-    {% if setup.retry %}<div class="one-target" dir="ltr"><strong>{{ setup.server }}</strong></div>{% endif %}
-    <div class="setup-guide-xml">
-      <p class="muted" id="ios-profile-hint">{{ portal.ios_hint }}</p>
-      <a class="button ghost" id="ios-reconnect-profile" href="{{ setup.import_uri }}" aria-describedby="ios-profile-hint" rel="noreferrer">{{ portal.ios_reconnect }}</a>
+    {% if bundle %}
+    <div class="setup-bundle">
+      <a class="button ghost setup-import" id="{{ 'ios-reconnect-profile' if setup.ios_cisco else 'setup-import' }}"
+         href="{{ setup.import_uri if is_cisco else setup.profile }}" rel="noreferrer" aria-describedby="setup-import-info">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+        <span>{{ (tunnel_copy.all if setup.alternates else portal.ios_reconnect) if is_cisco else tunnel_copy.file }}</span>
+        {% if setup.alternates %}<b>{{ setup.alternates|length + 1 }}</b>{% endif %}
+      </a>
+      <p class="muted" id="setup-import-info">{{ tunnel_copy[setup_selected_client] }}</p>
     </div>
-    {% if setup.ios_backup_links %}
-    <details class="setup-guide">
-      <summary>{{ setup_client_copy.backup_servers }}</summary>
-      {% for address, uri in setup.ios_backup_links %}
-      <a class="one-backup ios-backup-link" href="{{ uri }}" rel="noreferrer"><span dir="ltr">{{ address }}</span><span aria-hidden="true">›</span></a>
+    {% endif %}
+    {% if setup.alternates %}
+    <details class="setup-guide setup-tunnels"{% if setup.alternates|length <= 2 %} open{% endif %}>
+      <summary id="setup-backups-title">{{ tunnel_copy.others if is_cisco else setup_client_copy.backup_servers }} · {{ setup.alternates|length }}</summary>
+      {% for item in setup.alternates %}
+      <div class="setup-tunnel-row">
+        <a class="tunnel-pick" href="?client={{ setup_selected_client }}&amp;pick={{ item.key }}" rel="noreferrer">
+          <strong dir="ltr">{{ item.address }}</strong><span>{{ tunnel_copy.select }}</span>
+        </a>
+        {% if not is_cisco or setup.assigned_tunnels %}
+        <a class="tunnel-launch{% if setup.ios_cisco %} ios-backup-link{% endif %}" href="{{ item.uri }}"{% if not is_cisco %} data-openconnect{% endif %} rel="noreferrer"
+           aria-label="{{ setup_copy.connect_label if is_cisco else setup_client_copy.openconnect_add }} · {{ item.address }}">{{ setup_copy.connect_label if is_cisco else setup_client_copy.openconnect_add }}</a>
+        {% endif %}
+      </div>
       {% endfor %}
+      {% if not is_cisco %}<p class="muted">{{ setup_client_copy.backup_steps }}</p>{% endif %}
+    </details>
+    {% endif %}
+    {% if is_cisco and setup_platform == 'ios' %}
+    <details class="setup-guide setup-fips">
+      <summary>{{ tunnel_copy.fips_title }}</summary>
+      <p class="muted">{{ tunnel_copy.fips }}</p>
     </details>
     {% endif %}
     {% endif %}
@@ -210,7 +236,7 @@
       {% endif %}
     </section>
     {% endif %}
-    {% if setup_selected_client == 'openconnect' and setup.standby_servers %}
+    {% if setup_selected_client == 'openconnect' and setup.standby_servers and not page_token %}
     <section class="setup-account setup-backups" aria-labelledby="setup-backups-title">
       <h2 id="setup-backups-title">{{ setup_client_copy.backup_servers }}</h2>
       <p class="muted">{{ setup_client_copy.backup_steps }}</p>
@@ -288,7 +314,7 @@
       <details class="setup-guide">
         <summary>{{ setup_copy.xml_options }}</summary>
         <div class="setup-guide-xml">
-          {% if not setup.ios_cisco %}<a class="button ghost" href="{{ setup.import_uri }}">{{ setup_copy.import_xml }}</a>{% endif %}
+          {% if not bundle %}<a class="button ghost" href="{{ setup.import_uri }}">{{ setup_copy.import_xml }}</a>{% endif %}
           <p class="setup-xml"><code>{{ setup.profile }}</code></p>
         </div>
       </details>
@@ -486,6 +512,26 @@
     window.addEventListener('pageshow', event => {
       if (event.persisted) window.location.reload();
     });
+    {% if setup.alternates %}
+    // On return from a native link, the regular visibility refresh rechecks
+    // the chosen endpoint. Do not store credentials or mark an import successful.
+    let pendingChoice;
+    document.addEventListener('click', () => { pendingChoice = null; }, true);
+    for (const link of document.querySelectorAll('.tunnel-launch')) {
+      link.addEventListener('click', event => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const choice = link.closest('.setup-tunnel-row').querySelector('.tunnel-pick');
+        pendingChoice = {choice, at: Date.now()};
+      });
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && pendingChoice) {
+        const {choice, at} = pendingChoice;
+        pendingChoice = null;
+        if (choice.isConnected && Date.now() - at < 10000) history.replaceState(null, '', choice.href);
+      }
+    });
+    {% endif %}
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') window.location.reload();
     });

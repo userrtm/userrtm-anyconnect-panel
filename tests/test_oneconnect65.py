@@ -114,7 +114,7 @@ def test_retry_mobile_without_external_launch(browser, private_web):
         assert page.evaluate('document.body.scrollWidth <= innerWidth')
         page.locator('#oneconnect-cisco').click()
         assert page.locator('#ios-reconnect-profile').is_visible()
-        assert page.locator('.one-target strong').inner_text() == HOSTS[0] + ':4444'
+        assert page.locator('#setup-cisco-target strong').inner_text() == HOSTS[0] + ':4444'
         assert page.evaluate('document.body.scrollWidth <= innerWidth') and not errors
     finally:
         page.close()

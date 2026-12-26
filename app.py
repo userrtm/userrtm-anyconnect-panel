@@ -316,6 +316,40 @@ SETUP_PORTAL = {
 
 # Keep OneConnect out of both the chooser and direct setup links while paused.
 SETUP_CLIENTS = ("cisco", "openconnect")
+SETUP_TUNNEL_COPY = {
+    "tr": {
+        "target": "Seçili tünel", "select": "Seç", "others": "Diğer tüneller",
+        "all": "Tüm tünelleri içe aktar", "file": "Tüm tünelleri indir",
+        "cisco": "Cisco, içe aktarınca yukarıdaki tüneli seçer. Mevcut profil değişebilir ve açık VPN bağlantısı kesilebilir.",
+        "openconnect": "XML dosyasını OpenConnect ile aç ve eklemek istediğin tünelleri onayla.",
+        "fips": "Cisco’da Settings → VPN FIPS Mode açıksa kapat. Bu ayar tüm bağlantıları etkiler. Kurumun yönetiyorsa yöneticine danış.",
+        "fips_title": "iPhone’da VPN FIPS Mode",
+    },
+    "tk": {
+        "target": "Saýlanan tunel", "select": "Saýla", "others": "Beýleki tuneller",
+        "all": "Ähli tunelleri import et", "file": "Ähli tunelleri ýükläp al",
+        "cisco": "Import edilende Cisco ýokardaky tuneli saýlar. Öňki profil çalşylyp, häzirki VPN baglanyşygy kesilip biler.",
+        "openconnect": "XML faýlyny OpenConnect bilen aç we goşmak isleýän tunelleriňi tassykla.",
+        "fips": "Cisco-da Settings → VPN FIPS Mode açyk bolsa, ony öçür. Bu sazlama ähli baglanyşyklara täsir edýär. Enjamy gurama dolandyrýan bolsa, administratoryňa ýüz tut.",
+        "fips_title": "iPhone-da VPN FIPS Mode",
+    },
+    "ru": {
+        "target": "Выбранный туннель", "select": "Выбрать", "others": "Другие туннели",
+        "all": "Импортировать все туннели", "file": "Скачать все туннели",
+        "cisco": "При импорте Cisco выберет указанный выше туннель. Текущий профиль может быть заменён, а VPN отключится, если он активен.",
+        "openconnect": "Откройте XML-файл в OpenConnect и подтвердите выбор нужных туннелей.",
+        "fips": "В Cisco откройте Settings → VPN FIPS Mode и выключите режим, если он включён. Это затронет все подключения. На управляемом устройстве обратитесь к администратору.",
+        "fips_title": "VPN FIPS Mode на iPhone",
+    },
+    "en": {
+        "target": "Selected tunnel", "select": "Select", "others": "Other tunnels",
+        "all": "Import all tunnels", "file": "Download all tunnels",
+        "cisco": "Cisco selects the tunnel above on import. This may replace your current profile and disconnect an active VPN.",
+        "openconnect": "Open the XML file with OpenConnect and confirm which tunnels to add.",
+        "fips": "In Cisco, go to Settings → VPN FIPS Mode and turn it off if enabled. This affects all connections. On managed devices, check with your administrator.",
+        "fips_title": "VPN FIPS Mode on iPhone",
+    },
+}
 SETUP_CLIENT_COPY = {
     "tr": {
         "choose_title": "VPN uygulamanı seç",
@@ -328,9 +362,9 @@ SETUP_CLIENT_COPY = {
         "openconnect_add": "Profil ekle",
         "openconnect_steps": "Profili ekledikten sonra OpenConnect’te bu sunucuyu seç ve güç düğmesine dokun. İlk bağlantıda istenirse VPN kullanıcı adını ve parolanı gir.",
         "openconnect_download": "Google Play’den indir",
-        "openconnect_note": "Eski adres görünüyorsa OpenConnect’te Selected server satırına dokun. Listeden yukarıdaki adresi seç.",
+        "openconnect_note": "Eski adres görünüyorsa bu sunucuyu listeden seç.",
         "backup_servers": "Yedek sunucular",
-        "backup_steps": "Bir yedek adresi şimdi OpenConnect’e ekleyebilirsin. Ana sunucuya yeniden bağlanamazsan uygulamanın sunucu listesinden yedeği seç ve aynı VPN hesabıyla bağlan.",
+        "backup_steps": "Her tünel için aynı VPN hesabını kullanabilirsin.",
         "loopback_help": "Bağlantı günlüğünde 127.0.0.1 görünüyorsa başka bir ağda yeniden dene. Sorun sürerse sağlayıcından bir yedek sunucu adresi iste.",
     },
     "tk": {
@@ -344,9 +378,9 @@ SETUP_CLIENT_COPY = {
         "openconnect_add": "Profil goş",
         "openconnect_steps": "Profili goşanyňdan soň OpenConnect-de şu serweri saýla we birikmek düwmesine bas. Ilkinji gezek soralsa, VPN ulanyjy adyňy we parolyňy giriz.",
         "openconnect_download": "Google Play-den ýükläp al",
-        "openconnect_note": "Köne salgy görünýän bolsa, OpenConnect-de Selected server setirine bas. Sanawdan ýokardaky salgyny saýla.",
+        "openconnect_note": "Köne salgy görünýän bolsa, sanawdan şu serweri saýla.",
         "backup_servers": "Ätiýaçlyk serwerler",
-        "backup_steps": "Ätiýaçlyk salgyny häzir OpenConnect-e goşup bilersiň. Esasy serwere täzeden birigip bilmeseň, programmanyň serwer sanawyndan ätiýaçlyk serweri saýla we şol bir VPN hasaby bilen birik.",
+        "backup_steps": "Her tunelde şol bir VPN hasabyny ulanyp bilersiň.",
         "loopback_help": "Birikme ýazgylarynda 127.0.0.1 görünse, başga torda gaýtadan synanyş. Mesele dowam etse, hyzmat üpjün edijiňden ätiýaçlyk serwer salgysyny sora.",
     },
     "ru": {
@@ -360,9 +394,9 @@ SETUP_CLIENT_COPY = {
         "openconnect_add": "Добавить",
         "openconnect_steps": "Добавьте профиль, выберите этот сервер в OpenConnect и нажмите кнопку подключения. При первом входе укажите логин и пароль VPN, если приложение их запросит.",
         "openconnect_download": "Скачать в Google Play",
-        "openconnect_note": "Если в OpenConnect остался старый адрес, нажмите Selected server и выберите в списке адрес, указанный выше.",
+        "openconnect_note": "Если виден старый адрес, выберите этот сервер в списке.",
         "backup_servers": "Резервные серверы",
-        "backup_steps": "Добавьте резервный адрес в OpenConnect заранее. Если не удастся снова подключиться к основному серверу, выберите резервный в списке серверов приложения и войдите с теми же данными VPN.",
+        "backup_steps": "Для всех туннелей подходит одна учётная запись VPN.",
         "loopback_help": "Если в журнале подключения виден адрес 127.0.0.1, попробуйте другую сеть. Если проблема сохранится, запросите резервный адрес у поставщика VPN.",
     },
     "en": {
@@ -376,9 +410,9 @@ SETUP_CLIENT_COPY = {
         "openconnect_add": "Add server",
         "openconnect_steps": "Add the profile, select this server in OpenConnect and tap the power button. Enter your VPN username and password if prompted on the first connection.",
         "openconnect_download": "Get it on Google Play",
-        "openconnect_note": "If you still see the old address, tap Selected server in OpenConnect and choose the address shown above.",
+        "openconnect_note": "If the old address is still shown, select this server from the list.",
         "backup_servers": "Backup servers",
-        "backup_steps": "You can add a backup address to OpenConnect now. If you can’t reconnect to the main server, select the backup from the app’s server list and use the same VPN account.",
+        "backup_steps": "Use the same VPN account for each tunnel.",
         "loopback_help": "If the connection log shows 127.0.0.1, try another network. If the problem continues, ask your VPN provider for a backup server address.",
     },
 }
@@ -948,7 +982,7 @@ def setup_qr_library():
     return ""
 
 
-def build_profile(endpoints, *, backups=False):
+def build_profile(endpoints, *, backups=False, personal=False, openconnect=False):
     namespace = "http://schemas.xmlsoap.org/encoding/"
     ET.register_namespace("", namespace)
     root = ET.Element(f"{{{namespace}}}AnyConnectProfile")
@@ -960,14 +994,25 @@ def build_profile(endpoints, *, backups=False):
     servers = ET.SubElement(root, f"{{{namespace}}}ServerList")
     for index, endpoint in enumerate(endpoints):
         entry = ET.SubElement(servers, f"{{{namespace}}}HostEntry")
-        label = SETUP_CONNECTION_NAME if index == 0 else f"{SETUP_CONNECTION_NAME} · {vpn_server_address(endpoint)}"
+        address = vpn_server_address(endpoint)
+        if openconnect:
+            label = address
+        elif personal:
+            # Cisco matches connection names case-sensitively. A change in the
+            # order of the servers must not move a name to another endpoint.
+            label = cisco_connection(address, None)["name"]
+        else:
+            label = SETUP_CONNECTION_NAME if index == 0 else f"{SETUP_CONNECTION_NAME} · {address}"
         ET.SubElement(entry, f"{{{namespace}}}HostName").text = label
-        ET.SubElement(entry, f"{{{namespace}}}HostAddress").text = vpn_server_address(endpoint)
-        if backups and len(endpoints) > 1:
+        ET.SubElement(entry, f"{{{namespace}}}HostAddress").text = address
+        if backups and not openconnect and len(endpoints) > 1:
             standby = ET.SubElement(entry, f"{{{namespace}}}BackupServerList")
             for other, candidate in enumerate(endpoints):
                 if other != index:
                     ET.SubElement(standby, f"{{{namespace}}}HostAddress").text = vpn_server_address(candidate)
+        if personal and index == 0:
+            mobile = ET.SubElement(entry, f"{{{namespace}}}MobileHostEntryInfo")
+            ET.SubElement(mobile, f"{{{namespace}}}ActivateOnImport").text = "true"
     return b'<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="utf-8")
 
 
@@ -999,8 +1044,12 @@ def profile_servers(details, *, retry=None):
     return endpoints
 
 
-def profile_response(details, filename, *, cache_control, retry=None):
-    body = build_profile(profile_servers(details, retry=retry), backups=bool(details.get("tunnel_domains")))
+def profile_response(details, filename, *, cache_control, retry=None, personal=False):
+    openconnect = personal and request.args.get("client") == "openconnect"
+    if openconnect:
+        filename = "UserrTM-OpenConnect.xml"
+    body = build_profile(profile_servers(details, retry=retry), backups=bool(details.get("tunnel_domains")),
+                         personal=personal, openconnect=openconnect)
     disposition = "attachment" if request.args.get("download") == "1" else "inline"
     return Response(body, mimetype="application/xml", headers={
         "Cache-Control": cache_control,
@@ -1014,11 +1063,14 @@ def customer_profile(token):
     try:
         query = {"op": "customer_profile", "token": token}
         # Cisco's own profile downloader may not send the browser's user agent.
-        if setup_platform() == "ios" or request.args.get("ios") == "1":
+        if request.args.get("client") != "openconnect" and (setup_platform() == "ios" or request.args.get("ios") == "1"):
             query["prefer_stable_ios"] = True
         details = helper(query)
-        retry = request.args.get("retry") if request.args.get("ios") == "1" else None
-        return profile_response(details, f'{details["username"]}.xml', cache_control="no-store, private", retry=retry)
+        preferred = request.args.get("pick")
+        if preferred is None and request.args.get("ios") == "1":
+            preferred = request.args.get("retry")
+        return profile_response(details, f'{details["username"]}.xml', cache_control="no-store, private",
+                                retry=preferred, personal=True)
     except CustomerProfileNotFound:
         return Response("Profile not found or inactive.", status=404, mimetype="text/plain", headers={"Cache-Control": "no-store"})
     except (RuntimeError, KeyError, TypeError, ValueError, OSError, subprocess.TimeoutExpired):
@@ -1203,9 +1255,12 @@ def setup_page(token):
     if selected_client not in SETUP_CLIENTS:
         selected_client = None
     retry = request.args.get("retry") if token and platform == "ios" and selected_client == "cisco" else None
+    pick = request.args.get("pick") if token and selected_client in ("cisco", "openconnect") else None
+    preferred = pick if pick is not None else retry
     if choice in SETUP_LANGUAGES:
         response = redirect(url_for("setup_page", token=token, client=selected_client,
-                                    retry=retry if retry and re.fullmatch(r"[a-f0-9]{16}", retry) else None), code=303)
+                                    retry=retry if pick is None and retry and re.fullmatch(r"[a-f0-9]{16}", retry) else None,
+                                    pick=pick if pick and re.fullmatch(r"[a-f0-9]{16}", pick) else None), code=303)
         response.set_cookie(SETUP_LANGUAGE_COOKIE, choice, max_age=31536000, path="/setup",
                             secure=True, httponly=True, samesite="Lax")
         return response
@@ -1214,7 +1269,7 @@ def setup_page(token):
     content = {}
     try:
         query = {"op": "customer_setup", "token": token, "include_usage": selected_client is None} if token else {"op": "profile"}
-        if token and (selected_client != "cisco" or retry is not None):
+        if token and (selected_client != "cisco" or preferred is not None):
             query["skip_web_login"] = True
         ios_setup = bool(token and platform == "ios" and selected_client in ("oneconnect", "cisco"))
         if ios_setup:
@@ -1224,7 +1279,7 @@ def setup_page(token):
         if not base:
             raise SubscriptionNotConfigured()
         profile = customer_profile_url(details["profile_token"], base) if token else shared_profile_url(base)
-        endpoints = profile_servers(details, retry=retry)
+        endpoints = profile_servers(details, retry=preferred)
         server = vpn_server_address(endpoints[0])
         username = details.get("username") if token else None
         # A shared link has no account to associate with the browser report.
@@ -1239,11 +1294,17 @@ def setup_page(token):
         connect = cisco_connection(server, username)
         ios_cisco = ios_setup and selected_client == "cisco"
         standby = [vpn_server_address(item) for item in endpoints[1:]]
-        if ios_cisco:
-            profile += "?ios=1"
-            if retry:
-                profile += "&retry=" + retry
-        web_login_code = details.get("web_login_code") if username and selected_client == "cisco" and not retry else None
+        private_client = bool(token and selected_client in ("openconnect", "cisco"))
+        options = {"ios": "1"} if ios_cisco else {}
+        if private_client and selected_client == "openconnect":
+            options.update(client="openconnect", download="1")
+        # A second request is made by the app. Keep the chosen host stable
+        # across health reordering, and re-check its assignment on download.
+        if private_client:
+            options["pick"] = endpoint_key(endpoints[0])
+        if options:
+            profile += "?" + urlencode(options)
+        web_login_code = details.get("web_login_code") if username and selected_client == "cisco" and not preferred else None
         if web_login_code:
             connect["prefill_password"] = web_login_code
         content = {
@@ -1254,14 +1315,18 @@ def setup_page(token):
             "server": server,
             "standby_servers": standby,
             "ios_cisco": ios_cisco,
-            "retry": retry,
+            "assigned_tunnels": bool(token and details.get("tunnel_domains")),
+            "retry": retry if pick is None else None,
+            "pick": pick,
+            "alternates": [
+                {"address": address, "key": endpoint_key(endpoint),
+                 "uri": ("openconnect://" + address if selected_client == "openconnect" else
+                         "anyconnect:connect?" + urlencode(cisco_connection(address, username), quote_via=quote))}
+                for endpoint, address in zip(endpoints[1:], standby)
+            ] if private_client else [],
             "ios_retry_link": url_for("setup_page", token=token, client="cisco", retry=endpoint_key(endpoints[0]))
                               if ios_setup and selected_client == "oneconnect" else None,
-            "ios_reordered": ios_setup and not retry and details.get("ios_reordered") is True,
-            "ios_backup_links": [
-                (address, "anyconnect:connect?" + urlencode(cisco_connection(address, username), quote_via=quote))
-                for address in standby
-            ] if ios_cisco and details.get("tunnel_domains") else [],
+            "ios_reordered": ios_setup and not preferred and details.get("ios_reordered") is True,
             "profile": profile,
             "openconnect_uri": f"openconnect://{server}",
             "oneconnect": [oneconnect_profile(item) for item in endpoints] if selected_client == "oneconnect" else [],
@@ -1280,6 +1345,7 @@ def setup_page(token):
                                         setup_language=language, setup_copy=SETUP_LANGUAGES[language],
                                         card_copy=SETUP_CARD_COPY[language], portal=SETUP_PORTAL[language],
                                         setup_client_copy=SETUP_CLIENT_COPY[language],
+                                        tunnel_copy=SETUP_TUNNEL_COPY[language],
                                         setup_languages=SETUP_LANGUAGES, setup_copy_nonce=nonce,
                                         setup_app_logos=SETUP_APP_LOGOS, setup_clients=SETUP_CLIENTS,
                                         one_copy=ONECONNECT_COPY[language],

@@ -218,7 +218,7 @@ def validate_original():
         stock_layout()
     else:
         tools_before()
-    require((APP / 'VERSION').read_text().strip() == '1.8.70', 'Install panel 1.8.70 first.')
+    require((APP / 'VERSION').read_text().strip() == '1.8.71', 'Install panel 1.8.71 first.')
     require(helper['tunnel_hook_ready'](), 'Panel authorization hook is not active.')
     # install.sh extracts the release under a private mktemp directory.
     for member in (STAGE, STAGE.parent, STAGE.parent.parent):

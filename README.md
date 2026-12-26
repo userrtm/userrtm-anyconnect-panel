@@ -1,8 +1,14 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.70](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.70)**
+**[Kararlı sürüm v1.8.71](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.71)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.71
+
+[Tünel seçimi ve profil kurulumu](RELEASE-1.8.71.md)
+
+Kişisel abonelik sayfasında bir tünel seçebilir veya hesabınıza açık tüm tünelleri tek XML dosyasıyla ekleyebilirsiniz. Cisco mobil profilinde seçtiğiniz tünel etkin olarak işaretlenir. OpenConnect’te dosyayı açıp tünelleri onaylayın. Eski adres görünüyorsa **Connect → Selected server** bölümünden yeni adresi seçin.
 
 ## Sürüm 1.8.70
 
@@ -332,7 +338,7 @@ Parolayı değiştirdiğinizde eski yedekler kendi parolalarıyla açılır. Kı
 
 Bu sürüm v1.8.30 tabanında #42 ve #38 değişikliklerini bir araya getirir. [İlk yükseltme, geri dönüş ve saha testleri](RELEASE-1.8.31.md) için sürüm notlarına bakın. Mevcut v1.8.30 panelindeki güncelleme düğmesi eski güncelleyiciyi çalıştırır. İlk yükseltmeyi yeni kurucu ile yapın.
 
-- OpenConnect yedek adresleri, DNS teşhisi ve yeniden bağlanma ayarları korunur. XML profilinde ilk giriş **UserrTM Servers**, ek girişler alan adı ile gösterilir. Cisco bağlantı kısayolu çakışmayı önlemek için kısa sunucu kodunu korur.
+- OpenConnect yedek adresleri, DNS teşhisi ve yeniden bağlanma ayarları korunur. Ortak XML profilinde ilk giriş **UserrTM Servers** olarak gösterilir. Kişisel Cisco profilinde her adresin kendi kısa sunucu kodu vardır. OpenConnect dosyasında adresler adlarıyla listelenir.
 - Oturum bilgisi, kurulum tarayıcısı ve geçmiş kayıtlar ayrı gösterilir. Aynı modelde eşzamanlı oturumlar ayrı sayılır. Telefonun paylaşmadığı model tahmin edilmez.
 - Müşteri silinince ve aynı ad yeniden kullanıldığında eski trafik ile cihaz kayıtları yeni hesaba aktarılmaz.
 - Telegram’a yalnızca şifreli `.ugbackup` dosyası gönderilir. Önce ayrı bir yedek parolası kaydedin. Otomatik gönderim kapalıyken elle yedek gönderilebilir. Zamanlayıcı 5, 10 veya 24 saatte bir gönderim sunar. ZIP içeriği, JSON, SQLite ve eski WAL kayıtları yükleme öncesi doğrulanır.
