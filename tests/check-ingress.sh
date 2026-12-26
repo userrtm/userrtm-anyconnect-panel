@@ -80,6 +80,10 @@ CONFIG_LOCK = Path('{root}/config.lock')
 real_run = run
 probe_calls = []
 def run(args, timeout=5):
+    # Allow exactly the read-only local socket query used by the manual probe.
+    # Do not log its raw output or enable arbitrary fixture commands.
+    if args == ['ss', '-HntieOp', 'state', 'established', 'sport = :443']:
+        return real_run(args, timeout=timeout)
     if args == ['ocpasswd', '-c', str(PASSWD), '-l', '--', 'bob']:
         return real_run(args, timeout=timeout)
     if (args[:5] in (['ip', '-j', '-4', 'addr', 'show'], ['ip', '-j', '-4', 'route', 'get'])
@@ -265,7 +269,15 @@ for peer in expected:
     assert info['tls'] == 0 and len(info['mtus']) == 1, info
     interface = 'probe8' if peer == 'two.example.test' else 'probe10'
     before = packets(interface)
-    result = h['locked_action'](request)
+    # Generate independent traffic during the passive sample in this namespace.
+    row, = [r for r in h['read_tunnel_sessions']() if r.get('Username') == 'bob' and r.get('State') == 'connected']
+    import ipaddress
+    peer_ip = ipaddress.ip_address(row['IPv4'])
+    assert peer_ip in ipaddress.ip_network('10.98.0.0/24')
+    with subprocess.Popen(['ping', '-4', '-n', '-I', row['Device'], '-i', '0.2', '-w', '3',
+                           '-c', '12', str(peer_ip)], stdout=subprocess.DEVNULL) as stream:
+        result = h['locked_action'](request)
+        assert stream.wait(timeout=5) == 0
     after = packets(interface)
     if result['status'] != 'ok':
         fields = ('Username', 'Device', 'MTU', 'IPv4', 'P-t-P IPv4', 'State')
@@ -276,6 +288,10 @@ for peer in expected:
     assert sample['received'] == sample['sent'] > 0 and sample['loss_pct'] == 0, sample
     assert sample['latency_ms'] >= 0 and sample['jitter_ms'] >= 0, sample
     assert sample['mtu'] == info['mtus'][0] and sample['mtu_ok'] is True, sample
+    assert sample['mtu_received'] == sample['mtu_sent'] == 2 and sample['negotiated'] == 'dtls', sample
+    flow = sample['flow']
+    assert flow['state'] == 'both' and min(flow['down_bytes'], flow['up_bytes']) > 0, flow
+    assert 2900 <= flow['duration_ms'] <= 5000 and flow['transport'] == 'unknown', flow
     assert all(end - start >= sample['received'] for start, end in zip(before, after)), (before, after)
     print('Real client echo and MTU over DTLS via', peer, 'verified:', sample)
 PYPRESENCE
