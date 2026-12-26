@@ -19,6 +19,7 @@ def worker(i=0, source=ONE):
 @pytest.fixture
 def probe(hub):
     h = hub
+    h.probe_tun_bytes = lambda target: None  # The fixture has no kernel TUN device.
     h.CONFIG.write_text(h.CONFIG.read_text() + 'ipv4-network = 10.20.30.0\nipv4-netmask = 255.255.255.0\n')
     p = SimpleNamespace(h=h, rows=[worker()], commands=[], replies=[4, 2], after_ping=lambda: None,
                         link={}, route={}, addr={}, check_lock=False, request={**ref(h, 'alice'), 'gateway': ONE})
@@ -67,7 +68,9 @@ def test_observed_route_ping_loss_and_df_at_negotiated_mtu(probe):
     probe.check_lock = True
     assert probe.measure() == {'status': 'ok', 'total': 1, 'tested': 1, 'samples': [{
         'sent': 5, 'received': 4, 'loss_pct': 20, 'latency_ms': 65.221,
-        'jitter_ms': 12.345, 'mtu': 1262, 'mtu_ok': True}]}
+        'jitter_ms': 12.345, 'mtu': 1262, 'mtu_ok': True, 'mtu_sent': 2, 'mtu_received': 2,
+        'negotiated': 'unknown', 'flow': {'state': 'unknown', 'down_bytes': None, 'up_bytes': None,
+        'duration_ms': 0, 'transport': 'unknown', 'tcp_sent_bytes': None, 'tcp_received_bytes': None}}]}
     assert len(probe.commands) == 2
     probe.rows[0]['Remote IP'] = IP[MAIN]
     del probe.rows[0]['raw_connected_at']

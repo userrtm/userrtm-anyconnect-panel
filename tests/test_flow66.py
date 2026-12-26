@@ -50,7 +50,7 @@ def probe(installed, tmp_path):
         if args[0] == 'ss':
             assert args[-1] == 'sport = :443' and timeout <= 0.5
             lines = [f'0 0 10.78.0.1:443 {r["IP"]}:1234 users:(("ocserv-worker",pid={r["ID"]},fd=3)) '
-                     f'ino:234 sk:abc bytes_sent:{200+p.elapsed} bytes_received:{100+2*p.elapsed}'
+                     f'ino:{134+r["ID"]} sk:abc bytes_sent:{200+p.elapsed} bytes_received:{100+2*p.elapsed}'
                      for r in p.rows]
             output = p.tcp('\n'.join(lines))
         elif args[0] == 'ip':
@@ -71,6 +71,7 @@ def probe(installed, tmp_path):
         return SimpleNamespace(returncode=0, stdout=output, stderr='')
 
     h.run = run
+    h.worker_socket_inodes = lambda pid: {str(134 + int(pid))}
     p.call = lambda i=0: h.client_probe(dict(op='client_probe', username='alice',
                                            expected_profile='A'*43, gateway=names[i]))
     return p
@@ -131,6 +132,7 @@ def test_reset_or_replacement_never_returns_spurious_counters(probe, failure):
 
 
 @pytest.mark.parametrize('change', [lambda s: s + '\n' + s, lambda s: s.replace('sk:abc', 'sk:def'),
+                                    lambda s: s.replace('ino:234', 'ino:153'),
                                     lambda s: s.replace('10.78.0.2', '10.78.0.4'),
                                     lambda s: s.replace('bytes_sent:203', 'bytes_sent:1'),
                                     lambda s: s.replace('bytes_received', 'missing')])
@@ -189,3 +191,19 @@ def test_changed_negotiation_discards_measurement_before_echo(probe):
     probe.mutate = lambda: probe.rows[0].update({'DTLS cipher': '(no dtls)'})
     result = probe.call()
     assert result['status'] == 'changed' and result['samples'] == [] and not probe.pings
+
+def test_tcp_accounting_requires_kernel_socket_ownership(probe, tmp_path):
+    import runpy
+    from pathlib import Path
+    from types import SimpleNamespace
+    import os
+    sockets = runpy.run_path(str(Path(__file__).resolve().parents[1]/'helper/ocserv-panel-helper'))['worker_socket_inodes']
+    tmp_path = tmp_path / 'fd'
+    tmp_path.mkdir()
+    (tmp_path/'1').symlink_to('socket:[12345]')
+    (tmp_path/'2').symlink_to('/dev/null')
+    sockets.__globals__['os'] = SimpleNamespace(scandir=lambda p: os.scandir(tmp_path), readlink=os.readlink)
+    assert sockets('42') == {'12345'} and not sockets('../other')
+    probe.h.worker_socket_inodes = lambda pid: set()
+    flow = probe.call()['samples'][0]['flow']
+    assert flow['tcp_sent_bytes'] is flow['tcp_received_bytes'] is None

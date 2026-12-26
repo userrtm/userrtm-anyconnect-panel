@@ -6424,6 +6424,25 @@ def probe_tun_bytes(target):
     return None
 
 
+def worker_socket_inodes(pid):
+    # Resolve only descriptors for this already validated occtl worker. A process
+    # name displayed by iproute2 is not a stable session identity.
+    if not re.fullmatch(r'[1-9][0-9]{0,9}', pid):
+        return set()
+    inodes = set()
+    try:
+        with os.scandir('/proc/' + pid + '/fd') as entries:
+            for index, entry in enumerate(entries):
+                if index >= 512:
+                    return set()
+                match = re.fullmatch(r'socket:\[([1-9][0-9]*)\]', os.readlink(entry.path))
+                if match:
+                    inodes.add(match[1])
+    except OSError:
+        return set()
+    return inodes
+
+
 def probe_tcp_bytes(targets):
     """Only keep counters for one established socket per verified worker and ingress.
 
@@ -6435,32 +6454,37 @@ def probe_tcp_bytes(targets):
         port, = config_values(''.join(lines), 'tcp-port') or ['443']
         if not re.fullmatch(r'[1-9][0-9]{0,4}', port) or int(port) > 65535:
             return {}
-        result = run(['ss', '-HntieOp', 'state', 'established', 'sport = :' + port], timeout=0.5)
-        if result.returncode or result.stderr:
+        result = run(['ss', '-HntieO', 'state', 'established', 'sport = :' + port], timeout=0.5)
+        if result.returncode:
             return {}
     except (OSError, ValueError, subprocess.SubprocessError):
         return {}
+    owners = {t[4]: worker_socket_inodes(t[4]) for t in targets}
     found = {}
     for line in result.stdout.splitlines():
+        # Some iproute2 builds always emit netid or state. Do not assume a
+        # column number for the local address when these labels are present.
+        line = re.sub(r'^\s*(?:tcp\s+)?(?:ESTAB\s+)?', '', line)
         parts = line.split(maxsplit=4)
         if len(parts) != 5 or not parts[2].endswith(':' + port):
             continue
         fields = parts[4]
+        inode = re.findall(r'\bino:([1-9][0-9]*)\b', fields)
+        cookie = re.findall(r'\bsk:([a-fA-F0-9]+)\b', fields)
         for target in targets:
             pid, _, ingress = target[4:7]
-            if not re.search(r'\("ocserv(?:-worker)?",pid=' + pid + r',fd=[0-9]+\)', fields):
+            if len(inode) != 1 or inode[0] not in owners[pid]:
                 continue
             if pid in found or gateway_session_ip({'IP': parts[3]}) != ingress:
                 found[pid] = None
                 continue
             found[pid] = None
-            identity = re.findall(r'\bino:([1-9][0-9]*)\s+sk:([a-fA-F0-9]+)\b', fields)
             tx = re.findall(r'\bbytes_sent:([0-9]+)\b', fields)
             rx = re.findall(r'\bbytes_received:([0-9]+)\b', fields)
-            if len(identity) == len(tx) == len(rx) == 1:
+            if len(cookie) == len(tx) == len(rx) == 1:
                 pair = session_byte_count(tx[0]), session_byte_count(rx[0])
                 if None not in pair:
-                    found[pid] = (identity[0], pair)
+                    found[pid] = ((inode[0], cookie[0]), pair)
     return found
 
 

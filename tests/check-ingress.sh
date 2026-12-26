@@ -82,8 +82,10 @@ probe_calls = []
 def run(args, timeout=5):
     # Allow exactly the read-only local socket query used by the manual probe.
     # Do not log its raw output or enable arbitrary fixture commands.
-    if args == ['ss', '-HntieOp', 'state', 'established', 'sport = :443']:
-        return real_run(args, timeout=timeout)
+    if args == ['ss', '-HntieO', 'state', 'established', 'sport = :443']:
+        result = real_run(args, timeout=timeout)
+        probe_calls.append((args, result.returncode, [(k,result.stdout.count(k)) for k in ('ino:', 'sk:', 'bytes_sent:', 'bytes_received:')]))
+        return result
     if args == ['ocpasswd', '-c', str(PASSWD), '-l', '--', 'bob']:
         return real_run(args, timeout=timeout)
     if (args[:5] in (['ip', '-j', '-4', 'addr', 'show'], ['ip', '-j', '-4', 'route', 'get'])
@@ -292,6 +294,10 @@ for peer in expected:
     flow = sample['flow']
     assert flow['state'] == 'both' and min(flow['down_bytes'], flow['up_bytes']) > 0, flow
     assert 2900 <= flow['duration_ms'] <= 5000 and flow['transport'] == 'unknown', flow
+    if flow['tcp_sent_bytes'] is None or flow['tcp_received_bytes'] is None:
+        print('TCP field counts', [c[2] for c in h['probe_calls'] if c[0][0] == 'ss'],
+              'worker socket count', len(h['worker_socket_inodes'](str(row['ID']))))
+        raise AssertionError('Expected stable kernel TCP socket counters under the isolated hub')
     assert all(end - start >= sample['received'] for start, end in zip(before, after)), (before, after)
     print('Real client echo and MTU over DTLS via', peer, 'verified:', sample)
 PYPRESENCE
