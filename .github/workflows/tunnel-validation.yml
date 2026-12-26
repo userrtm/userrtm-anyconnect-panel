@@ -126,18 +126,20 @@ jobs:
   five-tunnels:
     name: Five WireGuard tunnels and 100 sessions / ocserv ${{ matrix.label }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 22
+    timeout-minutes: 37
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {version: '1.3.0', label: '1.3.0', oneconnect: '0'}
-          - {version: '1.6.1', label: '1.6.1', oneconnect: '0'}
-          - {version: '1.6.1', label: '1.6.1 OneConnect', oneconnect: '1'}
+          - {version: '1.3.0', label: '1.3.0', oneconnect: '0', sleep_fix: '0'}
+          - {version: '1.6.1', label: '1.6.1', oneconnect: '0', sleep_fix: '0'}
+          - {version: '1.6.1', label: '1.6.1 OneConnect', oneconnect: '1', sleep_fix: '0'}
+          - {version: '1.6.1', label: '1.6.1 OneConnect + ocserv #808', oneconnect: '1', sleep_fix: '1'}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Install build and isolated network test requirements
         run: |
           set -euo pipefail
@@ -159,7 +161,10 @@ jobs:
             sudo chmod go-w /opt /usr/local /usr/local/bin /usr/local/sbin
             args=()
             prefix=/opt/userrtm-ocserv/1.6.1
-            if [[ "${{ matrix.oneconnect }}" == 1 ]]; then
+            if [[ "${{ matrix.sleep_fix }}" == 1 ]]; then
+              args=(--sleep)
+              prefix+=-sleep
+            elif [[ "${{ matrix.oneconnect }}" == 1 ]]; then
               args=(--oneconnect)
               prefix+=-oneconnect
             fi
@@ -181,7 +186,15 @@ jobs:
           ocserv --version 2>&1 | tee "$RUNNER_TEMP/actual-version"
           grep -F "${{ matrix.version }}" "$RUNNER_TEMP/actual-version"
           openconnect --version
-          sudo env PATH="$PATH" LAB_VERSION="${{ matrix.version }}" LAB_ONECONNECT="${{ matrix.oneconnect }}" bash tests/check-five-ocserv.sh
+          # Run a 15m35s mobile idle check on PRs touching this protocol.
+          # The shorter probe runs on every validation, including the main release.
+          long_idle=0
+          if [[ "${{ github.event_name }}" == pull_request && "${{ matrix.sleep_fix }}" == 1 ]]; then
+            if ! git diff --quiet HEAD^1 HEAD -- scripts/prepare-ocserv-161.sh tests/mobile_login66.py tests/check-five-ocserv.sh; then
+              long_idle=1
+            fi
+          fi
+          sudo env PATH="$PATH" LAB_LONG_IDLE="$long_idle" LAB_VERSION="${{ matrix.version }}" LAB_ONECONNECT="${{ matrix.oneconnect }}" LAB_SLEEP="${{ matrix.sleep_fix }}" bash tests/check-five-ocserv.sh
       - name: Validate 100 concurrent sessions on this exact build
         run: |
           set -euo pipefail
@@ -191,7 +204,7 @@ jobs:
           grep -q '^100 concurrent OpenConnect DTLS sessions verified' "$RUNNER_TEMP/capacity.log"
 
   transition:
-    name: Trial with systemd and automatic return to 1.3.0
+    name: Trial and systemd recovery for stock, OneConnect and iOS sleep builds
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -211,11 +224,13 @@ jobs:
             $(bash scripts/prepare-ocserv-161.sh --dependencies)
           sudo bash scripts/prepare-ocserv-161.sh
           sudo bash scripts/prepare-ocserv-161.sh --oneconnect
+          sudo bash scripts/prepare-ocserv-161.sh --sleep
+          sudo bash scripts/prepare-ocserv-161.sh --sleep --verify
           bash tests/build-ocserv.sh 1.3.0
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tests/check-transition65.sh
 
-  release-1866:
-    name: Publish v1.8.66 after main checks
+  release-1867:
+    name: Publish v1.8.67 after main checks
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'userrtm/userrtm-anyconnect-panel'
     needs: [ubuntu, multi-server, youtube-linux, capacity, five-tunnels, transition]
     runs-on: ubuntu-24.04
@@ -230,10 +245,10 @@ jobs:
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
           value=$(gh api "$repo/contents/VERSION?ref=$GITHUB_SHA" --jq .content | base64 -d)
-          [[ "$value" == 1.8.66 ]] || exit 0
+          [[ "$value" == 1.8.67 ]] || exit 0
           [[ "$(gh api "$repo/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
-          if gh release view v1.8.66 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
-          gh api "$repo/contents/RELEASE-1.8.66.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
+          if gh release view v1.8.67 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh api "$repo/contents/RELEASE-1.8.67.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
           test -s "$RUNNER_TEMP/notes.md"
-          gh release create v1.8.66 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "UserrTM AnyConnect Panel v1.8.66 · iPhone bağlantı kalitesi ve OneConnect" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create v1.8.67 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "UserrTM AnyConnect Panel v1.8.67 · iPhone ekran kilidi ve OneConnect" --notes-file "$RUNNER_TEMP/notes.md"

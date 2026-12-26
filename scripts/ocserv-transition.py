@@ -27,13 +27,16 @@ HELPER = Path('/usr/local/sbin/ocserv-panel-helper')
 HUB = Path('/usr/local/sbin/userrtm-tunnel-hub')
 PREFIX = Path('/opt/userrtm-ocserv/1.6.1')
 STAGE = Path(__file__).with_name('prepare-ocserv-161.sh')
-STATE = Path('/var/lib/userrtm-ocserv-transition')
+STATE_ROOT = Path('/var/lib/userrtm-ocserv-transition')
+STATE = STATE_ROOT
 DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 OLD = Path('/usr/sbin/ocserv')
 TOOLS = {Path('/usr/local') / f: PREFIX / f for f in ('sbin/ocserv', 'bin/occtl', 'bin/ocpasswd')}
 NEW = PREFIX / 'sbin/ocserv'
-COMPAT = False
+COMPAT = False  # Both overlays keep the stock 1.6.1 CLI links.
+SLEEP = False
 ALTERNATE = PREFIX.with_name('1.6.1-oneconnect') / 'sbin/ocserv'
+SLEEP_BINARY = PREFIX.with_name('1.6.1-sleep') / 'sbin/ocserv'
 SERVICE = 'ocserv.service'
 TIMER = 'userrtm-ocserv-revert-'
 WINDOW = 600
@@ -77,10 +80,23 @@ def write(path, data, mode=0o600, owner=(0, 0)):
 
 
 def candidate_binary():
+    if SLEEP:
+        return SLEEP_BINARY
     return ALTERNATE if COMPAT else NEW
 
 
 def baseline_binary():
+    if SLEEP:
+        # Only a confirmed v1.8.66 overlay can be the parent. Its original
+        # manifest and the exact pre-trial drop-in are checked independently.
+        prior = current(STATE.parent / 'oneconnect')
+        if prior:
+            status = (prior / 'status').read_text()
+            if status == 'confirmed':
+                require(read_record(prior)['override'] == dropin(ALTERNATE).decode(),
+                        'Unexpected OneConnect service override.')
+                return ALTERNATE
+            require(status in ('restored', 'aborted'), 'Resolve the OneConnect maintenance trial first.')
     return NEW if COMPAT else OLD
 
 
@@ -178,7 +194,8 @@ def stock_layout():
             'First confirm the stock 1.6.1 transition.')
     saved = read_record(primary)
     trusted(DROP)
-    require(saved['override'] == dropin(NEW).decode() == DROP.read_text() and
+    require(saved['override'] == dropin(NEW).decode() and
+            DROP.read_bytes() == dropin(baseline_binary()) and
             all(a.is_symlink() and a.readlink() == t for a, t in TOOLS.items()),
             'Unexpected 1.6.1 override or tools.')
     require('path=' + str(OLD) + ' ' in service_property('ExecStart') + ' ' and
@@ -190,7 +207,7 @@ def validate_original():
         stock_layout()
     else:
         tools_before()
-    require((APP / 'VERSION').read_text().strip() == '1.8.66', 'Install panel 1.8.66 first.')
+    require((APP / 'VERSION').read_text().strip() == '1.8.67', 'Install panel 1.8.67 first.')
     require(helper['tunnel_hook_ready'](), 'Panel authorization hook is not active.')
     # install.sh extracts the release under a private mktemp directory.
     for member in (STAGE, STAGE.parent, STAGE.parent.parent):
@@ -198,8 +215,10 @@ def validate_original():
         require(info.st_uid == 0 and not info.st_mode & 0o022 and not member.is_symlink(),
                 'The maintenance bundle must be root-owned and protected.')
     run('/bin/bash', STAGE, '--verify', timeout=60)
-    if COMPAT:
+    if COMPAT and (not SLEEP or baseline_binary() == ALTERNATE):
         run('/bin/bash', STAGE, '--oneconnect', '--verify', timeout=60)
+    if SLEEP:
+        run('/bin/bash', STAGE, '--sleep', '--verify', timeout=60)
     require(updater['ocserv_version'](str(candidate_binary())) == (1, 6, 1), 'Unexpected candidate build.')
     original = config.read_bytes()
     text = original.decode()
@@ -211,7 +230,7 @@ def validate_original():
     require(set(layout['names']) <= names, 'Missing ingress vhost.')
     candidate = updater['remove_vhost_udp_ports'](text).encode()
     if COMPAT:
-        require(candidate == original, 'OneConnect maintenance must preserve the VPN configuration.')
+        require(candidate == original, 'Overlay maintenance must preserve the VPN configuration.')
     report = updater['check_ocserv'](str(candidate_binary()))
     run(baseline_binary(), '-t', '-c', config)
     health(baseline_binary(), layout)
@@ -232,6 +251,8 @@ def save_backup(directory, original, candidate, layout):
              *[Path(shutil.which(binary)) for binary in ('occtl', 'ocpasswd')]}
     if COMPAT:
         paths.update((NEW, NEW.with_name('ocserv-worker'), DROP))
+        if baseline_binary() == ALTERNATE:
+            paths.update((ALTERNATE, ALTERNATE.with_name('ocserv-worker')))
     for optional in ('/usr/sbin/ocserv-worker', '/etc/default/ocserv', '/etc/pam.d/ocserv',
                      '/etc/pam.d/ocserv-panel', '/etc/systemd/system/ocserv-panel.service'):
         if Path(optional).is_file():
@@ -250,6 +271,8 @@ def save_backup(directory, original, candidate, layout):
         write(directory / name, data)
         files[str(path)] = [name, digest(data), stat.S_IMODE(info.st_mode), info.st_uid, info.st_gid]
     require(files[str(config)][1] == digest(original), 'Configuration changed during backup.')
+    if COMPAT:
+        require(files[str(DROP)][1] == digest(dropin(baseline_binary())), 'Override changed during backup.')
     record = dict(files=files, layout=layout, candidate=digest(candidate), backup=digest(customer),
                   override=dropin().decode(), created=int(time.time()))
     write(directory / 'manifest.json', json.dumps(record, sort_keys=True).encode())
@@ -273,20 +296,21 @@ def original_config(directory, record):
 
 def restore(directory, record):
     original, mode, owner = original_config(directory, record)
+    baseline = baseline_binary()
     require(digest(OLD.read_bytes()) == record['files'][str(OLD)][1], 'Original daemon changed.')
     if COMPAT:
-        for path in (NEW, NEW.with_name('ocserv-worker')):
-            trusted(path)
-            require(digest(path.read_bytes()) == record['files'][str(path)][1], 'Stock binary changed.')
         trusted(DROP)
-        require(record['files'][str(DROP)][1] == digest(dropin(NEW)), 'Unknown original override.')
+        require(record['files'][str(DROP)][1] == digest(dropin(baseline)), 'Unknown original override.')
+        for path in {NEW, NEW.with_name('ocserv-worker'), baseline, baseline.with_name('ocserv-worker')}:
+            trusted(path)
+            require(digest(path.read_bytes()) == record['files'][str(path)][1], 'Baseline binary changed.')
     current = config.read_bytes()
     require(current == original or digest(current) == record['candidate'],
             'VPN configuration changed after staging. Manual review required.')
     if os.path.lexists(DROP):
         allowed = {record['override']}
         if COMPAT:
-            allowed.add(dropin(NEW).decode())
+            allowed.add(dropin(baseline).decode())
         require(not DROP.is_symlink() and DROP.read_text() in allowed, 'Unexpected override.')
     for alias, target in TOOLS.items():
         if COMPAT or os.path.lexists(alias):
@@ -294,10 +318,10 @@ def restore(directory, record):
     with tempfile.NamedTemporaryFile(dir=config.parent) as tmp:
         tmp.write(original)
         tmp.flush()
-        run(baseline_binary(), '-t', '-c', tmp.name)
+        run(baseline, '-t', '-c', tmp.name)
     run('systemctl', 'stop', SERVICE, timeout=90)
     if COMPAT:
-        write(DROP, dropin(NEW), 0o644)
+        write(DROP, dropin(baseline), 0o644)
     else:
         for alias in TOOLS:
             alias.unlink(missing_ok=True)
@@ -312,9 +336,9 @@ def restore(directory, record):
     run('systemctl', 'start', SERVICE, timeout=90)
     # An unrelated failed peer check must never restart an already restored service in a loop.
     write(directory / 'status', b'restored-unverified')
-    health(baseline_binary(), record['layout'])
+    health(baseline, record['layout'])
     write(directory / 'status', b'restored')
-    print('Restored and verified', baseline_binary(), flush=True)
+    print('Restored and verified', baseline, flush=True)
 
 
 def trial():
@@ -337,7 +361,7 @@ def trial():
             '--timer-property=AccuracySec=1s', '--property=Restart=on-failure',
             '--property=RestartSec=10s', '--property=RuntimeMaxSec=360s',
             '/usr/bin/python3', '-I', directory / 'guard.py',
-            *(['--oneconnect'] if COMPAT else []), 'expire', key)
+            *(['--sleep' if SLEEP else '--oneconnect'] if COMPAT else []), 'expire', key)
         run('systemctl', 'is-active', '--quiet', timer + '.timer')
         if COMPAT:
             stock_layout()
@@ -383,6 +407,10 @@ def current(base=None):
 
 
 def dispatch(action, token=None):
+    if not SLEEP and action in ('check', 'trial', 'rollback'):
+        other = current((STATE.parent if COMPAT else STATE) / 'sleep')
+        require(not other or (other / 'status').read_text() in ('aborted', 'restored'),
+                'Restore the sleep maintenance trial first.')
     if not COMPAT and action in ('check', 'trial', 'rollback'):
         other = current(STATE / 'oneconnect')
         require(not other or (other / 'status').read_text() in ('aborted', 'restored'),
@@ -435,11 +463,13 @@ def dispatch(action, token=None):
 
 
 def main():
-    global helper, hub, updater, config, COMPAT, STATE
+    global helper, hub, updater, config, COMPAT, SLEEP, STATE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['check', 'trial', 'confirm', 'rollback', 'status', 'expire'])
     parser.add_argument('key', nargs='?')
-    parser.add_argument('--oneconnect', action='store_true')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--oneconnect', action='store_true')
+    modes.add_argument('--sleep', action='store_true', help='OneConnect plus iOS sleep fix (#808)')
     args = parser.parse_args()
     require(os.geteuid() == 0, 'Root required.')
     require((args.action == 'expire') == bool(args.key), 'Unexpected or missing timer identifier.')
@@ -451,11 +481,13 @@ def main():
     updater, helper, hub = [runpy.run_path(str(p)) for p in (APP / 'update_panel.py', HELPER, HUB)]
     config = updater['CONFIG']
     trusted(config)
+    STATE = STATE_ROOT
     if STATE.exists():
         trusted(STATE, directory=True)
-    COMPAT = args.oneconnect
+    SLEEP = args.sleep
+    COMPAT = args.oneconnect or SLEEP
     if COMPAT:
-        STATE = STATE / 'oneconnect'
+        STATE = STATE / ('sleep' if SLEEP else 'oneconnect')
         if STATE.exists():
             trusted(STATE, directory=True)
     with ExitStack() as stack:
