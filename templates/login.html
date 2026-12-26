@@ -159,7 +159,6 @@
     {% endif %}
     {% else %}
     {% set is_cisco = setup_selected_client == 'cisco' %}
-    {% set bundle = page_token and (is_cisco or setup.alternates) %}
     {% if is_cisco and page_token %}
     <p class="setup-current" id="setup-cisco-target">
       <span>{{ tunnel_copy.target }}</span><strong dir="ltr">{{ setup.server }}</strong>
@@ -182,15 +181,15 @@
       <span>{{ setup_copy.connect }}</span>
     </a>
     {% endif %}
-    {% if bundle %}
+    {% if is_cisco and page_token %}
     <div class="setup-bundle">
       <a class="button ghost setup-import" id="{{ 'ios-reconnect-profile' if setup.ios_cisco else 'setup-import' }}"
-         href="{{ setup.import_uri if is_cisco else setup.profile }}" rel="noreferrer" aria-describedby="setup-import-info">
+         href="{{ setup.import_uri }}" rel="noreferrer" aria-describedby="setup-import-info">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
-        <span>{{ (tunnel_copy.all if setup.alternates else portal.ios_reconnect) if is_cisco else tunnel_copy.file }}</span>
+        <span>{{ tunnel_copy.all if setup.alternates else portal.ios_reconnect }}</span>
         {% if setup.alternates %}<b>{{ setup.alternates|length + 1 }}</b>{% endif %}
       </a>
-      <p class="muted" id="setup-import-info">{{ tunnel_copy[setup_selected_client] }}</p>
+      <p class="muted" id="setup-import-info">{{ tunnel_copy.cisco }}</p>
     </div>
     {% endif %}
     {% if setup.alternates %}
@@ -314,7 +313,7 @@
       <details class="setup-guide">
         <summary>{{ setup_copy.xml_options }}</summary>
         <div class="setup-guide-xml">
-          {% if not bundle %}<a class="button ghost" href="{{ setup.import_uri }}">{{ setup_copy.import_xml }}</a>{% endif %}
+          {% if not page_token %}<a class="button ghost" href="{{ setup.import_uri }}">{{ setup_copy.import_xml }}</a>{% endif %}
           <p class="setup-xml"><code>{{ setup.profile }}</code></p>
         </div>
       </details>

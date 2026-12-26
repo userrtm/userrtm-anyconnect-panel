@@ -17,6 +17,7 @@ export LAB_LONG_IDLE="${LAB_LONG_IDLE:-0}"
 [[ $LAB_ONECONNECT == 0 || ( $LAB_ONECONNECT == 1 && $LAB_VERSION == 1.6.1 ) ]]
 [[ $LAB_SLEEP == 0 || ( $LAB_SLEEP == 1 && $LAB_ONECONNECT == 1 ) ]]
 [[ $LAB_MOBILE == 0 || ( $LAB_MOBILE == 1 && $LAB_SLEEP == 1 ) ]]
+[[ ${LAB_RECOVERY:-0} == 0 || ( ${LAB_RECOVERY:-0} == 1 && $LAB_MOBILE == 1 ) ]]
 [[ $LAB_LONG_IDLE == 0 || ( $LAB_LONG_IDLE == 1 && $LAB_SLEEP == 1 ) ]]
 version=$(ocserv --version 2>&1 || true)
 [[ $(awk '/^(OpenConnect VPN Server|ocserv) / {print $NF; exit}' <<< "$version") == "$LAB_VERSION" ]]
@@ -399,14 +400,7 @@ for i, (rounds, delivered) in results.items():
     print(f'{phase} relay{i} paced downlink packets [64B,1200B] of [4,4] per pass={rounds}, '
           f'delivered={delivered} bytes, WG/{proto} deltas={delta}')
 
-if phase == 'apple-ios dtls after reconnect' and os.environ['LAB_MOBILE'] == '1':
-    # DTLS delivery was verified above. Drop only the outer UDP transport,
-    # then check the return to DTLS without a worker replacement.
-    video = runpy.run_path('tests/video68.py')['exercise'](prefix, before)
-    for i, (delay, drops, size) in sorted(video.items()):
-        print(f'relay{i}: outer DTLS dropped={drops}, first TLS downlink={delay:.3f}s, '
-              f'3 complete bursts={size} bytes', flush=True)
-
+def verify_dtls_return():
     # OpenConnect can be waiting for its next DTLS attempt (60 seconds)
     # after the handshake itself hit the drop rule. Keep checking delivery
     # during this wait. A working TCP stream alone cannot pass this check.
@@ -432,6 +426,21 @@ if phase == 'apple-ios dtls after reconnect' and os.environ['LAB_MOBILE'] == '1'
         assert elapsed < 90, f'DTLS did not resume on relays {sorted(set(indexes)-ready)}'
         print(f'{elapsed:.2f}s: data delivered to all five, DTLS confirmed on {sorted(ready)}', flush=True)
         time.sleep(2)
+
+if phase == 'apple-ios dtls after reconnect' and os.environ['LAB_MOBILE'] == '1':
+    # DTLS delivery was verified above. Drop only the outer UDP transport,
+    # then check the return to DTLS without a worker replacement.
+    video = runpy.run_path('tests/video68.py')['exercise'](prefix, before)
+    for i, (delay, drops, size) in sorted(video.items()):
+        print(f'relay{i}: outer DTLS dropped={drops}, first TLS downlink={delay:.3f}s, '
+              f'3 complete bursts={size} bytes', flush=True)
+    verify_dtls_return()
+    if os.environ.get('LAB_RECOVERY') == '1':
+        downlink = runpy.run_path('tests/downlink72.py')['exercise'](prefix, before)
+        for i, (delay, drops, upstream, received) in sorted(downlink.items()):
+            print(f'relay{i}: dropped only downstream DTLS={drops}, uplink={upstream} frames, '
+                  f'first TLS downlink={delay:.3f}s, delivered={received} frames', flush=True)
+        verify_dtls_return()
 
 if phase == 'android tcp':
     # Route only the control socket to the fixture. The panel chooses the

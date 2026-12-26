@@ -16,8 +16,8 @@ agent=/usr/local/sbin/ocserv-panel-helper
 hub=/usr/local/sbin/userrtm-tunnel-hub
 traffic=/usr/local/sbin/ocserv-panel-traffic
 wgfile=/etc/wireguard/userrtm-hub.conf
-[[ -x $old/sbin/ocserv && -x $new/sbin/ocserv && $(cat VERSION) == 1.8.71 ]]
-[[ -x $new-mobile/sbin/ocserv ]]
+[[ -x $old/sbin/ocserv && -x $new/sbin/ocserv && $(cat VERSION) == 1.8.72 ]]
+[[ -x $new-mobile/sbin/ocserv && -x $new-mobile-recovery/sbin/ocserv ]]
 [[ -x $new-oneconnect/sbin/ocserv && -x $new-sleep/sbin/ocserv ]]
 [[ $(systemctl show -p LoadState --value ocserv.service) == not-found ]]
 for item in "$app" "$state" /etc/ocserv /etc/ocserv-panel "$unit" "$unit.d" "$agent" "$hub" "$traffic" "$wgfile" \
@@ -37,7 +37,7 @@ cleanup() {
             journalctl -u "userrtm-ocserv-revert-$key.service" --no-pager -n 8 | grep 'VPN maintenance stopped' || :
         fi
     fi
-    for key in "$state"/{,oneconnect/,sleep/,mobile/}????????????????????????; do
+    for key in "$state"/{,oneconnect/,sleep/,mobile/,mobile-recovery/}????????????????????????; do
         [[ -d $key ]] && systemctl stop "userrtm-ocserv-revert-${key##*/}."{timer,service} 2>/dev/null
     done
     systemctl stop ocserv.service 2>/dev/null
@@ -180,10 +180,39 @@ mobile_key=$(cat "$mobile/current")
 [[ $(cat "$mobile/$mobile_key/status") == pending && -s $mobile/$mobile_key/panel.zip ]]
 [[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-mobile/sbin/ocserv" ]]
 if vpn --sleep rollback; then echo 'Unexpected sleep rollback'; exit 1; fi
+if vpn --mobile-recovery check; then echo 'Unexpected use of an unconfirmed mobile build'; exit 1; fi
 vpn --mobile confirm
 vpn --mobile expire "$mobile_key"
 [[ $(cat "$mobile/$mobile_key/status") == confirmed ]]
 if vpn --oneconnect rollback; then echo 'Unexpected OneConnect rollback'; exit 1; fi
+# The recovery trial has its own guard and cannot overwrite its confirmed parent.
+recovery=$state/mobile-recovery
+mobile_layout=$(sha256sum "$config" "$unit.d/95-userrtm-161.conf" "$mobile/$mobile_key/manifest.json")
+vpn --mobile-recovery check
+vpn --mobile-recovery trial
+recovery_key=$(cat "$recovery/current")
+[[ $(cat "$recovery/$recovery_key/status") == pending && -s $recovery/$recovery_key/panel.zip ]]
+[[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-mobile-recovery/sbin/ocserv" ]]
+if vpn --mobile rollback; then echo 'Unexpected mobile rollback'; exit 1; fi
+vpn --mobile-recovery confirm
+vpn --mobile-recovery expire "$recovery_key"
+if vpn --sleep rollback; then echo 'Unexpected sleep rollback'; exit 1; fi
+[[ $(cat "$recovery/$recovery_key/status") == confirmed && $(cat "$mobile/$mobile_key/status") == confirmed ]]
+vpn --mobile-recovery rollback
+[[ $(cat "$recovery/$recovery_key/status") == restored ]]
+[[ $(sha256sum "$config" "$unit.d/95-userrtm-161.conf" "$mobile/$mobile_key/manifest.json") == "$mobile_layout" ]]
+[[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-mobile/sbin/ocserv" ]]
+echo 'Mobile recovery build confirmed and restored the exact mobile build on five names.'
+sed -i 's/^WINDOW = 600$/WINDOW = 25/' "$app/ocserv-transition.py"
+vpn --mobile-recovery trial
+trial=$recovery/$(cat "$recovery/current")
+vpn --mobile-recovery expire "$recovery_key"
+[[ $(cat "$trial/status") == pending ]]
+for _ in {1..80}; do [[ $(cat "$trial/status") == restored ]] && break; sleep 1; done
+[[ $(cat "$trial/status") == restored && $(cat "$mobile/$mobile_key/status") == confirmed ]]
+[[ $(sha256sum "$config" "$unit.d/95-userrtm-161.conf" "$mobile/$mobile_key/manifest.json") == "$mobile_layout" ]]
+[[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-mobile/sbin/ocserv" ]]
+echo 'Mobile recovery automatic return to mobile passed.'
 vpn --mobile rollback
 [[ $(sha256sum "$config" "$unit.d/95-userrtm-161.conf") == "$sleep_layout" ]]
 [[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-sleep/sbin/ocserv" ]]

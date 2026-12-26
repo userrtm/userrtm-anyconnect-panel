@@ -1,8 +1,16 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.71](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.71)**
+**[Kararlı sürüm v1.8.72](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.72)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.72
+
+[iPhone bağlantısı ve OpenConnect kurulumu](RELEASE-1.8.72.md)
+
+OpenConnect’te istediğiniz adresin yanındaki **Profil ekle** düğmesini kullanın. Toplu indirme bölümü kaldırıldı. Cisco’da toplu içe aktarma korunuyor.
+
+iPhone’dan veri geldiği hâlde telefona veri dönmediğinde, yeni `1.6.1-mobile-recovery` derlemesi dönüş yolunu denetler. Yanıt gelmezse veriyi aynı oturumun TLS bağlantısından gönderir. VPN sunucusu için ayrı bir bakım işlemi gerekir. Panel güncellemesi çalışan VPN hizmetini değiştirmez.
 
 ## Sürüm 1.8.71
 

@@ -1,4 +1,5 @@
-"""Private multi-tunnel imports, using isolated data and browser fixtures."""
+"""Private tunnel selection, Cisco imports and previous OpenConnect XML links."""
+from hashlib import sha256
 from urllib.parse import parse_qs, urljoin, urlsplit
 from xml.etree import ElementTree as ET
 
@@ -13,15 +14,19 @@ from test_tunnel_policy import ONE, TWO, assign, customer, hub, installed
 from test_ui_browser import ROOT, browser
 
 
-def bundle(page, client):
+def bundle(page, client, profile_token):
     if client == 'cisco':
         uri, = [link for link in links(page) if link.startswith('anyconnect:import?')]
         params = parse_qs(urlsplit(uri).query, strict_parsing=True)
         assert params['type'] == ['profile']
         return params['uri'][0]
-    uri, = [link for link in links(page) if '/customer-profile/' in link]
-    assert parse_qs(urlsplit(uri).query)['download'] == ['1']
-    return uri
+    # v1.8.72 removes the OpenConnect download from the page. A saved
+    # v1.8.71 URL must still honor its selection and current permissions.
+    assert '/customer-profile/' not in page.text and profile_token not in page.text
+    assert 'setup-import-info' not in page.text and 'setup-bundle' not in page.text
+    primary = next(link for link in links(page) if link.startswith('openconnect://'))
+    pick = sha256(urlsplit(primary).netloc.encode()).hexdigest()[:16]
+    return f'/customer-profile/{profile_token}.xml?client=openconnect&download=1&pick={pick}'
 
 
 def check_xml(xml, target, allowed, client):
@@ -63,7 +68,7 @@ def test_choose_every_tunnel_and_recheck_on_download(assigned, app, agent):
             assert data['web_login_code'] not in page.text
             changed = client.get(path + '&lang=tk', base_url=BASE, headers=agent)
             assert changed.status_code == 303 and changed.location == path
-        uri = bundle(page, app)
+        uri = bundle(page, app, data['profile_token'])
         assert parse_qs(urlsplit(uri).query)['pick'] == [web.endpoint_key(dict(host=target))]
         assert all(secret not in uri for secret in (data['password'], TOKEN, data['web_login_code']))
         # The downloader can see a different order than the setup page.
@@ -82,7 +87,8 @@ def test_choose_every_tunnel_and_recheck_on_download(assigned, app, agent):
                 if i or path != root:
                     assert 'prefill_password' not in params
         else:
-            assert [u for u in links(page) if u.startswith('openconnect://')][0] == 'openconnect://' + target
+            servers = [urlsplit(u).netloc for u in links(page) if u.startswith('openconnect://')]
+            assert servers == [target] + [h for h in HOSTS if h != target]
         data.update(tunnel_domain=HOSTS[0], tunnel_domains=HOSTS.copy(),
                     endpoints=[dict(host=h) for h in HOSTS])
 
@@ -97,7 +103,7 @@ def test_all_tunnels_live_permissions_and_reassignment(fleet, admin, monkeypatch
     page = admin.get(path + '?client=' + app, base_url=PANEL)
     choice = [l for l in links(page) if l.startswith('?client=' + app + '&pick=')][-1]
     selected = admin.get(path + choice, base_url=PANEL)
-    uri = bundle(selected, app)
+    uri = bundle(selected, app, row['profile_token'])
     target = ET.fromstring(admin.get(uri, base_url=PANEL).data).findtext('.//{*}HostEntry/{*}HostAddress')
     assert target in {ONE, TWO, THREE}
     check_xml(admin.get(uri, base_url=PANEL), target, {ONE, TWO, THREE}, app)
@@ -109,7 +115,7 @@ def test_all_tunnels_live_permissions_and_reassignment(fleet, admin, monkeypatch
         assert 'id="setup-password"' not in result.text and '<HostAddress>' not in result.text
     now = admin.get(path + '?client=' + app, base_url=PANEL)
     assert target not in now.text
-    check_xml(admin.get(bundle(now, app), base_url=PANEL), remaining[0], remaining, app)
+    check_xml(admin.get(bundle(now, app, row['profile_token']), base_url=PANEL), remaining[0], remaining, app)
 
 
 @pytest.mark.parametrize('app', ['cisco', 'openconnect'])
@@ -137,7 +143,12 @@ def test_pick_on_phone(browser, assigned, app, lang, width):
     page.route('**/*', serve)
     try:
         page.goto(BASE + URL + '?client=' + app)
-        assert page.locator('.setup-import b').inner_text() == '3'
+        if app == 'cisco':
+            assert page.locator('.setup-import b').inner_text() == '3'
+        else:
+            assert page.locator('.setup-bundle, .setup-import, #setup-import-info').count() == 0
+            assert page.locator('a[data-openconnect]').count() == len(HOSTS)
+            assert 'XML' not in page.locator('body').inner_text()
         assert page.locator('.tunnel-launch').count() == 2
         second = page.locator('.tunnel-pick').last
         expected = urljoin(page.url, second.get_attribute('href'))
@@ -145,6 +156,9 @@ def test_pick_on_phone(browser, assigned, app, lang, width):
         page.wait_for_url(expected)
         assert page.locator('#setup-' + app + '-target strong').inner_text() == HOSTS[-1]
         assert page.locator('#setup-server-address').input_value() == HOSTS[-1]
+        if app == 'openconnect':
+            assert page.locator('.setup-bundle, .setup-import, #setup-import-info').count() == 0
+            assert page.locator('.setup-connect-openconnect').get_attribute('href') == 'openconnect://' + HOSTS[-1]
         assert page.locator('.setup-language a[lang="tr"]').get_attribute('href').endswith(urlsplit(expected).query)
         assert page.locator('.setup-fips').count() == (app == 'cisco')
         if app == 'cisco':
