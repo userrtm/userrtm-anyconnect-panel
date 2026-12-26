@@ -16,7 +16,8 @@ agent=/usr/local/sbin/ocserv-panel-helper
 hub=/usr/local/sbin/userrtm-tunnel-hub
 traffic=/usr/local/sbin/ocserv-panel-traffic
 wgfile=/etc/wireguard/userrtm-hub.conf
-[[ -x $old/sbin/ocserv && -x $new/sbin/ocserv && $(cat VERSION) == 1.8.66 ]]
+[[ -x $old/sbin/ocserv && -x $new/sbin/ocserv && $(cat VERSION) == 1.8.67 ]]
+[[ -x $new-oneconnect/sbin/ocserv && -x $new-sleep/sbin/ocserv ]]
 [[ $(systemctl show -p LoadState --value ocserv.service) == not-found ]]
 for item in "$app" "$state" /etc/ocserv /etc/ocserv-panel "$unit" "$unit.d" "$agent" "$hub" "$traffic" "$wgfile" \
             /usr/{,local/}sbin/ocserv{,-worker} /usr/{,local/}bin/{ocpasswd,occtl}; do
@@ -35,7 +36,7 @@ cleanup() {
             journalctl -u "userrtm-ocserv-revert-$key.service" --no-pager -n 8 | grep 'VPN maintenance stopped' || :
         fi
     fi
-    for key in "$state"/???????????????????????? "$state"/oneconnect/????????????????????????; do
+    for key in "$state"/{,oneconnect/,sleep/}????????????????????????; do
         [[ -d $key ]] && systemctl stop "userrtm-ocserv-revert-${key##*/}."{timer,service} 2>/dev/null
     done
     systemctl stop ocserv.service 2>/dev/null
@@ -154,6 +155,24 @@ vpn --oneconnect confirm
 vpn --oneconnect expire "$chosen"
 if vpn rollback; then echo 'Unexpected primary rollback'; exit 1; fi
 [[ $(cat "$alt/$chosen/status") == confirmed ]]
+# Upgrade a confirmed OneConnect installation. A stale parent rollback must
+# not discard the new build or the existing OneConnect rollback path.
+fixed=$state/sleep
+compat=$(sha256sum "$config" "$unit.d/95-userrtm-161.conf")
+vpn --sleep check
+vpn --sleep trial
+sleep_key=$(cat "$fixed/current")
+[[ $(cat "$fixed/$sleep_key/status") == pending && -s $fixed/$sleep_key/panel.zip ]]
+[[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-sleep/sbin/ocserv" ]]
+if vpn --oneconnect rollback; then echo 'Unexpected parent rollback'; exit 1; fi
+vpn --sleep confirm
+vpn --sleep expire "$sleep_key"
+if vpn rollback; then echo 'Unexpected primary rollback'; exit 1; fi
+[[ $(cat "$fixed/$sleep_key/status") == confirmed && $(cat "$alt/$chosen/status") == confirmed ]]
+vpn --sleep rollback
+[[ $(sha256sum "$config" "$unit.d/95-userrtm-161.conf") == "$compat" ]]
+[[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-oneconnect/sbin/ocserv" ]]
+echo 'Sleep build confirmed and restored OneConnect on five names.'
 vpn --oneconnect rollback
 [[ $(sha256sum "$config" "$unit.d/95-userrtm-161.conf") == "$stock" ]]
 [[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new/sbin/ocserv" ]]
@@ -169,6 +188,18 @@ for _ in {1..80}; do [[ $(cat "$trial/status") == restored ]] && break; sleep 1;
 [[ $(cat "$trial/status") == restored && $(cat "$dir/status") == confirmed ]]
 [[ $(sha256sum "$config" "$unit.d/95-userrtm-161.conf") == "$stock" ]]
 echo 'OneConnect automatic return to stock 1.6.1 passed.'
+# Exercise the direct path from stock without requiring a OneConnect trial.
+vpn --sleep check
+vpn --sleep trial
+trial=$fixed/$(cat "$fixed/current")
+vpn --sleep expire "$sleep_key"
+[[ $(cat "$trial/status") == pending ]]
+[[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-sleep/sbin/ocserv" ]]
+for _ in {1..80}; do [[ $(cat "$trial/status") == restored ]] && break; sleep 1; done
+[[ $(cat "$trial/status") == restored && $(cat "$dir/status") == confirmed ]]
+[[ $(sha256sum "$config" "$unit.d/95-userrtm-161.conf") == "$stock" ]]
+[[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new/sbin/ocserv" ]]
+echo 'Sleep build automatic return to stock 1.6.1 passed.'
 vpn rollback
 restored
 echo 'Confirmed 1.6.1 and restored 1.3.0, including all five SNI names.'

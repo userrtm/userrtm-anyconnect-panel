@@ -10,11 +10,15 @@ cd "$(dirname "$0")/.."
 [[ $EUID == 0 && -c /dev/net/tun && -f scripts/tunnel-agent.py ]]
 export LAB_VERSION="${LAB_VERSION:-1.6.1}"
 export LAB_ONECONNECT="${LAB_ONECONNECT:-0}"
+export LAB_SLEEP="${LAB_SLEEP:-0}"
+export LAB_LONG_IDLE="${LAB_LONG_IDLE:-0}"
 [[ $LAB_VERSION == 1.6.1 || $LAB_VERSION == 1.3.0 ]]
 [[ $LAB_ONECONNECT == 0 || ( $LAB_ONECONNECT == 1 && $LAB_VERSION == 1.6.1 ) ]]
+[[ $LAB_SLEEP == 0 || ( $LAB_SLEEP == 1 && $LAB_ONECONNECT == 1 ) ]]
+[[ $LAB_LONG_IDLE == 0 || ( $LAB_LONG_IDLE == 1 && $LAB_SLEEP == 1 ) ]]
 version=$(ocserv --version 2>&1 || true)
 [[ $(awk '/^(OpenConnect VPN Server|ocserv) / {print $NF; exit}' <<< "$version") == "$LAB_VERSION" ]]
-echo "Testing ocserv $LAB_VERSION (OneConnect patch=$LAB_ONECONNECT) through five synthetic relays"
+echo "Testing ocserv $LAB_VERSION (OneConnect=$LAB_ONECONNECT, #808=$LAB_SLEEP, prolonged idle=$LAB_LONG_IDLE) through five synthetic relays"
 work=$(mktemp -d)
 prefix="five-$$"
 hub="$prefix-h"
@@ -167,13 +171,26 @@ chmod 711 "$work"
 inside "$hub" ocserv -t -c "$work/vpn.conf"
 ip netns exec "$hub" ocserv -f -d 2 -c "$work/vpn.conf" -p "$work/vpn.pid" > "$work/server.log" 2>&1 &
 server=$!
+declare -a probes
 for n in {1..5}; do
     phase="SNI and mobile HTTPS login form $n"
     domain="relay$n.example.test"
     cert="$work/$domain/fullchain.pem"
     pin[n]=$(openssl x509 -in "$cert" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)
     printf '%s\n' "${clavister[n]}" "${cisco[n]}" | \
-        inside "$prefix-c$n" python3 -I tests/mobile_login66.py "$n" "$cert"
+        ip netns exec "$prefix-c$n" python3 -I -u tests/mobile_login66.py "$n" "$cert" &
+    probe=$!
+    if [[ $LAB_SLEEP == 1 ]]; then
+        # Overlap the idle checks across all five private networks.
+        probes[n]=$probe
+        sleep .5
+    else
+        wait "$probe"
+    fi
+done
+for n in "${!probes[@]}"; do
+    phase="mobile CSTP idle and DPD relay$n"
+    wait "${probes[n]}"
 done
 kill -0 "$server"
 [[ "$(readlink -f "/proc/$server/exe")" == "$(readlink -f "$(command -v ocserv)")" ]]

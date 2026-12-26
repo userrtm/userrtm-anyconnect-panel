@@ -1,4 +1,5 @@
 """Synthetic XML/CSTP client for the five private Linux network namespaces only."""
+from concurrent.futures import ThreadPoolExecutor
 import http.client
 import ipaddress
 import os
@@ -8,6 +9,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -34,7 +36,7 @@ def split_form(version, patched, client):
 
 def send(tls, host, client, method, uri, cookie='', fields=None):
     headers = [f'{method} {uri} HTTP/1.1', f'Host: {host}', 'User-Agent: ' + AGENTS[client],
-               'X-AnyConnect-Platform: apple-ios', 'X-Aggregate-Auth: 1', 'X-Transcend-Version: 1']
+               'X-AnyConnect-Identifier-Platform: apple-ios', 'X-Aggregate-Auth: 1', 'X-Transcend-Version: 1']
     if cookie:
         headers.append('Cookie: ' + cookie)
     body = b''
@@ -95,7 +97,59 @@ def authenticate(tls, host, client, user, password, split):
     return xml_reply(tls, split, [])
 
 
-def connect(tls, host, client, cookie):
+def probe_dpd(tls, stream, sequence):
+    # The CONNECT stream can already contain tunnel packets, for instance
+    # multicast data from the private TUN. Only accept this exact echoed probe.
+    tag = sequence.to_bytes(4, 'big')
+    tls.sendall(b'STF\x01\x00\x04\x03\x00' + tag)
+    counts = {0: 0, 3: 0, 7: 0}
+    deadline = time.monotonic() + 6
+    for _ in range(128):
+        require(time.monotonic() < deadline, 'CSTP DPD response timed out')
+        head = stream.read(8)
+        require(len(head) == 8 and head[:4] == b'STF\x01' and head[7] == 0,
+                'Invalid frame or EOF before DPD response')
+        size, kind = int.from_bytes(head[4:6], 'big'), head[6]
+        require(size <= 2048, 'Oversized frame before DPD response')
+        data = stream.read(size)
+        require(len(data) == size, 'Truncated frame before DPD response')
+        if kind == 4:
+            require(data == tag, 'Unmatched CSTP DPD response')
+            print(f'CSTP DPD response {sequence} OK, preceding data/probe/keepalive frames '
+                  f'{counts[0]}/{counts[3]}/{counts[7]}', flush=True)
+            return
+        require(kind in counts, f'Unexpected CSTP type {kind} before DPD response')
+        counts[kind] += 1
+        if kind == 3:
+            tls.sendall(head[:6] + b'\x04\x00' + data)
+    raise ProtocolError('Missing CSTP DPD response within frame limit')
+
+
+def check_mobile(tls, response, sleep_fix, long_idle=False):
+    # Check the real worker's headers on each build, including the two unpatched
+    # 1.6.1 controls. A second custom header must not mask a conflicting first one.
+    expected = {
+        'X-CSTP-TCP-Keepalive': 'false' if sleep_fix else 'true',
+        'X-CSTP-Keep': 'true',
+        'X-CSTP-Keepalive': '30',
+        'X-CSTP-DPD': '300',
+        'X-CSTP-Idle-Timeout': 'none',
+    }
+    for name, value in expected.items():
+        require(response.headers.get_all(name) == [value], 'Missing, duplicate or wrong ' + name)
+    if sleep_fix:
+        # A silent interval longer than one negotiated keepalive, then a CSTP
+        # dead peer detection exchange over the same TLS socket. No reconnect.
+        # No user payload. Model a responsive idle client, not the iOS scheduler.
+        # Repeat at the advertised mobile DPD interval past the 15 minute mark.
+        delays = (35, 300, 300, 300) if long_idle else (35,)
+        for sequence, delay in enumerate(delays, 1):
+            time.sleep(delay)
+            # Continue from the buffered reader that parsed the CONNECT headers.
+            probe_dpd(tls, response.fp, sequence)
+
+
+def connect(tls, host, client, cookie, *, sleep_fix=None, long_idle=False):
     send(tls, host, client, 'CONNECT', '/CSCOSSLC/tunnel', cookie)
     with http.client.HTTPResponse(tls) as response:
         response.begin()
@@ -103,6 +157,8 @@ def connect(tls, host, client, cookie):
                 and response.getheader('X-CSTP-Version') == '1', 'Missing CSTP confirmation')
         require(ipaddress.ip_address(response.getheader('X-CSTP-Address', '0.0.0.0'))
                 in ipaddress.ip_network('10.20.30.0/24'), 'Unexpected tunnel address')
+        if sleep_fix is not None:
+            check_mobile(tls, response, sleep_fix, long_idle)
         # CSTP DISCONN with AC_BYE_USER_DISCONNECT releases the synthetic session.
         tls.sendall(b'STF\x01\x00\x01\x05\x00\xb0')
 
@@ -118,6 +174,7 @@ def main():
     context = ssl.create_default_context(cafile=cert)
     context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
     version, patched = os.environ['LAB_VERSION'], os.environ['LAB_ONECONNECT'] == '1'
+    sleep_fix = os.environ['LAB_SLEEP'] == '1' if version == '1.6.1' else None
     # Keep the original short User-Agent pre-auth check as a separate case.
     with socket.create_connection((address, 443), timeout=6) as conn:
         with context.wrap_socket(conn, server_hostname=host) as tls:
@@ -128,8 +185,10 @@ def main():
                 expected.append(('password', 'password'))
             xml_reply(tls, split, expected)
     print(f'{host}: verified mobile HTTPS pre-auth username form')
-    for client in ('clavister', 'cisco'):
-        password = sys.stdin.readline().strip()
+    long_idle = os.environ.get('LAB_LONG_IDLE') == '1'
+    require(not long_idle or sleep_fix, 'Invalid idle test mode')
+
+    def check_account(client, password):
         require(re.fullmatch('[a-f0-9]{36}', password), 'Missing fixture')
         split = split_form(version, patched, client)
         form = 'username then password' if split else 'combined form'
@@ -140,8 +199,21 @@ def main():
         # A fresh TLS stream must consume the returned cookie, independent of login state.
         with socket.create_connection((address, 443), timeout=6) as conn:
             with context.wrap_socket(conn, server_hostname=host) as tls:
-                connect(tls, host, client, cookie)
+                connect(tls, host, client, cookie, sleep_fix=sleep_fix, long_idle=long_idle)
         print(f'{host}: {client} verified {form}, cookie, CSTP 200 CONNECTED')
+        if sleep_fix is not None:
+            result = 'true (control)'
+            if sleep_fix:
+                result = 'false, 935s idle, 4 DPD OK' if long_idle else 'false, 35s idle, DPD OK'
+            print(f'{host}: {client} mobile DPD=300, keepalive=30, TCP-Keepalive={result}')
+
+    # Each account has its own password, cookie and TLS streams. Account limits
+    # remain enabled. Surface any failure in either thread to the calling shell.
+    with ThreadPoolExecutor(max_workers=2 if long_idle else 1) as pool:
+        checks = [pool.submit(check_account, client, sys.stdin.readline().strip())
+                  for client in ('clavister', 'cisco')]
+        for check in checks:
+            check.result()
 
 
 if __name__ == '__main__':

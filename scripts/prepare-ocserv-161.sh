@@ -15,16 +15,21 @@ sudo bash scripts/prepare-ocserv-161.sh
 sudo bash scripts/prepare-ocserv-161.sh --source /tmp/ocserv-1.6.1.tar.xz
 sudo bash scripts/prepare-ocserv-161.sh --verify
 sudo bash scripts/prepare-ocserv-161.sh --oneconnect [--source DOSYA | --verify]
+sudo bash scripts/prepare-ocserv-161.sh --sleep [--source DOSYA | --verify]
 bash scripts/prepare-ocserv-161.sh --dependencies
 
 Ubuntu 24.04 ve systemd gerekir. --dependencies paketleri listeler, kurmaz.
 Kaynak özeti doğrulanır. Derleme ağ bağlantısı olmayan geçici kullanıcıyla
 yapılır. /opt/userrtm-ocserv/1.6.1 hazırlanır. Çalışan VPN değiştirilmez.
 --oneconnect ayrı /opt/userrtm-ocserv/1.6.1-oneconnect dizinini kullanır.
+--sleep, OneConnect ve #808 düzeltmelerini /opt/userrtm-ocserv/1.6.1-sleep dizininde birleştirir.
 HELP
 }
 if [[ ${1:-} == --oneconnect ]]; then
     prefix=$base/$version-oneconnect
+    shift
+elif [[ ${1:-} == --sleep ]]; then
+    prefix=$base/$version-sleep
     shift
 fi
 case "${1:-}" in
@@ -109,9 +114,19 @@ PY
 verify() {
     local reported
     bundle "$1"
-    if [[ $prefix == "$base/$version-oneconnect" ]]; then
+    if [[ $prefix == "$base/$version-oneconnect" || $prefix == "$base/$version-sleep" ]]; then
         grep -aFq 'Clavister OneConnect/' "$1/sbin/ocserv-worker" ||
             die 'OneConnect uyumluluk derlemesi bulunamadı.'
+    fi
+    if [[ $prefix == "$base/$version-sleep" ]]; then
+        python3 -I - "$1/sbin/ocserv-worker" <<'CHECK808'
+from pathlib import Path
+import sys
+
+worker = Path(sys.argv[1]).read_bytes()
+if b'X-CSTP-TCP-Keepalive: false\r\n' not in worker or b'X-CSTP-TCP-Keepalive: true' in worker:
+    raise SystemExit('ocserv-worker içinde #808 düzeltmesi doğrulanamadı.')
+CHECK808
     fi
     reported=$("$1/sbin/ocserv" --version 2>&1) || die 'ocserv çalıştırılamadı.'
     grep -Eq '^OpenConnect VPN Server 1\.6\.1([[:space:]]|$)' <<<"$reported" || die 'Beklenmeyen ocserv sürümü.'
@@ -178,7 +193,7 @@ with tarfile.open(fileobj=sys.stdin.buffer, mode="r|xz") as archive:
 '
 cd src/ocserv-1.6.1
 test -f meson.build
-if [[ $1 == /opt/userrtm-ocserv/1.6.1-oneconnect ]]; then
+if [[ $1 == /opt/userrtm-ocserv/1.6.1-oneconnect || $1 == /opt/userrtm-ocserv/1.6.1-sleep ]]; then
     # Restrict the old two-form exchange to OneConnect using plain auth.
     # Keep upstream sec-mod, cookie, password and retry handling intact.
     python3 -I - <<'ONECONNECT'
@@ -244,6 +259,26 @@ replace('if (username != NULL) {',
         'if (username != NULL && !oneconnect_split_form(ws)) {')
 source.write_bytes(code.encode())
 ONECONNECT
+fi
+if [[ $1 == /opt/userrtm-ocserv/1.6.1-sleep ]]; then
+    # Backport the functional change from ocserv #808, upstream commit
+    # 113d1e1fdb8ea61d8dcd7c64db50f89d7069d002. Do not change DPD or CSTP keepalive timers.
+    python3 -I - <<'SLEEP808'
+import hashlib
+from pathlib import Path
+
+auth = Path('src/worker-auth.c').read_bytes()
+if hashlib.sha256(auth).hexdigest() != '8c3146d02c940c25c98f1d6efe207cb7d3276883c12b6749e51618e7f12879d7':
+    raise SystemExit('OneConnect parola düzeltmesi doğrulanamadı.')
+source = Path('src/worker-vpn.c')
+data = source.read_bytes()
+if hashlib.sha256(data).hexdigest() != '82d671b4e914824c572a158a0df7eddc89f602cfb386addd0171e3038a9903a3':
+    raise SystemExit('Beklenmeyen ocserv 1.6.1 worker-vpn.c')
+updated = data.replace(b'X-CSTP-TCP-Keepalive: true', b'X-CSTP-TCP-Keepalive: false', 1)
+if hashlib.sha256(updated).hexdigest() != 'b78ca07cf0cefed8354902e489a70c9f7e2771e442808a8ef675609d1db08d2e':
+    raise SystemExit('#808 değişikliği doğrulanamadı.')
+source.write_bytes(updated)
+SLEEP808
 fi
 meson setup build --prefix="$1" --sysconfdir=/etc --localstatedir=/var --libexecdir=libexec \
     --buildtype=release --wrap-mode=nodownload >&2
