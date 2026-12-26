@@ -97,6 +97,34 @@ def authenticate(tls, host, client, user, password, split):
     return xml_reply(tls, split, [])
 
 
+def probe_dpd(tls, stream, sequence):
+    # The CONNECT stream can already contain tunnel packets, for instance
+    # multicast data from the private TUN. Only accept this exact echoed probe.
+    tag = sequence.to_bytes(4, 'big')
+    tls.sendall(b'STF\x01\x00\x04\x03\x00' + tag)
+    counts = {0: 0, 3: 0, 7: 0}
+    deadline = time.monotonic() + 6
+    for _ in range(128):
+        require(time.monotonic() < deadline, 'CSTP DPD response timed out')
+        head = stream.read(8)
+        require(len(head) == 8 and head[:4] == b'STF\x01' and head[7] == 0,
+                'Invalid frame or EOF before DPD response')
+        size, kind = int.from_bytes(head[4:6], 'big'), head[6]
+        require(size <= 2048, 'Oversized frame before DPD response')
+        data = stream.read(size)
+        require(len(data) == size, 'Truncated frame before DPD response')
+        if kind == 4:
+            require(data == tag, 'Unmatched CSTP DPD response')
+            print(f'CSTP DPD response {sequence} OK, preceding data/probe/keepalive frames '
+                  f'{counts[0]}/{counts[3]}/{counts[7]}', flush=True)
+            return
+        require(kind in counts, f'Unexpected CSTP type {kind} before DPD response')
+        counts[kind] += 1
+        if kind == 3:
+            tls.sendall(head[:6] + b'\x04\x00' + data)
+    raise ProtocolError('Missing CSTP DPD response within frame limit')
+
+
 def check_mobile(tls, response, sleep_fix, long_idle=False):
     # Check the real worker's headers on each build, including the two unpatched
     # 1.6.1 controls. A second custom header must not mask a conflicting first one.
@@ -114,10 +142,11 @@ def check_mobile(tls, response, sleep_fix, long_idle=False):
         # dead peer detection exchange over the same TLS socket. No reconnect.
         # No user payload. Model a responsive idle client, not the iOS scheduler.
         # Repeat at the advertised mobile DPD interval past the 15 minute mark.
-        for delay in ((35, 300, 300, 300) if long_idle else (35,)):
+        delays = (35, 300, 300, 300) if long_idle else (35,)
+        for sequence, delay in enumerate(delays, 1):
             time.sleep(delay)
-            tls.sendall(b'STF\x01\x00\x00\x03\x00')
-            require(response.read(8) == b'STF\x01\x00\x00\x04\x00', 'Missing CSTP DPD response after idle')
+            # Continue from the buffered reader that parsed the CONNECT headers.
+            probe_dpd(tls, response.fp, sequence)
 
 
 def connect(tls, host, client, cookie, *, sleep_fix=None, long_idle=False):
