@@ -185,15 +185,18 @@ def topology():
     gateways = helper['load_tunnels']()['gateways']
     keys = helper['eligible_tunnels'](gateways)
     expected = hub['peers']({'gateways': gateways})
-    require(len(keys) == len(gateways) == len(expected) and len(keys) >= 5,
-            'Expected at least five fully configured local gateways.')
+    require(len(keys) == len(gateways) == len(expected) and len(keys) >= 4
+            and len(set(expected.values())) == len(keys),
+            'Expected at least four fully configured local gateways.')
     names = sorted(gateways[k]['applied']['domain'] for k in keys)
     require(len(set(names)) == len(keys), 'Duplicate ingress names.')
     actual = {}
     for line in run('wg', 'show', hub['WG'], 'allowed-ips').splitlines():
-        key, *ips = line.split()
+        fields = line.split()
+        require(len(fields) == 2 and fields[0] not in actual, 'Ambiguous WireGuard peer.')
+        key, *ips = fields
         actual[key] = ips
-    require(all(actual.get(key) == [addr + '/32'] for key, addr in expected.items()),
+    require(actual == {key: [addr + '/32'] for key, addr in expected.items()},
             'WireGuard peers and panel differ.')
     tcp, udp = hub['vpn_ports'](helper)
     return dict(names=names, tcp=tcp, udp=udp,
@@ -238,6 +241,42 @@ def stock_layout():
             not service_property('RootDirectory'), 'Unsupported VPN service layout.')
 
 
+def ingress_candidate(text, names):
+    """Preview a cold start. Never prune a loaded vhost via reload."""
+    begin, end = hub['RETIRED_BEGIN'], hub['RETIRED_END']
+    if not (MOBILE or MOBILE_RECOVERY):
+        require(begin not in text and end not in text, 'Retired host entries require mobile maintenance.')
+        return text
+    for marker in (hub['BEGIN'], hub['END']):
+        require(text.count(marker) == 1 and '\n' + marker + '\n' in text,
+                'Missing or ambiguous managed ingress boundaries.')
+    active, retired = hub['managed_names'](text)
+    declared = re.findall(r'(?im)^[ \t]*\[vhost:([^\]\n]+)\]', text)
+    require(active == set(names) and not active.intersection(retired)
+            and sorted(declared) == sorted(active | retired),
+            'Ingress names do not match the complete local gateway inventory.')
+    if begin not in text and end not in text:
+        require(hub['vhost_config'](text, active) == text,
+                'The hub would rewrite the current configuration. Review before maintenance.')
+        return text
+    require(retired and text.count(begin) == text.count(end) == 1
+            and '\n\n' + begin + '\n' in text and text.endswith('\n' + end + '\n' + hub['END'] + '\n'),
+            'Invalid retired ingress boundaries.')
+    try:
+        require(all(helper['validate_endpoint_host'](n) == n and '.' in n and ':' not in n
+                    and not re.fullmatch(r'[0-9.]+', n) for n in retired), 'Invalid retired ingress name.')
+        # Refuse custom settings, foreign sections and mismatched certificate
+        # paths. The periodic hub sync must also leave the startup hash intact.
+        require(hub['vhost_config'](text, active, retired=retired) == text,
+                'Managed ingress differs from the hub rendering. Review before maintenance.')
+        cleaned = text[:text.index(begin) - 1] + text[text.index(end) + len(end) + 1:]
+        require(hub['vhost_config'](cleaned, active) == cleaned,
+                'The hub would rewrite the startup configuration.')
+    except ValueError as error:
+        raise RuntimeError('Invalid managed ingress configuration.') from error
+    return cleaned
+
+
 def validate_original():
     if COMPAT:
         stock_layout()
@@ -262,7 +301,6 @@ def validate_original():
     require(updater['ocserv_version'](str(candidate_binary())) == (1, 6, 1), 'Unexpected candidate build.')
     original = config.read_bytes()
     text = original.decode()
-    require(hub['RETIRED_BEGIN'] not in text, 'Retired host entries require review before maintenance.')
     require(re.search(r'(?m)^[ \t]*mtu[ \t]*=', re.split(r'(?m)^[ \t]*\[', text, maxsplit=1)[0]),
             'Set the global MTU before migration to prevent an unexpected startup rewrite.')
     layout = topology()
@@ -271,8 +309,16 @@ def validate_original():
     candidate = updater['remove_vhost_udp_ports'](text).encode()
     if COMPAT:
         require(candidate == original, 'Overlay maintenance must preserve the VPN configuration.')
+    candidate = ingress_candidate(candidate.decode(), layout['names']).encode()
     report = updater['check_ocserv'](str(candidate_binary()))
     run(baseline_binary(), '-t', '-c', config)
+    if COMPAT and candidate != original:
+        with tempfile.NamedTemporaryFile(dir=config.parent) as tmp:
+            tmp.write(candidate)
+            tmp.flush()
+            for binary in (baseline_binary(), candidate_binary()):
+                run(binary, '-t', '-c', tmp.name)
+        print('Retired ingress entries verified in a temporary copy:', len(hub['managed_names'](text)[1]))
     health(baseline_binary(), layout)
     require(config.read_bytes() == original, 'Configuration changed while validating.')
     print('Preflight OK. Verified ingress certificates:', len(layout['names']),
@@ -317,6 +363,8 @@ def save_backup(directory, original, candidate, layout):
         require(files[str(DROP)][1] == digest(dropin(baseline_binary())), 'Override changed during backup.')
     record = dict(files=files, layout=layout, candidate=digest(candidate), backup=digest(customer),
                   override=dropin().decode(), created=int(time.time()))
+    if (MOBILE or MOBILE_RECOVERY) and original != candidate:
+        record['retired_cleanup'] = True
     if MOBILE_RECOVERY:
         record['parent'] = confirmed_mobile().name
     write(directory / 'manifest.json', json.dumps(record, sort_keys=True).encode())
@@ -363,6 +411,12 @@ def restore(directory, record):
     current = config.read_bytes()
     require(current == original or digest(current) == record['candidate'],
             'VPN configuration changed after staging. Manual review required.')
+    restart_config = original
+    if record.get('retired_cleanup'):
+        # The private backup retains all bytes, but a cold rollback must not
+        # resurrect retired entries, even if staging failed before writing.
+        restart_config = ingress_candidate(original.decode(), record['layout']['names']).encode()
+        require(digest(restart_config) == record['candidate'], 'Cold startup configuration changed.')
     if os.path.lexists(DROP):
         allowed = {record['override']}
         if COMPAT:
@@ -372,11 +426,15 @@ def restore(directory, record):
         if COMPAT or os.path.lexists(alias):
             require(alias.is_symlink() and alias.readlink() == target, 'Unexpected local VPN tool.')
     with tempfile.NamedTemporaryFile(dir=config.parent) as tmp:
-        tmp.write(original)
+        tmp.write(restart_config)
         tmp.flush()
         run(baseline, '-t', '-c', tmp.name)
     run('systemctl', 'stop', SERVICE, timeout=90)
     if COMPAT:
+        if record.get('retired_cleanup') and current != restart_config:
+            require(service_property('MainPID') == '0' and config.read_bytes() == current,
+                    'VPN still running or configuration changed on stop.')
+            write(config, restart_config, mode, owner)
         write(DROP, dropin(baseline), 0o644)
     else:
         for alias in TOOLS:
@@ -424,6 +482,8 @@ def trial():
             stock_layout()
         if MOBILE_RECOVERY:
             check_recovery_files(record)
+        if record.get('retired_cleanup'):
+            require(topology() == layout, 'Gateway inventory or port changed before maintenance.')
         require(config.read_bytes() == original, 'Configuration changed before stop.')
         require_idle()
     except BaseException:
