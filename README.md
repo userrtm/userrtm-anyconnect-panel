@@ -1,8 +1,14 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.68](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.68)**
+**[Kararlı sürüm v1.8.69](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.69)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.69
+
+[Toplu müşteri taşıma, ayırma ve güvenli tünel silme](RELEASE-1.8.69.md)
+
+Kaynak tünel kartında **Taşı veya ayır** ile müşterileri seçin. Diğer tünel izinlerini koruyarak seçtiğiniz müşterileri taşıyabilir veya yalnızca bu tünelden ayırabilirsiniz. Doğrudan atamaları temizledikten sonra tüneli genel erişime açmadan ayarlardan silebilirsiniz.
 
 ## Sürüm 1.8.68
 

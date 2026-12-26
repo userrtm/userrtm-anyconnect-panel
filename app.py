@@ -580,7 +580,8 @@ def record_event(payload):
         if payload["preview"]:
             return
         action = {"all": "Tüm tüneller", "general": "Genel erişim", "selected": "Seçilen tüneller",
-                  "add": "İzin ekle", "remove": "İzni kaldır"}[payload["mode"]]
+                  "add": "İzin ekle", "remove": "İzni kaldır", "transfer": "Tünelden taşı",
+                  "detach": "Tünelden ayır"}[payload["mode"]]
         detail = f"{action} · {len(payload['members'])} müşteri · {len(payload['tunnels'])} tünel"
     if op == "set_user_tunnel":
         detail += f" · {payload['tunnel'] or 'Atama kaldırıldı'}"
@@ -2476,11 +2477,20 @@ def api_tunnel_access():
         return jsonify(error="Tunnel administration requires HTTPS."), 403
     try:
         body = json_body()
-        if (set(body) != {"members", "revision", "mode", "tunnels", "preview"}
-                or body["mode"] not in ("selected", "all", "add", "remove", "general")
+        mode = body.get("mode")
+        fields = {"members", "revision", "mode", "tunnels", "preview"}
+        if mode in ("transfer", "detach"):
+            fields.add("general_if_last")
+            if (type(body.get("general_if_last")) is not bool
+                    or (mode == "transfer" and body["general_if_last"])):
+                raise ValueError("tunnel_invalid")
+        if (set(body) != fields
+                or mode not in ("selected", "all", "add", "remove", "general", "transfer", "detach")
                 or not valid_tunnel_revision(body["revision"]) or type(body["preview"]) is not bool
                 or not valid_tunnel_list(body["tunnels"])
-                or bool(body["tunnels"]) != (body["mode"] in ("add", "remove", "selected"))
+                or bool(body["tunnels"]) != (mode not in ("general", "all"))
+                or (mode == "transfer" and len(body["tunnels"]) != 2)
+                or (mode == "detach" and len(body["tunnels"]) != 1)
                 or not isinstance(body["members"], list) or not body["members"]):
             raise ValueError("tunnel_invalid")
         names = set()
@@ -2578,6 +2588,12 @@ def api_tunnel_admin(operation):
             return operation_error(ValueError("tunnel_invalid"))
         if operation == "replace" and ("registration" not in body or body.get("mode") not in ("ip", "vps", "cancel")):
             return operation_error(ValueError("tunnel_invalid"))
+        if operation == "remove" and ("retire" in body or "revision" in body):
+            if (set(body) != {"gateway", "registration", "force", "retire", "revision"}
+                    or body["retire"] is not True or body["force"] is not False
+                    or not valid_tunnel_revision(body["revision"])):
+                return operation_error(ValueError("tunnel_invalid"))
+            payload.update(retire=True, revision=body["revision"])
         if "registration" in body:
             if not isinstance(body["registration"], str) or not re.fullmatch(r"[a-f0-9]{64}", body["registration"]):
                 return operation_error(ValueError("tunnel_invalid"))
