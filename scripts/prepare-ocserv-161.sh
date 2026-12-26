@@ -16,6 +16,7 @@ sudo bash scripts/prepare-ocserv-161.sh --source /tmp/ocserv-1.6.1.tar.xz
 sudo bash scripts/prepare-ocserv-161.sh --verify
 sudo bash scripts/prepare-ocserv-161.sh --oneconnect [--source DOSYA | --verify]
 sudo bash scripts/prepare-ocserv-161.sh --sleep [--source DOSYA | --verify]
+sudo bash scripts/prepare-ocserv-161.sh --mobile [--source DOSYA | --verify]
 bash scripts/prepare-ocserv-161.sh --dependencies
 
 Ubuntu 24.04 ve systemd gerekir. --dependencies paketleri listeler, kurmaz.
@@ -23,6 +24,7 @@ Kaynak özeti doğrulanır. Derleme ağ bağlantısı olmayan geçici kullanıc�
 yapılır. /opt/userrtm-ocserv/1.6.1 hazırlanır. Çalışan VPN değiştirilmez.
 --oneconnect ayrı /opt/userrtm-ocserv/1.6.1-oneconnect dizinini kullanır.
 --sleep, OneConnect ve #808 düzeltmelerini /opt/userrtm-ocserv/1.6.1-sleep dizininde birleştirir.
+--mobile, uyku ve video için ayrı /opt/userrtm-ocserv/1.6.1-mobile dizinini kullanır.
 HELP
 }
 if [[ ${1:-} == --oneconnect ]]; then
@@ -30,6 +32,9 @@ if [[ ${1:-} == --oneconnect ]]; then
     shift
 elif [[ ${1:-} == --sleep ]]; then
     prefix=$base/$version-sleep
+    shift
+elif [[ ${1:-} == --mobile ]]; then
+    prefix=$base/$version-mobile
     shift
 fi
 case "${1:-}" in
@@ -114,11 +119,11 @@ PY
 verify() {
     local reported
     bundle "$1"
-    if [[ $prefix == "$base/$version-oneconnect" || $prefix == "$base/$version-sleep" ]]; then
+    if [[ $prefix == "$base/$version-oneconnect" || $prefix == "$base/$version-sleep" || $prefix == "$base/$version-mobile" ]]; then
         grep -aFq 'Clavister OneConnect/' "$1/sbin/ocserv-worker" ||
             die 'OneConnect uyumluluk derlemesi bulunamadı.'
     fi
-    if [[ $prefix == "$base/$version-sleep" ]]; then
+    if [[ $prefix == "$base/$version-sleep" || $prefix == "$base/$version-mobile" ]]; then
         python3 -I - "$1/sbin/ocserv-worker" <<'CHECK808'
 from pathlib import Path
 import sys
@@ -127,6 +132,10 @@ worker = Path(sys.argv[1]).read_bytes()
 if b'X-CSTP-TCP-Keepalive: false\r\n' not in worker or b'X-CSTP-TCP-Keepalive: true' in worker:
     raise SystemExit('ocserv-worker içinde #808 düzeltmesi doğrulanamadı.')
 CHECK808
+    fi
+    if [[ $prefix == "$base/$version-mobile" ]]; then
+        grep -aFq 'mobile CSTP grace and DTLS fallback active' "$1/sbin/ocserv-worker" ||
+            die 'Mobil oturum derlemesi bulunamadı.'
     fi
     reported=$("$1/sbin/ocserv" --version 2>&1) || die 'ocserv çalıştırılamadı.'
     grep -Eq '^OpenConnect VPN Server 1\.6\.1([[:space:]]|$)' <<<"$reported" || die 'Beklenmeyen ocserv sürümü.'
@@ -193,7 +202,7 @@ with tarfile.open(fileobj=sys.stdin.buffer, mode="r|xz") as archive:
 '
 cd src/ocserv-1.6.1
 test -f meson.build
-if [[ $1 == /opt/userrtm-ocserv/1.6.1-oneconnect || $1 == /opt/userrtm-ocserv/1.6.1-sleep ]]; then
+if [[ $1 == /opt/userrtm-ocserv/1.6.1-oneconnect || $1 == /opt/userrtm-ocserv/1.6.1-sleep || $1 == /opt/userrtm-ocserv/1.6.1-mobile ]]; then
     # Restrict the old two-form exchange to OneConnect using plain auth.
     # Keep upstream sec-mod, cookie, password and retry handling intact.
     python3 -I - <<'ONECONNECT'
@@ -260,7 +269,7 @@ replace('if (username != NULL) {',
 source.write_bytes(code.encode())
 ONECONNECT
 fi
-if [[ $1 == /opt/userrtm-ocserv/1.6.1-sleep ]]; then
+if [[ $1 == /opt/userrtm-ocserv/1.6.1-sleep || $1 == /opt/userrtm-ocserv/1.6.1-mobile ]]; then
     # Backport the functional change from ocserv #808, upstream commit
     # 113d1e1fdb8ea61d8dcd7c64db50f89d7069d002. Do not change DPD or CSTP keepalive timers.
     python3 -I - <<'SLEEP808'
@@ -279,6 +288,91 @@ if hashlib.sha256(updated).hexdigest() != 'b78ca07cf0cefed8354902e489a70c9f7e277
     raise SystemExit('#808 değişikliği doğrulanamadı.')
 source.write_bytes(updated)
 SLEEP808
+fi
+if [[ $1 == /opt/userrtm-ocserv/1.6.1-mobile ]]; then
+    python3 -I - <<'MOBILE68'
+import hashlib
+from pathlib import Path
+
+source = Path('src/worker-vpn.c')
+data = source.read_bytes()
+if hashlib.sha256(data).hexdigest() != 'b78ca07cf0cefed8354902e489a70c9f7e2771e442808a8ef675609d1db08d2e':
+    raise SystemExit('Beklenmeyen #808 tabanı.')
+code = data.decode()
+
+def replace(old, new):
+    global code
+    if code.count(old) != 1:
+        raise SystemExit('Mobil oturum değişikliği kaynakla eşleşmedi.')
+    code = code.replace(old, new)
+
+# One VPN connection per worker. Do not mark the client as iOS for any
+# authentication, route, IPv6 or device-limit decision. CONNECT is authoritative.
+policy = r'''/* Mobile transport, one authenticated tunnel in this worker. */
+static bool mobile_link;
+static time_t mobile_last_probe;
+
+static bool mobile_client(bool ios, const char *platform, const char *ua)
+{
+	static const char vpn[] = "Clavister OneConnect VPN";
+	static const char short_name[] = "Clavister OneConnect/";
+	const size_t n = sizeof(vpn) - 1;
+
+	if (ios)
+		return true;
+	if (platform[0] != '\0')
+		return false;
+	return (strncasecmp(ua, vpn, n) == 0 &&
+		(ua[n] == '\0' || ua[n] == '/' || ua[n] == ' ')) ||
+	       strncasecmp(ua, short_name, sizeof(short_name) - 1) == 0;
+}
+
+/* Probe the control path before the original timeout. Only the server's
+ * application-level grace changes. Never fabricate replies or advance the
+ * last-receive timestamp. Socket errors and explicit timeouts still apply. */
+static bool mobile_timing(unsigned int dpd)
+{
+	return mobile_link && (dpd == 90 || dpd == 300);
+}
+
+static bool control_probe_due(time_t now, time_t last, unsigned int dpd)
+{
+	if (!mobile_timing(dpd))
+		return dpd > 0 && now - last > DPD_TRIES * dpd;
+	return now - last >= 60 && now - mobile_last_probe >= 60;
+}
+
+static unsigned int control_deadline(unsigned int dpd)
+{
+	return mobile_timing(dpd) ? 3600U : DPD_MAX_TRIES * dpd;
+}
+
+static unsigned int downlink_timeout(unsigned int configured)
+{
+	return mobile_link && configured == 25 ? 4 : configured;
+}
+
+'''
+replace('static int terminate;', policy + 'static int terminate;')
+replace('/* Connected. Turn of the alarm */', '''mobile_link = mobile_client(req->is_ios, req->devplatform, req->user_agent);
+	mobile_last_probe = 0;
+	if (mobile_link)
+		oclog(ws, LOG_DEBUG, "mobile CSTP grace and DTLS fallback active");
+
+	/* Connected. Turn of the alarm */''')
+replace('if (dpd > 0 && now - ws->last_msg_tcp > DPD_TRIES * dpd) {',
+        '''if (control_probe_due(now, ws->last_msg_tcp, dpd)) {
+		if (mobile_timing(dpd))
+			mobile_last_probe = now;''')
+replace('if (now - ws->last_msg_tcp > DPD_MAX_TRIES * dpd) {',
+        'if (now - ws->last_msg_tcp > control_deadline(dpd)) {')
+replace('ws->udp_recv_time + WSRCONFIG(ws)->switch_to_tcp_timeout)',
+        'ws->udp_recv_time + downlink_timeout(WSRCONFIG(ws)->switch_to_tcp_timeout))')
+updated = code.encode()
+if hashlib.sha256(updated).hexdigest() != '3416f4c794f7b76a1183b918d96a6ef887b91403ddf856dc078b3c24806eacb8':
+    raise SystemExit('Mobil oturum düzeltmesi doğrulanamadı.')
+source.write_bytes(updated)
+MOBILE68
 fi
 meson setup build --prefix="$1" --sysconfdir=/etc --localstatedir=/var --libexecdir=libexec \
     --buildtype=release --wrap-mode=nodownload >&2

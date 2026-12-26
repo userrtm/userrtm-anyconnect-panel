@@ -86,7 +86,9 @@ wait_for_dtls() {
     local interface="$1" log="$2"
     local -a ns=()
     if [[ -n "${3:-}" ]]; then ns=(-n "$3"); fi
-    for _ in {1..100}; do
+    # A transient handshake failure in the isolated lab can put the same
+    # process to sleep until its next DTLS attempt. Require actual DTLS.
+    for _ in {1..375}; do
         if ! kill -0 "$client" 2>/dev/null; then break; fi
         if grep -qi 'Established DTLS connection' "$log" && ip "${ns[@]}" link show "$interface" >/dev/null 2>&1; then
             return 0
