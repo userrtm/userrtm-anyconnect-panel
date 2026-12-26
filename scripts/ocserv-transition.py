@@ -36,9 +36,11 @@ NEW = PREFIX / 'sbin/ocserv'
 COMPAT = False  # All overlays keep the stock 1.6.1 CLI links.
 SLEEP = False
 MOBILE = False
+MOBILE_RECOVERY = False
 ALTERNATE = PREFIX.with_name('1.6.1-oneconnect') / 'sbin/ocserv'
 SLEEP_BINARY = PREFIX.with_name('1.6.1-sleep') / 'sbin/ocserv'
 MOBILE_BINARY = PREFIX.with_name('1.6.1-mobile') / 'sbin/ocserv'
+RECOVERY_BINARY = PREFIX.with_name('1.6.1-mobile-recovery') / 'sbin/ocserv'
 SERVICE = 'ocserv.service'
 TIMER = 'userrtm-ocserv-revert-'
 WINDOW = 600
@@ -81,7 +83,17 @@ def write(path, data, mode=0o600, owner=(0, 0)):
     require(path.read_bytes() == data, 'Read-back verification failed for ' + path.name)
 
 
+def overlay_name():
+    if MOBILE_RECOVERY:
+        return 'mobile-recovery'
+    if MOBILE:
+        return 'mobile'
+    return 'sleep' if SLEEP else 'oneconnect'
+
+
 def candidate_binary():
+    if MOBILE_RECOVERY:
+        return RECOVERY_BINARY
     if MOBILE:
         return MOBILE_BINARY
     if SLEEP:
@@ -89,7 +101,20 @@ def candidate_binary():
     return ALTERNATE if COMPAT else NEW
 
 
+def confirmed_mobile():
+    prior = current(STATE.parent / 'mobile')
+    require(prior, 'First confirm the mobile build.')
+    trusted(prior / 'status')
+    require((prior / 'status').read_text() == 'confirmed', 'First confirm the mobile build.')
+    require(read_record(prior)['override'] == dropin(MOBILE_BINARY).decode(),
+            'Unexpected mobile service override.')
+    return prior
+
+
 def baseline_binary():
+    if MOBILE_RECOVERY:
+        confirmed_mobile()
+        return MOBILE_BINARY
     if MOBILE:
         prior = current(STATE.parent / 'sleep')
         require(prior and (prior / 'status').read_text() == 'confirmed',
@@ -218,7 +243,7 @@ def validate_original():
         stock_layout()
     else:
         tools_before()
-    require((APP / 'VERSION').read_text().strip() == '1.8.71', 'Install panel 1.8.71 first.')
+    require((APP / 'VERSION').read_text().strip() == '1.8.72', 'Install panel 1.8.72 first.')
     require(helper['tunnel_hook_ready'](), 'Panel authorization hook is not active.')
     # install.sh extracts the release under a private mktemp directory.
     for member in (STAGE, STAGE.parent, STAGE.parent.parent):
@@ -226,12 +251,14 @@ def validate_original():
         require(info.st_uid == 0 and not info.st_mode & 0o022 and not member.is_symlink(),
                 'The maintenance bundle must be root-owned and protected.')
     run('/bin/bash', STAGE, '--verify', timeout=60)
-    if COMPAT and not MOBILE and (not SLEEP or baseline_binary() == ALTERNATE):
+    if COMPAT and not (MOBILE or MOBILE_RECOVERY) and (not SLEEP or baseline_binary() == ALTERNATE):
         run('/bin/bash', STAGE, '--oneconnect', '--verify', timeout=60)
-    if SLEEP or MOBILE:
+    if SLEEP or MOBILE or MOBILE_RECOVERY:
         run('/bin/bash', STAGE, '--sleep', '--verify', timeout=60)
-    if MOBILE:
+    if MOBILE or MOBILE_RECOVERY:
         run('/bin/bash', STAGE, '--mobile', '--verify', timeout=60)
+    if MOBILE_RECOVERY:
+        run('/bin/bash', STAGE, '--mobile-recovery', '--verify', timeout=60)
     require(updater['ocserv_version'](str(candidate_binary())) == (1, 6, 1), 'Unexpected candidate build.')
     original = config.read_bytes()
     text = original.decode()
@@ -266,6 +293,8 @@ def save_backup(directory, original, candidate, layout):
         baseline = baseline_binary()
         paths.update((NEW, NEW.with_name('ocserv-worker'), DROP,
                       baseline, baseline.with_name('ocserv-worker')))
+    if MOBILE_RECOVERY:
+        paths.update((RECOVERY_BINARY, RECOVERY_BINARY.with_name('ocserv-worker')))
     for optional in ('/usr/sbin/ocserv-worker', '/etc/default/ocserv', '/etc/pam.d/ocserv',
                      '/etc/pam.d/ocserv-panel', '/etc/systemd/system/ocserv-panel.service'):
         if Path(optional).is_file():
@@ -288,6 +317,8 @@ def save_backup(directory, original, candidate, layout):
         require(files[str(DROP)][1] == digest(dropin(baseline_binary())), 'Override changed during backup.')
     record = dict(files=files, layout=layout, candidate=digest(candidate), backup=digest(customer),
                   override=dropin().decode(), created=int(time.time()))
+    if MOBILE_RECOVERY:
+        record['parent'] = confirmed_mobile().name
     write(directory / 'manifest.json', json.dumps(record, sort_keys=True).encode())
     write(directory / 'guard.py', Path(__file__).read_bytes())
     print('Verified local maintenance backup:', directory, flush=True)
@@ -307,9 +338,21 @@ def original_config(directory, record):
     return data, mode, (uid, gid)
 
 
+def check_recovery_files(record):
+    # Refuse a changed candidate or rollback target before stopping or confirming.
+    # A damaged candidate must never prevent restoring the intact parent.
+    require(record['parent'] == confirmed_mobile().name, 'Mobile parent changed.')
+    for binary in (MOBILE_BINARY, RECOVERY_BINARY):
+        for path in (binary, binary.with_name('ocserv-worker')):
+            trusted(path)
+            require(digest(path.read_bytes()) == record['files'][str(path)][1], 'Mobile build changed.')
+
+
 def restore(directory, record):
     original, mode, owner = original_config(directory, record)
     baseline = baseline_binary()
+    if MOBILE_RECOVERY:
+        require(record['parent'] == confirmed_mobile().name, 'Mobile parent changed.')
     require(digest(OLD.read_bytes()) == record['files'][str(OLD)][1], 'Original daemon changed.')
     if COMPAT:
         trusted(DROP)
@@ -370,7 +413,7 @@ def trial():
     write(STATE / 'current', key.encode())
     timer = TIMER + key
     try:
-        mode = '--mobile' if MOBILE else '--sleep' if SLEEP else '--oneconnect'
+        mode = '--' + overlay_name()
         run('systemd-run', '--quiet', '--unit=' + timer, '--on-active=' + str(WINDOW) + 's',
             '--timer-property=AccuracySec=1s', '--property=Restart=on-failure',
             '--property=RestartSec=10s', '--property=RuntimeMaxSec=360s',
@@ -379,6 +422,8 @@ def trial():
         run('systemctl', 'is-active', '--quiet', timer + '.timer')
         if COMPAT:
             stock_layout()
+        if MOBILE_RECOVERY:
+            check_recovery_files(record)
         require(config.read_bytes() == original, 'Configuration changed before stop.')
         require_idle()
     except BaseException:
@@ -412,7 +457,7 @@ def trial():
 def current(base=None):
     base = base or STATE
     pointer = base / 'current'
-    if not pointer.exists():
+    if not os.path.lexists(pointer):
         return None
     trusted(pointer)
     key = pointer.read_text()
@@ -421,11 +466,23 @@ def current(base=None):
 
 
 def dispatch(action, token=None):
-    if not MOBILE and action in ('check', 'trial', 'rollback'):
+    directory = current()
+    if action == 'expire' and (not directory or token != directory.name):
+        return
+    status = (directory / 'status').read_text() if directory else 'none'
+    if action == 'expire' and status != 'pending':
+        return
+    if not MOBILE_RECOVERY and action != 'status':
+        other = current((STATE.parent if COMPAT else STATE) / 'mobile-recovery')
+        if other:
+            trusted(other / 'status')
+            require((other / 'status').read_text() in ('aborted', 'restored'),
+                    'Restore the mobile-recovery maintenance trial first.')
+    if not (MOBILE or MOBILE_RECOVERY) and action in ('check', 'trial', 'rollback'):
         other = current((STATE.parent if COMPAT else STATE) / 'mobile')
         require(not other or (other / 'status').read_text() in ('aborted', 'restored'),
                 'Restore the mobile maintenance trial first.')
-    if not (SLEEP or MOBILE) and action in ('check', 'trial', 'rollback'):
+    if not (SLEEP or MOBILE or MOBILE_RECOVERY) and action in ('check', 'trial', 'rollback'):
         other = current((STATE.parent if COMPAT else STATE) / 'sleep')
         require(not other or (other / 'status').read_text() in ('aborted', 'restored'),
                 'Restore the sleep maintenance trial first.')
@@ -433,10 +490,6 @@ def dispatch(action, token=None):
         other = current(STATE / 'oneconnect')
         require(not other or (other / 'status').read_text() in ('aborted', 'restored'),
                 'Restore the OneConnect maintenance trial first.')
-    directory = current()
-    if action == 'expire' and (not directory or token != directory.name):
-        return
-    status = (directory / 'status').read_text() if directory else 'none'
     if action == 'status':
         print('Transition:', status)
         if directory:
@@ -444,8 +497,6 @@ def dispatch(action, token=None):
         if status == 'pending':
             timer_state = run('systemctl', 'show', '-p', 'ActiveState', '--value', TIMER + directory.name + '.timer')
             print('Rollback timer:', timer_state)
-        return
-    if action == 'expire' and status != 'pending':
         return
     if status == 'restored-unverified' and action in ('check', 'rollback'):
         health(baseline_binary(), read_record(directory)['layout'])
@@ -463,6 +514,8 @@ def dispatch(action, token=None):
             'No eligible trial to confirm or restore.')
     record = read_record(directory)
     if action == 'confirm':
+        if MOBILE_RECOVERY:
+            check_recovery_files(record)
         require(digest(config.read_bytes()) == record['candidate'], 'Configuration changed during trial.')
         require(not DROP.is_symlink() and DROP.read_text() == record['override'] and
                 all(a.is_symlink() and a.readlink() == t for a, t in TOOLS.items()),
@@ -481,7 +534,7 @@ def dispatch(action, token=None):
 
 
 def main():
-    global helper, hub, updater, config, COMPAT, SLEEP, MOBILE, STATE
+    global helper, hub, updater, config, COMPAT, SLEEP, MOBILE, MOBILE_RECOVERY, STATE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['check', 'trial', 'confirm', 'rollback', 'status', 'expire'])
     parser.add_argument('key', nargs='?')
@@ -489,6 +542,7 @@ def main():
     modes.add_argument('--oneconnect', action='store_true')
     modes.add_argument('--sleep', action='store_true', help='OneConnect plus iOS sleep fix (#808)')
     modes.add_argument('--mobile', action='store_true', help='Mobile overlay on a confirmed sleep build')
+    modes.add_argument('--mobile-recovery', action='store_true', help='Recovery overlay on a confirmed mobile build')
     args = parser.parse_args()
     require(os.geteuid() == 0, 'Root required.')
     require((args.action == 'expire') == bool(args.key), 'Unexpected or missing timer identifier.')
@@ -505,9 +559,10 @@ def main():
         trusted(STATE, directory=True)
     SLEEP = args.sleep
     MOBILE = args.mobile
-    COMPAT = args.oneconnect or SLEEP or MOBILE
+    MOBILE_RECOVERY = args.mobile_recovery
+    COMPAT = args.oneconnect or SLEEP or MOBILE or MOBILE_RECOVERY
     if COMPAT:
-        STATE = STATE / ('mobile' if MOBILE else 'sleep' if SLEEP else 'oneconnect')
+        STATE = STATE / overlay_name()
         if STATE.exists():
             trusted(STATE, directory=True)
     with ExitStack() as stack:

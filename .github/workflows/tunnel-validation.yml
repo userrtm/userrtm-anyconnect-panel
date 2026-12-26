@@ -136,6 +136,7 @@ jobs:
           - {version: '1.6.1', label: '1.6.1 OneConnect', oneconnect: '1', sleep_fix: '0', mobile: '0'}
           - {version: '1.6.1', label: '1.6.1 OneConnect + ocserv #808', oneconnect: '1', sleep_fix: '1', mobile: '0'}
           - {version: '1.6.1', label: '1.6.1 mobile', oneconnect: '1', sleep_fix: '1', mobile: '1'}
+          - {version: '1.6.1', label: '1.6.1 mobile recovery', oneconnect: '1', sleep_fix: '1', mobile: '1', recovery: '1'}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -162,7 +163,10 @@ jobs:
             sudo chmod go-w /opt /usr/local /usr/local/bin /usr/local/sbin
             args=()
             prefix=/opt/userrtm-ocserv/1.6.1
-            if [[ "${{ matrix.mobile }}" == 1 ]]; then
+            if [[ "${{ matrix.recovery || '0' }}" == 1 ]]; then
+              args=(--mobile-recovery)
+              prefix+=-mobile-recovery
+            elif [[ "${{ matrix.mobile }}" == 1 ]]; then
               args=(--mobile)
               prefix+=-mobile
             elif [[ "${{ matrix.sleep_fix }}" == 1 ]]; then
@@ -194,11 +198,11 @@ jobs:
           # The shorter probe runs on every validation, including the main release.
           long_idle=0
           if [[ "${{ github.event_name }}" == pull_request && "${{ matrix.sleep_fix }}" == 1 ]]; then
-            if ! git diff --quiet HEAD^1 HEAD -- scripts/prepare-ocserv-161.sh tests/mobile_login66.py tests/check-five-ocserv.sh tests/video68.py .github/workflows/tunnel-validation.yml; then
+            if ! git diff --quiet HEAD^1 HEAD -- scripts/prepare-ocserv-161.sh tests/mobile_login66.py tests/check-five-ocserv.sh tests/video68.py tests/downlink72.py .github/workflows/tunnel-validation.yml; then
               long_idle=1
             fi
           fi
-          sudo env PATH="$PATH" LAB_LONG_IDLE="$long_idle" LAB_MOBILE="${{ matrix.mobile }}" LAB_VERSION="${{ matrix.version }}" LAB_ONECONNECT="${{ matrix.oneconnect }}" LAB_SLEEP="${{ matrix.sleep_fix }}" bash tests/check-five-ocserv.sh
+          sudo env PATH="$PATH" LAB_LONG_IDLE="$long_idle" LAB_MOBILE="${{ matrix.mobile }}" LAB_RECOVERY="${{ matrix.recovery || '0' }}" LAB_VERSION="${{ matrix.version }}" LAB_ONECONNECT="${{ matrix.oneconnect }}" LAB_SLEEP="${{ matrix.sleep_fix }}" bash tests/check-five-ocserv.sh
       - name: Validate 100 concurrent sessions on this exact build
         run: |
           set -euo pipefail
@@ -232,11 +236,13 @@ jobs:
           sudo bash scripts/prepare-ocserv-161.sh --sleep --verify
           sudo bash scripts/prepare-ocserv-161.sh --mobile
           sudo bash scripts/prepare-ocserv-161.sh --mobile --verify
+          sudo bash scripts/prepare-ocserv-161.sh --mobile-recovery
+          sudo bash scripts/prepare-ocserv-161.sh --mobile-recovery --verify
           bash tests/build-ocserv.sh 1.3.0
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tests/check-transition65.sh
 
-  release-1871:
-    name: Publish v1.8.71 after main checks
+  release-1872:
+    name: Publish v1.8.72 after main checks
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'userrtm/userrtm-anyconnect-panel'
     needs: [ubuntu, multi-server, youtube-linux, capacity, five-tunnels, transition]
     runs-on: ubuntu-24.04
@@ -251,10 +257,10 @@ jobs:
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
           value=$(gh api "$repo/contents/VERSION?ref=$GITHUB_SHA" --jq .content | base64 -d)
-          [[ "$value" == 1.8.71 ]] || exit 0
+          [[ "$value" == 1.8.72 ]] || exit 0
           [[ "$(gh api "$repo/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
-          if gh release view v1.8.71 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
-          gh api "$repo/contents/RELEASE-1.8.71.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
+          if gh release view v1.8.72 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh api "$repo/contents/RELEASE-1.8.72.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
           test -s "$RUNNER_TEMP/notes.md"
-          gh release create v1.8.71 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "UserrTM AnyConnect Panel v1.8.71 · Tünel seçimi ve profil kurulumu" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create v1.8.72 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "UserrTM AnyConnect Panel v1.8.72 · iPhone bağlantısı ve OpenConnect kurulumu" --notes-file "$RUNNER_TEMP/notes.md"

@@ -17,6 +17,7 @@ sudo bash scripts/prepare-ocserv-161.sh --verify
 sudo bash scripts/prepare-ocserv-161.sh --oneconnect [--source DOSYA | --verify]
 sudo bash scripts/prepare-ocserv-161.sh --sleep [--source DOSYA | --verify]
 sudo bash scripts/prepare-ocserv-161.sh --mobile [--source DOSYA | --verify]
+sudo bash scripts/prepare-ocserv-161.sh --mobile-recovery [--source DOSYA | --verify]
 bash scripts/prepare-ocserv-161.sh --dependencies
 
 Ubuntu 24.04 ve systemd gerekir. --dependencies paketleri listeler, kurmaz.
@@ -25,6 +26,7 @@ yapılır. /opt/userrtm-ocserv/1.6.1 hazırlanır. Çalışan VPN değiştirilme
 --oneconnect ayrı /opt/userrtm-ocserv/1.6.1-oneconnect dizinini kullanır.
 --sleep, OneConnect ve #808 düzeltmelerini /opt/userrtm-ocserv/1.6.1-sleep dizininde birleştirir.
 --mobile, uyku ve video için ayrı /opt/userrtm-ocserv/1.6.1-mobile dizinini kullanır.
+--mobile-recovery, iOS için tek yönlü DTLS kesintilerinde TLS geçişini sınar.
 HELP
 }
 if [[ ${1:-} == --oneconnect ]]; then
@@ -35,6 +37,9 @@ elif [[ ${1:-} == --sleep ]]; then
     shift
 elif [[ ${1:-} == --mobile ]]; then
     prefix=$base/$version-mobile
+    shift
+elif [[ ${1:-} == --mobile-recovery ]]; then
+    prefix=$base/$version-mobile-recovery
     shift
 fi
 case "${1:-}" in
@@ -119,11 +124,11 @@ PY
 verify() {
     local reported
     bundle "$1"
-    if [[ $prefix == "$base/$version-oneconnect" || $prefix == "$base/$version-sleep" || $prefix == "$base/$version-mobile" ]]; then
+    if [[ $prefix == "$base/$version-oneconnect" || $prefix == "$base/$version-sleep" || $prefix == "$base/$version-mobile" || $prefix == "$base/$version-mobile-recovery" ]]; then
         grep -aFq 'Clavister OneConnect/' "$1/sbin/ocserv-worker" ||
             die 'OneConnect uyumluluk derlemesi bulunamadı.'
     fi
-    if [[ $prefix == "$base/$version-sleep" || $prefix == "$base/$version-mobile" ]]; then
+    if [[ $prefix == "$base/$version-sleep" || $prefix == "$base/$version-mobile" || $prefix == "$base/$version-mobile-recovery" ]]; then
         python3 -I - "$1/sbin/ocserv-worker" <<'CHECK808'
 from pathlib import Path
 import sys
@@ -133,9 +138,13 @@ if b'X-CSTP-TCP-Keepalive: false\r\n' not in worker or b'X-CSTP-TCP-Keepalive: t
     raise SystemExit('ocserv-worker içinde #808 düzeltmesi doğrulanamadı.')
 CHECK808
     fi
-    if [[ $prefix == "$base/$version-mobile" ]]; then
+    if [[ $prefix == "$base/$version-mobile" || $prefix == "$base/$version-mobile-recovery" ]]; then
         grep -aFq 'mobile CSTP grace and DTLS fallback active' "$1/sbin/ocserv-worker" ||
             die 'Mobil oturum derlemesi bulunamadı.'
+    fi
+    if [[ $prefix == "$base/$version-mobile-recovery" ]]; then
+        grep -aFq 'iOS DTLS downlink checks active' "$1/sbin/ocserv-worker" ||
+            die 'iOS bağlantı denetimi bulunamadı.'
     fi
     reported=$("$1/sbin/ocserv" --version 2>&1) || die 'ocserv çalıştırılamadı.'
     grep -Eq '^OpenConnect VPN Server 1\.6\.1([[:space:]]|$)' <<<"$reported" || die 'Beklenmeyen ocserv sürümü.'
@@ -202,7 +211,7 @@ with tarfile.open(fileobj=sys.stdin.buffer, mode="r|xz") as archive:
 '
 cd src/ocserv-1.6.1
 test -f meson.build
-if [[ $1 == /opt/userrtm-ocserv/1.6.1-oneconnect || $1 == /opt/userrtm-ocserv/1.6.1-sleep || $1 == /opt/userrtm-ocserv/1.6.1-mobile ]]; then
+if [[ $1 == /opt/userrtm-ocserv/1.6.1-oneconnect || $1 == /opt/userrtm-ocserv/1.6.1-sleep || $1 == /opt/userrtm-ocserv/1.6.1-mobile || $1 == /opt/userrtm-ocserv/1.6.1-mobile-recovery ]]; then
     # Restrict the old two-form exchange to OneConnect using plain auth.
     # Keep upstream sec-mod, cookie, password and retry handling intact.
     python3 -I - <<'ONECONNECT'
@@ -269,7 +278,7 @@ replace('if (username != NULL) {',
 source.write_bytes(code.encode())
 ONECONNECT
 fi
-if [[ $1 == /opt/userrtm-ocserv/1.6.1-sleep || $1 == /opt/userrtm-ocserv/1.6.1-mobile ]]; then
+if [[ $1 == /opt/userrtm-ocserv/1.6.1-sleep || $1 == /opt/userrtm-ocserv/1.6.1-mobile || $1 == /opt/userrtm-ocserv/1.6.1-mobile-recovery ]]; then
     # Backport the functional change from ocserv #808, upstream commit
     # 113d1e1fdb8ea61d8dcd7c64db50f89d7069d002. Do not change DPD or CSTP keepalive timers.
     python3 -I - <<'SLEEP808'
@@ -289,7 +298,7 @@ if hashlib.sha256(updated).hexdigest() != 'b78ca07cf0cefed8354902e489a70c9f7e277
 source.write_bytes(updated)
 SLEEP808
 fi
-if [[ $1 == /opt/userrtm-ocserv/1.6.1-mobile ]]; then
+if [[ $1 == /opt/userrtm-ocserv/1.6.1-mobile || $1 == /opt/userrtm-ocserv/1.6.1-mobile-recovery ]]; then
     python3 -I - <<'MOBILE68'
 import hashlib
 from pathlib import Path
@@ -373,6 +382,106 @@ if hashlib.sha256(updated).hexdigest() != '3416f4c794f7b76a1183b918d96a6ef887b91
     raise SystemExit('Mobil oturum düzeltmesi doğrulanamadı.')
 source.write_bytes(updated)
 MOBILE68
+fi
+if [[ $1 == /opt/userrtm-ocserv/1.6.1-mobile-recovery ]]; then
+    python3 -I - <<'DOWNLINK72'
+import hashlib
+from pathlib import Path
+
+source = Path('src/worker-vpn.c')
+data = source.read_bytes()
+if hashlib.sha256(data).hexdigest() != '3416f4c794f7b76a1183b918d96a6ef887b91403ddf856dc078b3c24806eacb8':
+    raise SystemExit('Beklenmeyen mobil oturum sürümü.')
+code = data.decode()
+
+def replace(old, new):
+    global code
+    if code.count(old) != 1:
+        raise SystemExit('iOS bağlantı denetimi kaynakla eşleşmedi.')
+    code = code.replace(old, new)
+
+policy = r'''/* Per authenticated worker. Receiving upload traffic does not prove that
+ * the current UDP route can carry data back to a sleeping phone. */
+static struct {
+	bool enabled, waiting, fallback;
+	time_t confirmed, sent;
+} ios_path;
+
+static void ios_reset(time_t now)
+{
+	ios_path.confirmed = ios_path.sent = now;
+	ios_path.waiting = ios_path.fallback = false;
+}
+
+static void ios_reply(time_t now, unsigned int type)
+{
+	if (ios_path.waiting && type == AC_PKT_DPD_RESP &&
+	    now >= ios_path.sent && now - ios_path.sent <= 4) {
+		ios_path.confirmed = now;
+		ios_path.waiting = ios_path.fallback = false;
+	}
+}
+
+/* Called only on demand from the TUN downlink. No new timer or idle traffic.
+ * A fresh handshake or a recent DTLS DPD reply establishes the return path.
+ * After an idle interval send the first payload on CSTP while checking UDP. */
+static void ios_downlink(worker_st *ws, time_t now)
+{
+	struct dtls_st *dtls = DTLS_ACTIVE(ws);
+	const unsigned char probe = AC_PKT_DPD_OUT;
+	int ret;
+
+	if (!ios_path.enabled || (dtls->udp_state != UP_ACTIVE &&
+				  dtls->udp_state != UP_INACTIVE))
+		return;
+	if (now < ios_path.confirmed || now - ios_path.confirmed >= 7) {
+		ios_path.fallback = true;
+		dtls->udp_state = UP_INACTIVE;
+	}
+	if (now >= ios_path.sent && now - ios_path.sent < 3)
+		return;
+
+	ios_path.sent = now;
+	ret = dtls_send(dtls, &probe, sizeof(probe));
+	ios_path.waiting = ret == 1;
+	if (!ios_path.waiting && !dtls_fail(ws, dtls, "send", ret)) {
+		ios_path.fallback = true;
+		dtls->udp_state = UP_INACTIVE;
+	}
+}
+
+'''
+replace('static int test_for_tcp_health_probe(struct worker_st *ws);',
+        policy + 'static int test_for_tcp_health_probe(struct worker_st *ws);')
+replace('ws->dtls_active_session = 0;', '''ios_path.enabled = req->is_ios && mobile_timing(ws->user_config->dpd) &&
+		WSRCONFIG(ws)->switch_to_tcp_timeout == 25;
+	if (ios_path.enabled)
+		oclog(ws, LOG_DEBUG, "iOS DTLS downlink checks active");
+
+	ws->dtls_active_session = 0;''')
+replace('''			/* where we receive any DTLS UDP packet we reset the state
+			 * to active */
+			dtls->udp_state = UP_ACTIVE;''', '''			/* Only an authenticated response on the current DTLS
+			 * session can release a one-way fallback. */
+			if (ios_path.enabled && dtls == DTLS_ACTIVE(ws)) {
+				ios_reply(tnow->tv_sec, data.data[0]);
+				dtls->udp_state = ios_path.fallback ? UP_INACTIVE : UP_ACTIVE;
+			} else {
+				dtls->udp_state = UP_ACTIVE;
+			}''')
+replace('''			oclog(ws, LOG_DEBUG, "DTLS rehandshake completed");''',
+        '''			ios_reset(tnow->tv_sec);
+			oclog(ws, LOG_DEBUG, "DTLS rehandshake completed");''')
+replace('ws->dtls_active_session++;', '''ws->dtls_active_session++;
+			ios_reset(tnow->tv_sec);''')
+replace('if (WSRCONFIG(ws)->switch_to_tcp_timeout &&',
+        '''ios_downlink(ws, tnow->tv_sec);
+	if (WSRCONFIG(ws)->switch_to_tcp_timeout &&''')
+updated = code.encode()
+if hashlib.sha256(updated).hexdigest() != '75ef2ed76a410aab18cb8b22d01bee4f7f67e1fe73efe1c15c6cd9569ceed5b2':
+    raise SystemExit('iOS tek yönlü aktarım denetimi doğrulanamadı.')
+source.write_bytes(updated)
+DOWNLINK72
 fi
 meson setup build --prefix="$1" --sysconfdir=/etc --localstatedir=/var --libexecdir=libexec \
     --buildtype=release --wrap-mode=nodownload >&2
