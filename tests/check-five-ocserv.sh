@@ -173,27 +173,38 @@ chmod 711 "$work"
 inside "$hub" ocserv -t -c "$work/vpn.conf"
 ip netns exec "$hub" ocserv -f -d 2 -c "$work/vpn.conf" -p "$work/vpn.pid" > "$work/server.log" 2>&1 &
 server=$!
-declare -a probes
 for n in {1..5}; do
-    phase="SNI and mobile HTTPS login form $n"
     domain="relay$n.example.test"
     cert="$work/$domain/fullchain.pem"
     pin[n]=$(openssl x509 -in "$cert" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)
-    printf '%s\n' "${clavister[n]}" "${cisco[n]}" | \
-        ip netns exec "$prefix-c$n" python3 -I -u tests/mobile_login66.py "$n" "$cert" &
-    probe=$!
-    if [[ $LAB_SLEEP == 1 ]]; then
-        # Overlap the idle checks across all five private networks.
-        probes[n]=$probe
-        sleep .5
-    else
-        wait "$probe"
-    fi
 done
-for n in "${!probes[@]}"; do
-    phase="mobile CSTP idle and DPD relay$n"
-    wait "${probes[n]}"
-done
+
+mobile_probes() {
+    local n domain cert probe
+    local -a probes=()
+    for n in {1..5}; do
+        phase="SNI and mobile HTTPS login form $n"
+        domain="relay$n.example.test"
+        cert="$work/$domain/fullchain.pem"
+        printf '%s\n' "${clavister[n]}" "${cisco[n]}" | \
+            ip netns exec "$prefix-c$n" python3 -I -u tests/mobile_login66.py "$n" "$cert" &
+        probe=$!
+        if [[ $LAB_SLEEP == 1 ]]; then
+            # Overlap the idle checks across all five private networks.
+            probes[n]=$probe
+            sleep .5
+        else
+            wait "$probe"
+        fi
+    done
+    for n in "${!probes[@]}"; do
+        phase="mobile CSTP idle and DPD relay$n"
+        wait "${probes[n]}"
+    done
+}
+# Fail fast on data path errors before waiting for a long silent window.
+# Lab accounts are independent. Verify the same build before and after.
+LAB_LONG_IDLE=0 mobile_probes
 kill -0 "$server"
 [[ "$(readlink -f "/proc/$server/exe")" == "$(readlink -f "$(command -v ocserv)")" ]]
 cat > "$work/connect.sh" <<'SCRIPT'
@@ -241,7 +252,8 @@ dtls_count() { grep -ic 'Established DTLS connection' "$1" || true; }
 wait_client() {
     local id=$1 count=$2
     local log="$work/$policy-$channel-$id.log"
-    for _ in {1..150}; do
+    # Allow one native DTLS retry, without restarting the client.
+    for _ in {1..750}; do
         kill -0 "${client[id]}"
         if ip -n "$prefix-c$id" route get 198.18.1.1 2>/dev/null | grep -q 'dev phonevpn' &&
            (( $(dtls_count "$log") >= count )); then
@@ -391,16 +403,35 @@ if phase == 'apple-ios dtls after reconnect' and os.environ['LAB_MOBILE'] == '1'
     # DTLS delivery was verified above. Drop only the outer UDP transport,
     # then check the return to DTLS without a worker replacement.
     video = runpy.run_path('tests/video68.py')['exercise'](prefix, before)
-    baseline = {i: counters(i) for i in indexes}
-    resumed = stream_down(prefix, before)
-    after = sessions()
-    for i in indexes:
-        assert before[i]['ID'] == after[i]['ID'], f'relay{i} restarted during fallback'
-        delta = [a-b for a, b in zip(counters(i), baseline[i])]
-        assert min(delta[0], delta[3]) >= resumed[i][1], f'relay{i}: DTLS did not resume'
-        delay, drops, size = video[i]
+    for i, (delay, drops, size) in sorted(video.items()):
         print(f'relay{i}: outer DTLS dropped={drops}, first TLS downlink={delay:.3f}s, '
-              f'3 complete bursts={size} bytes, DTLS restored, same worker')
+              f'3 complete bursts={size} bytes', flush=True)
+
+    # OpenConnect can be waiting for its next DTLS attempt (60 seconds)
+    # after the handshake itself hit the drop rule. Keep checking delivery
+    # during this wait. A working TCP stream alone cannot pass this check.
+    start = time.monotonic()
+    resumed_at = {}
+    while True:
+        baseline = {i: counters(i) for i in indexes}
+        resumed = stream_down(prefix, before)
+        after = sessions()
+        ready = set()
+        for i in indexes:
+            assert before[i]['ID'] == after[i]['ID'], f'relay{i} restarted during fallback'
+            delta = [a-b for a, b in zip(counters(i), baseline[i])]
+            assert delta[0] >= resumed[i][1], f'relay{i}: missing tunnel traffic'
+            if delta[3] >= resumed[i][1]:
+                ready.add(i)
+                resumed_at.setdefault(i, time.monotonic() - start)
+        elapsed = time.monotonic() - start
+        if ready == set(indexes):
+            for i in indexes:
+                print(f'relay{i}: DTLS restored, same worker, first verified after {resumed_at[i]:.3f}s')
+            break
+        assert elapsed < 90, f'DTLS did not resume on relays {sorted(set(indexes)-ready)}'
+        print(f'{elapsed:.2f}s: data delivered to all five, DTLS confirmed on {sorted(ready)}', flush=True)
+        time.sleep(2)
 
 if phase == 'android tcp':
     # Route only the control socket to the fixture. The panel chooses the
@@ -494,4 +525,8 @@ for policy in apple-ios android; do
         if [[ $policy-$channel == apple-ios-tcp ]]; then set_lab_transport auto; fi
     done
 done
+if [[ $LAB_LONG_IDLE == 1 ]]; then
+    mobile_probes
+    kill -0 "$server"
+fi
 echo "ocserv $LAB_VERSION passed all five lab relays for both Linux OpenConnect policy labels."
