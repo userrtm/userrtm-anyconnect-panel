@@ -3498,7 +3498,21 @@ const tunnelDiagnosticWords = {
   qualityLoss: ["ICMP kaybı","ICMP loss","Потери ICMP","ICMP ýitgisi"],
   qualityOpen: ["Ölç","Test","Проверить","Barla"],
   qualityTitle: ["Oturum kalitesi","Session quality","Качество сеанса","Sessiýanyň hili"],
-  qualityHint: ["Sunucu en fazla iki açık oturuma küçük ICMP paketleri ve geçerli MTU boyutunda paketler gönderir. VPN ayarları değişmez.","The server sends small ICMP packets and full MTU probes to up to two active sessions. VPN settings stay unchanged.","Сервер отправит небольшие ICMP-пакеты и пакеты размером с MTU максимум в два активных сеанса. Настройки VPN сохранятся.","Serwer iki aktiw sessiýa çenli kiçi ICMP paketlerini we MTU ölçegindäki paketleri iberer. VPN sazlamalary üýtgemez."],
+  flowHandshake: ["Oturum açılışında", "Negotiated", "Согласовано", "Ylalaşylan"],
+  flowTun: ["Tünel ↓ / ↑", "Tunnel ↓ / ↑", "Туннель ↓ / ↑", "Tunel ↓ / ↑"],
+  flowTcp: ["TCP ↓ / ↑", "TCP ↓ / ↑", "TCP ↓ / ↑", "TCP ↓ / ↑"],
+  flowBoth: ["İki yönlü trafik", "Two-way traffic", "Двусторонний трафик", "Iki taraplaýyn trafik"],
+  flowDown: ["Yalnız cihaza doğru", "Only towards device", "Только к устройству", "Diňe enjama tarap"],
+  flowUp: ["Yalnız cihazdan", "Only from device", "Только от устройства", "Diňe enjamdan"],
+  flowIdle: ["Trafik görülmedi", "No traffic observed", "Трафика не было", "Trafik görünmedi"],
+  flowUnknown: ["Ölçülemedi", "Not measured", "Нет данных", "Ölçäp bolmady"],
+  flowPartial: ["Kısmi yanıt", "Partial reply", "Частичный ответ", "Bölekleýin jogap"],
+  flowWindow: ["Veri akışı", "Data flow", "Передача данных", "Maglumat akymy"],
+  flowNote: ["↓ sunucudan cihaza giden veridir. Teslim alındığını göstermez. TCP sayacı kontrol mesajlarını da içerir. Videonun hangi kanaldan geçtiği belirsiz.", "↓ counts data sent towards the device. Receipt is unverified. TCP includes control messages. The video transport is unknown.", "↓ показывает отправку к устройству. Доставка не подтверждена. TCP включает служебный трафик. Канал видео неизвестен.", "↓ enjama ugradylan maglumat. Gowuşandygy tassyklanmady. TCP dolandyryş habarlaryny hem öz içine alýar. Wideonyň kanaly näbelli."],
+  flowCompare: ["Aynı girişte son iki ölçüm", "Latest pair on this gateway", "Последняя пара на этом входе", "Şu girişdäki soňky iki ölçeg"],
+  flowGuide: ["Videoyu aynı cihazda ve ağda oynatırken ölç. Tek oturumu açık tut. Aynı girişte DTLS ve yalnız TCP ile üç dakika içinde ölçersen iki sonucu bu pencerede görebilirsin.", "Measure while playing the same video on one device and network. Keep one session. Test DTLS and TCP only on the same gateway within three minutes to compare here.", "Запусти одно видео на том же устройстве и в той же сети. Оставь один сеанс. Сравни DTLS и только TCP на одном входе за три минуты в этом окне.", "Şol bir enjamda we ulgamda şol wideony açyp ölçe. Bir sessiýany sakla. Şol bir girişde üç minudyň içinde DTLS we diňe TCP arkaly ölçäp şu ýerde deňeşdir."],
+  qualityHint: ["Önce üç saniye trafik sayaçlarını okur, ardından en fazla iki oturuma küçük ve MTU boyutunda ICMP paketleri gönderir. VPN ayarları korunur.", "Reads traffic counters for three seconds, then sends small and MTU-sized ICMP probes to up to two sessions. VPN settings stay unchanged.", "Сначала три секунды читает счётчики, затем отправляет малые пакеты ICMP и пакеты размером с MTU для двух сеансов максимум. Настройки VPN сохраняются.", "Ilki üç sekunt trafik hasaplaýjylaryny okaýar, soň iň köp iki sessiýa kiçi we MTU ölçegli ICMP paketlerini iberýär. VPN sazlamalary üýtgemeýär."],
+  qualityIssues: ["Kısmi kayıp · Yanıtsız · MTU eksik", "Partial loss · No reply · Incomplete MTU replies", "Частичная потеря · Нет ответа · Неполные ответы MTU", "Bölekleýin ýitgi · Jogapsyz · Doly däl MTU jogaplary"],
   qualityStart: ["Oturumu test et","Test session","Проверить сеанс","Sessiýany barla"],
   qualityClose: ["Kapat","Close","Закрыть","Ýap"],
   qualityBusy: ['Hesap bilgileri güncelleniyor. Ölçümü biraz sonra tekrar deneyin.', 'Account data is being updated. Try measuring again shortly.', 'Данные учётных записей обновляются. Повторите измерение чуть позже.', 'Hasap maglumatlary täzelenýär. Ölçegi biraz soň gaýtalaň.'],
@@ -3511,7 +3525,6 @@ const tunnelDiagnosticWords = {
   qualityLogs: ["Son {window} kayıtta {count} sanal sunucu UDP uyarısı gruplandı. Bu uyarı tek başına DTLS kesintisi göstermez.","Grouped {count} virtual host UDP warnings in the latest {window} records. This warning alone does not establish a DTLS outage.","В последних {window} записях сгруппировано предупреждений UDP для виртуальных хостов — {count}. Это само по себе не доказывает сбой DTLS.","Soňky {window} ýazgyda wirtual serweriň {count} UDP duýduryşy toparlandy. Diňe şu duýduryş DTLS kesilmesini aňlatmaýar."],
   qualityHistory: ["Bağlantı geçmişi · 24 saat","Connection history · 24 hours","История соединений · 24 часа","Birikme taryhy · 24 sagat"],
   qualityHistoryHint: ["Tüm sunuculardaki manuel oturum ve VPN testlerinin saatlik toplamları. Tekrar ölçülen oturumlar yeniden sayılır.","Hourly totals for manual session and VPN checks across all servers. Repeated samples count again.","Почасовые суммы ручных проверок сеансов и VPN на всех серверах. Повторные замеры учитываются снова.","Ähli serwerlerde el bilen geçirilen sessiýa we VPN synaglarynyň sagatlyk jemi. Gaýtalanan ölçegler täzeden sanalýar."],
-  qualityIssues: ["Kısmi kayıp · Yanıtsız · MTU yanıtsız","Partial loss · No reply · MTU unanswered","Частичная потеря · Нет ответа · Нет ответа MTU","Bölekleýin ýitgi · Jogapsyz · MTU jogapsyz"],
   qualityChecks: ["VPN testleri · DNS sorunu","VPN checks · DNS issues","Проверки VPN · Сбои DNS","VPN synaglary · DNS meselesi"],
   qualitySmart: ["Akıllı DNS sadece tünel içinden ölçülebilir.","Smart DNS can only be measured inside the VPN.","Умный DNS можно проверить только внутри VPN.","Akylly DNS diňe VPN içinden ölçelýär."],
   probeRetry: ['Tekrar kontrol ediliyor','Rechecking','Повторная проверка','Täzeden barlanýar'],
@@ -5878,7 +5891,7 @@ document.addEventListener('visibilitychange',() => {
 
 function qualityDetails(detail) {
   const items = [];
-  if (Number.isInteger(detail?.dtls) && Number.isInteger(detail?.tls)) items.push('DTLS ' + detail.dtls + ' · TLS ' + detail.tls);
+  if (Number.isInteger(detail?.dtls) && Number.isInteger(detail?.tls)) items.push(t('flowHandshake') + ' · DTLS ' + detail.dtls + ' · TLS ' + detail.tls);
   if (detail?.mtus?.length) items.push('MTU ' + [...new Set(detail.mtus)].join(' / '));
   return items.join(' · ');
 }
@@ -5905,6 +5918,47 @@ function trackTransports(view, report) {
 
 const qualityDialog = $('#client-probe-dialog');
 let qualitySelection = null;
+// No account data or samples in browser storage. Discard the pair on close,
+// account change, ambiguous identity or any failed measurement.
+let qualityPair = null;
+const flowMode = sample => ({dtls:'DTLS/UDP',tls:'TLS/TCP'})[sample.negotiated] || '';
+function flowSummary(sample) {
+  const flow = sample.flow;
+  if (!flow || !(flow.duration_ms > 0) || !Number.isSafeInteger(flow.down_bytes)
+      || !Number.isSafeInteger(flow.up_bytes) || flow.down_bytes < 0 || flow.up_bytes < 0) return null;
+  const state = ({both:'flowBoth',down_only:'flowDown',up_only:'flowUp',idle:'flowIdle'})[flow.state];
+  if (!state) return null;
+  const rate = value => qualityNumber(value * 8 / flow.duration_ms / 1000) + ' Mbps';
+  return {state, rates:'↓ ' + rate(flow.down_bytes) + '  ↑ ' + rate(flow.up_bytes),
+    duration:qualityNumber(flow.duration_ms / 1000) + ' s'};
+}
+function flowRows(sample) {
+  const rows = [];
+  if (flowMode(sample)) rows.push(['flowHandshake',flowMode(sample)]);
+  const brief = flowSummary(sample);
+  if (!brief) return [...rows,['flowWindow',t('flowUnknown')]];
+  const f = sample.flow;
+  rows.push(['flowWindow',t(brief.state) + ' · ' + brief.duration,brief.state !== 'flowBoth'],
+    ['flowTun',trafficText(f.down_bytes) + ' / ' + trafficText(f.up_bytes)]);
+  if ([f.tcp_sent_bytes,f.tcp_received_bytes].every(n => Number.isSafeInteger(n) && n >= 0))
+    rows.push(['flowTcp',trafficText(f.tcp_sent_bytes) + ' / ' + trafficText(f.tcp_received_bytes)]);
+  return rows;
+}
+function compareFlows(data, result) {
+  const single = data.status === 'ok' && data.total === 1 && data.tested === 1 && data.samples.length === 1;
+  const sample = single ? data.samples[0] : null;
+  const mode = sample && flowMode(sample);
+  const summary = mode && flowSummary(sample);
+  if (!summary) { qualityPair = null; return; }
+  const now = performance.now();
+  const previous = qualityPair;
+  qualityPair = {mode, rates:summary.rates, at:now};
+  if (!previous || previous.mode === mode || now - previous.at > 180000) return;
+  const title = document.createElement('strong');
+  title.textContent = t('flowCompare');
+  result.append(title);
+  result.insertAdjacentHTML('beforeend',qualityTable([previous,qualityPair].map(row => [row.mode,row.rates])));
+}
 $('#presence-list').addEventListener('click', event => {
   const control = event.target.closest('[data-probe-user]');
   if (!control || qualityDialog.open || presenceView?.mode !== 'online') return;
@@ -5913,6 +5967,7 @@ $('#presence-list').addEventListener('click', event => {
   const server = presenceView.report?.servers.find(row => row.id === gateway);
   const account = cachedState?.users.find(row => row.username === username);
   if (!account?.profile_token || !server?.available || !server.users[username]) return;
+  qualityPair = null;
   qualitySelection = {username,expected_profile:account.profile_token,gateway};
   const heading = $('#client-probe-target');
   heading.textContent = [username,server.host || t('presenceLocal')].join(' · ');
@@ -5928,7 +5983,7 @@ $('#presence-list').addEventListener('click', event => {
 });
 $('#client-probe-close').onclick = () => closeModal(qualityDialog);
 qualityDialog.addEventListener('close', () => {
-  qualitySelection = null;
+  qualitySelection = qualityPair = null;
   $('#client-probe-target').textContent = '';
   $('#client-probe-result').replaceChildren();
 });
@@ -5944,6 +5999,7 @@ $('#client-probe-start').onclick = async function() {
     if (selection !== qualitySelection || !qualityDialog.open) return;
     if (!['ok','partial'].includes(data.status) || !data.samples?.length
         || !cachedState?.users.some(user => user.username === selection.username && user.profile_token === selection.expected_profile)) {
+      qualityPair = null;
       result.textContent = t(data.reason === 'busy' ? 'qualityBusy' : 'qualityChanged');
       return;
     }
@@ -5954,13 +6010,27 @@ $('#client-probe-start').onclick = async function() {
         rows.push(['qualityRtt',qualityMs(sample.latency_ms)],['qualitySpread',qualityMs(sample.jitter_ms)],
           ['qualityLoss',Number.isFinite(sample.loss_pct) ? qualityNumber(sample.loss_pct) + '%' : '—',sample.loss_pct > 0]);
       }
-      const mtu = sample.mtu_ok === true ? t('testOk') : sample.mtu_ok === false ? t('qualityMtuMiss') : '—';
+      const large = sample.mtu_sent === 2 && [0,1,2].includes(sample.mtu_received);
+      const mtuStatus = large && sample.mtu_received === 1 ? t('flowPartial')
+        : sample.mtu_ok === true ? t('testOk') : sample.mtu_ok === false ? t('qualityMtuMiss') : '—';
+      const mtu = large ? mtuStatus + ' · ' + sample.mtu_received + ' / 2' : mtuStatus;
+      if (sample.flow) rows.unshift(...flowRows(sample));
       rows.push(['MTU',sample.mtu + ' · ' + mtu,sample.mtu_ok === false]);
       result.insertAdjacentHTML('beforeend',qualityTable(rows));
       if (!sample.received) result.insertAdjacentHTML('beforeend','<p class="muted">' + escapeHtml(t('qualityNoReply')) + '</p>');
     }
+    if (data.samples.some(sample => sample.flow)) {
+      compareFlows(data,result);
+      const note = document.createElement('p');
+      note.className = 'muted';
+      note.textContent = t('flowNote');
+      result.append(note);
+    } else qualityPair = null;
   } catch {
-    if (selection === qualitySelection) result.textContent = t('probeProblem');
+    if (selection === qualitySelection) {
+      qualityPair = null;
+      result.textContent = t('probeProblem');
+    }
   } finally {
     if (selection === qualitySelection) setBusy(this,false);
   }

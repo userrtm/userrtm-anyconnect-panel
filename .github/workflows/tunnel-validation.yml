@@ -124,13 +124,16 @@ jobs:
           sudo ip netns exec userrtm-fleet-test /usr/bin/python3 tests/check-fleet.py
 
   five-tunnels:
-    name: Five WireGuard tunnels and 100 sessions / ocserv ${{ matrix.version }}
+    name: Five WireGuard tunnels and 100 sessions / ocserv ${{ matrix.label }}
     runs-on: ubuntu-24.04
     timeout-minutes: 22
     strategy:
       fail-fast: false
       matrix:
-        version: ['1.3.0', '1.6.1']
+        include:
+          - {version: '1.3.0', label: '1.3.0', oneconnect: '0'}
+          - {version: '1.6.1', label: '1.6.1', oneconnect: '0'}
+          - {version: '1.6.1', label: '1.6.1 OneConnect', oneconnect: '1'}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -154,9 +157,15 @@ jobs:
             # Model root-owned system prefixes on this throwaway VM only.
             sudo chown root:root /opt /usr/local /usr/local/bin /usr/local/sbin
             sudo chmod go-w /opt /usr/local /usr/local/bin /usr/local/sbin
-            sudo bash scripts/prepare-ocserv-161.sh
-            sudo bash scripts/prepare-ocserv-161.sh --verify
-            echo "LAB_PREFIX=/opt/userrtm-ocserv/1.6.1" >> "$GITHUB_ENV"
+            args=()
+            prefix=/opt/userrtm-ocserv/1.6.1
+            if [[ "${{ matrix.oneconnect }}" == 1 ]]; then
+              args=(--oneconnect)
+              prefix+=-oneconnect
+            fi
+            sudo bash scripts/prepare-ocserv-161.sh "${args[@]}"
+            sudo bash scripts/prepare-ocserv-161.sh "${args[@]}" --verify
+            echo "LAB_PREFIX=$prefix" >> "$GITHUB_ENV"
           else
             bash tests/build-ocserv.sh "${{ matrix.version }}"
             echo "LAB_PREFIX=/opt/ocserv-lab-${{ matrix.version }}" >> "$GITHUB_ENV"
@@ -172,7 +181,7 @@ jobs:
           ocserv --version 2>&1 | tee "$RUNNER_TEMP/actual-version"
           grep -F "${{ matrix.version }}" "$RUNNER_TEMP/actual-version"
           openconnect --version
-          sudo env PATH="$PATH" LAB_VERSION="${{ matrix.version }}" bash tests/check-five-ocserv.sh
+          sudo env PATH="$PATH" LAB_VERSION="${{ matrix.version }}" LAB_ONECONNECT="${{ matrix.oneconnect }}" bash tests/check-five-ocserv.sh
       - name: Validate 100 concurrent sessions on this exact build
         run: |
           set -euo pipefail
@@ -201,11 +210,12 @@ jobs:
             autoconf automake libtool libtool-bin wireguard-tools iproute2 openssl \
             $(bash scripts/prepare-ocserv-161.sh --dependencies)
           sudo bash scripts/prepare-ocserv-161.sh
+          sudo bash scripts/prepare-ocserv-161.sh --oneconnect
           bash tests/build-ocserv.sh 1.3.0
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tests/check-transition65.sh
 
-  release-1865:
-    name: Publish v1.8.65 after main checks
+  release-1866:
+    name: Publish v1.8.66 after main checks
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'userrtm/userrtm-anyconnect-panel'
     needs: [ubuntu, multi-server, youtube-linux, capacity, five-tunnels, transition]
     runs-on: ubuntu-24.04
@@ -220,10 +230,10 @@ jobs:
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
           value=$(gh api "$repo/contents/VERSION?ref=$GITHUB_SHA" --jq .content | base64 -d)
-          [[ "$value" == 1.8.65 ]] || exit 0
+          [[ "$value" == 1.8.66 ]] || exit 0
           [[ "$(gh api "$repo/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
-          if gh release view v1.8.65 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
-          gh api "$repo/contents/RELEASE-1.8.65.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
+          if gh release view v1.8.66 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh api "$repo/contents/RELEASE-1.8.66.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
           test -s "$RUNNER_TEMP/notes.md"
-          gh release create v1.8.65 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "UserrTM AnyConnect Panel v1.8.65 · ocserv 1.6.1 kontrollü geçiş" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create v1.8.66 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "UserrTM AnyConnect Panel v1.8.66 · iPhone bağlantı kalitesi ve OneConnect" --notes-file "$RUNNER_TEMP/notes.md"

@@ -13,7 +13,7 @@ for option in "$@"; do
 done
 
 REPO="userrtm/userrtm-anyconnect-panel"
-BRANCH="${USERRTM_INSTALL_REF:-v1.8.65}"
+BRANCH="${USERRTM_INSTALL_REF:-v1.8.66}"
 [[ "$BRANCH" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Invalid update branch."; exit 1; }
 
 if [[ $EUID -ne 0 ]]; then

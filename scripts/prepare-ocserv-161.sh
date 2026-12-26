@@ -14,13 +14,19 @@ usage() {
 sudo bash scripts/prepare-ocserv-161.sh
 sudo bash scripts/prepare-ocserv-161.sh --source /tmp/ocserv-1.6.1.tar.xz
 sudo bash scripts/prepare-ocserv-161.sh --verify
+sudo bash scripts/prepare-ocserv-161.sh --oneconnect [--source DOSYA | --verify]
 bash scripts/prepare-ocserv-161.sh --dependencies
 
 Ubuntu 24.04 ve systemd gerekir. --dependencies paketleri listeler, kurmaz.
 Kaynak özeti doğrulanır. Derleme ağ bağlantısı olmayan geçici kullanıcıyla
 yapılır. /opt/userrtm-ocserv/1.6.1 hazırlanır. Çalışan VPN değiştirilmez.
+--oneconnect ayrı /opt/userrtm-ocserv/1.6.1-oneconnect dizinini kullanır.
 HELP
 }
+if [[ ${1:-} == --oneconnect ]]; then
+    prefix=$base/$version-oneconnect
+    shift
+fi
 case "${1:-}" in
     --help|-h) usage; exit 0 ;;
     --dependencies)
@@ -103,6 +109,10 @@ PY
 verify() {
     local reported
     bundle "$1"
+    if [[ $prefix == "$base/$version-oneconnect" ]]; then
+        grep -aFq 'Clavister OneConnect/' "$1/sbin/ocserv-worker" ||
+            die 'OneConnect uyumluluk derlemesi bulunamadı.'
+    fi
     reported=$("$1/sbin/ocserv" --version 2>&1) || die 'ocserv çalıştırılamadı.'
     grep -Eq '^OpenConnect VPN Server 1\.6\.1([[:space:]]|$)' <<<"$reported" || die 'Beklenmeyen ocserv sürümü.'
 }
@@ -119,7 +129,7 @@ if [[ -e $prefix || -L $prefix || ${1:-} == --verify ]]; then
     echo "Doğrulandı • $prefix"
     exit 0
 fi
-for tool in systemd-run meson ninja pkg-config gcc make tar xz python3 sha256sum; do
+for tool in systemd-run meson ninja pkg-config gcc make python3 sha256sum; do
     command -v "$tool" >/dev/null || die "$tool eksik. --dependencies listesini kontrol edin."
 done
 [[ -d /run/systemd/system ]] || die 'Çalışan bir systemd gerekli.'
@@ -151,13 +161,101 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
 export HOME=/tmp/build
 mkdir "$HOME"
 cd "$HOME"
-tar -xJf - --strip-components=1
+# Keep archive I/O inside the sandbox without relying on the system tar
+# executable or relaxing its syscall restrictions on newer Ubuntu versions.
+python3 -I -c '
+import sys, tarfile
+
+def source_filter(member, destination):
+    root = "ocserv-1.6.1"
+    if (member.name != root and not member.name.startswith(root + "/")) or (
+            member.name == root and not member.isdir()) or ".." in member.name.split("/"):
+        raise SystemExit("Beklenmeyen ocserv kaynak dizini.")
+    return tarfile.data_filter(member, destination)
+
+with tarfile.open(fileobj=sys.stdin.buffer, mode="r|xz") as archive:
+    archive.extractall("src", filter=source_filter)
+'
+cd src/ocserv-1.6.1
+test -f meson.build
+if [[ $1 == /opt/userrtm-ocserv/1.6.1-oneconnect ]]; then
+    # Restrict the old two-form exchange to OneConnect using plain auth.
+    # Keep upstream sec-mod, cookie, password and retry handling intact.
+    python3 -I - <<'ONECONNECT'
+import hashlib
+from pathlib import Path
+
+source = Path('src/worker-auth.c')
+data = source.read_bytes()
+if hashlib.sha256(data).hexdigest() != 'f80f13d047876f5cbd9110fb933a83ed45e7a2706478999b0dea8bc277a67217':
+    raise SystemExit('Beklenmeyen ocserv 1.6.1 worker-auth.c')
+code = data.decode()
+
+def replace(old, new, count=1):
+    global code
+    if code.count(old) != count:
+        raise SystemExit('OneConnect değişikliği kaynakla eşleşmedi.')
+    code = code.replace(old, new)
+
+selector = r'''static int oneconnect_split_form(const worker_st *ws)
+{
+	const char *ua = ws->req.user_agent;
+	static const char vpn[] = "Clavister OneConnect VPN";
+	static const char short_name[] = "Clavister OneConnect/";
+	const size_t len = sizeof(vpn) - 1;
+
+	if (ws->selected_auth == NULL ||
+	    ws->selected_auth->type != (AUTH_TYPE_PLAIN | AUTH_TYPE_USERNAME_PASS))
+		return 0;
+	return (strncasecmp(ua, vpn, len) == 0 &&
+		(ua[len] == '\0' || ua[len] == '/' || ua[len] == ' ')) ||
+	       strncasecmp(ua, short_name, sizeof(short_name) - 1) == 0;
+}
+
+'''
+declaration = 'int get_auth_handler2(worker_st *ws,'
+replace(declaration, selector + declaration)
+# cstp_puts uses sizeof on its argument. Both calls must pass literals.
+header = r'ret = cstp_puts(ws, "Content-Type: text/xml; charset=utf-8\r\n");'
+replace(header, r'''if (oneconnect_split_form(ws))
+		ret = cstp_puts(ws, "Content-Type: text/xml\r\n");
+	else
+		''' + header, count=2)
+replace('pmsg = "Please enter your username and password.";',
+        '''pmsg = oneconnect_split_form(ws) ? "Please enter your username." :
+				"Please enter your username and password.";''')
+field = '''			ret = str_append_str(&str,
+					     OC_LOGIN_FORM_INPUT_PASSWORD);
+			if (ret < 0) {
+				ret = -1;
+				goto cleanup;
+			}'''
+replace(field + '\n\t\t}', '''			if (!oneconnect_split_form(ws)) {
+				ret = str_append_str(&str, OC_LOGIN_FORM_INPUT_PASSWORD);
+				if (ret < 0) {
+					ret = -1;
+					goto cleanup;
+				}
+			}
+		}''')
+# Let the existing S_AUTH_REQ form send the password challenge to the
+# client instead of parsing a password from the username-only request.
+replace('if (username != NULL) {',
+        'if (username != NULL && !oneconnect_split_form(ws)) {')
+source.write_bytes(code.encode())
+ONECONNECT
+fi
 meson setup build --prefix="$1" --sysconfdir=/etc --localstatedir=/var --libexecdir=libexec \
     --buildtype=release --wrap-mode=nodownload >&2
 meson compile -C build -j 2 >&2
 DESTDIR=/tmp/stage meson install --no-rebuild -C build >&2
 cd "/tmp/stage$1"
-tar -cf - bin/occtl bin/ocpasswd sbin/ocserv sbin/ocserv-worker libexec/ocserv-fw
+python3 -I -c '
+import sys, tarfile
+with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as archive:
+    for name in ("bin/occtl", "bin/ocpasswd", "sbin/ocserv", "sbin/ocserv-worker", "libexec/ocserv-fw"):
+        archive.add(name, recursive=False)
+'
 BUILD
 )
 systemd-run --quiet --wait --collect --pipe --service-type=exec --expand-environment=no \
