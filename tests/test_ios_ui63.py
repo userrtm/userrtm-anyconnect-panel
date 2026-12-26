@@ -5,6 +5,7 @@ from xml.etree import ElementTree
 
 import pytest
 
+from test_oneconnect60 import oneconnect_web
 from test_personal59 import BASE, TOKEN, URL, private_web
 
 IOS = {'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) Mobile/15E148'}
@@ -43,12 +44,14 @@ def assigned(private_web):
 
 @pytest.mark.parametrize('agent', [IOS, IPAD])
 @pytest.mark.parametrize('app', ['cisco', 'oneconnect'])
-def test_private_ios_chooses_stable_authorized_servers(assigned, agent, app):
+def test_private_ios_chooses_stable_authorized_servers(assigned, agent, app, request):
+    if app == 'oneconnect':
+        request.getfixturevalue('oneconnect_web')
     web, client, data = assigned
     page = client.get(URL + '?client=' + app + '&server=' + OUTSIDE,
                       base_url=BASE, headers=agent)
     assert page.status_code == 200 and OUTSIDE not in page.text
-    query = dict(op='customer_setup', token=TOKEN, include_usage=True, prefer_stable_ios=True)
+    query = dict(op='customer_setup', token=TOKEN, include_usage=False, prefer_stable_ios=True)
     if app == 'oneconnect':
         query['skip_web_login'] = True
     web.helper.assert_called_once_with(query)
@@ -101,7 +104,9 @@ def test_private_xml_keeps_ios_preference_during_import(assigned, agent, params,
     ('/setup?client=cisco&ios=1', IOS),
     ('/setup?client=oneconnect', IOS),
 ])
-def test_ios_actions_do_not_change_android_or_shared_setup(assigned, path, agent):
+def test_ios_actions_do_not_change_android_or_shared_setup(assigned, path, agent, request):
+    if 'client=oneconnect' in path:
+        request.getfixturevalue('oneconnect_web')
     web, client, data = assigned
     if path.startswith('/setup?'):
         web.helper.return_value = {k: data[k] for k in ('network', 'endpoints')}
@@ -115,7 +120,9 @@ def test_ios_actions_do_not_change_android_or_shared_setup(assigned, path, agent
 
 @pytest.mark.parametrize('route', ['cisco', 'oneconnect', 'xml'])
 @pytest.mark.parametrize('hosts', [[HOSTS[0], OUTSIDE], HOSTS[::-1], HOSTS[:1]])
-def test_assigned_mismatch_never_offers_alternatives(assigned, route, hosts):
+def test_assigned_mismatch_never_offers_alternatives(assigned, route, hosts, request):
+    if route == 'oneconnect':
+        request.getfixturevalue('oneconnect_web')
     _, client, data = assigned
     data['endpoints'] = [dict(host=host, port=443) for host in hosts]
     path = ('/customer-profile/' + data['profile_token'] + '.xml?ios=1'

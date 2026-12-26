@@ -5,9 +5,12 @@ from xml.etree import ElementTree
 import pytest
 
 from test_ios_ui63 import ANDROID, IPAD, IOS, HOSTS, OUTSIDE, assigned
-from test_oneconnect60 import links, profiles
+from test_oneconnect60 import links, oneconnect_web, profiles
 from test_personal59 import BASE, TOKEN, URL, private_web
 from test_ui_browser import ROOT, browser
+
+
+pytestmark = pytest.mark.usefixtures('oneconnect_web')
 
 
 def retry_link(page):

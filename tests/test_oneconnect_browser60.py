@@ -3,6 +3,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from test_oneconnect60 import oneconnect_web
 from test_personal59 import BASE, URL, private_web
 from test_ui_browser import ROOT, browser
 
@@ -11,8 +12,8 @@ from test_ui_browser import ROOT, browser
     (375, 'tr', 'iPhone', 'light'), (320, 'ru', 'iPhone', 'dark'),
     (390, 'tk', 'iPad', 'dark'), (360, 'en', 'Android', 'light'),
 ])
-def test_oneconnect_mobile(browser, private_web, width, lang, device, scheme):
-    web, client, data = private_web
+def test_oneconnect_mobile(browser, oneconnect_web, width, lang, device, scheme):
+    web, client, data = oneconnect_web
     data.update(username='private_account', password='safe&<test>%', web_login_code='single-use',
                 web_login_refresh_seconds=75, endpoints=[dict(host='vpn.example.test', port=8443)])
     page = browser.new_page(viewport={'width': width, 'height': 720}, is_mobile=True, has_touch=True,
@@ -29,12 +30,12 @@ def test_oneconnect_mobile(browser, private_web, width, lang, device, scheme):
 
     def serve(route):
         target = urlsplit(route.request.url)
-        if target.netloc != urlsplit(BASE).netloc or route.request.method != 'GET':
+        if target.netloc != urlsplit(BASE).netloc or route.request.method not in ('GET', 'HEAD'):
             errors.append('Unexpected external request or write')
             return route.abort()
         if target.path == '/static/style.css':
             return route.fulfill(path=ROOT/'static/style.css')
-        response = client.get(target.path+'?'+target.query, base_url=BASE,
+        response = client.open(target.path+'?'+target.query, method=route.request.method, base_url=BASE,
                               headers={'User-Agent': device, 'Accept-Language': lang})
         route.fulfill(status=response.status_code, headers=dict(response.headers), body=response.data)
 
@@ -50,7 +51,7 @@ def test_oneconnect_mobile(browser, private_web, width, lang, device, scheme):
         assert parse_qs(urlsplit(page.url).query) == {'client': ['oneconnect']}
         assert page.locator('html').get_attribute('lang') == lang
         assert 'OneConnect' in page.locator('h1').inner_text()
-        assert page.locator('#subscription-count').inner_text() == '1 / 2'
+        assert page.locator('#subscription-count, .subscription-card, #setup-reveal').count() == 0
         assert page.locator('a[href^="anyconnect:"],a[href^="openconnect:"],[data-openconnect]').count() == 0
         assert web.SETUP_LANGUAGES[lang]['external_control'] not in page.locator('body').text_content()
         store = 'play.google.com' if device == 'Android' else 'apps.apple.com'
@@ -73,11 +74,11 @@ def test_oneconnect_mobile(browser, private_web, width, lang, device, scheme):
         assert add.get_attribute('href') == uri
         assert page.evaluate('document.body.scrollWidth <= innerWidth')
 
-        assert page.locator('#setup-password').get_attribute('type') == 'password'
+        assert page.locator('#setup-password').get_attribute('type') == 'text'
         for field in ('username', 'password'):
             page.locator(f'[data-copy="setup-{field}"]').click()
             assert page.evaluate('window.copied') == data[field]
-        assert page.locator('#setup-password').get_attribute('type') == 'password'
+        assert page.locator('#setup-password').get_attribute('type') == 'text'
         page.evaluate('window.denyCopy = true')
         page.locator('#setup-copy-password').click()
         assert page.locator('#setup-password').evaluate(

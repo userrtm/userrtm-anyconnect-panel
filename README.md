@@ -1,8 +1,14 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.69](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.69)**
+**[Kararlı sürüm v1.8.70](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.70)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.70
+
+[Abonelik ve uygulama kurulum ekranları](RELEASE-1.8.70.md)
+
+Abonelik bilgileri ana sayfada kalır. Kurulum için **Cisco Secure Client (AnyConnect)** veya **OpenConnect** seçin. OneConnect seçeneği geçici olarak kaldırıldı. Kişisel kurulum ekranında kayıtlı VPN parolası doğrudan görünür. Bağlantıyı yalnızca hesap sahibiyle paylaşın.
 
 ## Sürüm 1.8.69
 
