@@ -14,6 +14,14 @@ Yeni **1.6.1-mobile-recovery** derlemesi, iOS bildiren oturumlarda telefona gön
 - Telefonun ağı veya TLS bağlantısı da kesilirse bu yöntem veri teslimini sağlayamaz. İlk kayıp sırasında bazı paketler ulaşmayabilir. Yoklamalar ek trafik oluşturur. DTLS yanıtı vermeyen istemciler daha uzun süre TCP kullanabilir.
 - Panel güncellemesi VPN hizmetini yeniden başlatmaz, sunucu derlemesini seçmez ve müşteri ayarlarını değiştirmez.
 
+## Dört girişli sunucular için ek bakım aracı
+
+Bu daldaki geçiş aracı v1.8.72 panelinde dört veya daha fazla yerel girişi destekler. Panel kayıtlarıyla WireGuard eşleri ve her eşin tekil /32 adresi tam olarak eşleşmelidir. Eksik ya da fazladan bir eş varsa işlem durur.
+
+Onaylı `1.6.1-sleep` üzerinde önce `sudo python3 -I scripts/ocserv-transition.py --mobile check` kullanın. Bu kontrol VPN'i yeniden başlatmaz ve çalışan yapılandırmayı değiştirmez. Araç etkin girişlerin sertifikalarını denetler. Panelin yönettiği eski girişler varsa bunları geçici bir kopyadan çıkarır ve kopyayı hem çalışan hem de hedef derlemeyle sınar. Beklenmeyen satırlar veya çakışan girişler varsa elle silmeden önce kaynağını inceleyin.
+
+Yalnızca ayrı bir bakım sırasında yapılan geçişte araç özgün dosyayı özel yedeğe alır. Eski girişleri ancak hizmet durduktan sonra çıkarır. Önceki derlemeye geri dönüldüğünde de bu girişler kapalı kalır. Mobil kurtarma aşamasına geçmek için önce `1.6.1-mobile` onaylanmalıdır. Deneme ve geri dönüş hizmeti yeniden başlatır. Kesintisiz kullanım gerekiyorsa ön denetimde durun.
+
 ## Sunucuda deneme ve geri dönüş
 
 Önce ayrı bir test ortamı kullanın. v1.8.72 paneli ile önceden onaylanmış [1.6.1-mobile](RELEASE-1.8.68.md) kurulumu gerekir. Sürüm dizininden aşağıdaki adımları uygulayın.

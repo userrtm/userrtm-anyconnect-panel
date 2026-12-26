@@ -93,6 +93,8 @@ for i in range(1, 6):
     addr = f'10.78.0.{i+1}'
     subprocess.run(['wg', 'set', 'userrtm-hub', 'peer', pub, 'allowed-ips', addr+'/32'], check=True)
     gates[name] = dict(hub_key=pub, hub_address=addr, applied=dict(target='local', domain=name))
+rows = subprocess.check_output(['wg', 'show', hub['WG'], 'allowed-ips'], text=True).splitlines()
+assert dict(line.split() for line in rows) == {g['hub_key']: g['hub_address'] + '/32' for g in gates.values()}
 Path('/etc/ocserv-panel/tunnel.json').write_text(json.dumps({'gateways': gates}))
 hub['WG_FILE'].write_text('[Interface]\n')
 (root/'ocpasswd').touch()
@@ -117,6 +119,9 @@ disconnect-script = /usr/local/sbin/ocserv-panel-traffic
 """
 rendered = hub['vhost_config'](config, set(gates), copy_legacy_udp=True)
 assert rendered.count('udp-port = 29443') == 6
+assert hub['managed_names'](rendered) == (set(gates), set())
+modern = hub['remove_vhost_udp_ports'](rendered)
+assert hub['vhost_config'](modern, set(gates)) == modern
 (root/'ocserv.conf').write_text(rendered)
 PY
 cat > "$unit" <<'UNIT'
@@ -272,3 +277,79 @@ vpn expire "$key"
 for _ in {1..80}; do [[ $(cat "$dir/status") == restored ]] && break; sleep 1; done
 restored
 echo 'Unconfirmed 1.6.1 trial was restored automatically by systemd.'
+
+# Recreate a confirmed stock -> sleep installation, then retire one of the
+# original five entries without restarting the disposable VM's test daemon.
+sed -i 's/^WINDOW = 25$/WINDOW = 600/' "$app/ocserv-transition.py"
+vpn trial
+vpn confirm
+vpn --sleep trial
+vpn --sleep confirm
+sleep_dir=$fixed/$(cat "$fixed/current")
+sleep_pid=$(systemctl show -p MainPID --value ocserv.service)
+python3 -I - "$state" <<'PY'
+import json, runpy, subprocess, sys
+from pathlib import Path
+state = Path(sys.argv[1])
+hub = runpy.run_path('/usr/local/sbin/userrtm-tunnel-hub')
+updater = runpy.run_path('/opt/ocserv-panel/update_panel.py')
+updater['MTU_UNIT'].write_text(updater['MTU_UNIT_TEXT'])
+registry = Path('/etc/ocserv-panel/tunnel.json')
+data = json.loads(registry.read_bytes())
+gates = data['gateways']
+retired = 'entry2.example.test'
+peer = gates.pop(retired)
+subprocess.run(['wg', 'set', hub['WG'], 'peer', peer['hub_key'], 'remove'], check=True)
+rows = subprocess.check_output(['wg', 'show', hub['WG'], 'allowed-ips'], text=True).splitlines()
+assert dict(line.split() for line in rows) == {g['hub_key']: g['hub_address'] + '/32' for g in gates.values()}
+registry.write_text(json.dumps(data))
+config = updater['CONFIG']
+updated = hub['vhost_config'](config.read_text(), set(gates), retired={retired})
+assert len(gates) == 4 and hub['managed_names'](updated) == (set(gates), {retired})
+config.write_text(updated)
+(state / 'fixture-before').write_text(updated)
+# Remove the exact retired block and the blank separator inserted by vhost_config.
+start = updated.index(hub['RETIRED_BEGIN'] + '\n')
+end = updated.index(hub['RETIRED_END'] + '\n') + len(hub['RETIRED_END']) + 1
+assert updated[:start].endswith('\n\n')
+cleaned = updated[:start - 1] + updated[end:]
+assert hub['vhost_config'](cleaned, set(gates)) == cleaned
+(state / 'fixture-after').write_text(cleaned)
+PY
+systemctl daemon-reload
+vpn --mobile check
+[[ $(systemctl show -p MainPID --value ocserv.service) == "$sleep_pid" ]]
+[[ /proc/$sleep_pid/exe -ef "$new-sleep/sbin/ocserv" ]]
+cmp "$state/fixture-before" "$config"
+
+four_active() {
+    cmp "$state/fixture-after" "$config"
+    [[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-$1/sbin/ocserv" ]]
+}
+vpn --mobile trial
+four_active mobile
+mobile_dir=$mobile/$(cat "$mobile/current")
+python3 -I - "$mobile_dir" "$state/fixture-before" <<'PY'
+import json, sys
+from pathlib import Path
+directory, original = map(Path, sys.argv[1:])
+record = json.loads((directory / 'manifest.json').read_bytes())
+assert record['layout']['names'] == [f'entry{i}.example.test' for i in (1, 3, 4, 5)]
+saved = directory / record['files']['/etc/ocserv/ocserv.conf'][0]
+assert saved.read_bytes() == original.read_bytes()
+PY
+vpn --mobile confirm
+mobile_pid=$(systemctl show -p MainPID --value ocserv.service)
+vpn --mobile-recovery check
+[[ $(systemctl show -p MainPID --value ocserv.service) == "$mobile_pid" ]]
+four_active mobile
+vpn --mobile-recovery trial
+four_active mobile-recovery
+vpn --mobile-recovery confirm
+vpn --mobile-recovery rollback
+four_active mobile
+[[ $(cat "$mobile_dir/status") == confirmed ]]
+vpn --mobile rollback
+four_active sleep
+[[ $(cat "$mobile_dir/status") == restored && $(cat "$sleep_dir/status") == confirmed ]]
+echo 'Four active names passed preflight, cold-start retirement, both mobile trials and rollback to sleep.'
