@@ -741,7 +741,11 @@
               <button id="tunnel-copy-gateway" type="button" class="button ghost" data-i18n="tunnelGatewayCopy">Giriş kurulum komutunu kopyala</button>
               <button id="tunnel-change-domain" type="button" class="button ghost" hidden></button>
             </div>
-            <p id="tunnel-locked" class="muted" hidden data-i18n="gatewayRemovalLocked"></p>
+            <section id="tunnel-retirement" hidden>
+              <p id="tunnel-locked" class="muted" hidden></p>
+              <button id="tunnel-empty" type="button" class="button ghost" hidden data-i18n="sourceManage" aria-haspopup="dialog" aria-controls="access-dialog"></button>
+              <button id="tunnel-retire" type="button" class="button danger" hidden data-i18n="tunnelRemoveTitle" aria-haspopup="dialog"></button>
+            </section>
             <details id="tunnel-removal" class="tunnel-removal">
               <summary data-i18n="tunnelRemoveTitle">Tüneli kaldır</summary>
               <div class="node-actions">
@@ -906,12 +910,25 @@
     <dialog id="access-dialog" class="modal" aria-labelledby="access-title">
       <form id="access-form">
         <div class="modal-head"><h2 id="access-title"></h2></div>
+        <div id="access-source" hidden>
+          <label><span data-i18n="accessAction"></span>
+            <select id="access-source-mode">
+              <option value="transfer" data-i18n="sourceTransfer"></option>
+              <option value="detach" data-i18n="sourceDetach"></option>
+            </select>
+          </label>
+          <label id="access-destination-field"><span data-i18n="sourceDestination"></span>
+            <select id="access-destination"></select>
+          </label>
+          <p id="access-source-hint" class="muted"></p>
+        </div>
         <div id="access-group" hidden>
           <strong id="access-count" role="status"></strong>
           <label><span data-i18n="searchCustomers">Müşteri ara</span><input id="access-search" type="search" autocomplete="off"></label>
           <label><span data-i18n="tunnelCurrent"></span><select id="access-filter"></select></label>
           <div class="node-actions">
             <button type="button" class="button ghost" id="access-select" data-i18n="tunnelSelectShown"></button>
+            <button type="button" class="button ghost" id="access-direct" hidden data-i18n="sourceDirect"></button>
             <button type="button" class="button ghost" id="access-clear" data-i18n="tunnelClear"></button>
           </div>
           <div id="access-members"></div>
@@ -936,6 +953,10 @@
         </label>
         <section id="access-tunnels" class="tunnel-checks" role="group" aria-labelledby="access-title" hidden></section>
         <p id="access-hint" class="muted" hidden></p>
+        <p id="access-wildcard-warning" class="muted" hidden></p>
+        <label id="access-last-field" class="access-check" hidden>
+          <input type="checkbox" id="access-last"><span id="access-last-text"></span>
+        </label>
         <section id="access-changes" aria-live="polite" hidden>
           <strong id="access-impact"></strong>
           <ul id="access-change-list"></ul>

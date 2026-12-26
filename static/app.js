@@ -3425,7 +3425,7 @@ const tunnelDiagnosticWords = {
   tunnelInstallHelp: ['Kurulum komutunu yalnızca yeni giriş VPS’inde çalıştır. Terminal istediğinde bu tünelin kayıt anahtarını gir.','Run the setup command only on the new gateway VPS. Enter this tunnel’s registration key when prompted.','Выполните команду установки только на новом входном VPS. При запросе введите ключ регистрации этого туннеля.','Gurnama buýrugyny diňe täze giriş VPS-inde işlediň. Soralsa, şu tuneliň hasaba alyş açaryny giriziň.'],
   generalRouteHeading: ['Genel VPN erişimi','General VPN access','Общий доступ к VPN','Umumy VPN elýeterliligi'],
   generalProfileAddress: ['Ortak kurulum bağlantısındaki adres','Shared setup address','Адрес в общей ссылке установки','Umumy gurnama baglanyşygynyň salgysy'],
-  generalRouteHelp: ['Bu seçim yalnızca tünel atanmamış hesaplar içindir. Müşterileri taşımak için hedef tünelin kartını kullan.','Only unassigned accounts use these settings. To move customers, use the target tunnel’s card.','Эти настройки действуют только для клиентов без туннеля. Переносите клиентов в карточке нужного туннеля.','Bu sazlama diňe tunel bellenmedik hasaplar üçin. Müşderileri geçirmek üçin degişli tuneliň kartasyny ulanyň.'],
+  generalRouteHelp: ['Bu seçim yalnızca tünel atanmamış hesaplar içindir. Müşterileri taşımak için tünel kartını kullan.','Only unassigned accounts use these settings. Use a tunnel card to move customers.','Настройки действуют только для клиентов без назначений. Переносите клиентов в карточке туннеля.','Bu sazlama diňe tunel bellenmedik hasaplar üçin. Müşderileri geçirmek üçin tunel kartasyny ulan.'],
   tunnelMoveCustomers: ['Müşteri taşı','Move customers','Перенести клиентов','Müşderi geçir'],
   tunnelAssignedCount: ['Atanan','Assigned','Назначено','Bellenen'],
   tunnelOnlineCount: ['Çevrimiçi','Online','В сети','Onlaýn'],
@@ -3460,7 +3460,25 @@ const tunnelDiagnosticWords = {
   gatewaySettingsEvent: ['Tünel giriş ayarları güncellendi','Tunnel gateway settings updated','Настройки шлюза туннеля обновлены','Tuneliň giriş sazlamalary täzelendi'],
   gatewayCancelVps: ['Geçişi iptal et','Cancel VPS change','Отменить смену VPS','VPS çalşygyny ýatyr'],
   gatewayCancelConfirm: ['Yeni kayıt anahtarı iptal edilir. Mevcut VPS kaydı ve müşteri atamaları korunur.','This revokes the new key and keeps the existing VPS and customer assignments.','Новый ключ будет отозван. Текущий VPS и назначения клиентов сохранятся.','Täze açar ýatyrylar. Häzirki VPS we müşderileriň sazlamalary saklanar.'],
-  gatewayRemovalLocked: ['Tüneli silmek için önce müşterileri taşı ve tünel kısıtlamasını kaldır.','To delete this tunnel, move its customers and remove the restriction first.','Чтобы удалить туннель, сначала перенесите клиентов и снимите ограничение.','Tuneli aýyrmak üçin ilki müşderileri geçiriň we çäklendirmäni aýryň.'],
+  sourceManage: ['Taşı veya ayır','Move or detach','Перенести или убрать','Geçir ýa-da aýyr'],
+  sourceHere: ['Buraya taşı','Move here','Перенести сюда','Şu ýere geçir'],
+  sourceTransfer: ['Başka tünele taşı','Move to another tunnel','Перенести в другой туннель','Başga tunele geçir'],
+  sourceDetach: ['Yalnız bu tünelden ayır','Remove from this tunnel only','Убрать только из этого туннеля','Diňe şu tunelden aýyr'],
+  sourceDestination: ['Hedef tünel','Destination tunnel','Новый туннель','Geçiriljek tunel'],
+  sourceChoose: ['Tünel seç','Choose a tunnel','Выберите туннель','Tunel saýla'],
+  sourceNone: ['Hazır hedef yok. Başka bir tünelde müşteri atamasını etkinleştir ve bağlantıyı kontrol et.','No destination is ready. Enable assignments on another tunnel and check its connection.','Нет доступных туннелей. Включите назначения на другом туннеле и проверьте связь.','Taýýar tunel ýok. Başga tunelde müşderi bellemegi açyp, birikmäni barla.'],
+  sourceKeep: ['Yalnız bu tünelin ataması değişir. Diğer tüneller korunur.','Only this assignment changes. Other tunnels are kept.','Меняется только это назначение. Другие туннели сохранятся.','Diňe şu tuneliň belligi üýtgär. Beýleki tuneller saklanar.'],
+  sourceDeleteHint: ['Tüneli silmek için “Tüm tüneller” izinli müşterileri seçmene gerek yok.','You can leave customers with all-tunnel access unselected when deleting this tunnel.','Для удаления туннеля не нужно выбирать клиентов с доступом ко всем туннелям.','Tuneli pozmak üçin ähli tunellere rugsady bolan müşderileri saýlamak hökman däl.'],
+  sourceDirect: ['Yalnız doğrudan atananları seç','Select direct assignments only','Только прямые назначения','Diňe göni bellenenleri saýla'],
+  sourceAll: ['Tümünü seç','Select all','Выбрать всех','Ählisini saýla'],
+  sourceLast: ['Tek tüneli bu olan {count} müşterinin genel VPN erişimine geçmesini onaylıyorum.','Allow {count} customers who would have no tunnel left to use general VPN access.','Разрешаю общий доступ к VPN для клиентов, у которых не останется туннелей ({count}).','Diňe şu tuneli bolan {count} müşderiniň umumy VPN elýeterliligine geçmegini tassyklaýaryn.'],
+  sourceWild: ['“Tüm tüneller” izni olan {count} müşteri seçtin. Bu hesaplar yalnızca listede kalan tünellere erişebilir. Yeni tüneller otomatik eklenmez.','You selected {count} customers with all-tunnel access. They will keep only the listed tunnels. Future tunnels will not be added automatically.','Выбрано клиентов с доступом ко всем туннелям — {count}. Останутся только указанные туннели. Новые туннели не добавятся автоматически.','Ähli tunellere rugsatly {count} müşderi saýladyň. Diňe sanawda galan tunellere rugsat berler. Täze tuneller awtomatik goşulmaz.'],
+  sourceBlocked: ['Önce doğrudan atanan {count} müşteriyi taşı veya bu tünelden ayır.','First move or detach the {count} directly assigned customers.','Сначала перенесите или уберите клиентов с прямым назначением ({count}).','Ilki göni bellenen {count} müşderini geçir ýa-da şu tunelden aýyr.'],
+  sourceClear: ['Doğrudan atanan müşteri kalmadı. Tüneli genel erişime açmadan silebilirsin.','No direct assignments remain. You can delete the tunnel without opening it to general access.','Прямых назначений нет. Туннель можно удалить, не открывая общий доступ.','Göni bellenen müşderi galmady. Tuneli umumy elýeterlilige açman pozup bilersiň.'],
+  sourceWildKeep: ['“Tüm tüneller” izinli {count} hesap diğer tünellere erişmeye devam eder.','The {count} accounts with all-tunnel access keep access to other tunnels.','Клиенты с доступом ко всем туннелям ({count}) сохранят доступ к другим туннелям.','Ähli tunellere rugsatly {count} hasap beýleki tunellere hem girip biler.'],
+  sourceWildLast: ['Bu, “Tüm tüneller” izinli müşterilerin son tüneli. Önce başka bir tünel ekle veya erişimlerini değiştir.','This is the last tunnel for customers with all-tunnel access. Add an alternative or change their access first.','Это последний туннель для клиентов с доступом ко всем туннелям. Сначала добавьте другой или измените доступ.','Bu ähli tunellere rugsatly müşderileriň soňky tuneli. Ilki başga tunel goş ýa-da rugsatlaryny üýtget.'],
+  sourceDefault: ['Yeni müşteriler için varsayılan tünel seçimi de kaldırılacak.','This also clears the default tunnel for new customers.','Выбор туннеля по умолчанию для новых клиентов будет сброшен.','Täze müşderiler üçin deslapky tunel saýlawy hem aýrylar.'],
+  sourceReplace: ['Silmeden önce VPS değişimini tamamla veya iptal et.','Finish or cancel the gateway replacement before deletion.','Перед удалением завершите или отмените замену VPS.','Pozmazdan öň VPS çalşygyny tamamla ýa-da ýatyr.'],
   tunnel_limit: ['16 tünel kaydına ulaştın.','All 16 gateway slots are in use.','Достигнут предел в 16 шлюзов.','16 tunel çägine ýetildi.'],
   tunnel_hub_required: ['Ana panelde WireGuard çıkışını kur ve yenile.','Set up the WireGuard hub on the main server and refresh.','Настройте WireGuard на основном сервере и обновите страницу.','Esasy serwerde WireGuard çykyşyny gurup, sahypany täzeläň.'],
   tunnelMembers: ['Tünel müşterileri','Tunnel customers','Клиенты туннелей','Tunel müşderileri'],
@@ -3654,7 +3672,7 @@ const tunnelDiagnosticWords = {
   tunnelSessionsPending: ['Tünel ataması kaydedildi. Önceki oturumların kapandığı henüz doğrulanamadı.','Tunnel assignment saved. Closure of previous sessions has not yet been confirmed.','Назначение туннеля сохранено. Завершение прежних сеансов пока не подтверждено.','Tunel belligi ýatda saklandy. Öňki sessiýalaryň ýapylandygy entek tassyklanmady.'],
   tunnel_changed: ['Liste değişti. Pencereyi kapatıp yenile ve tekrar dene.','The list changed. Close, refresh and try again.','Список изменился. Закройте окно, обновите список и повторите.','Sanaw üýtgedi. Penjiräni ýapyp, sanawy täzeläň we gaýtadan synanyşyň.'],
   tunnel_unavailable: ['Tünel henüz hazır değil.','Tunnel is not ready yet.','Туннель ещё не готов.','Tunel entek taýýar däl.'],
-  tunnel_in_use: ['Önce müşterileri taşı ve tünel kısıtlamasını kaldır.','Move customers and remove the restriction first.','Сначала перенесите клиентов и снимите ограничение.','Ilki müşderileri geçiriň we çäklendirmäni aýryň.'],
+  tunnel_in_use: ['Tünel hâlâ kullanımda. Atamaları kontrol et.','This tunnel is still in use. Check assignments.','Туннель используется. Проверьте назначения.','Tunel heniz ulanylýar. Bellikleri barla.'],
   tunnel_required: ['Yeni müşteri için bir tünel seç.','Select a tunnel for the new customer.','Выберите туннель для нового клиента.','Täze müşderi üçin tunel saýlaň.'],
   tunnel_hook: ['VPN giriş denetimi etkin değil. Ana sunucunun bağlantı ayarlarını kontrol et.','VPN admission checks are off. Check the main server configuration.','Проверка входа VPN отключена. Проверьте настройки основного сервера.','VPN giriş barlagy işjeň däl. Esasy serweriň sazlamalaryny barlaň.'],
   tunnel_update_nodes: ['Önce eski VPN node’larını güncelle ve eşitle.','Update and sync the older VPN nodes first.','Сначала обновите и синхронизируйте устаревшие VPN-узлы.','Ilki köne VPN düwünlerini täzeläň we sinhronlaň.'],
@@ -7144,6 +7162,7 @@ function renderTunnelCards() {
     const name = e(gatewayLabel(gateway));
     const edit = e(t('cardEdit'));
     const settings = e(t('tunnelOptions'));
+    const canMoveOut = gateway.managed && gateway.count > 0;
     return `<article class="access-card" aria-label="${name}">
       <header>
         <div class="gateway-identity">
@@ -7176,7 +7195,7 @@ function renderTunnelCards() {
       </dl>
       ${metric?.unlinked_sessions > 0 ? `<small class="gateway-unlinked">${e(fill('cardUnlinked',{count:metric.unlinked_sessions}))}</small>` : ''}
       ${cardCapacity(gateway)}
-      <div class="gateway-controls">
+      <div class="gateway-controls${canMoveOut ? ' gateway-pair' : ''}">
         <details>
           <summary>
             <span>${e(t('monitorToday'))}<b>${e(gatewayGB(metric?.today_bytes))}</b></span>
@@ -7190,7 +7209,8 @@ function renderTunnelCards() {
             <p>${e(t('tunnelWgTotalsHelp'))}</p>
           </div>
         </details>
-        <button type="button" class="button primary" data-access-id="${id}" ${disabled?'disabled':''}>${escapeHtml(t(gateway.managed?'tunnelMoveCustomers':'tunnelProtect'))}</button>
+        ${canMoveOut ? `<button type="button" class="button ghost" data-source-id="${id}" aria-label="${e(t('sourceManage'))} · ${name}" aria-haspopup="dialog" aria-controls="access-dialog" ${disabled?'disabled':''}>${e(t('sourceManage'))}</button>` : ''}
+        <button type="button" class="button primary" data-access-id="${id}" ${disabled?'disabled':''}>${e(t(gateway.managed?'sourceHere':'tunnelProtect'))}</button>
       </div>
     </article>`;
   }).join('');
@@ -7208,7 +7228,7 @@ function renderTunnelCards() {
     if (id === button.dataset.tunnelId) {
       const selector = focus.matches('summary') ? 'summary' : focus.dataset.presenceGateway ? '[data-presence-gateway]'
         : focus.dataset.assignedGateway ? '[data-assigned-gateway]' : focus.dataset.displayId ? '[data-display-id]'
-        : focus.dataset.accessId ? '[data-access-id]' : focus.dataset.recheckId ? '[data-recheck-id]'
+        : focus.dataset.sourceId ? '[data-source-id]' : focus.dataset.accessId ? '[data-access-id]' : focus.dataset.recheckId ? '[data-recheck-id]'
         : focus.dataset.recoverId ? '[data-recover-id]' : '[data-tunnel-id]';
       (article.querySelector(selector) || button).focus({preventScroll:true});
     }
@@ -7257,6 +7277,8 @@ $('#tunnel-access-list').onclick = event => {
   if (online) return openPresence('online', online.dataset.presenceGateway);
   const settings = event.target.closest('button[data-tunnel-id]');
   if (settings) return void selectTunnel(settings.dataset.tunnelId);
+  const source = event.target.closest('button[data-source-id]');
+  if (source) return openTunnelAccess(undefined, undefined, source.dataset.sourceId);
   const button = event.target.closest('button[data-access-id]');
   if (button) openTunnelAccess(button.dataset.accessId);
 };
@@ -7280,12 +7302,16 @@ function renderAccessChanges(result, policy) {
   box.scrollIntoView({block:'nearest'});
 }
 
-function openTunnelAccess(gatewayId, username) {
+function openTunnelAccess(gatewayId, username, sourceId) {
   const dialog = $('#access-dialog');
   if (dialog.open) return;
   // Retain this snapshot for every write, including the original account identities.
   const policy = cachedState?.tunnel_policy;
-  const users = cachedState?.users || [];
+  const source = policy?.gateways?.find(g => g.id === sourceId && g.managed);
+  const users = (cachedState?.users || []).filter(member => !source || assignedIds(member).includes(source.id));
+  if (sourceId !== undefined && (!source || !policy.hook_ready || users.length !== source.count)) {
+    return toast(t('tunnel_changed'), true);
+  }
   const group = policy?.gateways?.find(g => g.id === gatewayId);
   const user = users.find(member => member.username === username);
   const bulk = gatewayId === undefined && username === undefined;
@@ -7298,6 +7324,10 @@ function openTunnelAccess(gatewayId, username) {
   const submit = $('#access-submit');
   const error = $('#access-error');
   const mode = $('#access-mode');
+  const sourceMode = $('#access-source-mode');
+  const destination = $('#access-destination');
+  const direct = $('#access-direct');
+  const last = $('#access-last');
   const gates = $('#access-tunnels');
   const hint = $('#access-hint');
   const changed = $('#access-changes');
@@ -7305,11 +7335,16 @@ function openTunnelAccess(gatewayId, username) {
   const advanced = () => bulk || (!group && (multi || target.value === '@multi' || target.value === '@all'));
   let preview = null;
   form.reset();
+  $('#access-source').hidden = !source;
+  $('#access-filter').closest('label').hidden = Boolean(source);
+  direct.hidden = $('#access-last-field').hidden = $('#access-wildcard-warning').hidden = true;
+  destination.disabled = last.disabled = true;
+  destination.required = last.required = false;
   submit.textContent = t('save');
   gates.hidden = hint.hidden = changed.hidden = error.hidden = true;
   $('#access-group').hidden = Boolean(user);
   $('#access-customer').hidden = !user;
-  $('#access-mode-field').hidden = !bulk;
+  $('#access-mode-field').hidden = !bulk || Boolean(source);
   $('#access-move-hint').hidden = current.closest('label').hidden = !group;
   const notice = message => {
     $('#access-notice').textContent = message;
@@ -7329,7 +7364,7 @@ function openTunnelAccess(gatewayId, username) {
     if (group && (existing.size !== group.count || [...existing].some(member => !member.profile_token))) {
       return toast(t('tunnel_changed'), true);
     }
-    $('#access-title').textContent = bulk ? t('accessBulk') : gatewayLabel(group);
+    $('#access-title').textContent = source ? gatewayLabel(source) : bulk ? t('accessBulk') : gatewayLabel(group);
     current.checked = !bulk && group.id === policy.default;
     current.disabled = !group?.ready && !current.checked;
     const list = $('#access-members');
@@ -7337,13 +7372,39 @@ function openTunnelAccess(gatewayId, username) {
     const search = $('#access-search');
     filter.replaceChildren();
     tunnelFilterOptions(filter, accessGates(policy));
-    if (bulk && document.body.dataset.view === 'customers') filter.value = $('#tunnel-filter').value;
+    if (bulk && !source && document.body.dataset.view === 'customers') filter.value = $('#tunnel-filter').value;
+    if (source) {
+      filter.value = '';
+      const targets = managedTunnels(policy).filter(g => g.id !== source.id && g.ready);
+      destination.replaceChildren(new Option(t('sourceChoose'), ''),
+        ...targets.map(g => new Option(gatewayLabel(g),g.id)));
+      sourceMode.value = targets.length ? 'transfer' : 'detach';
+      sourceMode.querySelector('[value=transfer]').disabled = !targets.length;
+      $('#access-source-hint').textContent = t(targets.length ? 'sourceKeep' : 'sourceNone') +
+        (users.some(m => m.tunnel_all) && policy.gateways.some(g => g.id !== source.id && g.eligible)
+          ? ' ' + t('sourceDeleteHint') : '');
+      last.onchange = destination.onchange = invalidatePreview;
+    }
     const refresh = () => {
       const count = existing.size + additions.size;
       $('#access-count').textContent = fill(bulk ? 'accessSelected' : 'tunnelCount', {count});
       $('#access-preview').hidden = bulk || !additions.size;
       $('#access-clear').disabled = !additions.size;
       unlock.hidden = bulk || !group.managed || additions.size > 0 || [...existing].some(member => !member.tunnel_all);
+      if (source) {
+        const detach = sourceMode.value === 'detach';
+        const selected = [...additions];
+        const singles = detach ? selected.filter(m => assignedIds(m).length === 1).length : 0;
+        const wildcards = selected.filter(m => m.tunnel_all).length;
+        $('#access-destination-field').hidden = destination.disabled = detach;
+        destination.required = !detach;
+        $('#access-wildcard-warning').hidden = !wildcards;
+        $('#access-wildcard-warning').textContent = fill('sourceWild', {count:wildcards});
+        $('#access-last-field').hidden = last.disabled = !singles;
+        last.required = Boolean(singles);
+        last.checked = false;
+        $('#access-last-text').textContent = fill('sourceLast',{count:singles});
+      }
       if (bulk) return invalidatePreview();
       $('#access-preview-count').textContent = fill('tunnelPreview', {count:additions.size});
       $('#access-preview-list').textContent = Array.from(additions, member => member.username).join(', ');
@@ -7366,8 +7427,19 @@ function openTunnelAccess(gatewayId, username) {
         matchesTunnel(member, filter.value) && member.username.toLowerCase().includes(query));
       $('#access-empty').hidden = matches.length > 0;
       const available = matches.filter(member => !existing.has(member) && member.profile_token && (bulk || group.ready));
-      $('#access-select').textContent = t('tunnelSelectShown') + ' · ' + available.length;
+      $('#access-select').textContent = t(source && !query ? 'sourceAll' : 'tunnelSelectShown') + ' · ' + available.length;
       $('#access-select').disabled = !available.length;
+      if (source) {
+        const explicit = available.filter(m => !m.tunnel_all);
+        direct.hidden = !explicit.length || !users.some(m => m.tunnel_all);
+        direct.textContent = t('sourceDirect') + ' · ' + explicit.length;
+        direct.onclick = () => {
+          additions.clear();
+          explicit.forEach(member => additions.add(member));
+          refresh();
+          draw();
+        };
+      }
       $('#access-select').onclick = () => {
         available.forEach(member => additions.add(member));
         refresh();
@@ -7400,10 +7472,11 @@ function openTunnelAccess(gatewayId, username) {
       draw();
     };
     search.oninput = filter.onchange = draw;
+    if (source) sourceMode.onchange = refresh;
     refresh();
     draw();
   }
-  if (bulk || user) {
+  if ((bulk && !source) || user) {
     // Keep an existing customer's primary and fallback order when editing the set.
     const currentIds = user ? assignedIds(user) : [];
     const managed = managedTunnels(policy);
@@ -7448,13 +7521,15 @@ function openTunnelAccess(gatewayId, username) {
     try {
       let result;
       if (advanced()) {
-        const action = bulk ? mode.value : target.value === '@all' ? 'all' : target.value ? 'selected' : 'general';
+        const action = source ? sourceMode.value : bulk ? mode.value : target.value === '@all' ? 'all' : target.value ? 'selected' : 'general';
         const members = bulk ? Array.from(additions, memberRef) : [memberRef(user)];
-        const tunnels = !gates.hidden ? checkedGates(gates) : action === 'selected' ? [target.value] : [];
+        const tunnels = source ? (action === 'transfer' ? [source.id, destination.value] : [source.id])
+          : !gates.hidden ? checkedGates(gates) : action === 'selected' ? [target.value] : [];
         if (!members.length) throw new Error(t('accessPickMember'));
         if (!gates.hidden && !tunnels.length) throw new Error(t('accessPick'));
         if (cachedState?.tunnel_policy?.revision !== revision) throw new Error(t('tunnel_changed'));
         const payload = {mode:action, members, tunnels, revision};
+        if (source) payload.general_if_last = action === 'detach' && last.required && last.checked;
         const signature = JSON.stringify(payload);
         const review = preview !== signature || !confirm.checked;
         result = await api('/api/tunnel-access', 'POST', {...payload, preview:review});
@@ -7481,6 +7556,7 @@ function openTunnelAccess(gatewayId, username) {
       if (result?.sessions_pending === true) toast(t('tunnelSessionsPending'), true);
       else toast(t(group || bulk ? 'tunnelListSaved' : 'tunnelMoved'));
       await load();
+      if (source && tunnel?.domain === source.id) renderTunnel();
       if (group || bulk) void loadNodes();
     } catch (failure) {
       if (advanced()) invalidatePreview();
@@ -7505,6 +7581,8 @@ function openTunnelAccess(gatewayId, username) {
     $('#access-change-list').replaceChildren();
     gates.replaceChildren();
     gates.onchange = mode.onchange = null;
+    last.onchange = destination.onchange = sourceMode.onchange = direct.onclick = null;
+    destination.replaceChildren();
     $('#access-select').onclick = $('#access-clear').onclick = null;
     $('#access-preview').open = false;
     form.onsubmit = target.onchange = unlock.onclick = $('#access-search').oninput = $('#access-filter').onchange = null;
@@ -7724,6 +7802,29 @@ function renderGatewayReplacement(busy) {
   for (const field of form.elements) field.disabled = busy;
 }
 
+function retirementPlan() {
+  const policy = cachedState?.tunnel_policy;
+  const gateway = policy?.gateways?.find(row => row.id === tunnel?.domain && row.managed);
+  if (!gateway) return null;
+  const users = cachedState.users || [];
+  const direct = users.filter(row => !row.tunnel_all && assignedIds(row).includes(gateway.id)).length;
+  const wildcard = users.filter(row => row.tunnel_all).length;
+  const only = wildcard && !policy.gateways.some(g => g.id !== gateway.id && g.eligible);
+  const stale = !policy.revision || gateway.count !== direct + (gateway.eligible ? wildcard : 0);
+  const notes = [];
+  if (stale) notes.push(t('tunnel_changed'));
+  else if (tunnel.replacement_ip) notes.push(t('sourceReplace'));
+  else {
+    if (direct) notes.push(fill('sourceBlocked', {count:direct}));
+    else if (!only) notes.push(t('sourceClear'));
+    if (wildcard) notes.push(only ? t('sourceWildLast') : fill('sourceWildKeep', {count:wildcard}));
+    if (policy.default === gateway.id) notes.push(t('sourceDefault'));
+  }
+  return {revision:policy.revision, message:notes.join(' '),
+    empty:!stale && gateway.count > 0 && Boolean(direct || only),
+    retire:!stale && !direct && !only && !tunnel.replacement_ip && !tunnel.removing};
+}
+
 function renderTunnel() {
   renderTunnelFeedback();
   const busy = tunnelSaving || keyBusy;
@@ -7759,9 +7860,15 @@ function renderTunnel() {
   enrollment.querySelector('button[type="submit"]').disabled = tunnelSaving || (automatic && !tunnel.hub_ready);
   const form = $('#tunnel-route');
   if (!tunnel.domain) return;
-  const managed = selectedPrivate();
+  const plan = retirementPlan();
+  const managed = Boolean(plan);
   $('#gateway-install-help').hidden = Boolean(tunnel.applied || tunnel.removing);
-  $('#tunnel-locked').hidden = !managed;
+  $('#tunnel-retirement').hidden = $('#tunnel-locked').hidden = !managed;
+  $('#tunnel-locked').textContent = plan?.message || '';
+  $('#tunnel-empty').hidden = !plan?.empty;
+  $('#tunnel-empty').disabled = busy || !cachedState?.tunnel_policy?.hook_ready;
+  $('#tunnel-retire').hidden = !plan?.retire;
+  $('#tunnel-retire').disabled = busy || !tunnel.registration;
   $('#tunnel-removal').hidden = managed || Boolean(tunnel.replacement_ip);
   if ($('#tunnel-removal').hidden) $('#tunnel-removal').open = false;
   const target = form.elements.target;
@@ -8012,21 +8119,33 @@ $('#tunnel-certificate-copy').onclick = async () => {
   if (!/^[a-z0-9][a-z0-9.-]*$/i.test(domain)) return;
   await copyTunnelInstaller(`--tunnel-setup ${domain}`, 'tunnelCertificateCopy');
 };
-async function removeTunnel(force) {
-  if (tunnelSaving || keyBusy || selectedPrivate() || !tunnel?.domain || tunnel.replacement_ip || (force ? !tunnel.can_force_remove : tunnel.removing)) return;
+async function removeTunnel(force, retire = false) {
+  if (tunnelSaving || keyBusy || !tunnel?.domain || tunnel.replacement_ip || (force ? !tunnel.can_force_remove : tunnel.removing)) return;
+  const plan = retirementPlan();
+  if (retire ? force || !plan?.retire || !tunnel.registration : selectedPrivate()) return;
   const identity = tunnelIdentity();
   const gateway = identity.gateway;
   const title = force ? 'tunnelForceRemove' : 'tunnelRemoveTitle';
-  const message = (tunnel.applied?.domain || gateway) + ' · ' + t(force ? 'tunnelForceConfirm' : 'tunnelRemoveConfirm');
+  const message = (tunnel.applied?.domain || gateway) + ' · ' + t(force ? 'tunnelForceConfirm' : 'tunnelRemoveConfirm')
+    + (retire ? '\n' + plan.message : '');
   if (!await askAction({title, message, confirmLabel:force ? 'tunnelForceRemove' : 'delete', danger:true})) return;
-  if (!stillSelected(identity) || selectedPrivate()) return toast(t('tunnel_changed'), true);
+  const canRemove = () => {
+    if (!stillSelected(identity) || tunnel.replacement_ip) return false;
+    if (!retire) return !selectedPrivate() && (force ? tunnel.can_force_remove : !tunnel.removing);
+    const updated = retirementPlan();
+    return updated?.retire && updated.revision === plan.revision;
+  };
+  if (!canRemove() || tunnelSaving || keyBusy) return toast(t('tunnel_changed'), true);
   tunnelSaving = true;
   tunnelWatched = null;
   tunnelError = '';
   renderTunnel();
   try {
     if (tunnelRequest) await tunnelRequest.catch(() => {});
-    ({status:tunnel} = await api('/api/tunnel/remove','POST',{...identity,force}));
+    if (!canRemove()) return toast(t('tunnel_changed'), true);
+    const payload = {...identity,force};
+    if (retire) Object.assign(payload, {retire:true, revision:plan.revision});
+    ({status:tunnel} = await api('/api/tunnel/remove','POST',payload));
     if (tunnel.removing) {
       tunnelWatchedRemovals.add(gateway);
       toast(t('tunnelRemoving'));
@@ -8034,7 +8153,14 @@ async function removeTunnel(force) {
       tunnelWatchedRemovals.delete(gateway);
       toast(t('tunnelRemoved'));
     }
-  } catch (error) { tunnelError = error.message; toast(error.message, true); }
+    if (retire) {
+      await load();
+      void loadNodes();
+    }
+  } catch (error) {
+    tunnelError = retire && error.code === 'tunnel_required' ? t('sourceWildLast') : error.message;
+    toast(tunnelError, true);
+  }
   finally { tunnelSaving = false; renderTunnel(); }
   if (!tunnel?.domain) {
     await loadTunnel(true);
@@ -8066,6 +8192,10 @@ $('#tunnel-change-domain').onclick = async () => {
   finally { tunnelSaving = false; renderTunnel(); }
   await loadTunnel(true);
 };
+$('#tunnel-empty').onclick = () => {
+  if (retirementPlan()?.empty) openTunnelAccess(undefined, undefined, tunnel.domain);
+};
+$('#tunnel-retire').onclick = () => removeTunnel(false, true);
 $('#tunnel-remove').onclick = () => removeTunnel(false);
 $('#tunnel-force-remove').onclick = () => removeTunnel(true);
 $('#tunnel-route').onsubmit = async (event) => {

@@ -631,8 +631,14 @@ def network_settings(*, local=None):
     return default
 
 
+def withdrawing_gateways(gateways):
+    """Keep automatic entries private while their agents turn off forwarding."""
+    return {key for key, gate in gateways.items() if gate.get('removing') and gate.get('hub_address')}
+
+
 def private_tunnel_hosts(managed, gateways):
-    """Reserve known addresses throughout a rename, without doing DNS under the account lock."""
+    """Reserve known addresses throughout a rename or removal without doing DNS under the account lock."""
+    managed = set(managed) | withdrawing_gateways(gateways)
     hosts = {key.lower() for key in managed}
     for key in managed:
         gate = gateways.get(key, {})
@@ -1150,11 +1156,14 @@ def check_tunnel_target(view, key, *, enrolling=False):
         raise ValueError('tunnel_unavailable')
 
 
-def access_fields(view, row, mode, keys):
+def access_fields(view, row, mode, keys, *, general_if_last=None):
     """Compute one assignment without changing customer or gateway metadata."""
-    if (mode not in ('selected', 'all', 'general', 'add', 'remove') or not isinstance(keys, list)
+    if (mode not in ('selected', 'all', 'general', 'add', 'remove', 'transfer', 'detach')
+            or not isinstance(keys, list)
             or len(keys) > 16 or not all(isinstance(k, str) and k for k in keys)
-            or len(set(keys)) != len(keys) or bool(keys) != (mode in ('selected', 'add', 'remove'))):
+            or len(set(keys)) != len(keys) or bool(keys) != (mode not in ('general', 'all'))
+            or (mode == 'transfer' and (len(keys) != 2 or general_if_last is not False))
+            or (mode == 'detach' and (len(keys) != 1 or type(general_if_last) is not bool))):
         raise ValueError('tunnel_invalid')
     if mode == 'general':
         return {}
@@ -1169,7 +1178,28 @@ def access_fields(view, row, mode, keys):
     if row.get('tunnel_all') and mode == 'add':
         return tunnel_fields([], all_tunnels=True)
     before = eligible if row.get('tunnel_all') else selected_tunnels(row)
-    if mode == 'add':
+    if mode in ('transfer', 'detach'):
+        # A failed source must still be drainable. Only the destination needs
+        # a fresh health check, even for an account that already has it.
+        source = keys[0]
+        if not targets[source]['managed'] or source not in before:
+            raise ValueError('tunnel_changed')
+        if mode == 'transfer':
+            destination = keys[1]
+            if not targets[destination]['managed']:
+                raise ValueError('tunnel_manage_first')
+            if not targets[destination]['ready']:
+                raise ValueError('tunnel_unavailable')
+            keys = list(dict.fromkeys(destination if k == source else k for k in before))
+        else:
+            keys = [k for k in before if k != source]
+            if not keys and not general_if_last:
+                raise ValueError('tunnel_required')
+        # Removing one entry from a dynamic grant makes the remainder explicit.
+        # Never truncate that list or silently make the account public.
+        if len(keys) > 16:
+            raise ValueError('tunnel_invalid')
+    elif mode == 'add':
         keys = list(dict.fromkeys([*before, *keys]))
     elif mode == 'remove':
         remaining = [key for key in before if key not in keys]
@@ -1195,18 +1225,20 @@ def change_tunnel_access(row, fields):
 def plan_tunnel_access(req, meta, view):
     """The preview and commit each check current profiles under the same lock."""
     entries = req.get('members')
-    if not isinstance(entries, list) or not entries or type(req.get('preview')) is not bool:
+    mode = req.get('mode')
+    if (not isinstance(entries, list) or not entries or type(req.get('preview')) is not bool
+            or ('general_if_last' in req) != (mode in ('transfer', 'detach'))):
         raise ValueError('tunnel_invalid')
     names = [checked_tunnel_member(meta, entry) for entry in entries]
     if len(set(names)) != len(names):
         raise ValueError('tunnel_invalid')
-    if req.get('mode') != 'general':
+    if mode != 'general':
         check_tunnel_admission(view)
     eligible = [gate['id'] for gate in view['gateways'] if gate['eligible']]
     changes = []
     for name in names:
         row = meta['users'][name]
-        fields = access_fields(view, row, req.get('mode'), req.get('tunnels'))
+        fields = access_fields(view, row, mode, req.get('tunnels'), general_if_last=req.get('general_if_last'))
         before_all, after_all = bool(row.get('tunnel_all')), bool(fields.get('tunnel_all'))
         before = eligible if before_all else selected_tunnels(row)
         after = eligible if after_all else selected_tunnels(fields)
@@ -1269,11 +1301,14 @@ def tunnel_allows(meta, source, request):
     restricted = bool(selected or record.get('tunnel_all'))
     if source != 'local':
         return not restricted
-    if 'tunnel_policy' not in meta and not restricted:
+    if 'tunnel_policy' not in meta and not restricted and not TUNNEL.exists():
         return True
     gateways = load_tunnels()['gateways']
     members, _ = tunnel_membership(meta, gateways)
-    if not members and not restricted:
+    # A retired peer can still forward until its next sync or the hub's
+    # reconciliation. Also deny unknown hub addresses after the final ACK.
+    members = set(members) | withdrawing_gateways(gateways)
+    if not members and not restricted and not request.get('ingress_ip'):
         return True
     address = request.get('ingress_ip')
     if not isinstance(address, str) or not address:
@@ -2055,6 +2090,46 @@ def claim_replacement(registry, req, now):
     return result
 
 
+def retire_empty_gateway(req, registry, state, now):
+    """Retire a restricted entry under CUSTOMER_LOCK, without opening it to general access."""
+    if (set(req) != {'op', 'gateway', 'registration', 'force', 'revision', 'retire'}
+            or not req['gateway'] or req['retire'] is not True or req['force'] is not False):
+        raise ValueError('tunnel_invalid')
+    domain = req['gateway']
+    gateways = registry['gateways']
+    with CONFIG_LOCK.open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError('tunnel_changed') from None
+        meta = load_meta()
+        members, default = tunnel_membership(meta, gateways)
+        if (domain not in members or state.get('removing') or not state.get('hub_address')
+                or pending_replacement(state, now) or req['registration'] != tunnel_registration(state, now)
+                or req['revision'] != tunnel_policy_view(meta, gateways)['revision']):
+            raise ValueError('tunnel_changed')
+        # Explicit secondary grants also block deletion. A dynamic grant
+        # follows the remaining eligible entrances and retains future access.
+        if members[domain]:
+            raise ValueError('tunnel_in_use')
+        if (any(isinstance(row, dict) and row.get('tunnel_all') for row in meta['users'].values())
+                and not (set(eligible_tunnels(gateways)) - {domain})):
+            raise ValueError('tunnel_required')
+        remaining = [key for key in meta['tunnel_policy']['managed'] if key != domain]
+        if remaining:
+            meta['tunnel_policy'].update(managed=remaining, default='' if default == domain else default)
+        else:
+            del meta['tunnel_policy']
+        state['removing'] = True
+        set_tunnel_request(state, {'domain': domain, 'target': ''}, now)
+        # Persist the admission barrier before clearing the restriction. On
+        # write failure restore both original files in the opposite order.
+        with customer_file_change(META, TUNNEL):
+            save_tunnels(registry)
+            save_meta(meta)
+    return {'status': tunnel_status(state, now)}
+
+
 def tunnel_action(req):
     if req['op'] == 'tunnel_replace':
         return replace_gateway(req)
@@ -2174,6 +2249,8 @@ def tunnel_action(req):
             raise ValueError('Choose an enrolled automatic WireGuard gateway.')
         return schedule_tunnel_speed(registry, domain, state, now) if op == 'tunnel_speed_start' else tunnel_speed_status(state, now)
     if op == 'tunnel_remove':
+        if 'retire' in req or 'revision' in req:
+            return retire_empty_gateway(req, registry, state, now)
         if domain in load_meta().get('tunnel_policy', {}).get('managed', []):
             raise ValueError('tunnel_in_use')
         desired, applied = state.get('desired'), state.get('applied')
@@ -3268,9 +3345,9 @@ def report_node_update(node, request, now, revision):
 def private_node_routes(tunnels, relays, nodes):
     """Keep both the registration and its current public hostname out of shared routing."""
     managed, _ = tunnel_membership(load_meta(), tunnels['gateways'])
-    if not managed:
-        return set(), set()
     hosts = private_tunnel_hosts(managed, tunnels['gateways'])
+    if not hosts:
+        return set(), set()
     blocked = {tunnel_choice(host) for host in hosts}
     # Older inventories could contain a second entry for the same hostname.
     for key, item in (*relays.items(), *nodes.items()):
