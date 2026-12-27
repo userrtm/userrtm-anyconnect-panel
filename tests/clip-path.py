@@ -47,11 +47,34 @@ async def origin(root):
     p = await aio.start_server(pulse, DEST, 9001)
     await aio.gather(c.serve_forever(),p.serve_forever())
 
-async def clips(root):
+def outer_flow():
+    values = json.loads(run('nft','-j','list','chain','ip','outer_clip','received'))
+    counters=[e['counter']['bytes'] for v in values['nftables'] if 'rule' in v
+              for e in v['rule']['expr'] if 'counter' in e]
+    assert len(counters)==2
+    return counters
+
+async def clips(root,tag):
+    # Outer data in the isolated client namespace, before VPN decapsulation.
+    # This establishes when larger TCP packets are present alongside DTLS.
+    if tag=='start':
+        run('nft','-f','-', data='''table ip outer_clip {
+ chain received {
+  type filter hook prerouting priority -210; policy accept;
+  iifname "mobile" tcp sport { 443, 4444 } ip length > 400 counter
+  iifname "mobile" udp sport { 443, 4444 } ip length > 400 counter
+ }
+}
+''')
+    runs=[]
+    previous=outer_flow()
     tls = ssl.create_default_context(cafile=str(root/'cert'))
     tls.minimum_version = ssl.TLSVersion.TLSv1_3
     cold, warm, first, mss = [], [], [], []
-    for _ in range(10):
+    for _ in range(3 if tag=='idle' else 10):
+        if tag=='idle':
+            await aio.sleep(8.5)
+            previous=outer_flow()
         start = CLOCK()
         r,w = await aio.open_connection(DEST,443,ssl=tls,server_hostname='relay.example.test')
         mss.append(w.get_extra_info('socket').getsockopt(socket.IPPROTO_TCP,socket.TCP_MAXSEG))
@@ -66,7 +89,12 @@ async def clips(root):
             start = CLOCK()
         w.close()
         await w.wait_closed()
-    return dict(cold_ms=statistics.median(cold),first_ms=statistics.median(first),
+        current=outer_flow()
+        sizes=[b-a for b,a in zip(current,previous)]
+        assert sum(sizes)>=len(DATA)
+        runs.append([cold[-1],warm[-1],*sizes])
+        previous=current
+    return dict(pairs_cold_warm_tcpBytes_udpBytes=runs,cold_ms=statistics.median(cold),first_ms=statistics.median(first),
                 warm_ms=statistics.median(warm),peak_ms=max(cold+warm),
                 over2s=sum(v>=2000 for v in cold+warm),tcp_maxseg=sorted(set(mss)))
 
@@ -138,11 +166,12 @@ def probe(root, prefix):
                 run('tc','qdisc','add','dev','backend','root','netem','delay','35ms')
                 ns('-o','tc','qdisc','add','dev','content','root','netem','delay','35ms')
             base=wgbytes()
-            output('origin_rtt_'+str(extra),{i:pool.submit(launch,i,'clips') for i in LANES})
+            output('origin_rtt_'+str(extra),{i:pool.submit(launch,i,'clips','continue' if extra else 'start') for i in LANES})
             after=wgbytes()
             for i in LANES:
                 assert after[i][0]-base[i][0]>=20*len(DATA) and after[i][1]>base[i][1]
             if extra:
+                output('idle_8500',{i:pool.submit(launch,i,'clips','idle') for i in LANES})
                 run('tc','qdisc','del','dev','backend','root')
                 ns('-o','tc','qdisc','del','dev','content','root')
         # One condition at a time on the same four paths. All addresses are synthetic.
@@ -190,7 +219,7 @@ if __name__=='__main__':
     elif role=='probe' and ns==sys.argv[3]+'-h':
         probe(root,sys.argv[3])
     elif role=='clips' and '-c' in ns:
-        print(json.dumps(aio.run(clips(root))))
+        print(json.dumps(aio.run(clips(root,sys.argv[3]))))
     elif role=='burst' and '-c' in ns:
         print(json.dumps(aio.run(burst(float(sys.argv[3]),sys.argv[4]))))
     else:
