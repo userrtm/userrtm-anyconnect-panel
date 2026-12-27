@@ -10,8 +10,8 @@ umask 077
 cd "$(dirname "$0")/.."
 [[ $EUID == 0 && -c /dev/net/tun && $GITHUB_ACTIONS == true && $RUNNER_ENVIRONMENT == github-hosted ]]
 case "$1" in
-    legacy) listen=4444 ;;
-    stock|mobile|mobile-recovery|sleep) listen=443 ;;
+    legacy) cap=1380 ;;
+    stock|mobile|mobile-recovery|sleep) cap=1360 ;;
     *) exit 2 ;;
 esac
 export CLIP_MODE=$1
@@ -20,7 +20,7 @@ work=$(mktemp -d)
 prefix="clips-$$"
 hub="$prefix-h"
 namespaces=()
-declare -a client secret port
+declare -a client secret port server
 phase=setup
 cleanup() {
     local rc=$? ns
@@ -88,15 +88,16 @@ for n in {1..4}; do
     inside "$relay" sysctl -qw net.ipv4.ip_forward=1
     port[n]=443
     if (( n % 2 == 0 )); then port[n]=4444; fi
-    # Change only the front-end port on the paired lanes, for both TCP and UDP.
-    inside "$relay" python3 - "$peer" "${port[n]}" "$listen" <<'PY'
+    # The server must advertise the port the client can reach over UDP.
+    inside "$relay" python3 - "$peer" "${port[n]}" "$cap" <<'PY'
 import runpy,sys
 agent=runpy.run_path('scripts/tunnel-agent.py')
-peer,port,dest=sys.argv[1:]
+peer,port,cap=sys.argv[1:]
+dest=port
 rules=agent['hub_rules']('public',dict(address=peer,tcp_port=int(dest),udp_port=int(dest)),1420)
 assert rules.count("dport 443 dnat")==2
 rules=rules.replace('dport 443 dnat', 'dport '+port+' dnat')
-if dest=='4444':
+if cap=='1380':
     rules=rules.replace('size > 1360 tcp option maxseg size set 1360',
                         'size > 1380 tcp option maxseg size set 1380')
 agent['command']('nft','-f','-',text=rules)
@@ -116,7 +117,7 @@ inside "$hub" sysctl -qw net.ipv4.ip_forward=1
 for d in 'vpns+ backend' 'backend vpns+'; do
     read -r i o <<< "$d"
     mss=(--clamp-mss-to-pmtu)
-    if [[ $listen == 4444 ]]; then mss=(--set-mss 1214); fi
+    if [[ $cap == 1380 ]]; then mss=(--set-mss 1214); fi
     inside "$hub" iptables -t mangle -A FORWARD -i "$i" -o "$o" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS "${mss[@]}"
 done
 # Same certificate and origin in all cases. Keys stay in this temporary directory.
@@ -124,19 +125,26 @@ openssl req -x509 -nodes -newkey rsa:2048 -subj /CN=relay.example.test \
     -addext subjectAltName=DNS:relay.example.test -days 1 -keyout "$work/key" -out "$work/cert" 2>/dev/null
 pin=$(openssl x509 -in "$work/cert" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)
 chmod 711 "$work"
-cat > "$work/vpn.conf" <<CONF
+# Different listener ports need different VPN workers and disjoint address pools.
+for listen in 443 4444; do
+    if [[ $listen == 443 ]]; then
+        network=10.20.30.0/25
+    else
+        network=10.20.30.128/25
+    fi
+    cat > "$work/vpn-$listen.conf" <<CONF
 auth = "plain[passwd=$work/accounts]"
 listen-host = 10.78.0.1
 tcp-port = $listen
 udp-port = $listen
 run-as-user = nobody
 run-as-group = nogroup
-socket-file = $work/sock
+socket-file = $work/sock-$listen
 use-occtl = true
-occtl-socket-file = $work/control
+occtl-socket-file = $work/control-$listen
 server-cert = $work/cert
 server-key = $work/key
-device = vpns
+device = vpns${listen}p
 max-clients = 16
 max-same-clients = 1
 keepalive = 30
@@ -152,16 +160,17 @@ persistent-cookies = false
 try-mtu-discovery = false
 mtu = 1320
 compression = false
-ipv4-network = 10.20.30.0/24
+ipv4-network = $network
 route = default
 CONF
-phase='isolated VPN launch'
-inside "$hub" ocserv -t -c "$work/vpn.conf"
-inside "$hub" ocserv -f -d 2 -c "$work/vpn.conf" -p "$work/vpn.pid" > "$work/server.log" 2>&1 &
-server=$!
+    phase="isolated VPN launch $listen"
+    inside "$hub" ocserv -t -c "$work/vpn-$listen.conf"
+    inside "$hub" ocserv -f -d 2 -c "$work/vpn-$listen.conf" -p "$work/vpn-$listen.pid" > "$work/server-$listen.log" 2>&1 &
+    server[$listen]=$!
+done
 inside "$origin" python3 -I -u tests/clip-path.py origin "$work" &
 sleep 1
-kill -0 "$server"
+kill -0 "${server[443]}" "${server[4444]}"
 cat > "$work/connect.sh" <<'SCRIPT'
 #!/bin/bash
 set -eu
