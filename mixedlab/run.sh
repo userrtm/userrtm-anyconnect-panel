@@ -244,7 +244,16 @@ mark() {
         systemctl is-active --quiet "$unit"
         ip -n "$hub" link show "$mock" >/dev/null
     else
-        systemctl stop "$unit"
+        if [[ "$2" == 1 ]]; then
+            # Fault injection only in the throw-away helper. VPN processes remain up.
+            systemctl kill --kill-whom=main --signal=KILL "$unit"
+            for _ in {1..80}; do
+                if ! ip -n "$hub" link show "$mock" >/dev/null 2>&1; then break; fi
+                sleep .15
+            done
+        else
+            systemctl stop "$unit"
+        fi
         if ip -n "$hub" link show "$mock" >/dev/null 2>&1; then exit 1; fi
         if ht qdisc show dev "$dev" | grep -Eq 'clsact|ingress'; then exit 1; fi
     fi
@@ -306,4 +315,4 @@ for n in {1..4}; do
     test -z "$(ht filter show dev "${vdev[n]}" ingress 2>/dev/null || true)"
     if ip -n "$hub" link show "ifblab$n" >/dev/null 2>&1; then exit 1; fi
 done
-echo 'MIXED_OK four sessions still connected, crossed queue assignment verified'
+echo 'MIXED_OK four sessions connected after three normal stops and one abrupt queue-helper exit'

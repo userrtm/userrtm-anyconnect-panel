@@ -1,5 +1,5 @@
 """Run only on synthetic tunnels inside a disposable test namespace."""
-import sys,os,signal,json,re,socket,time,subprocess
+import secrets,sys,os,signal,json,re,socket,time,subprocess
 from select import select
 
 def check(ok,why):
@@ -51,15 +51,20 @@ class Session:
         self.t=t
         self.dev,self.ip,self.idx=trusteddev(t)
         self.name='ifblab'+str(lane)
+        self.handle=1+secrets.randbelow(2147483645)
         self.fi=0
         self.added=False
         self.attempted=False
     def owned(self):
         return self.fi>0 and ifindex(self.name)==self.fi
     def matched(self,rows):
-        # If ownership cannot be proved do not remove another operator's rule.
-        return any(str(f.get('pref'))==str(PREF) and f.get('kind')=='flower'
-                  and self.name in json.dumps(f.get('options',{})) for f in rows)
+        def match(f):
+            v=f.get('options',{})
+            if not isinstance(v,dict):return False
+            try:m=int(str(v.get('handle','-1')),0)
+            except ValueError:return False
+            return str(f.get('pref'))==str(PREF) and f.get('kind')=='flower' and m==self.handle and json.dumps(self.name) in json.dumps(v)
+        return any(match(f) for f in rows)
     def setup(self):
         dev,ip,idx=readydev(self.h,self.t)
         name=self.name
@@ -71,6 +76,7 @@ class Session:
         call(TC,'qdisc','add','dev',name,'root','handle','1:','htb','default','1')
         call(TC,'class','add','dev',name,'parent','1:','classid','1:1','htb','rate',str(RATE)+'kbit','quantum','1500','burst','3kb','cburst','3kb')
         call(TC,'qdisc','add','dev',name,'parent','1:1','handle','10:','fq_codel','target','5ms','interval','100ms','limit','96')
+        arm(self)
         readydev(self.h,self.t)
         check(self.owned(),'Kuyruk değişti.')
         call(TC,'qdisc','add','dev',dev,'clsact')
@@ -79,7 +85,7 @@ class Session:
         guard(self.h,self.t)
         check(self.owned(),'Kuyruk değişti.')
         self.attempted=True
-        call(TC,'filter','add','dev',dev,'ingress','protocol','ip','pref',str(PREF),'flower',
+        call(TC,'filter','add','dev',dev,'ingress','protocol','ip','pref',str(PREF),'handle',hex(self.handle),'flower',
              'src_ip',ip+'/32','ip_proto','tcp','dst_port','443','action','mirred','egress','redirect','dev',name)
         check(self.matched(filters(dev,'ingress')),'Kural kimliği doğrulanamadı.')
         guard(self.h,self.t)
@@ -91,8 +97,8 @@ class Session:
             rows=filters(dev,'ingress')
             chosen=[f for f in rows if str(f.get('pref'))==str(PREF)]
             if self.attempted and chosen:
-                check(self.owned() and self.matched(chosen) and current(),'Kural kimliği değişti, otomatik silme durdu.')
-                call(TC,'filter','del','dev',dev,'ingress','protocol','ip','pref',str(PREF))
+                check(self.owned() and current(),'Kural kimliği değişti, otomatik silme durdu.')
+                call(TC,'filter','del','dev',dev,'ingress','protocol','ip','pref',str(PREF),'handle',hex(self.handle),'flower')
                 if current():check(not self.matched(filters(dev,'ingress')),'Kural hâlâ bağlı.')
             if current() and not filters(dev,'ingress') and not filters(dev,'egress') and current():
                 call(TC,'qdisc','del','dev',dev,'clsact')
@@ -106,6 +112,37 @@ class Session:
             except (SystemExit,Exception):
                 if i==2:raise
                 time.sleep(.25)
+def extra_scope():return ['-p','NetworkNamespacePath=/run/netns/'+ns]
+def notify_ready():
+    endpoint=os.environ['NOTIFY_SOCKET']
+    with socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM) as sock:
+        sock.sendto(b'READY=1',('\0'+endpoint[1:]) if endpoint.startswith('@') else endpoint)
+
+def arm(g):
+    # Separate systemd unit survives loss of the pacing service. Only opaque IDs.
+    src=sys.orig_argv[sys.orig_argv.index('-c')+1]
+    command=['/usr/bin/systemd-run','--collect','--quiet','--service-type=notify',
+             '--unit=ioq-watch-'+g.name,'-p','TimeoutStartSec=12s',
+             '-p','RuntimeMaxSec=3790s',*extra_scope(),
+             '/usr/bin/python3','-I','-B','-u','-c',src,'watch',
+             str(os.getpid()),g.dev,str(g.idx),g.name,str(g.fi),str(g.handle)]
+    call(*command,seconds=16)
+def watchdog(args):
+    pid,dev,idx,name,fi,handle=args
+    check(re.fullmatch(r'vpns(443|4444)p[0-9]+',dev) and re.fullmatch('ifblab[1-4]',name),'Watch scope')
+    g=Session.__new__(Session)
+    g.dev,g.idx,g.name,g.fi,g.handle=dev,int(idx),name,int(fi),int(handle)
+    g.added=True
+    g.attempted=True
+    check(0<g.handle<2147483647 and g.owned() and ifindex(dev)==g.idx,'Watch identity')
+    fd=os.pidfd_open(int(pid))
+    try:
+        notify_ready()
+        select([fd],[],[],LIMIT+85)
+    finally:
+        os.close(fd)
+    if g.owned():g.close()
+
 def service(h,t):
     ctl=os.getenv('NOTIFY_SOCKET','')
     check(ctl.startswith(('/','@')),'Servis bağlamı gerekli.')
@@ -118,8 +155,7 @@ def service(h,t):
         try:
             g.setup()
             check(not stop,'Başlatma iptal edildi.')
-            with socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM) as sock:
-                sock.sendto(b'READY=1',('\0'+ctl[1:]) if ctl.startswith('@') else ctl)
+            notify_ready()
             end=time.monotonic()+LIMIT
             nxt=0.
             while not stop and time.monotonic()<end:
@@ -129,8 +165,11 @@ def service(h,t):
                     nxt=time.monotonic()+10
         finally:g.close()
     finally:os.close(pidfd)
-
 if __name__=='__main__':
+    if sys.argv[1]=='watch':
+        check(not call(IP,'route','show','default'),'unexpected default route')
+        watchdog(sys.argv[2:])
+        raise SystemExit(0)
     ns,dev,ip,slot,pid=sys.argv[1:]
     check(re.fullmatch('clips-[0-9]+-h',ns) and slot in ('1','2','3','4'),'wrong fixture')
     check(os.stat('/run/netns/'+ns).st_ino==os.stat('/proc/self/ns/net').st_ino,'wrong namespace')
