@@ -3529,7 +3529,28 @@ const tunnelDiagnosticWords = {
   flowNote: ["↓ sunucudan cihaza giden veridir. Teslim alındığını göstermez. TCP sayacı kontrol mesajlarını da içerir. Videonun hangi kanaldan geçtiği belirsiz.", "↓ counts data sent towards the device. Receipt is unverified. TCP includes control messages. The video transport is unknown.", "↓ показывает отправку к устройству. Доставка не подтверждена. TCP включает служебный трафик. Канал видео неизвестен.", "↓ enjama ugradylan maglumat. Gowuşandygy tassyklanmady. TCP dolandyryş habarlaryny hem öz içine alýar. Wideonyň kanaly näbelli."],
   flowCompare: ["Aynı girişte son iki ölçüm", "Latest pair on this gateway", "Последняя пара на этом входе", "Şu girişdäki soňky iki ölçeg"],
   flowGuide: ["Videoyu aynı cihazda ve ağda oynatırken ölç. Tek oturumu açık tut. Aynı girişte DTLS ve yalnız TCP ile üç dakika içinde ölçersen iki sonucu bu pencerede görebilirsin.", "Measure while playing the same video on one device and network. Keep one session. Test DTLS and TCP only on the same gateway within three minutes to compare here.", "Запусти одно видео на том же устройстве и в той же сети. Оставь один сеанс. Сравни DTLS и только TCP на одном входе за три минуты в этом окне.", "Şol bir enjamda we ulgamda şol wideony açyp ölçe. Bir sessiýany sakla. Şol bir girişde üç minudyň içinde DTLS we diňe TCP arkaly ölçäp şu ýerde deňeşdir."],
-  qualityHint: ["Önce üç saniye trafik sayaçlarını okur, ardından en fazla iki oturuma küçük ve MTU boyutunda ICMP paketleri gönderir. VPN ayarları korunur.", "Reads traffic counters for three seconds, then sends small and MTU-sized ICMP probes to up to two sessions. VPN settings stay unchanged.", "Сначала три секунды читает счётчики, затем отправляет малые пакеты ICMP и пакеты размером с MTU для двух сеансов максимум. Настройки VPN сохраняются.", "Ilki üç sekunt trafik hasaplaýjylaryny okaýar, soň iň köp iki sessiýa kiçi we MTU ölçegli ICMP paketlerini iberýär. VPN sazlamalary üýtgemeýär."],
+  qualityHint: [
+    'Oturum testi en fazla iki bağlantıyı ölçer. Video testi için bu girişte tek oturum aç ve kendi cihazında video oynat. İki test de trafik sayaçlarını ve ICMP yanıtlarını ölçer. VPN ayarları değişmez.',
+    'Test up to two sessions, or play a video on your own device with one session on this gateway for the video test. Both tests read traffic counters and check ICMP replies. VPN settings stay unchanged.',
+    'Обычный тест проверяет до двух сеансов. Для теста видео оставь один сеанс на этом входе и включи видео на своём устройстве. Оба теста проверяют счётчики трафика и ответы ICMP. Настройки VPN сохраняются.',
+    'Sessiýa synagy ikä çenli birikmäni barlaýar. Wideo synagy üçin şu girişde bir sessiýa açyp, öz enjamyňda wideo goýber. Iki synag hem trafik hasaplaýjylaryny we ICMP jogaplaryny barlaýar. VPN sazlamalary üýtgemeýär.'
+  ],
+  videoProbeStart: ['Video ve MTU testi','Video and MTU test','Тест видео и MTU','Wideo we MTU synagy'],
+  videoProbeWait: ['Video oynarken paketler sınanıyor…','Testing packet sizes while the video plays…','Проверяем размеры пакетов во время видео…','Wideo gidýärkä paketleriň ölçegleri barlanýar…'],
+  videoProbeSingle: ['Bu girişte tek oturumla tekrar dene.','Try again with one session on this gateway.','Повтори с одним сеансом на этом входе.','Şu girişde bir sessiýa bilen gaýtala.'],
+  videoProbeOk: ['Tünel MTU boyutundaki tüm denemeler yanıt aldı.','All probes at the tunnel MTU received replies.','Получены все ответы при размере MTU туннеля.','Tuneliň MTU ölçegindäki ähli synaglara jogap geldi.'],
+  videoProbeSmaller: ['Daha küçük paketlerin tümü yanıt aldı. Aynı ağda tekrar ölç.','A smaller size got all replies. Repeat on the same network.','На меньший размер пришли все ответы. Повтори в той же сети.','Kiçi ölçegdäki paketleriň ählisine jogap geldi. Şol ulgamda gaýtala.'],
+  videoProbeUnstable: ['Yanıtlar tutarsız. Video oynarken tekrar ölç.','Replies varied. Repeat during playback.','Ответы нестабильны. Повтори во время видео.','Jogaplar durnuksyz. Wideo gidýärkä gaýtala.'],
+  videoProbeUnknown: ['Paket boyutunu değerlendirmek için yeterli yanıt yok.','Too few replies to assess packet size.','Недостаточно ответов для оценки размера пакетов.','Paket ölçegini kesgitlemek üçin jogap ýeterlik däl.'],
+  videoProbeMax: ['Tam yanıt alınan en büyük paket','Largest size with all replies','Макс. размер со всеми ответами','Doly jogap alnan iň uly paket'],
+  videoProbeTun: ['Tünel ↓','Tunnel ↓','Туннель ↓','Tunel ↓'],
+  videoProbeTcp: ['VPN TCP ↓','VPN TCP ↓','VPN TCP ↓','VPN TCP ↓'],
+  videoProbeNote: [
+    'Ölçülen boyut yalnız bu teste aittir. Hızlar sunucudan cihaza gönderimi gösterir. TCP kontrol mesajlarını da içerir. Video teslimi doğrulanamaz.',
+    'Sizes apply only to this test. Rates show traffic sent towards the device. TCP includes control messages. Video delivery is unverified.',
+    'Размеры относятся к этому тесту. Скорость показывает отправку к устройству. TCP включает служебный трафик. Доставка видео не подтверждена.',
+    'Ölçegler diňe şu synaga degişli. Tizlik enjama ugradylan traffigi görkezýär. TCP dolandyryş habarlaryny hem öz içine alýar. Wideonyň gowşandygy tassyklanmady.'
+  ],
   qualityIssues: ["Kısmi kayıp · Yanıtsız · MTU eksik", "Partial loss · No reply · Incomplete MTU replies", "Частичная потеря · Нет ответа · Неполные ответы MTU", "Bölekleýin ýitgi · Jogapsyz · Doly däl MTU jogaplary"],
   qualityStart: ["Oturumu test et","Test session","Проверить сеанс","Sessiýany barla"],
   qualityClose: ["Kapat","Close","Закрыть","Ýap"],
@@ -5977,6 +5998,43 @@ function compareFlows(data, result) {
   result.append(title);
   result.insertAdjacentHTML('beforeend',qualityTable([previous,qualityPair].map(row => [row.mode,row.rates])));
 }
+function renderVideoProbe(data, result) {
+  const v = data.video;
+  const verdicts = {ok:'videoProbeOk', smaller:'videoProbeSmaller', unstable:'videoProbeUnstable', inconclusive:'videoProbeUnknown'};
+  const sizeOK = n => Number.isInteger(n) && n >= 576 && n <= 1500;
+  const valid = data.status === 'ok' && data.total === 1 && data.tested === 1 && v
+    && ['dtls','tls'].includes(v.negotiated) && Object.hasOwn(verdicts,v.verdict)
+    && sizeOK(v.mtu) && Array.isArray(v.sizes) && v.sizes.length > 0 && v.sizes.length <= 5
+    && v.sizes.every(row => row && (row.size === 84 || (sizeOK(row.size) && row.size <= v.mtu))
+      && row.sent === 4 && (row.received === null || (Number.isInteger(row.received) && row.received >= 0 && row.received <= row.sent)))
+    && (v.confirmed_mtu === null || (sizeOK(v.confirmed_mtu) && v.sizes.some(row =>
+      row.size === v.confirmed_mtu && row.received === row.sent)));
+  if (!valid) {
+    result.textContent = t(data.reason === 'single' ? 'videoProbeSingle' : 'qualityChanged');
+    return;
+  }
+  const rate = value => Number.isSafeInteger(value) && value >= 0
+    ? (value / 1e6).toLocaleString(locale(), {maximumFractionDigits:3}) + ' Mbps' : t('flowUnknown');
+  const rows = [['flowHandshake',flowMode(v)], ['MTU',v.mtu + ' B'],
+    ['videoProbeTun',rate(v.down_bps)], ['videoProbeTcp',rate(v.tcp_bps)]];
+  for (const {size,sent,received} of v.sizes)
+    rows.push([size + ' B',received === null ? t('flowUnknown') : received + ' / ' + sent,received !== null && received < sent]);
+  rows.push(['videoProbeMax',v.confirmed_mtu === null ? '—' : v.confirmed_mtu + ' B']);
+  result.textContent = t(verdicts[v.verdict]);
+  result.insertAdjacentHTML('beforeend',qualityTable(rows));
+  const note = document.createElement('p');
+  note.className = 'muted';
+  note.textContent = t('videoProbeNote');
+  result.append(note);
+}
+const sessionProbe = $('#client-probe-start');
+const videoProbe = $('#client-probe-video');
+function setProbeBusy(button) {
+  for (const control of [sessionProbe,videoProbe]) {
+    setBusy(control,control === button);
+    control.disabled = Boolean(button);
+  }
+}
 $('#presence-list').addEventListener('click', event => {
   const control = event.target.closest('[data-probe-user]');
   if (!control || qualityDialog.open || presenceView?.mode !== 'online') return;
@@ -5996,29 +6054,42 @@ $('#presence-list').addEventListener('click', event => {
     heading.append(snapshot);
   }
   $('#client-probe-result').replaceChildren();
-  setBusy($('#client-probe-start'),false);
+  setProbeBusy(null);
   qualityDialog.showModal();
 });
 $('#client-probe-close').onclick = () => closeModal(qualityDialog);
 qualityDialog.addEventListener('close', () => {
+  if (qualityDialog.open) return;
   qualitySelection = qualityPair = null;
   $('#client-probe-target').textContent = '';
   $('#client-probe-result').replaceChildren();
 });
-$('#client-probe-start').onclick = async function() {
+sessionProbe.onclick = videoProbe.onclick = async function() {
   const selection = qualitySelection;
-  if (!selection || this.disabled) return;
+  if (!selection || this.disabled || !qualityDialog.open || qualityDialog.classList.contains('is-closing')) return;
+  const video = this === videoProbe;
   const result = $('#client-probe-result');
   $('#client-probe-target span')?.remove();
-  setBusy(this,true);
-  result.textContent = t('qualityWait');
+  setProbeBusy(this);
+  if (video) qualityPair = null;
+  result.textContent = t(video ? 'videoProbeWait' : 'qualityWait');
   try {
-    const data = await api('/api/diagnostics/client','POST',selection);
-    if (selection !== qualitySelection || !qualityDialog.open) return;
-    if (!['ok','partial'].includes(data.status) || !data.samples?.length
-        || !cachedState?.users.some(user => user.username === selection.username && user.profile_token === selection.expected_profile)) {
+    const data = await api('/api/diagnostics/client','POST',video ? {...selection,video:true} : selection);
+    if (selection !== qualitySelection || !qualityDialog.open || qualityDialog.classList.contains('is-closing')) return;
+    if (!cachedState?.users.some(user => user.username === selection.username && user.profile_token === selection.expected_profile)) {
       qualityPair = null;
-      result.textContent = t(data.reason === 'busy' ? 'qualityBusy' : 'qualityChanged');
+      result.textContent = t('qualityChanged');
+      return;
+    }
+    if (data.reason === 'busy' || data.status === 'busy') {
+      qualityPair = null;
+      result.textContent = t('qualityBusy');
+      return;
+    }
+    if (video) return renderVideoProbe(data,result);
+    if (!['ok','partial'].includes(data.status) || !data.samples?.length) {
+      qualityPair = null;
+      result.textContent = t('qualityChanged');
       return;
     }
     result.textContent = t('qualitySample') + ' · ' + data.tested + ' / ' + data.total;
@@ -6050,7 +6121,7 @@ $('#client-probe-start').onclick = async function() {
       result.textContent = t('probeProblem');
     }
   } finally {
-    if (selection === qualitySelection) setBusy(this,false);
+    if (selection === qualitySelection) setProbeBusy(null);
   }
 };
 

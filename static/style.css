@@ -1059,6 +1059,9 @@ body[data-theme="light"] #tunnel-summary-state[data-phase="retry"]{color:#825000
 .quality-actions{display:flex;flex-wrap:wrap;gap:8px}
 .quality-actions .button{min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .quality-actions [hidden],#log-summary[hidden],.quality-results:empty{display:none}
+#client-probe-dialog .quality-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#client-probe-video{border-color:var(--accent);color:var(--accent)}
+#client-probe-close{grid-column:1/-1}
 .quality-results{margin-top:12px;line-height:1.45;overflow-wrap:anywhere;font-size:14px;min-width:0}
 .quality-sheet .quality-results{margin:0}
 .quality-results dl{margin:9px 0 0;padding:12px;background:var(--bg);border:1px solid var(--border);border-radius:14px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:9px 12px;font-variant-numeric:tabular-nums}

@@ -18,6 +18,7 @@ sudo bash scripts/prepare-ocserv-161.sh --oneconnect [--source DOSYA | --verify]
 sudo bash scripts/prepare-ocserv-161.sh --sleep [--source DOSYA | --verify]
 sudo bash scripts/prepare-ocserv-161.sh --mobile [--source DOSYA | --verify]
 sudo bash scripts/prepare-ocserv-161.sh --mobile-recovery [--source DOSYA | --verify]
+sudo bash scripts/prepare-ocserv-161.sh --mobile-adaptive [--source DOSYA | --verify]
 bash scripts/prepare-ocserv-161.sh --dependencies
 
 Ubuntu 24.04 ve systemd gerekir. --dependencies paketleri listeler, kurmaz.
@@ -27,6 +28,7 @@ yapılır. /opt/userrtm-ocserv/1.6.1 hazırlanır. Çalışan VPN değiştirilme
 --sleep, OneConnect ve #808 düzeltmelerini /opt/userrtm-ocserv/1.6.1-sleep dizininde birleştirir.
 --mobile, uyku ve video için ayrı /opt/userrtm-ocserv/1.6.1-mobile dizinini kullanır.
 --mobile-recovery, iOS için tek yönlü DTLS kesintilerinde TLS geçişini sınar.
+--mobile-adaptive, ayrı bir iOS denemesinde büyük DTLS paketlerini de kontrol eder.
 HELP
 }
 if [[ ${1:-} == --oneconnect ]]; then
@@ -40,6 +42,9 @@ elif [[ ${1:-} == --mobile ]]; then
     shift
 elif [[ ${1:-} == --mobile-recovery ]]; then
     prefix=$base/$version-mobile-recovery
+    shift
+elif [[ ${1:-} == --mobile-adaptive ]]; then
+    prefix=$base/$version-mobile-adaptive
     shift
 fi
 case "${1:-}" in
@@ -124,11 +129,11 @@ PY
 verify() {
     local reported
     bundle "$1"
-    if [[ $prefix == "$base/$version-oneconnect" || $prefix == "$base/$version-sleep" || $prefix == "$base/$version-mobile" || $prefix == "$base/$version-mobile-recovery" ]]; then
+    if [[ $prefix == "$base/$version-oneconnect" || $prefix == "$base/$version-sleep" || $prefix == "$base/$version-mobile" || $prefix == "$base/$version-mobile-recovery" || $prefix == "$base/$version-mobile-adaptive" ]]; then
         grep -aFq 'Clavister OneConnect/' "$1/sbin/ocserv-worker" ||
             die 'OneConnect uyumluluk derlemesi bulunamadı.'
     fi
-    if [[ $prefix == "$base/$version-sleep" || $prefix == "$base/$version-mobile" || $prefix == "$base/$version-mobile-recovery" ]]; then
+    if [[ $prefix == "$base/$version-sleep" || $prefix == "$base/$version-mobile" || $prefix == "$base/$version-mobile-recovery" || $prefix == "$base/$version-mobile-adaptive" ]]; then
         python3 -I - "$1/sbin/ocserv-worker" <<'CHECK808'
 from pathlib import Path
 import sys
@@ -138,13 +143,17 @@ if b'X-CSTP-TCP-Keepalive: false\r\n' not in worker or b'X-CSTP-TCP-Keepalive: t
     raise SystemExit('ocserv-worker içinde #808 düzeltmesi doğrulanamadı.')
 CHECK808
     fi
-    if [[ $prefix == "$base/$version-mobile" || $prefix == "$base/$version-mobile-recovery" ]]; then
+    if [[ $prefix == "$base/$version-mobile" || $prefix == "$base/$version-mobile-recovery" || $prefix == "$base/$version-mobile-adaptive" ]]; then
         grep -aFq 'mobile CSTP grace and DTLS fallback active' "$1/sbin/ocserv-worker" ||
             die 'Mobil oturum derlemesi bulunamadı.'
     fi
-    if [[ $prefix == "$base/$version-mobile-recovery" ]]; then
+    if [[ $prefix == "$base/$version-mobile-recovery" || $prefix == "$base/$version-mobile-adaptive" ]]; then
         grep -aFq 'iOS DTLS downlink checks active' "$1/sbin/ocserv-worker" ||
             die 'iOS bağlantı denetimi bulunamadı.'
+    fi
+    if [[ $prefix == "$base/$version-mobile-adaptive" ]]; then
+        grep -aFq 'iOS adaptive DTLS size checks active' "$1/sbin/ocserv-worker" ||
+            die 'iOS paket boyutu denetimi bulunamadı.'
     fi
     reported=$("$1/sbin/ocserv" --version 2>&1) || die 'ocserv çalıştırılamadı.'
     grep -Eq '^OpenConnect VPN Server 1\.6\.1([[:space:]]|$)' <<<"$reported" || die 'Beklenmeyen ocserv sürümü.'
@@ -211,7 +220,7 @@ with tarfile.open(fileobj=sys.stdin.buffer, mode="r|xz") as archive:
 '
 cd src/ocserv-1.6.1
 test -f meson.build
-if [[ $1 == /opt/userrtm-ocserv/1.6.1-oneconnect || $1 == /opt/userrtm-ocserv/1.6.1-sleep || $1 == /opt/userrtm-ocserv/1.6.1-mobile || $1 == /opt/userrtm-ocserv/1.6.1-mobile-recovery ]]; then
+if [[ $1 == /opt/userrtm-ocserv/1.6.1-oneconnect || $1 == /opt/userrtm-ocserv/1.6.1-sleep || $1 == /opt/userrtm-ocserv/1.6.1-mobile || $1 == /opt/userrtm-ocserv/1.6.1-mobile-recovery || $1 == /opt/userrtm-ocserv/1.6.1-mobile-adaptive ]]; then
     # Restrict the old two-form exchange to OneConnect using plain auth.
     # Keep upstream sec-mod, cookie, password and retry handling intact.
     python3 -I - <<'ONECONNECT'
@@ -278,7 +287,7 @@ replace('if (username != NULL) {',
 source.write_bytes(code.encode())
 ONECONNECT
 fi
-if [[ $1 == /opt/userrtm-ocserv/1.6.1-sleep || $1 == /opt/userrtm-ocserv/1.6.1-mobile || $1 == /opt/userrtm-ocserv/1.6.1-mobile-recovery ]]; then
+if [[ $1 == /opt/userrtm-ocserv/1.6.1-sleep || $1 == /opt/userrtm-ocserv/1.6.1-mobile || $1 == /opt/userrtm-ocserv/1.6.1-mobile-recovery || $1 == /opt/userrtm-ocserv/1.6.1-mobile-adaptive ]]; then
     # Backport the functional change from ocserv #808, upstream commit
     # 113d1e1fdb8ea61d8dcd7c64db50f89d7069d002. Do not change DPD or CSTP keepalive timers.
     python3 -I - <<'SLEEP808'
@@ -298,7 +307,7 @@ if hashlib.sha256(updated).hexdigest() != 'b78ca07cf0cefed8354902e489a70c9f7e277
 source.write_bytes(updated)
 SLEEP808
 fi
-if [[ $1 == /opt/userrtm-ocserv/1.6.1-mobile || $1 == /opt/userrtm-ocserv/1.6.1-mobile-recovery ]]; then
+if [[ $1 == /opt/userrtm-ocserv/1.6.1-mobile || $1 == /opt/userrtm-ocserv/1.6.1-mobile-recovery || $1 == /opt/userrtm-ocserv/1.6.1-mobile-adaptive ]]; then
     python3 -I - <<'MOBILE68'
 import hashlib
 from pathlib import Path
@@ -383,7 +392,7 @@ if hashlib.sha256(updated).hexdigest() != '3416f4c794f7b76a1183b918d96a6ef887b91
 source.write_bytes(updated)
 MOBILE68
 fi
-if [[ $1 == /opt/userrtm-ocserv/1.6.1-mobile-recovery ]]; then
+if [[ $1 == /opt/userrtm-ocserv/1.6.1-mobile-recovery || $1 == /opt/userrtm-ocserv/1.6.1-mobile-adaptive ]]; then
     python3 -I - <<'DOWNLINK72'
 import hashlib
 from pathlib import Path
@@ -482,6 +491,143 @@ if hashlib.sha256(updated).hexdigest() != '75ef2ed76a410aab18cb8b22d01bee4f7f67e
     raise SystemExit('iOS tek yönlü aktarım denetimi doğrulanamadı.')
 source.write_bytes(updated)
 DOWNLINK72
+fi
+if [[ $1 == /opt/userrtm-ocserv/1.6.1-mobile-adaptive ]]; then
+    python3 -I - <<'ADAPTIVE73'
+import hashlib
+from pathlib import Path
+
+source = Path('src/worker-vpn.c')
+data = source.read_bytes()
+if hashlib.sha256(data).hexdigest() != '75ef2ed76a410aab18cb8b22d01bee4f7f67e1fe73efe1c15c6cd9569ceed5b2':
+    raise SystemExit('Beklenmeyen iOS kurtarma sürümü.')
+code = data.decode()
+
+def replace(old, new):
+    global code
+    if code.count(old) != 1:
+        raise SystemExit('Paket boyutu denetimi kaynakla eşleşmedi.')
+    code = code.replace(old, new)
+
+policy = r'''/* Per worker, never change the TUN MTU or the client's advertised MTU.
+ * The ordinary short DPD remains responsible for complete path loss.
+ * Only divert large records after two paired, size-specific failures. */
+enum { IOS_BASE_DATA = 1200, IOS_MAX_DATA = 1500 };
+static struct {
+	unsigned full, misses, passes;
+	bool pending, base_ok, full_ok, limited;
+	time_t sent;
+} ios_sizes;
+static uint32_t ios_serial;
+
+static void ios_sizes_reset(void)
+{
+	memset(&ios_sizes, 0, sizeof(ios_sizes));
+}
+
+/* Use a distinct tag at each size: truncating a full echo must not
+ * manufacture a successful smaller echo. Only authenticated DTLS records
+ * from the current socket reach this function. */
+static void ios_size_reply(time_t now, const uint8_t *data, size_t len)
+{
+	if (!ios_sizes.pending || now < ios_sizes.sent || now - ios_sizes.sent > 3 ||
+	    (len != IOS_BASE_DATA + 1 && len != ios_sizes.full + 1) ||
+	    data[0] != AC_PKT_DPD_RESP ||
+	    memcmp(data + 1, &ios_serial, sizeof(ios_serial)) != 0 ||
+	    data[5] != (len == IOS_BASE_DATA + 1 ? 1 : 2))
+		return;
+	for (size_t i = 6; i < len; ++i)
+		if (data[i] != 0)
+			return;
+	if (len == IOS_BASE_DATA + 1)
+		ios_sizes.base_ok = true;
+	else
+		ios_sizes.full_ok = true;
+}
+
+/* This is called only for admitted downlink data. No idle probes. */
+static bool ios_large_tls(worker_st *ws, time_t now, unsigned payload)
+{
+	struct dtls_st *dtls = DTLS_ACTIVE(ws);
+	unsigned full;
+	if (!ios_path.enabled || payload <= IOS_BASE_DATA)
+		return false;
+	full = DATA_MTU(ws, ws->link_mtu);
+	if (ios_path.fallback || dtls->udp_state != UP_ACTIVE ||
+	    full <= IOS_BASE_DATA || full > IOS_MAX_DATA) {
+		ios_sizes_reset();
+		return false;
+	}
+	if (ios_sizes.full != full || now < ios_sizes.sent ||
+	    now - ios_sizes.sent > 15)
+		ios_sizes_reset();
+	if (ios_sizes.full && now - ios_sizes.sent < 3)
+		return ios_sizes.limited;
+	if (ios_sizes.pending) {
+		if (ios_sizes.full_ok) {
+			ios_sizes.misses = 0;
+			if (ios_sizes.passes < 2)
+				ios_sizes.passes++;
+			if (ios_sizes.passes == 2)
+				ios_sizes.limited = false;
+		} else if (ios_sizes.base_ok) {
+			ios_sizes.passes = 0;
+			if (ios_sizes.misses < 2)
+				ios_sizes.misses++;
+			if (ios_sizes.misses == 2)
+				ios_sizes.limited = true;
+		} else {
+			/* No padded echoes is not evidence of an MTU problem. */
+			ios_sizes.misses = ios_sizes.passes = 0;
+			ios_sizes.limited = false;
+		}
+		ios_sizes.pending = false;
+	}
+	/* A single miss or a first success during recovery needs corroboration.
+	 * Otherwise, back off for healthy paths and clients ignoring padding. */
+	if (ios_sizes.full && ios_sizes.misses == 0 && !ios_sizes.limited &&
+	    now - ios_sizes.sent < 12)
+		return false;
+	ios_sizes.full = full;
+	ios_sizes.sent = now;
+	ios_sizes.base_ok = ios_sizes.full_ok = false;
+	++ios_serial;
+	uint8_t probe[IOS_MAX_DATA + 1] = {AC_PKT_DPD_OUT};
+	memcpy(probe + 1, &ios_serial, sizeof(ios_serial));
+	for (int tag = 1; tag <= 2; ++tag) {
+		int size = (tag == 1 ? IOS_BASE_DATA : full) + 1;
+		probe[5] = tag;
+		int ret = dtls_send(dtls, probe, size);
+		if (ret != size) {
+			if (ret != GNUTLS_E_LARGE_PACKET)
+				dtls_fail(ws, dtls, "send", ret);
+			ios_sizes.misses = ios_sizes.passes = 0;
+			return ios_sizes.limited;
+		}
+	}
+	ios_sizes.pending = true;
+	return ios_sizes.limited;
+}
+
+'''
+replace('static void ios_reset(time_t now)\n{', policy + 'static void ios_reset(time_t now)\n{\n\tios_sizes_reset();')
+replace('ios_reply(tnow->tv_sec, data.data[0]);', '''if (data.size == 1)
+					ios_reply(tnow->tv_sec, data.data[0]);
+				else
+					ios_size_reply(tnow->tv_sec, data.data, data.size);''')
+replace('tls_retry = 0;', 'tls_retry = ios_large_tls(ws, tnow->tv_sec, dtls_to_send.size);')
+replace('''if (DTLS_ACTIVE(ws)->udp_state == UP_ACTIVE) {
+			ws->tun_bytes_out += dtls_to_send.size;''', '''if (DTLS_ACTIVE(ws)->udp_state == UP_ACTIVE && !tls_retry) {
+			ws->tun_bytes_out += dtls_to_send.size;''')
+replace('oclog(ws, LOG_DEBUG, "iOS DTLS downlink checks active");',
+        '''oclog(ws, LOG_DEBUG, "iOS DTLS downlink checks active");
+	if (ios_path.enabled)
+		oclog(ws, LOG_DEBUG, "iOS adaptive DTLS size checks active");''')
+updated = code.encode()
+if hashlib.sha256(updated).hexdigest() != '57369fd950bf37f8894e471f66d65e3df2bbb60f5426b526e097b729a9e369d1':
+    raise SystemExit('iOS boyut denetimi doğrulanamadı.')
+source.write_bytes(updated)
+ADAPTIVE73
 fi
 meson setup build --prefix="$1" --sysconfdir=/etc --localstatedir=/var --libexecdir=libexec \
     --buildtype=release --wrap-mode=nodownload >&2

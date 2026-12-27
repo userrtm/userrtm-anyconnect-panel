@@ -6618,16 +6618,103 @@ def probe_echo(target, *, large=False):
             'latency_ms': avg, 'jitter_ms': deviation, 'mtu': mtu, 'mtu_ok': None}
 
 
+def video_echo(target, size):
+    """Only derived IPv4 packet sizes, sent on the verified session interface with DF."""
+    device, peer, mtu = target[:3]
+    if not (size == 84 or 576 <= size <= mtu <= 1500):
+        raise ValueError
+    try:
+        result = run(['env', 'LC_ALL=C', 'ping', '-4', '-n', '-I', device, '-c', '4',
+                      '-i', '0.2', '-W', '1', '-w', '2', '-M', 'do', '-s', str(size - 28), peer], timeout=2.5)
+        summary = re.search(r'(?m)^4 packets transmitted, ([0-4]) received,', result.stdout)
+        if result.returncode in (0, 1) and summary:
+            return int(summary[1])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def video_probe(req, dtls_session):
+    """Measure undisturbed counters first. Echo sizes are observations, never ocserv settings."""
+    selection = probe_inventory(req, dtls_session)
+    total, targets = selection
+    if total != 1 or len(targets) != 1:
+        return dict(status='unavailable', reason='single', total=total, tested=0, samples=[])
+    target, = targets
+    mtu = target[2]
+    if target[7] not in ('tls', 'dtls'):
+        raise ValueError
+
+    def unchanged():
+        return probe_inventory(req, dtls_session) == selection
+
+    changed = dict(status='changed', total=total, tested=0, samples=[])
+    flow, = probe_flows(targets)
+    if not unchanged():
+        return changed
+
+    def bps(field):
+        n = flow[field]
+        if n is not None and flow['duration_ms'] > 0:
+            return round(n * 8000 / flow['duration_ms'])
+
+    # Compare small, reference and full-size datagrams in the same interval.
+    # Refine only a clean size-dependent split. Never treat a missing summary
+    # or partial loss as proof that the MTU has to be changed.
+    reference = min(mtu, 1200)
+    sizes = sorted({84, reference, mtu})
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        replies = dict(zip(sizes, executor.map(lambda size: video_echo(target, size), sizes)))
+    if not unchanged():
+        return changed
+    low, high = reference, mtu
+    if replies[84] == 4 and replies[low] == 4 and replies[high] == 0:
+        for _ in range(2):
+            if high - low <= 1:
+                break
+            mid = (low + high) // 2
+            replies[mid] = video_echo(target, mid)
+            if not unchanged():
+                return changed
+            if replies[mid] == 4:
+                low = mid
+            elif replies[mid] == 0:
+                high = mid
+            else:
+                break
+
+    confirmed = max((s for s, n in replies.items() if s > 84 and n == 4), default=None)
+    if None in replies.values() or not any(replies.values()):
+        verdict = 'inconclusive'
+    elif (replies[84] != 4 or any(n not in (0, 4) for n in replies.values())
+          or (confirmed and any(not n for s, n in replies.items() if s < confirmed))):
+        verdict = 'unstable'
+    elif all(n == 4 for n in replies.values()):
+        verdict = 'ok'
+    elif confirmed and replies[mtu] == 0:
+        verdict = 'smaller'
+    else:
+        verdict = 'inconclusive'
+    video = dict(negotiated=target[7], mtu=mtu, confirmed_mtu=confirmed,
+                 sizes=[dict(size=s, sent=4, received=n) for s, n in sorted(replies.items())],
+                 verdict=verdict, down_bps=bps('down_bytes'), tcp_bps=bps('tcp_sent_bytes'))
+    return dict(status='ok', total=1, tested=1, video=video)
+
+
 def client_probe(req):
     """Probe only live, uniquely identified sessions. Never expose private addresses or raw output."""
     status, total = 'unavailable', 0
     try:
-        if set(req) != {'op', 'username', 'expected_profile', 'gateway'}:
+        if set(req) - {'video'} != {'op', 'username', 'expected_profile', 'gateway'} or req.get('video', True) is not True:
             raise ValueError
         try:
             dtls_session = runpy.run_path(TRAFFIC).get('dtls_session')
         except (OSError, ValueError, RuntimeError):
             dtls_session = None
+        if req.get('video'):
+            if not callable(dtls_session):
+                raise ValueError
+            return video_probe(req, dtls_session)
         total, targets = probe_inventory(req, dtls_session)
         flows = probe_flows(targets)
         status = 'changed'
