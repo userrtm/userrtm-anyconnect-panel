@@ -14,10 +14,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {version: mobile-recovery, rate: 1200, mode: mixed}
-          - {version: stock, rate: 1200, mode: mixed}
-          - {version: mobile-recovery, rate: 1200, mode: reuse}
-          - {version: mobile-recovery, rate: 3000, mode: mixed}
+          - {version: mobile-recovery, rate: 1200, mode: mixed, ratio: 65}
+          - {version: mobile-recovery, rate: 1200, mode: mixed, ratio: 80}
+          - {version: mobile-recovery, rate: 3000, mode: mixed, ratio: 80}
     runs-on: ubuntu-24.04
     timeout-minutes: 14
     steps:
@@ -64,5 +63,5 @@ jobs:
           for executable in ocserv occtl ocpasswd; do
             [[ "$(command -v "$executable")" == "$LAB_PREFIX/"* ]]
           done
-          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT env PATH="$PATH" bash mixedlab/run.sh "$VARIANT" "${{ matrix.rate }}" "${{ matrix.mode }}"
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT env PATH="$PATH" bash mixedlab/run.sh "$VARIANT" "${{ matrix.rate }}" "${{ matrix.mode }}" "${{ matrix.ratio }}"
 

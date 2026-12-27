@@ -215,23 +215,43 @@ phase='fixture origin NAT and per-client queues'
 inside "$hub" iptables -t nat -A POSTROUTING -o backend -s 10.20.30.0/24 -d 198.18.9.2 -j MASQUERADE
 declare -a src pid
 ht() { inside "$hub" tc "$@"; }
-ht qdisc add dev backend root handle 1: htb default 9
-ht class add dev backend parent 1: classid 1:9 htb rate 100mbit quantum 1500
+# Test a virtual queue specific to one synthetic subscriber on the VPN hub.
+# Do not install a queue on backend or touch the other clients' interfaces.
+declare -a vdev
+test "$RUNNER_ENVIRONMENT" = github-hosted
+[[ "$hub" == "clips-$$-h" ]]
+[[ "$4" == 65 || "$4" == 80 ]]
+ratio=$4
 for n in {1..4}; do
     src[n]=$(ip -n "$prefix-c$n" -j -4 addr show dev phonevpn | python3 -c 'import json,sys,ipaddress; a=json.load(sys.stdin)[0]["addr_info"][0]["local"]; assert ipaddress.ip_address(a) in ipaddress.ip_network("10.20.30.0/24"); print(a)')
-    # Pace inner data flows *after* the access bottleneck, before the synthetic origin.
-    # Tests feedback on TCP senders. Does not grant control over real client egress.
-    ht class add dev backend parent 1: classid "1:$n" htb rate "$((up*65/100))kbit" quantum 1500 burst 3kb cburst 3kb
-    ht qdisc add dev backend parent "1:$n" handle "$((n+10)):" fq_codel target 5ms interval 100ms limit 96
-    ht filter add dev backend parent 1: protocol ip priority "$n" handle "$n" fw flowid "1:$n"
+    vdev[n]=$(ip -n "$hub" -j -4 route get "${src[n]}" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["dev"])')
+    [[ ${vdev[n]} =~ ^vpns(443|4444)p[0-9]*$ ]] || { echo "unexpected lab interface"; exit 1; }
 done
 test "$(printf '%s\n' "${src[@]}" | sort -u | wc -l)" = 4
+test "$(printf '%s\n' "${vdev[@]}" | sort -u | wc -l)" = 4
+before_tree=$(ht qdisc show dev backend)
 mark() {
-    inside "$hub" iptables -t mangle "$1" FORWARD -s "${src[$2]}" -o backend -d 198.18.9.2 -p tcp --dport 9100 -j MARK --set-mark "$2"
+    local dev=${vdev[$2]} mock=ifblab$2 limit=$((up*ratio/100))
+    if [[ $1 == -A ]]; then
+        if ht qdisc show dev "$dev" | grep -Eq 'clsact|ingress'; then exit 1; fi
+        ip -n "$hub" link add "$mock" type ifb
+        ip -n "$hub" link set "$mock" up
+        ht qdisc add dev "$mock" root handle 1: htb default 1
+        ht class add dev "$mock" parent 1: classid 1:1 htb rate "${limit}kbit" quantum 1500 burst 3kb cburst 3kb
+        ht qdisc add dev "$mock" parent 1:1 handle 10: fq_codel target 5ms interval 100ms limit 96
+        ht qdisc add dev "$dev" clsact
+        ht filter add dev "$dev" ingress protocol ip pref 31337 flower src_ip "${src[$2]}/32" dst_ip 198.18.9.2/32 ip_proto tcp dst_port 9100 action mirred egress redirect dev "$mock"
+    else
+        ht filter del dev "$dev" ingress protocol ip pref 31337
+        ht qdisc del dev "$dev" clsact
+        ip -n "$hub" link del "$mock"
+        if ip -n "$hub" link show "$mock" 2>/dev/null; then exit 1; fi
+    fi
 }
 classbytes() {
-    ht -s class show dev backend | awk -v id="1:$1" '
-        $1=="class" { match_id=($3==id) }
+    if ! ip -n "$hub" link show "ifblab$1" >/dev/null 2>&1; then echo 0; return; fi
+    ht -s class show dev "ifblab$1" | awk '
+        $1=="class" { match_id=($3=="1:1") }
         match_id && $1=="Sent" {print $2; found=1}
         END {if(!found) exit 1}'
 }
@@ -240,13 +260,13 @@ one() {
     before=$(classbytes "$lane")
     inside "$prefix-c$lane" timeout 98s python3 -I -u mixedlab/traffic.py client "$mix" "$mode" > "$work/result-$lane"
     after=$(classbytes "$lane")
-    python3 - "$work/result-$lane" "$lane" "${port[$lane]}" "$pace" "$step" "$before" "$after" "$up" "$CLIP_MODE" <<'PYRESULT'
+    python3 - "$work/result-$lane" "$lane" "${port[$lane]}" "$pace" "$step" "$before" "$after" "$up" "$CLIP_MODE" "$ratio" <<'PYRESULT'
 import json,sys
-_,f,lane,port,pace,step,before,after,rate,build=sys.argv
+_,f,lane,port,pace,step,before,after,rate,build,ratio=sys.argv
 record=json.load(open(f))
 amount=int(after)-int(before)
 record.update(lane=int(lane),port=int(port),paced=int(pace),step=int(step),
-              class_bytes=amount,rate=int(rate),build=build)
+              ratio=int(ratio),class_bytes=amount,rate=int(rate),build=build)
 assert (amount>0) if int(pace) else (amount==0)
 print('MIXED_RESULT '+json.dumps(record,sort_keys=True),flush=True)
 PYRESULT
@@ -279,5 +299,10 @@ for step in 0 1 2; do
         inside "$prefix-c$n" ping -n -q -c 1 -W 4 198.18.9.2 | grep -q '1 received'
         test "$(grep -ic 'Established DTLS connection' "$work/client$n.log")" = 1
     done
+done
+test "$(ht qdisc show dev backend)" = "$before_tree"
+for n in {1..4}; do
+    test -z "$(ht filter show dev "${vdev[n]}" ingress 2>/dev/null || true)"
+    if ip -n "$hub" link show "ifblab$n" >/dev/null 2>&1; then exit 1; fi
 done
 echo 'MIXED_OK four sessions still connected, crossed queue assignment verified'
