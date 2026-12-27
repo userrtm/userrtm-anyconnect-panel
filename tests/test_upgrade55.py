@@ -16,6 +16,7 @@ from test_update_safety import installation
     ('1.8.57', '2cd166dadc25ab9c899ef6640f67c1c69a4c1cd5'),
     ('1.8.70', '0646101c603a379a6d71f767b60195014fe9e773'),
     ('1.8.71', '50d65961fd0d44abb8922eb3a6c17b2138051053'),
+    ('1.8.72', '19fb0b23f7cef1e43123f22a87a38e7a7e2d58dc'),
 ])
 def test_active_vpn_stays_on(installation, version, sha):
     env = installation

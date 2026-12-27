@@ -1755,8 +1755,10 @@ def api_client_probe():
         return jsonify(error="HTTPS required."), 403
     try:
         data = agent_json(1024)
-        if (set(data) != {"username", "expected_profile", "gateway"} or
-                not all(isinstance(value, str) for value in data.values()) or
+        selection = {"username", "expected_profile", "gateway"}
+        if (not isinstance(data, dict) or set(data) - {"video"} != selection or
+                data.get("video", True) is not True or
+                not all(isinstance(data[key], str) for key in selection) or
                 not USERNAME_RE.fullmatch(data["username"]) or
                 len(data["expected_profile"]) > 128 or not PROFILE_TOKEN_RE.fullmatch(data["expected_profile"]) or
                 not re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9_.-]{0,251}[a-zA-Z0-9])?", data["gateway"])):
