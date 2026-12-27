@@ -70,7 +70,7 @@ async def clips(root):
                 warm_ms=statistics.median(warm),peak_ms=max(cold+warm),
                 over2s=sum(v>=2000 for v in cold+warm),tcp_maxseg=sorted(set(mss)))
 
-async def burst(start):
+async def burst(start, mode):
     # Independent connections on an evenly spaced schedule. No retries by this script.
     arrived, elapsed, failed = [], [], []
     async def fetch():
@@ -82,7 +82,10 @@ async def burst(start):
         finally:
             w.close()
     async def sample(i):
-        await aio.sleep(max(0,start+i*.2-CLOCK()))
+        when=i*.2
+        if mode=='client_queue' and 3<=when<9:
+            when=9
+        await aio.sleep(max(0,start+when-CLOCK()))
         begin=CLOCK()
         try:
             await aio.wait_for(fetch(),timeout=13)
@@ -104,7 +107,9 @@ def probe(root, prefix):
     def launch(i,phase,*args):
         return json.loads(ns('-c'+str(i),sys.executable,'-I',__file__,phase,str(root),*args,timeout=82))
     def inventory():
-        users=json.loads(run('occtl','-s',root/'control','--json','show','users'))
+        users=[]
+        for port in (443,4444):
+            users.extend(json.loads(run('occtl','-s',root/f'control-{port}','--json','show','users')))
         ids={u['Username']:(u['ID'],u['IPv4'],u.get('raw_connected_at')) for u in users if u['State']=='connected'}
         assert set(ids)=={'fixture'+str(i) for i in LANES}
         return ids
@@ -114,6 +119,17 @@ def probe(root, prefix):
                   'extra_wg_rtt_ms',0 if i<=2 else 70,json.dumps(results[i].result(),sort_keys=True),flush=True)
         assert before==inventory(), 'VPN session changed'
     before=inventory()
+    # Only count synthetic TCP SYNs received at the hub. No payload capture.
+    config = 'table ip seen_syn {\n chain inbound {\n  type filter hook prerouting priority -215; policy accept;\n'
+    for i in LANES:
+        config += '  ip saddr '+before['fixture'+str(i)][1]+' tcp dport 9001 tcp flags & syn == syn counter\n'
+    run('nft','-f','-', data=config+' }\n}\n')
+    def syn_counts():
+        values = json.loads(run('nft','-j','list','chain','ip','seen_syn','inbound'))
+        counters=[e['counter']['packets'] for v in values['nftables'] if 'rule' in v
+                  for e in v['rule']['expr'] if 'counter' in e]
+        assert len(counters)==4
+        return dict(zip(LANES,counters))
     def wgbytes():
         return {i:tuple(map(int,ns('-r'+str(i),'wg','show','userrtm','transfer').split()[1:])) for i in LANES}
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -130,11 +146,12 @@ def probe(root, prefix):
                 run('tc','qdisc','del','dev','backend','root')
                 ns('-o','tc','qdisc','del','dev','content','root')
         # One condition at a time on the same four paths. All addresses are synthetic.
-        for mode in ('clean','dtls_down','dtls_up','wg_down','origin_down'):
+        for mode in ('clean','client_queue','dtls_down','dtls_up','wg_down','wg_up','origin_down'):
             start=CLOCK()+1
-            futures={i:pool.submit(launch,i,'burst',str(start)) for i in LANES}
-            if mode!='clean':
-                time.sleep(max(0,start+3-CLOCK()))
+            futures={i:pool.submit(launch,i,'burst',str(start),mode) for i in LANES}
+            time.sleep(max(0,start+3-CLOCK()))
+            at3=syn_counts()
+            if mode not in ('clean','client_queue'):
                 with ExitStack() as cleanup:
                     for i in LANES:
                         port=443 if i%2 else 4444
@@ -142,6 +159,7 @@ def probe(root, prefix):
                             'dtls_down':('-c'+str(i),'iifname "mobile" udp sport '+str(port)),
                             'dtls_up':('-r'+str(i),'iifname "public" udp dport '+str(port)),
                             'wg_down':('-r'+str(i),'iifname "uplink" udp sport 51821'),
+                            'wg_up':('-h','iifname "wan'+str(i)+'" udp dport 51821'),
                             'origin_down':('-h','iifname "backend" ip daddr '+before['fixture'+str(i)][1]+' tcp sport 9001')
                         }[mode]
                         name='clip'+str(i)
@@ -151,9 +169,15 @@ def probe(root, prefix):
                     time.sleep(max(0,start+9-CLOCK()))
                     for i in LANES:
                         suffix={'dtls_down':'-c'+str(i),'dtls_up':'-r'+str(i),
-                                'wg_down':'-r'+str(i),'origin_down':'-h'}[mode]
+                                'wg_down':'-r'+str(i),'origin_down':'-h','wg_up':'-h'}[mode]
                         counters=ns(suffix,'nft','list','table','ip','clip'+str(i))
                         assert re.search(r'counter packets [1-9]',counters), 'No simulated loss on '+mode
+            time.sleep(max(0,start+9-CLOCK()))
+            at9=syn_counts()
+            time.sleep(max(0,start+10-CLOCK()))
+            at10=syn_counts()
+            print('CLIP_SYN',os.environ['CLIP_MODE'],mode,'lanes (443,4444,443+70,4444+70)',
+                  'before6s',[at9[i]-at3[i] for i in LANES],'next1s',[at10[i]-at9[i] for i in LANES])
             output(mode,futures)
 
 if __name__=='__main__':
@@ -168,6 +192,6 @@ if __name__=='__main__':
     elif role=='clips' and '-c' in ns:
         print(json.dumps(aio.run(clips(root))))
     elif role=='burst' and '-c' in ns:
-        print(json.dumps(aio.run(burst(float(sys.argv[3])))))
+        print(json.dumps(aio.run(burst(float(sys.argv[3]),sys.argv[4]))))
     else:
         raise SystemExit('wrong lab namespace')
