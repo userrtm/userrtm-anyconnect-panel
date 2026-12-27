@@ -1,0 +1,20 @@
+name: Panel HTTPS first-read test
+on:
+  push:
+    branches: [test/panel-initial-https-read]
+permissions:
+  contents: read
+jobs:
+  panel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Compare stock, bounded initial read and rollback on loopback
+        run: python3 -u tests/panel-initial-read/check.py
