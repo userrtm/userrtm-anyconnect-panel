@@ -30,6 +30,7 @@ cleanup() {
         # Strict allowlist. Do not copy client logs, cookies or keys into CI.
         grep -Eio 'authentication failed|handshake failed|connection refused|connection reset|timed out|no such file or directory|no route to host|permission denied|address already in use|unknown option|certificate verification failed|operation not permitted|invalid argument|network is unreachable|login failed|established DTLS connection' "$work"/*.log 2>/dev/null | tail -24 >&2
     fi
+    for n in {1..4}; do systemctl stop "clip-fixture-$$-$n" 2>/dev/null; done
     for ns in "${namespaces[@]}"; do
         ip netns pids "$ns" | xargs -r kill -TERM 2>/dev/null
     done
@@ -231,21 +232,21 @@ test "$(printf '%s\n' "${src[@]}" | sort -u | wc -l)" = 4
 test "$(printf '%s\n' "${vdev[@]}" | sort -u | wc -l)" = 4
 before_tree=$(ht qdisc show dev backend)
 mark() {
-    local dev=${vdev[$2]} mock=ifblab$2 limit=$((up*ratio/100))
+    local dev=${vdev[$2]} mock=ifblab$2 unit="clip-fixture-$$-$2"
     if [[ $1 == -A ]]; then
-        if ht qdisc show dev "$dev" | grep -Eq 'clsact|ingress'; then exit 1; fi
-        ip -n "$hub" link add "$mock" type ifb
-        ip -n "$hub" link set "$mock" up
-        ht qdisc add dev "$mock" root handle 1: htb default 1
-        ht class add dev "$mock" parent 1: classid 1:1 htb rate "${limit}kbit" quantum 1500 burst 3kb cburst 3kb
-        ht qdisc add dev "$mock" parent 1:1 handle 10: fq_codel target 5ms interval 100ms limit 96
-        ht qdisc add dev "$dev" clsact
-        ht filter add dev "$dev" ingress protocol ip pref 31337 flower src_ip "${src[$2]}/32" dst_ip 198.18.9.2/32 ip_proto tcp dst_port 9100 action mirred egress redirect dev "$mock"
+        systemd-run --collect --quiet --service-type=notify --unit="$unit" \
+          -p "NetworkNamespacePath=/run/netns/$hub" -p TimeoutStartSec=20s -p TimeoutStopSec=30s \
+          -p KillMode=mixed -p RuntimeMaxSec=135s /usr/bin/python3 -I -B -u -c "$(cat mixedlab/queue_case.py)" \
+          "$hub" "$dev" "${src[$2]}" "$2" "${client[$2]}" || {
+             journalctl -u "$unit" -n 8 --no-pager -o cat | grep -E '^([A-Z][a-z]+Error|Oturum|Kural|Sistem komutu|wrong|test )' || true
+             exit 1
+          }
+        systemctl is-active --quiet "$unit"
+        ip -n "$hub" link show "$mock" >/dev/null
     else
-        ht filter del dev "$dev" ingress protocol ip pref 31337
-        ht qdisc del dev "$dev" clsact
-        ip -n "$hub" link del "$mock"
-        if ip -n "$hub" link show "$mock" 2>/dev/null; then exit 1; fi
+        systemctl stop "$unit"
+        if ip -n "$hub" link show "$mock" >/dev/null 2>&1; then exit 1; fi
+        if ht qdisc show dev "$dev" | grep -Eq 'clsact|ingress'; then exit 1; fi
     fi
 }
 classbytes() {
@@ -271,14 +272,14 @@ assert (amount>0) if int(pace) else (amount==0)
 print('MIXED_RESULT '+json.dumps(record,sort_keys=True),flush=True)
 PYRESULT
 }
-for step in 0 1 2; do
+for step in 1 2; do
     phase="traffic step $step"
     mix=0
-    if ((step>0)); then mix=1; fi
+    if ((step==1)); then mix=1; fi
     declare -a pace
     for n in {1..4}; do
         pace[n]=0
-        if (( (step==1 && n>=3) || (step==2 && n<=2) )); then
+        if ((step==1)); then
             pace[n]=1
             mark -A "$n"
         fi

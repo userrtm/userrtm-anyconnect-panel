@@ -14,7 +14,7 @@ import struct
 import subprocess
 import time
 
-DEST, PORT = '198.18.9.2', 9100
+DEST, PORT = "198.18.9.2", 443
 POOL = IPv4Network('10.20.30.0/24')
 COUNT, PREFILL = 12, 2
 CHUNK = bytes(range(250))*480  # 120,000 bytes for 1 second
