@@ -1,0 +1,65 @@
+name: Isolated clip transport comparison
+on:
+  push:
+    branches: ['lab/clip-path-443-4444-v1873']
+    paths:
+      - '.github/workflows/clip-path.yml'
+      - 'tests/clip-path.py'
+      - 'tests/clip-path-lab.sh'
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'userrtm/userrtm-anyconnect-panel'
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [legacy, stock, sleep, mobile, mobile-recovery]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build and isolated network test requirements
+        run: |
+          set -euo pipefail
+          printf 'iperf3 iperf3/start_daemon boolean false\n' | sudo debconf-set-selections
+          sudo apt-get -q update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential meson ninja-build pkg-config autoconf automake libtool libtool-bin \
+            libgnutls28-dev libev-dev libreadline-dev libtasn1-bin libtasn1-6-dev libpam0g-dev \
+            liblz4-dev libsystemd-dev libseccomp-dev libnl-route-3-dev libprotobuf-c-dev libtalloc-dev \
+            protobuf-c-compiler gperf gnutls-bin libhttp-parser-dev nettle-dev libcrypt-dev \
+            ipcalc-ng gawk iptables nftables wireguard-tools dnsmasq-base conntrack iperf3 iputils-ping openconnect
+      - name: Build and verify 1.6.1
+        env:
+          VARIANT: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          bash -n tests/clip-path-lab.sh
+          python3 -m py_compile tests/clip-path.py
+          sudo chown root:root /opt /usr/local /usr/local/bin /usr/local/sbin
+          sudo chmod go-w /opt /usr/local /usr/local/bin /usr/local/sbin
+          prefix=/opt/userrtm-ocserv/1.6.1
+          args=()
+          case "$VARIANT" in
+            legacy|stock) ;;
+            sleep|mobile|mobile-recovery) args=("--$VARIANT"); prefix+="-$VARIANT" ;;
+            *) exit 2 ;;
+          esac
+          sudo bash scripts/prepare-ocserv-161.sh "${args[@]}"
+          sudo bash scripts/prepare-ocserv-161.sh "${args[@]}" --verify
+          echo "LAB_PREFIX=$prefix" >> "$GITHUB_ENV"
+      - name: Measure transfers and deliberate one-way interruptions inside private namespaces
+        env:
+          VARIANT: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          export PATH="$LAB_PREFIX/sbin:$LAB_PREFIX/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          for executable in ocserv occtl ocpasswd; do
+            [[ "$(command -v "$executable")" == "$LAB_PREFIX/"* ]]
+          done
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT env PATH="$PATH" bash tests/clip-path-lab.sh "$VARIANT"
+
