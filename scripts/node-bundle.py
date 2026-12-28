@@ -48,7 +48,8 @@ without warranty. See COPYING. This bundle targets Ubuntu @SERIES@ amd64.
 The unmodified upstream tarball and complete UserrTM build and patch script
 are included in source/. The stock build is unmodified. Later builds apply
 cumulative changes for login forms, sleep, mobile sessions, DTLS recovery and
-adaptive packet handling. The script contains the source edits for each build.
+adaptive packet handling. The non-stock builds also schedule GnuTLS handshake retransmission timers.
+The script contains the source edits for each build.
 To reproduce on a clean Ubuntu @SERIES@ amd64 system with systemd, change to
 source/, install the packages listed by bash prepare-ocserv-161.sh --dependencies,
 then run sudo bash prepare-ocserv-161.sh [variant] --source ocserv-1.6.1.tar.xz
@@ -138,6 +139,7 @@ def validate(build, name, data, hashes):
                 (name == 'libexec/ocserv-fw' and data.startswith(b'#!')))
         if name == 'sbin/ocserv-worker':
             count = BUILDS.index(build)
+            require((b'DTLS timer fired' in data) == (build != 'stock'))
             require(all((marker in data) == (i < count) for i, marker in enumerate(MARKERS.values())))
             require(count < 2 or b'X-CSTP-TCP-Keepalive: true' not in data)
         hashes[name] = hashlib.sha256(data).hexdigest()

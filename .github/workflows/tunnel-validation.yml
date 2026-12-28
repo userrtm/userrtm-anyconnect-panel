@@ -323,7 +323,7 @@ jobs:
           sudo chmod go-w /opt /usr/local /usr/local/bin /usr/local/sbin /usr/local/lib
           sudo systemctl mask ocserv.service ocserv.socket
           sudo apt-get -q update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ocserv iproute2 openssl openconnect
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ocserv iproute2 openssl openconnect iptables
           sudo systemctl unmask ocserv.service ocserv.socket
           sudo install -d -m 700 /root/node-test
           sudo install -m 600 "$RUNNER_TEMP/engines.tar.gz" /root/node-test/engines.tar.gz

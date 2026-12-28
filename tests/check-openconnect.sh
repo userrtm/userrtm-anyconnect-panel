@@ -30,6 +30,7 @@ import collections, sys
 base = Path(sys.argv[1])
 markers = {
     'new DTLS session from': 'initial',
+    'DTLS timer fired': 'retry_timer',
     'Discarding DTLS packet': 'auth_pending',
     'received UDP connection too soon': 'arrival_limit',
     'passed UDP socket from': 'forwarded',

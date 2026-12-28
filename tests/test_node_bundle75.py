@@ -55,6 +55,8 @@ def bundle(tmp_path, private_files, request):
             contents = b'\x7fELF\x02\x01' + bytes(12) + b'\x3e\x00' + (build + name).encode()
             if name == 'sbin/ocserv-worker':
                 contents += b'\0'.join(list(b.MARKERS.values())[:i])
+                if i:
+                    contents += b'DTLS timer fired'
             if name == 'libexec/ocserv-fw':
                 contents = b'#!/bin/sh\nexit 1\n'
             path.write_bytes(contents)
