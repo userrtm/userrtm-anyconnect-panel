@@ -4156,6 +4156,28 @@ const monitorWords = {
   subscriptionSettings:['Abonelik','Subscription','Подписка','Abuna'],
   networkSettings:['Ağ ayarları','Network settings','Настройки сети','Tor sazlamalary'],
   updateSettings:['Güncelleme ve geri alma','Update and rollback','Обновление и откат','Täzelemek we yzyna gaýtarmak'],
+  iosRelayTitle:['iPhone tünel videosu','iPhone video over tunnels','Видео на iPhone через туннели','Tunnel arkaly iPhone wideosy'],
+  iosRelayHint:[
+    'Yalnızca ana sunucudaki yeni iPhone tünel bağlantılarını etkiler. VPN yeniden başlatılmaz. Açık oturumlar ve node’lar değişmez.',
+    'Only new iPhone tunnel connections on the main server are affected. The VPN stays running. Existing sessions and nodes are unchanged.',
+    'Изменение коснётся только новых подключений iPhone через туннели на основном сервере. VPN не перезапускается. Текущие сеансы и узлы не меняются.',
+    'Diňe esasy serwerdäki täze iPhone tunnel birikmelerine täsir edýär. VPN täzeden açylmaýar. Işjeň seanslar we node-lar üýtgemeýär.'
+  ],
+  iosRelayInstall:['Düzeltmeyi kur','Install fix','Установить исправление','Düzedişi gur'],
+  iosRelayRollback:['Düzeltmeyi geri al','Undo fix','Отменить исправление','Düzedişi aýyr'],
+  iosRelayConfirm:[
+    'Önce mevcut VPN motoru yedeklensin, ardından video düzeltmesi kurulsun mu?',
+    'Back up the current VPN worker and install the video fix?',
+    'Сохранить резервную копию текущего модуля VPN и установить исправление для видео?',
+    'Häzirki VPN modulynyň ätiýaçlyk nusgasyny alyp, wideo düzedişini gurmalymy?'
+  ],
+  iosRelayRestore:[
+    'Mevcut motor yedeklensin ve önceki VPN motoruna dönülsün mü?',
+    'Back up the current VPN worker and restore the previous one?',
+    'Сохранить резервную копию текущего модуля VPN и вернуться к предыдущему?',
+    'Häzirki VPN modulynyň ätiýaçlyk nusgasyny alyp, öňki modula geçmelimi?'
+  ],
+  iosRelayFailed:['İşlem doğrulanamadı. Durumu yenile.','Could not verify the operation. Refresh the status.','Не удалось подтвердить результат. Обновите статус.','Amaly tassyklap bolmady. Ýagdaýy täzeläň.'],
   advancedSettings:['Gelişmiş','Advanced','Дополнительно','Giňişleýin'],
   totalCustomers59:['Toplam müşteri','Total customers','Всего клиентов','Jemi müşderi'],
   gatewayProblems:['Sorunlu tüneller','Tunnels with issues','Проблемные туннели','Näsaz tuneller'],
@@ -10699,7 +10721,8 @@ let cachedSnapshots = null;
 let rollbackPending = false;
 function lockRollback(busy) {
   rollbackPending = busy;
-  for (const button of $$('#snapshot-list .rollback-button')) button.disabled = busy;
+  for (const button of $$('#snapshot-list .rollback-button')) button.disabled = busy || iosRelayApplying();
+  renderIosRelay();
 }
 function renderSnapshots(snapshots) {
   const box = $('#snapshot-list');
@@ -10707,7 +10730,7 @@ function renderSnapshots(snapshots) {
   box.innerHTML = snapshots.length ? compactHistory(snapshots.map(item => `<div class="snapshot-row"><span><strong>v${escapeHtml(item.version)}</strong><small>${escapeHtml(item.name)}</small></span><button type="button" class="button ghost rollback-button" data-snapshot="${escapeHtml(item.id)}">${escapeHtml(t('rollbackButton'))}</button></div>`), expanded) : `<p class="muted">${escapeHtml(t('noSnapshots'))}</p>`;
   lockRollback(rollbackPending);
   $$('#snapshot-list .rollback-button').forEach(button => button.onclick = async () => {
-      if (rollbackPending || !window.confirm(t('confirmRollback'))) return;
+      if (rollbackPending || iosRelayApplying() || !window.confirm(t('confirmRollback'))) return;
       lockRollback(true);
       setBusy(button, true);
       try {
@@ -10921,6 +10944,69 @@ let updateJob = null;
 let checkingRelease = false;
 let requestingUpdate = false;
 let monitoringUpdate = false;
+let iosRelayState = null;
+let iosRelayBusy = '';
+let iosRelayFailed = false;
+const iosRelayApplying = () => iosRelayBusy === 'install' || iosRelayBusy === 'rollback';
+function renderIosRelay() {
+  const state = iosRelayState;
+  const blocked = Boolean(iosRelayBusy || requestingUpdate || monitoringUpdate || rollbackPending || updateJob?.phase === 'running');
+  $('#ios-relay-refresh').disabled = blocked;
+  const button = $('#ios-relay-action');
+  button.disabled = blocked || !state?.eligible || (state.active && !state.backup);
+  button.dataset.i18n = state?.active ? 'iosRelayRollback' : 'iosRelayInstall';
+  button.textContent = t(button.dataset.i18n);
+  const status = $('#ios-relay-status');
+  status.className = iosRelayFailed ? 'notice warning' : '';
+  status.textContent = iosRelayFailed ? t('iosRelayFailed') : iosRelayBusy ? t('loading') : state?.message || '';
+  const meta = $('#ios-relay-meta');
+  meta.textContent = [state?.backup && t('backup') + ' ' + state.backup, state?.digest].filter(Boolean).join(' · ');
+  meta.hidden = !meta.textContent;
+}
+
+async function loadIosRelay(action = 'status') {
+  if (!$('#settings-update').open || iosRelayBusy || $('#ios-relay-refresh').disabled) return;
+  const path = '/api/update/ios-relay';
+  const result = $('#ios-relay-result');
+  result.textContent = '';
+  result.hidden = true;
+  iosRelayState = null;
+  iosRelayFailed = false;
+  iosRelayBusy = action;
+  lockRollback(rollbackPending);
+  $('#install-update').disabled = iosRelayApplying();
+  try {
+    if (iosRelayApplying()) {
+      const applied = await api(path, 'POST', {action});
+      if (applied.active !== (action === 'install') || !applied.message) throw new Error();
+      result.textContent = [applied.message, applied.backup].filter(Boolean).join(' · ');
+      result.hidden = false;
+      if (!$('#settings-update').open) return;
+    }
+    const state = await api(path);
+    if (typeof state?.active !== 'boolean' || typeof state.eligible !== 'boolean' || !state.message) throw new Error();
+    iosRelayState = state;
+  } catch {
+    iosRelayFailed = true;
+  } finally {
+    iosRelayBusy = '';
+    $('#install-update').disabled = false;
+    lockRollback(rollbackPending);
+  }
+}
+$('#ios-relay-refresh').onclick = () => loadIosRelay();
+$('#ios-relay-action').onclick = async () => {
+  const button = $('#ios-relay-action');
+  if (button.disabled) return;
+  const state = iosRelayState;
+  const confirmed = await askAction({
+    title:'iosRelayTitle', confirmLabel:button.dataset.i18n, danger:state.active,
+    message:t(state.active ? 'iosRelayRestore' : 'iosRelayConfirm') + ' ' + t('iosRelayHint')
+  });
+  if (confirmed && state === iosRelayState && !button.disabled) {
+    await loadIosRelay(state.active ? 'rollback' : 'install');
+  }
+};
 let updateConnection = '';
 let diagnosticsReport = null;
 let diagnosticGeneration = 0;
@@ -10990,6 +11076,7 @@ function renderUpdate() {
   $('#update-checked-at').textContent = updateInfo?.checked_at
     ? fill('checkedAt', { time:new Date(updateInfo.checked_at * 1000).toLocaleTimeString(locale()) }) : '';
   renderUpdateJob();
+  renderIosRelay();
 }
 
 async function refreshUpdate(manual = false, showResult = true) {
@@ -11073,7 +11160,7 @@ $('#update-banner').onclick = () => {
 };
 $('#check-update').onclick = () => refreshUpdate(true);
 $('#install-update').onclick = async () => {
-  if (!updateInfo?.available || checkingRelease || requestingUpdate || monitoringUpdate) return;
+  if (!updateInfo?.available || checkingRelease || requestingUpdate || monitoringUpdate || iosRelayApplying()) return;
   const previous = updateJob || {};
   requestingUpdate = true;
   updateConnection = '';
@@ -11198,6 +11285,7 @@ for (const group of settingGroups) {
     }
     // Older browsers ignore the shared name on <details>.
     for (const other of settingGroups) if (other !== group && other.open) other.open = false;
+    if (group.id === 'settings-update') void loadIosRelay();
     if (group.hasAttribute('data-report')) {
       group.querySelector('.compact-setting-body').prepend($('#report-toolbar'));
       if (!healthReport || Date.now() - healthLoadedAt > 60000) void loadHealth();

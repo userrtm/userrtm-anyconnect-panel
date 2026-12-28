@@ -3053,12 +3053,12 @@ ENGINE_BUILDS = frozenset(('system', 'stock', 'oneconnect', 'sleep', 'mobile',
                            'mobile-recovery', 'mobile-adaptive'))
 
 
-def checked_engine(raw):
+def checked_engine(raw, *, local=False):
     if not isinstance(raw, dict) or set(raw) != {'version', 'build', 'digest'}:
         return None
     version, build, digest = raw['version'], raw['build'], raw['digest']
     if (not valid_node_version(version) or not version.isascii()
-            or not isinstance(build, str) or build not in ENGINE_BUILDS
+            or not isinstance(build, str) or (build not in ENGINE_BUILDS and not (local and build == 'mobile-relay'))
             or (build != 'system' and version != '1.6.1')
             or (digest is not None and (not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest)))):
         return None
@@ -3090,7 +3090,7 @@ def add_engine_comparisons(view):
     # Called after releasing the customer lock. Probe the local service at
     # most once per view, and only if a node has reported a running engine.
     records = view['nodes']
-    local = checked_engine(running_ocserv_engine()) if any(n.get('_engine') for n in records) else None
+    local = checked_engine(running_ocserv_engine(), local=True) if any(n.get('_engine') for n in records) else None
     view['local_engine'] = engine_label(local)
     view['local_platform'] = host_platform()
     now = int(time.time())
@@ -4110,7 +4110,7 @@ def eligible_engine(main, node):
     # The system package is distribution-specific. Never downgrade a node,
     # remove mobile fixes or replace a build solely for a file hash difference.
     order = ('system', 'stock', 'oneconnect', 'sleep', 'mobile', 'mobile-recovery', 'mobile-adaptive')
-    return bool(main and main['digest'] and node and main['build'] != 'system'
+    return bool(main and main['digest'] and node and main['build'] in order[1:] and node['build'] in order
                 and node_version_number(node['version']) <= node_version_number(main['version'])
                 and order.index(node['build']) < order.index(main['build']))
 
@@ -4137,7 +4137,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.81' and node.get('admission') is True
+    return (node.get('version') == '1.8.82' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -4195,7 +4195,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.81'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.82'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -8269,6 +8269,225 @@ def _engine_overlay(build, manifest, daemon_digest, worker_digest, worker):
             and (required < 2 or b'X-CSTP-TCP-Keepalive: true' not in worker))
 
 
+# The hub variant is a sibling of mobile-adaptive. It must never enter the
+# allowlist of builds accepted from, or offered to, a managed node.
+_RELAY_BASE = Path('/opt/userrtm-ocserv/1.6.1-mobile-recovery/sbin/ocserv-worker')
+_RELAY_TARGET = Path('/usr/sbin/ocserv-worker')
+_RELAY_NEW = Path('/opt/userrtm-ocserv/1.6.1-mobile-relay/ocserv-worker')
+_RELAY_DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
+_RELAY_HISTORY = Path('/var/lib/userrtm-ocserv-transition')
+_RELAY_MARK = b'iOS relay bounded DPD retry active'
+_RELAY_VERSION = '1.8.82'
+
+
+def _relay_require(condition, message='Ana sunucunun mevcut motoru bu geçişe uygun değil.'):
+    if not condition:
+        raise ValueError(message)
+
+
+def _relay_config(worker):
+    # Only the single worker source in the exact managed drop-in may change.
+    return ('[Service]\nBindReadOnlyPaths=' + str(_RELAY_BASE.with_name('ocserv')) +
+            ':/usr/sbin/ocserv ' + str(worker) + ':' + str(_RELAY_TARGET) +
+            '\nEnvironment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"\n').encode()
+
+
+def _relay_record(path, limit=65536):
+    for parent in path.parents:
+        info = parent.lstat()
+        _relay_require(filemode.S_ISDIR(info.st_mode) and not info.st_mode & 0o022 and info.st_uid == 0)
+    info = path.lstat()
+    _relay_require(filemode.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022
+                   and info.st_nlink == 1 and 0 < info.st_size <= limit)
+    return path.read_bytes()
+
+
+def _relay_payload(data):
+    _relay_require(0 < len(data) <= 32 * 1024 * 1024 and data.startswith(b'\x7fELF\x02\x01')
+                   and data[18:20] == b'\x3e\x00' and _RELAY_MARK in data
+                   and b'DTLS timer fired' in data and b'X-CSTP-TCP-Keepalive: true' not in data
+                   and all((v in data) == (k != 'mobile-adaptive') for k, v in _ENGINE_MARKERS.items()),
+                   'iOS tünel paketi doğrulanamadı.')
+    return hashlib.sha256(data).hexdigest()
+
+
+def _relay_verified(observed):
+    data = _engine_file(_RELAY_NEW, observed)
+    digest = _relay_payload(data)
+    receipt = _relay_record(_RELAY_NEW.with_name('sha256'), 64)
+    _relay_require(receipt == digest.encode())
+    return data
+
+
+class _RelayRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        dest = urlsplit(newurl)
+        _relay_require(dest.scheme == 'https' and dest.netloc == 'release-assets.githubusercontent.com')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _relay_download():
+    updater = runpy.run_path('/opt/ocserv-panel/update_panel.py')
+    version, revision = updater['update_candidate']()
+    _relay_require(version == _RELAY_VERSION, 'Önce ana panelde doğrulanmış güncel sürümü kurun.')
+    release = updater['api_json']('releases/latest')
+    name = f'ios-relay-ubuntu24-amd64-{revision}'
+    url = f'https://github.com/{updater["REPO"]}/releases/download/v{version}/{name}'
+    asset, = [a for a in release['assets'] if a.get('name') == name]
+    size = asset.get('size')
+    _relay_require(release.get('tag_name') == 'v' + version and release.get('target_commitish') == revision
+                   and release.get('draft') is False and release.get('prerelease') is False
+                   and asset.get('state') == 'uploaded' and asset.get('browser_download_url') == url
+                   and type(size) is int and 0 < size <= 32 * 1024 * 1024
+                   and re.fullmatch('sha256:[0-9a-f]{64}', asset.get('digest') or ''))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _RelayRedirect())
+    with opener.open(url, timeout=15) as result:
+        payload = result.read(size + 1)
+    _relay_require(len(payload) == size and 'sha256:' + _relay_payload(payload) == asset['digest'])
+    return payload
+
+
+def _relay_stage(payload):
+    checksum = _relay_payload(payload)
+    folder = _RELAY_NEW.parent
+    if not os.path.lexists(folder):
+        # The published release is immutable. Never replace the worker inode
+        # of an earlier installation or write into the original engine tree.
+        with tempfile.TemporaryDirectory(dir=folder.parent, prefix='.relay-') as name:
+            staged = Path(name) / 'relay'
+            staged.mkdir()
+            staged.chmod(0o755)
+            write_config_file(staged / 'sha256', checksum.encode(), 0o644)
+            write_config_file(staged / _RELAY_NEW.name, payload, 0o755)
+            staged.rename(folder)
+    _relay_require(_relay_verified({}) == payload)
+    deps = run(['/lib64/ld-linux-x86-64.so.2', '--list', str(_RELAY_NEW)], timeout=4)
+    _relay_require(not deps.returncode and 'not found' not in deps.stdout, 'Motor bağımlılıkları eksik.')
+
+
+def _relay_check():
+    _relay_require(host_platform() == dict(os='ubuntu', release='24.04', arch='amd64'),
+                   'Bu paket Ubuntu 24.04 amd64 ana sunucular içindir.')
+    _relay_require(Path('/opt/ocserv-panel/VERSION').read_text().strip() == _RELAY_VERSION
+                   and not Path('/etc/ocserv-node/node.json').exists()
+                   and Path('/sys/class/net/userrtm-hub').is_dir())
+    parent = _RELAY_HISTORY / 'mobile-recovery'
+    key = _relay_record(parent / 'current', 24).decode()
+    _relay_require(re.fullmatch('[a-f0-9]{24}', key) and _relay_record(parent / key / 'status') == b'confirmed')
+    adaptive = _RELAY_HISTORY / 'mobile-adaptive'
+    if os.path.lexists(adaptive / 'current'):
+        child = _relay_record(adaptive / 'current', 24).decode()
+        _relay_require(re.fullmatch('[a-f0-9]{24}', child) and
+                       _relay_record(adaptive / child / 'status') in (b'restored', b'aborted'))
+    identity = _engine_service()
+    proc = Path('/proc') / identity[0]
+    _relay_require(not (proc / 'ns/mnt').samefile('/proc/1/ns/mnt')
+                   and os.readlink(proc / 'exe') == '/usr/sbin/ocserv')
+    engine = running_ocserv_engine()
+    _relay_require(engine and engine['build'] in ('mobile-recovery', 'mobile-relay') and engine['digest'])
+    active = engine['build'] == 'mobile-relay'
+    worker = _RELAY_NEW if active else _RELAY_BASE
+    _relay_require(_relay_record(_RELAY_DROP) == _relay_config(worker)
+                   and (proc / 'root/usr/sbin/ocserv-worker').samefile(worker)
+                   and _engine_service() == identity)
+    return identity, active
+
+
+def _relay_backup(worker):
+    # The panel update has already taken a separate software and data snapshot.
+    # Preserve the exact service files too, before any live or persistent bind.
+    parent = _RELAY_HISTORY / 'ios-relay'
+    parent.mkdir(exist_ok=True, mode=0o700)
+    info = parent.lstat()
+    _relay_require(filemode.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o077)
+    directory = parent / str(time.time_ns())
+    directory.mkdir(mode=0o700)
+    manifest = {}
+    for path in (_RELAY_DROP, worker, _RELAY_BASE.with_name('ocserv'), _RELAY_BASE.parent.parent / 'SHA256SUMS', CONFIG):
+        data = path.read_bytes()
+        dest = directory / path.name
+        write_config_file(dest, data, 0o600)
+        _relay_require(dest.read_bytes() == data)
+        manifest[str(path)] = hashlib.sha256(data).hexdigest()
+    write_config_file(directory / 'manifest.json', json.dumps(manifest, sort_keys=True).encode(), 0o600)
+    _relay_require(json.loads((directory / 'manifest.json').read_bytes()) == manifest)
+    return directory.name
+
+
+def _relay_bind(worker):
+    # systemd exposes this file only inside the service mount namespace.
+    # Existing workers keep their executable, sockets and DTLS state.
+    result = run(['/usr/bin/systemctl', 'bind', '--read-only', 'ocserv.service',
+                  str(worker), str(_RELAY_TARGET)], timeout=10)
+    _relay_require(not result.returncode, 'Çalışan hizmette kesintisiz geçiş desteklenmiyor.')
+
+
+def _relay_persist(worker):
+    write_config_file(_RELAY_DROP, _relay_config(worker), 0o644)
+    _relay_require(not run(['/usr/bin/systemctl', 'daemon-reload'], timeout=12).returncode,
+                   'Hizmet tanımı doğrulanamadı.')
+
+
+def _relay_switch(identity, active):
+    old, new = (_RELAY_NEW, _RELAY_BASE) if active else (_RELAY_BASE, _RELAY_NEW)
+    backup = _relay_backup(old)
+    _relay_require(_relay_check() == (identity, active))
+    view = Path('/proc') / identity[0] / 'root/usr/sbin/ocserv-worker'
+    try:
+        if not active:
+            write_config_file(_RELAY_HISTORY / 'ios-relay/current', backup.encode(), 0o600)
+        _relay_bind(new)
+        _relay_require(_engine_service() == identity and view.samefile(new)
+                       and _relay_record(_RELAY_DROP) == _relay_config(old))
+        _relay_persist(new)
+        _relay_require(_relay_check() == (identity, not active))
+    except Exception as exc:
+        try:
+            _relay_require(_engine_service() == identity)
+            if view.samefile(new):
+                _relay_bind(old)
+            if _relay_record(_RELAY_DROP) == _relay_config(new):
+                _relay_persist(old)
+            _relay_require(_relay_check() == (identity, active))
+        except Exception:
+            raise RuntimeError('Motor durumu belirsiz. Yedek ' + backup + ' saklandı. Hizmet yeniden başlatılmadı.') from None
+        raise RuntimeError('Geçiş tamamlanmadı. Önceki motor doğrulandı. Yedek ' + backup) from exc
+    return backup
+
+
+def ios_relay(req):
+    _relay_require(set(req) == {'op', 'action'} and req['action'] in ('status', 'install', 'rollback'),
+                   'Geçersiz motor işlemi.')
+    try:
+        identity, active = _relay_check()
+        backup = ''
+        if active:
+            backup = _relay_record(_RELAY_HISTORY / 'ios-relay/current', 20).decode()
+            _relay_require(re.fullmatch('[0-9]{10,20}', backup))
+        if req['action'] != 'status':
+            _relay_require(active == (req['action'] == 'rollback'), 'Motor durumu değişti. Sayfayı yenileyin.')
+            payload = None if active else _relay_download()
+            with Path('/run/userrtm-hub.lock').open('a') as hub, CONFIG_LOCK.open('a') as config:
+                for lock in (hub, config):
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                _relay_require(_relay_check() == (identity, active))
+                if not active:
+                    _relay_stage(payload)
+                backup = _relay_switch(identity, active)
+                active = not active
+        digest = hashlib.sha256(_engine_file(_RELAY_NEW if active else _RELAY_BASE, {})).hexdigest()[:12]
+        message = ('iOS tünel düzeltmesi yeni bağlantılarda etkin.' if active else
+                   'Ana sunucuda standart mobil kurtarma motoru etkin.')
+        return dict(active=active, eligible=True, backup=backup, digest=digest, message=message)
+    except BlockingIOError:
+        raise ValueError('Başka bir güncelleme devam ediyor. İşlem başlatılmadı.') from None
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, http.client.HTTPException):
+        if req['action'] == 'status':
+            return dict(active=False, eligible=False, backup='', digest='',
+                        message='Ana sunucuda uygun bir tünel motoru doğrulanamadı.')
+        raise ValueError('Sürüm, paket veya yerel motor doğrulanamadı. Geçiş başlatılmadı.') from None
+
+
 def running_ocserv_engine():
     """Identify the service and its selected worker, independent of PATH and the agent version."""
     try:
@@ -8306,6 +8525,13 @@ def running_ocserv_engine():
                 manifest = _engine_file(binary.parent.parent / 'SHA256SUMS', observed)
                 if not _engine_overlay(build, manifest, daemon_digest, worker_digest, data):
                     return None
+            if (build == 'mobile-recovery' and len(views) == 2 and worker.samefile(views[0])
+                    and _RELAY_NEW.is_file() and _RELAY_NEW.samefile(mounted_worker)):
+                worker_digest = hashlib.sha256(_relay_verified(observed)).digest()
+                build = 'mobile-relay'
+                views.remove(mounted_worker)
+                if _relay_record(_RELAY_DROP) != _relay_config(_RELAY_NEW):
+                    return None
             if not all(worker.samefile(view) for view in views):
                 return None
             digest = hashlib.sha256(daemon_digest + worker_digest).hexdigest()
@@ -8318,6 +8544,7 @@ def running_ocserv_engine():
             return None
         if (_engine_service() != (pid, invocation) or not exe.samefile(binary)
                 or not service_binary.samefile(binary) or not all(worker.samefile(view) for view in views)
+                or (build == 'mobile-relay' and not _RELAY_NEW.samefile(mounted_worker))
                 or any(_engine_stamp(path.lstat()) != old for path, old in observed.items())):
             return None
         return {'version': version, 'build': build, 'digest': digest}
@@ -8365,7 +8592,7 @@ def diagnostics():
         'udp': bool(udp_listener and udp_listener.returncode == 0 and 'ocserv' in udp_listener.stdout),
         'udp_port': udp_port,
         'ocserv_version': installed_ocserv_version(),
-        'engine': engine_label(checked_engine(running_ocserv_engine())),
+        'engine': engine_label(checked_engine(running_ocserv_engine(), local=True)),
         **mtu_diagnostics(content),
         **vpn_service_checks(),
         'transport_update': transport['recovery_config'](content) != content,
@@ -10784,7 +11011,7 @@ def diagnose_target(identifier):
     endpoint = None
     internal = {**diagnostics(), **check_whatsapp_media(CONFIG.read_text())} if identifier == 'local' else {}
     if node:
-        local = checked_engine(running_ocserv_engine())
+        local = checked_engine(running_ocserv_engine(), local=True)
         # Validate cached data too, including older/restored node reports.
         _, checks = node_report(node) if fresh_node_check(node, int(time.time())) else (None, {})
         remote = checks.pop('engine', None)
@@ -10814,7 +11041,7 @@ def diagnose_target(identifier):
         if exit_id == 'local':
             internal['local_exit'] = True
             internal['ocserv_version'] = installed_ocserv_version()
-            internal['engine'] = engine_label(checked_engine(running_ocserv_engine()))
+            internal['engine'] = engine_label(checked_engine(running_ocserv_engine(), local=True))
             content = CONFIG.read_text(encoding='utf-8')
             section = gateway_vhost_section(content, target['host'])
             mtu_source = section if config_values(section, 'mtu') else ''.join(global_config_lines(content)[0])
@@ -11974,6 +12201,8 @@ def action(req, *, include_service=True):
         if result.returncode:
             raise RuntimeError((result.stderr or 'Could not start panel rollback.').strip()[:300])
         return {'started': True, 'started_at': started_at}
+    if op == 'ios_relay':
+        return ios_relay(req)
     if op == 'start_update':
         if not UPDATER_UNIT.is_file():
             raise RuntimeError('Panel updater is not installed.')
