@@ -567,6 +567,10 @@ EVENT_LABELS = {
     "set_user_tunnel": "Müşterinin VPN tüneli değiştirildi",
     "set_tunnel_access": "Müşteri tünel izinleri güncellendi",
     "route_nodes": "Aktif ve yedek VPN sunucuları güncellendi",
+    "set_node_access": "Müşteri node izinleri güncellendi",
+    "node_settings": "Node ayarları güncellendi",
+    "node_failover": "Otomatik yedeğe geçiş ayarı güncellendi",
+    "node_setup": "Node kurulum işlemi",
     "raise_capacity": "Ana VPN sunucusunun ortak bağlantı sınırı için işlem yapıldı",
     "vpn_health_telegram": "VPN sağlık bildirimleri güncellendi",
     "vpn_health_speed": "Tünel hız uyarısı güncellendi",
@@ -604,6 +608,16 @@ def record_event(payload):
         detail = f"{payload['gateway']} · {mode[payload['mode']]}"
     if op == "set_tunnel_policy":
         detail = f"{payload['gateway']} · {len(payload['members'])} müşteri · Varsayılan: {payload['default'] or '—'}"
+    if op == "node_failover":
+        detail = "Açık" if payload["enabled"] else "Kapalı"
+    if op in ("node_settings", "node_setup"):
+        detail = payload["id"] + (" · " + payload["action"] if op == "node_setup" else "")
+    if op == "set_node_access":
+        if payload["preview"]:
+            return
+        action = {"all": "Tüm node’lar", "general": "Genel erişim", "selected": "Seçilen sunucular",
+                  "add": "İzin ekle", "remove": "İzni kaldır", "transfer": "Taşı", "private": "Özel erişim"}
+        detail = f"{action[payload['mode']]} · {len(payload['members'])} müşteri · {len(payload['nodes'])} sunucu"
     if op == "set_tunnel_access":
         if payload["preview"]:
             return
@@ -687,7 +701,7 @@ def expire_admin_session():
 
 @app.before_request
 def protect_posts():
-    if request.path.startswith("/api/v1/") or request.endpoint in {"api_sync_node", "api_node_usage", "api_node_admission", "api_tunnel_sync", "api_youtube_agent", "report_setup_device"}:
+    if request.path.startswith("/api/v1/") or request.endpoint in {"api_sync_node", "api_node_enroll", "api_node_intent", "api_node_usage", "api_node_admission", "api_tunnel_sync", "api_youtube_agent", "report_setup_device"}:
         return None
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         expected = session.get("csrf", "")
@@ -861,6 +875,8 @@ def operation_error(exc):
             "This VPN gateway domain is already registered.": "tunnel_domain_used",
             "Gateway changed. Refresh and retry.": "tunnel_changed",
         }.get(code, code)
+    if re.fullmatch(r"node_[a-z_]{1,48}", code):
+        return jsonify(error=code, code=code), 400 if code.endswith("_invalid") else 409
     if code in TUNNEL_ERRORS:
         malformed = code in {"tunnel_invalid", "tunnel_domain_invalid", "tunnel_ip_invalid"}
         return jsonify(error=TUNNEL_ERRORS[code], code=code), 400 if malformed else 409
@@ -1022,9 +1038,9 @@ def profile_servers(details, *, retry=None):
     endpoints = details["endpoints"]
     if not endpoints:
         raise ValueError("No VPN endpoint is available.")
-    if details.get("tunnel") or details.get("tunnel_domain") or "tunnel_domains" in details:
+    if details.get("node_access") or details.get("tunnel") or details.get("tunnel_domain") or "tunnel_domains" in details:
         expected = details.get("tunnel_domains", [details.get("tunnel_domain")])
-        if (not isinstance(expected, list) or not 1 <= len(expected) <= 16
+        if (not isinstance(expected, list) or not 1 <= len(expected) <= (49 if details.get("node_access") is True else 16)
                 or not all(isinstance(host, str) and host for host in expected)
                 or len(set(expected)) != len(expected) or expected[0] != details.get("tunnel_domain")
                 or [vpn_server_address(item) for item in endpoints] != expected):
@@ -2083,7 +2099,7 @@ def api_v1_customers():
         users = []
         for user in state.get("users", []):
             item = {key: user.get(key) for key in fields}
-            for key in ("profile_url", "tunnel", "tunnel_domain", "tunnels", "tunnel_all"):
+            for key in ("profile_url", "tunnel", "tunnel_domain", "tunnels", "tunnel_all", "nodes", "node_all"):
                 if user.get(key):
                     item[key] = user[key]
             users.append(item)
@@ -2107,7 +2123,16 @@ def valid_tunnel_list(keys):
             and all(key and valid_tunnel_id(key) for key in keys) and len(keys) == len(set(keys)))
 
 
+def valid_node_list(values):
+    return (isinstance(values, list) and len(values) <= 33
+            and all(isinstance(v, str) and (v == "local" or re.fullmatch(r"[a-f0-9]{24}", v)) for v in values)
+            and len(values) == len(set(values)))
+
+
 def customer_tunnel_options(body):
+    if (("nodes" in body and (not body["nodes"] or not valid_node_list(body["nodes"])))
+            or ("node_all" in body and ("nodes" in body or body["node_all"] is not True))):
+        raise ValueError("node_invalid")
     # Omission delegates default selection to the helper under the customer lock.
     if (sum(key in body for key in ("tunnel", "tunnels", "tunnel_all")) > 1
             or ("tunnel_all" in body and body["tunnel_all"] is not True)
@@ -2116,7 +2141,8 @@ def customer_tunnel_options(body):
         raise ValueError("tunnel_invalid")
     if "tunnel_revision" in body and not valid_tunnel_revision(body["tunnel_revision"]):
         raise ValueError("tunnel_invalid")
-    return {key: body[key] for key in ("tunnel", "tunnels", "tunnel_all", "tunnel_revision") if key in body}
+    return {key: body[key] for key in ("tunnel", "tunnels", "tunnel_all", "tunnel_revision",
+                                        "nodes", "node_all") if key in body}
 
 
 @app.post("/api/v1/customers")
@@ -2131,7 +2157,7 @@ def api_v1_add_customer():
         if not isinstance(password, str) or not password or len(password) > 128 or "\n" in password or "\r" in password:
             raise ValueError("VPN password must be non-empty and at most 128 characters.")
         if (set(body) - {"username", "password", "days", "expires_at", "max_same_clients", "tunnel",
-                        "tunnels", "tunnel_all", "tunnel_revision"}
+                        "tunnels", "tunnel_all", "tunnel_revision", "nodes", "node_all"}
                 or ("days" in body and "expires_at" in body) or body.get("days") == ""):
             raise ValueError("Invalid customer options. Use days or expires_at.")
         options = customer_tunnel_options(body)
@@ -2147,7 +2173,7 @@ def api_v1_add_customer():
             "message": created.get("message", "Customer added."),
             "profile_url": customer_profile_url(created["profile_token"], base),
             "profile_token": created["profile_token"],
-            **{key: created[key] for key in ("tunnel", "tunnel_domain", "tunnels", "tunnel_all") if created.get(key)},
+            **{key: created[key] for key in ("tunnel", "tunnel_domain", "tunnels", "tunnel_all", "nodes", "node_all") if created.get(key)},
         }), 201
     except SubscriptionNotConfigured:
         return jsonify(error="Set the primary subscription URL before creating a customer.", code="subscription_not_configured"), 409
@@ -2229,7 +2255,7 @@ def api_add_user():
         if not isinstance(password, str) or not password or len(password) > 128 or '\n' in password or '\r' in password:
             raise ValueError("VPN şifresi boş olamaz; en fazla 128 karakter olabilir.")
         if (set(body) - {"username", "password", "days", "expires_at", "max_same_clients", "tunnel",
-                        "tunnels", "tunnel_all", "tunnel_revision"}
+                        "tunnels", "tunnel_all", "tunnel_revision", "nodes", "node_all"}
                 or ("days" in body and "expires_at" in body) or body.get("days") == ""):
             raise ValueError("Invalid customer options. Use days or expires_at.")
         options = customer_tunnel_options(body)
@@ -2241,7 +2267,7 @@ def api_add_user():
             **options,
         })
         created["profile_url"] = customer_profile_url(created["profile_token"], base)
-        if not created.get("tunnel"):
+        if not any(created.get(k) or options.get(k) for k in ("tunnel", "tunnels", "tunnel_all", "nodes", "node_all")):
             created["shared_profile_url"] = shared_profile_url(base)
         token = created.pop("setup_token", None)
         if token:
@@ -2730,7 +2756,89 @@ def api_add_node():
         body = json_body()
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
-    return api_operation({"op": "add_node", **{key: body.get(key) for key in ("name", "host", "port")}})
+    if "private" in body and type(body["private"]) is not bool:
+        return operation_error(ValueError("node_invalid"))
+    return api_operation({"op": "add_node", **{key: body.get(key) for key in ("name", "host", "port")},
+                          **({"private": body["private"]} if "private" in body else {})})
+
+
+def node_admin_body(limit):
+    def unique(fields):
+        obj = dict(fields)
+        if len(obj) != len(fields):
+            raise ValueError("node_invalid")
+        return obj
+
+    if request.query_string:
+        raise ValueError("node_invalid")
+    try:
+        return agent_json(limit, object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        raise ValueError("node_invalid") from None
+
+
+def node_admin_command(operation, keys, node_id=None):
+    if not request.is_secure:
+        return jsonify(error="Node administration requires HTTPS."), 403
+    try:
+        body = node_admin_body(2048)
+        if not body or set(body) - keys or (node_id is not None and not re.fullmatch(r"[a-f0-9]{24}", node_id)):
+            raise ValueError("node_invalid")
+        return api_operation({"op": operation, **({"id": node_id} if node_id else {}), **body})
+    except ValueError as exc:
+        return operation_error(exc)
+
+
+@app.post("/api/nodes/<node_id>/setup")
+@login_required
+def api_node_setup(node_id):
+    return node_admin_command("node_setup", {"action", "host", "ip", "change_id"}, node_id)
+
+
+@app.post("/api/nodes/<node_id>/settings")
+@login_required
+def api_node_settings(node_id):
+    return node_admin_command("node_settings", {"name", "pinned", "maintenance"}, node_id)
+
+
+@app.post("/api/nodes/failover")
+@login_required
+def api_node_failover():
+    return node_admin_command("node_failover", {"enabled"})
+
+
+@app.route("/api/nodes/access", methods=["GET", "POST"])
+@login_required
+def api_node_access():
+    if not request.is_secure:
+        return jsonify(error="Node administration requires HTTPS."), 403
+    if request.method == "GET":
+        return api_operation({"op": "node_access"})
+    try:
+        body = node_admin_body(4 * 1024 * 1024)
+        fields = {"revision", "mode", "members", "nodes", "preview"}
+        mode = body.get("mode")
+        if mode == "private":
+            fields.add("private")
+            if type(body.get("private")) is not bool:
+                raise ValueError("node_invalid")
+        if body.get("preview") is False:
+            fields.add("preview_token")
+            if not isinstance(body.get("preview_token"), str) or not re.fullmatch(r"[a-f0-9]{72}", body["preview_token"]):
+                raise ValueError("node_invalid")
+        if (set(body) != fields or type(body["preview"]) is not bool
+                or not valid_tunnel_revision(body["revision"]) or not valid_node_list(body["nodes"])
+                or mode not in ("private", "selected", "all", "add", "remove", "general", "transfer")
+                or (mode == "transfer" and len(body["nodes"]) != 2)
+                or (mode == "private" and len(body["nodes"]) != 1)
+                or bool(body["nodes"]) != (mode not in ("all", "general"))
+                or not isinstance(body["members"], list) or bool(body["members"]) != (mode != "private")
+                or not all(isinstance(m, str) and USERNAME_RE.fullmatch(m) for m in body["members"])
+                or len(body["members"]) != len(set(body["members"]))):
+            raise ValueError("node_invalid")
+        return api_operation({"op": "set_node_access", **body})
+    except ValueError as exc:
+        return operation_error(exc)
 
 
 @app.delete("/api/nodes/<node_id>")
@@ -2782,6 +2890,16 @@ def api_route_nodes():
     return api_operation({"op": "route_nodes", "active": body.get("active"), "standby": body.get("standby")})
 
 
+@app.post("/api/nodes/enroll")
+def api_node_enroll():
+    return node_agent_operation("node_enroll", 1024)
+
+
+@app.post("/api/nodes/intent")
+def api_node_intent():
+    return node_agent_operation("node_intent", 1024)
+
+
 @app.post("/api/nodes/sync")
 def api_sync_node():
     return node_agent_operation("sync_node", 64 * 1024)  # includes per-session MTUs
@@ -2809,6 +2927,16 @@ def node_agent_operation(operation, max_size):
         fields = {name: body.get(name) for name in ("revision", "certificate_expires", "vpn_ready", "telemetry",
                                                      "checks", "version", "update_status")}
         payload = fields if operation == "sync_node" else {"usage": body}
+        if operation == "sync_node" and "setup" in body:
+            payload["setup"] = body["setup"]
+        if operation == "node_enroll":
+            if body and (set(body) != {"preflight"} or body["preflight"] is not True):
+                return jsonify(error="Invalid node enrollment."), 400
+            payload = body
+        if operation == "node_intent":
+            if body or request.query_string:
+                return jsonify(error="Invalid node intent request."), 400
+            payload = {}
         if operation == "node_admission":
             payload = {"admission": {key: body.get(key) for key in ("event", "username", "worker", "grant", "proof")}}
         result = helper({"op": operation, "key": match[1], **payload})

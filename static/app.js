@@ -3425,7 +3425,7 @@ const tunnelDiagnosticWords = {
   tunnelInstallHelp: ['Kurulum komutunu yalnızca yeni giriş VPS’inde çalıştır. Terminal istediğinde bu tünelin kayıt anahtarını gir.','Run the setup command only on the new gateway VPS. Enter this tunnel’s registration key when prompted.','Выполните команду установки только на новом входном VPS. При запросе введите ключ регистрации этого туннеля.','Gurnama buýrugyny diňe täze giriş VPS-inde işlediň. Soralsa, şu tuneliň hasaba alyş açaryny giriziň.'],
   generalRouteHeading: ['Genel VPN erişimi','General VPN access','Общий доступ к VPN','Umumy VPN elýeterliligi'],
   generalProfileAddress: ['Ortak kurulum bağlantısındaki adres','Shared setup address','Адрес в общей ссылке установки','Umumy gurnama baglanyşygynyň salgysy'],
-  generalRouteHelp: ['Bu seçim yalnızca tünel atanmamış hesaplar içindir. Müşterileri taşımak için tünel kartını kullan.','Only unassigned accounts use these settings. Use a tunnel card to move customers.','Настройки действуют только для клиентов без назначений. Переносите клиентов в карточке туннеля.','Bu sazlama diňe tunel bellenmedik hasaplar üçin. Müşderileri geçirmek üçin tunel kartasyny ulan.'],
+  generalRouteHelp: ['Bu seçim yalnızca özel tünel veya node ataması olmayan müşteriler için geçerlidir.','Only unassigned accounts use these settings. Use a tunnel card to move customers.','Настройки действуют только для клиентов без назначений. Переносите клиентов в карточке туннеля.','Bu sazlama diňe tunel bellenmedik hasaplar üçin. Müşderileri geçirmek üçin tunel kartasyny ulan.'],
   tunnelMoveCustomers: ['Müşteri taşı','Move customers','Перенести клиентов','Müşderi geçir'],
   tunnelAssignedCount: ['Atanan','Assigned','Назначено','Bellenen'],
   tunnelOnlineCount: ['Çevrimiçi','Online','В сети','Onlaýn'],
@@ -4432,8 +4432,121 @@ const monitorWords = {
   health_unavailable:['Durum alınamadı. Yenile ve tekrar kontrol et.','Status unavailable. Refresh to check again.','Данные недоступны. Обновите для повторной проверки.','Ýagdaý alynmady. Täzeläp barla.'],
   health_invalid:['Ayar doğrulanamadı. Durumu yenile.','Setting not confirmed. Refresh the status.','Настройка не подтверждена. Обновите статус.','Sazlama tassyklanmady. Ýagdaýy täzele.']
 };
+const managedNodeWords = {
+  nodeTitle:['VPN node durumu','VPN node health','Состояние узла VPN','VPN nody ýagdaýy'],
+  nodeSaved:['Node kaydedildi.','Node saved.','Узел сохранён.','Node ýatda saklandy.'],
+  nodeAccessSaved:['Müşteri node izinleri güncellendi.','Node grants updated.','Доступ клиентов к узлам обновлён.','Müşderi node rugsatlary täzelendi.'],
+  nodeTransferHint:['Kopmayı önlemek için önce hedefi ekle. Eşitlemeyi ve yeni bağlantıyı doğruladıktan sonra eski node’dan ayır.',
+    'To avoid interruption, add the destination first. Verify synchronization and the new connection before removing the source.',
+    'Для плавного перехода сначала добавьте новый узел. Проверьте синхронизацию и подключение перед удалением старого доступа.',
+    'Birikme üzülmez ýaly ilki maksat nody goş. Sinhronlaşmagy we täze birikmäni barlap, soň köne noddan aýyr.'],
+  nodeGeneralEnds:['Genel erişim sona erecek.','General access will end.','Общий доступ прекратится.','Umumy rugsat tamamlanar.'],
+  nodeAllEnds:['Gelecekte eklenecek node’lara otomatik erişim sona erecek.','Automatic access to future nodes will end.','Автодоступ к новым узлам прекратится.','Geljekki nodlara awtomatik rugsat tamamlanar.'],
+  nodeUnconfirmed:['Oturum sayısı doğrulanamadı','Session count could not be verified','Число сеансов не подтверждено','Sessiýa sany tassyklanmady'],
+  nodeRemotePending:['Uzak oturumlar için node eşitlemesi bekleniyor.','Remote sessions are pending node sync.','Удалённые сеансы ожидают синхронизации.','Uzak sessiýalar node sinhronlaşmagyna garaşýar.'],
+  nodeSetupEvent:['Node kurulum işlemi','Node setup','Настройка узла','Node gurnamasy'],
+  nodeSettingsEvent:['Node ayarları güncellendi','Node settings updated','Настройки узла обновлены','Node sazlamalary täzelendi'],
+  nodeFailoverEvent:['Otomatik yedeğe geçiş ayarı güncellendi','Failover setting updated','Настройка автоперехода обновлена','Awtomatiki geçiş sazlamasy täzelendi'],
+  nodeHeading:['VPN node’ları','VPN nodes','Узлы VPN','VPN nodlary'],
+  nodeOptions:['Node ayarları','Node settings','Настройки узла','Node sazlamalary'],
+  nodeMaintenance:['Bakım modu','Maintenance mode','Режим обслуживания','Tehniki hyzmat tertibi'],
+  nodeMaintenanceHint:['Yeni bağlantıları durdurur. Açık oturumlar korunur.','Blocks new connections. Existing sessions stay open.','Блокирует новые подключения. Текущие сеансы сохраняются.','Täze birikmeler saklanar. Açyk sessiýalar dowam eder.'],
+  nodePrivate:['Yalnız atanan müşteriler','Assigned customers only','Только назначенные клиенты','Diňe bellenen müşderiler'],
+  nodeShared:['Genel erişime açık','Open to general access','Доступен для общего доступа','Umumy rugsat açyk'],
+  nodeAutomatic:['Otomatik yedeğe geçiş','Automatic failover','Автопереход на резервный узел','Ätiýaçlyk serwere awtomatik geçiş'],
+  nodeAutoHint:['{from} çevrimdışı kalırsa genel erişim adresi {to} olarak değişebilir. Özel atamalar korunur. Kayıtlı profilin yeniden içe aktarılması gerekebilir.',
+    'If {from} stays offline, general access may switch to {to}. Explicit assignments stay unchanged. Saved profiles may need to be imported again.',
+    'Если {from} остаётся недоступным, общий адрес может смениться на {to}. Личные назначения сохранятся. Может потребоваться повторный импорт профиля.',
+    '{from} elýeterli bolmasa, umumy giriş {to} serwerine geçip biler. Ýörite bellenenler üýtgemez. Profili täzeden ýüklemek gerek bolup biler.'],
+  nodeAutoOnce:['Geçişten sonra otomatik yedek kapanır. Eski sunucuya otomatik dönüş yapılmaz.','Automatic failover turns off after one switch. There is no automatic switch back.','После одного переключения автопереход отключится. Автоматического возврата нет.','Bir geçişden soň awtomatiki geçiş öçýär. Öňki serwere awtomatiki gaýdylmaýar.'],
+  nodeAutoLast:['Son otomatik geçiş','Last automatic failover','Последний автопереход','Soňky awtomatiki geçiş'],
+  nodeAutoOff:['Otomatik yedeğe geçiş kapatılsın mı?','Turn automatic failover off?','Отключить автопереход?','Awtomatiki geçiş öçürilsinmi?'],
+  nodeBatch:['Toplu güncelle','Bulk update','Обновить несколько','Toparlaýyn täzele'],
+  nodeBatchConfirm:['{count} node için v{version} güncellemesi sıraya alınsın mı?','Queue v{version} for {count} nodes?','Поставить обновление v{version} в очередь для узлов ({count})?','{count} node üçin v{version} täzelenmesi nobata goşulsynmy?'],
+  nodeSelectAll:['Tümünü seç','Select all','Выбрать все','Ählisini saýla'],
+  nodeMore:['Durum ve araçlar','Status and tools','Состояние и инструменты','Ýagdaý we gurallar'],
+  nodeAccess:['Node erişimi','Node access','Доступ к узлам','Node rugsady'],
+  nodeBulk:['Toplu işlem','Bulk actions','Группа клиентов','Toparlaýyn amal'],
+  nodeAssigned:['Atanan müşteriler','Assigned customers','Назначенные клиенты','Bellenen müşderiler'],
+  nodeAddMember:['Müşteri ekle','Add customers','Добавить клиентов','Müşderi goş'],
+  nodeMoveMember:['Başka sunucuya taşı','Move to another server','Перенести на другой сервер','Başga serwere geçir'],
+  nodeRemoveMember:['Yalnız bu node’dan ayır','Remove from this node only','Убрать только с этого узла','Diňe şu noddan aýyr'],
+  nodeAll:['Tüm node’lar (gelecekler dahil)','All nodes, including future ones','Все узлы, включая будущие','Ähli nodlar (geljekdäkiler hem)'],
+  nodeAllHint:['Ana sunucu hariç mevcut ve yeni node’ları kapsar. Tünel izinleri korunur.','Includes present and future nodes except the main server. Tunnel grants are kept.','Все текущие и будущие узлы, кроме основного сервера. Права на туннели сохранятся.','Esasy serwerden başga häzirki we täze nodlary öz içine alýar. Tunel rugsatlary saklanar.'],
+  nodeDefaultAccess:['Varsayılan (node seçilmedi)','No custom node assignment','Без отдельного назначения','Aýratyn node belleme'],
+  nodeSelected:['Sunucu seç','Choose servers','Выбрать серверы','Serwer saýla'],
+  nodeReplaceSelection:['Node izinlerini değiştir','Replace node grants','Заменить доступ к узлам','Node rugsatlaryny çalyş'],
+  nodeReset:['Node atamalarını temizle','Clear node grants','Сбросить назначения узлов','Node bellemelerini aýyr'],
+  nodeResetHint:['Tüneller korunur. Tüneli kalmayan hesaplar genel VPN erişimine döner.','Tunnels are kept. Accounts without a tunnel regain general VPN access.','Туннели сохраняются. Без туннелей аккаунт вернётся к общему доступу VPN.','Tuneller saklanar. Tunelsiz hasaplar umumy VPN rugsadyna gaýdyp geler.'],
+  nodeSelectHint:['Genel VPN erişimi seçtiğin sunucularla sınırlanır. Mevcut tünel izinleri korunur.','General VPN access becomes limited to your choices. Tunnel grants are kept.','Общий доступ к VPN ограничится выбранными серверами. Туннели сохранятся.','Umumy VPN rugsady saýlan serwerleriň bilen çäklener. Tunel rugsatlary saklanar.'],
+  nodeRemoveHint:['Hesap silinmez. Diğer izinler korunur. Tüm node’lar izni sabit listeye dönüşür.','Accounts and other grants are kept. All-node access becomes a fixed list.','Аккаунты и другие разрешения сохранятся. Доступ ко всем узлам станет фиксированным списком.','Hasap we beýleki rugsatlar saklanar. Ähli nodlara rugsat hemişelik sanawa geçer.'],
+  nodeReconnect:['Parola ve kişisel bağlantı korunur. Adres değiştiyse profilin yeniden içe aktarılması gerekebilir.','Passwords and personal links are kept. Address changes may require importing the profile again.','Пароль и личная ссылка сохраняются. При смене адреса может потребоваться повторный импорт профиля.','Açar söz we şahsy baglanyşyk saklanar. Salgy üýtgese, profili täzeden ýüklemek gerek bolup biler.'],
+  nodeNoTunnel:['Tünel ekleme','No tunnel','Без туннеля','Tunel goşma'],
+  nodeNoGrant:['Özel node yok','No assigned node','Нет назначенных узлов','Bellenen node ýok'],
+  nodeKeepTunnel:['Tünel izinleri korunur.','Tunnel grants are kept.','Доступ к туннелям сохранится.','Tunel rugsatlary saklanar.'],
+  nodeBack:['Geri','Back','Назад','Yza'],
+  nodeChoose:['Sunucu seç','Select a server','Выберите сервер','Serwer saýla'],
+  nodeConfirmShare:['Genel erişimli tüm hesaplar bu node’a bağlanabilecek.','Every general-access account will be able to connect to this node.','К этому узлу смогут подключаться все аккаунты с общим доступом.','Umumy rugsatly ähli hasaplar bu noda birigip biler.'],
+  nodeConfirmPrivate:['Bu node yalnız atanan müşterilere açık olacak. Genel erişimli hesapların bağlantıları kapanabilir.','Only assigned customers will have access. General-access sessions may close.','Узел останется только у назначенных клиентов. Сеансы общего доступа могут завершиться.','Diňe bellenen müşderiler birigip biler. Umumy rugsatly sessiýalar ýapylyp biler.'],
+  nodeStart:['Kurulumu başlat','Start setup','Начать установку','Gurnamaga başla'],
+  nodeContinue:['Kuruluma devam et','Continue setup','Продолжить установку','Gurnamany dowam et'],
+  nodeAddress:['IP veya domain değiştir','Change IP or domain','Сменить IP или домен','IP ýa domen çalyş'],
+  nodeReplace:['Yeni VPS’e kur','Install on a new VPS','Установить на новый VPS','Täze VPS-de gur'],
+  nodeNewIp:['Hedef VPS’in genel IPv4 adresi','Public IPv4 of the target VPS','Публичный IPv4 целевого VPS','Maksat VPS-iň açyk IPv4 salgysy'],
+  nodeAddressHint:['Aynı VPS için yeni alan adını da bu IPv4 adresine yönlendir. Geçiş bitene kadar eski DNS kaydını koru. Yeni VPS için önce kurulumu tamamla. Doğrulamada tek bir A kaydı gerekir. AAAA kaydını kaldır.',
+    'On the same VPS, point the new domain to this IPv4 too and keep the old DNS until migration ends. For a new VPS, install first. Verification needs one A record and no AAAA.',
+    'На том же VPS укажите этот IPv4 и для нового домена, сохранив старую запись до конца перехода. Новый VPS сначала установите. Для проверки нужна одна запись A и ни одной AAAA.',
+    'Şol VPS-de täze domeni hem şu IPv4 salgysyna gönükdirip, köne DNS ýazgysyny geçiş gutarýança sakla. Täze VPS bolsa, ilki gurna. Barlag üçin diňe bir A ýazgysy gerek, AAAA bolmaly däl.'],
+  nodeSameHost:['Aynı domain’i yeni VPS’e yönlendirdiğinde geçiş tamamlanana kadar yeni bağlantılar başarısız olabilir. Yeni bir alan adıyla hazırlan veya aktif oturum kalmayan bir saati bekle.',
+    'Pointing the current domain at the new VPS may block new connections until the switch finishes. Stage with a new domain or wait for a window without active sessions.',
+    'При перенаправлении текущего домена на новый VPS подключения могут не проходить до завершения перехода. Используйте новый домен или дождитесь окончания всех сеансов.',
+    'Şol domeni täze VPS-e gönükdirseň, geçiş tamamlanýança täze birikmeler işlemän biler. Täze domeni ulan ýa-da işjeň sessiýalar gutarýança garaş.'],
+  nodeDeadline:['Son geçerlilik','Valid until','Действует до','Möhleti'],
+  nodeGuide:['Komutu node VPS’inde root olarak çalıştır. İstendiğinde tek kullanımlık kodu ayrı yapıştır. DNS’i ve sertifika için TCP 80’i, VPN için TCP/UDP {port} girişlerini kontrol et.',
+    'Run the command as root on the node VPS. Paste the one-time code separately when prompted. Check DNS, TCP 80 for the certificate and TCP/UDP {port} for VPN.',
+    'Выполните команду от root на VPS узла. Отдельно введите одноразовый код по запросу. Проверьте DNS, порт TCP 80 для сертификата и TCP/UDP {port} для VPN.',
+    'Buýrugy node VPS-inde root hökmünde işlet. Soralanda bir gezeklik kody aýratyn goý. DNS-i, sertifikat üçin TCP 80 we VPN üçin TCP/UDP {port} portlaryny barla.'],
+  nodeResume:['İlk bağlantı henüz gelmedi. Yeni bir kod oluşturabilirsin.','No first connection yet. You can generate a new code.','Первого подключения ещё не было. Можно создать новый код.','Ilkinji birikme ýok. Täze kod döredip bilersiň.'],
+  nodeRenew:['Yeni kod oluştur','Generate new code','Создать новый код','Täze kod döret'],
+  nodeReplaceCode:['Önceki kurulum kodu iptal edilecek.','The previous setup code will be invalidated.','Прежний код установки будет отозван.','Öňki gurnama kody ýatyrylar.'],
+  nodeSetupRunning:['Kurulum sürüyor. Node’un ilk raporu bekleniyor.','Setup is running. Waiting for the first node report.','Установка выполняется. Ожидание первого отчёта.','Gurnama dowam edýär. Ilkinji hasabata garaşylýar.'],
+  nodeTlsHelp:['İlk sertifika için e-posta istenebilir. SSL bekleniyorsa DNS’i ve TCP 80’i kontrol edip sudo any-node certificate çalıştır.','You may need an email for the first certificate. If SSL is pending, check DNS and TCP 80, then run sudo any-node certificate.','Для первого сертификата может потребоваться почта. Если SSL ожидается, проверьте DNS и TCP 80, затем выполните sudo any-node certificate.','Ilkinji sertifikat üçin e-poçta soralyp biler. SSL garaşylýan bolsa, DNS we TCP 80-i barla, soň sudo any-node certificate işlet.'],
+  nodeCodeLost:['Kod artık görünmüyor. Henüz kurmadıysan isteği iptal edip yeni bir kod oluştur.','Code no longer shown. If setup has not started, cancel this request and create a new code.','Код больше не виден. Если установка не начата, отмените запрос и получите новый код.','Kod indi görünmeýär. Gurnamadyk bolsaň, talaby ýatyryp, täze kod döret.'],
+  nodeCopyCommand:['Komutu kopyala','Copy command','Копировать команду','Buýrugy göçür'],
+  nodeCopyCode:['Tek kullanımlık kodu kopyala','Copy one-time code','Копировать одноразовый код','Bir gezeklik kody göçür'],
+  nodeDomainHint:['Güncel node’da bu komutla yeni alan adını sertifikaya ekle. Uygulayıp eşitledikten sonra eski adı kaldırmak için sudo any-node certificate --single çalıştır.',
+    'On the updated node, add the new domain to the certificate with this command. After applying and syncing, run sudo any-node certificate --single to retire the old name.',
+    'На обновлённом узле добавьте новый домен в сертификат этой командой. После применения и синхронизации удалите старое имя с помощью sudo any-node certificate --single.',
+    'Täzelenen nodda bu buýruk bilen täze domeni sertifikata goş. Ulanyp, sinhronlaşdyranyňdan soň köne ady aýyrmak üçin sudo any-node certificate --single işlet.'],
+  nodeAwaitApply:['DNS’i yeni IP’ye yönlendir ve sertifikayı doğrula. Aktif bağlantılar varken sunucuyu değiştirme.','Point DNS to the new IP and verify the certificate. Do not switch servers while sessions are active.','Направьте DNS на новый IP и проверьте сертификат. Не меняйте сервер при открытых сеансах.','DNS-i täze IP salgysyna gönükdirip, sertifikaty barla. Açyk sessiýalar bolsa, serweri çalyşma.'],
+  nodePrepare:['Geçişi hazırla','Prepare migration','Подготовить переход','Geçişi taýýarla'],
+  nodeVerify:['Doğrula ve uygula','Verify and apply','Проверить и применить','Barla we ulan'],
+  nodeDiscard:['İsteği iptal et','Cancel request','Отменить запрос','Talaby ýatyr'],
+  nodeVerifyConsent:['DNS, sertifika ve VPN doğrulanırsa yeni adres etkinleşecek. Kayıtlı profil değişebilir.','The new endpoint will be used if DNS, certificate and VPN checks pass. Saved profiles may need updating.','Адрес сменится после проверки DNS, сертификата и VPN. Сохранённые профили могут потребовать обновления.','DNS, sertifikat we VPN barlaglary geçse, täze salgy işjeňleşer. Ýatda saklanan profili täzelemek gerek bolup biler.'],
+  nodeDiscardHint:['Bekleyen işlem iptal edilir. Eski adres korunur. DNS değişikliklerini elle geri al.','Cancel the pending operation and keep the old address. Revert any DNS changes manually.','Запрос отменится, старый адрес сохранится. Отмените изменения DNS вручную.','Garaşylýan amal ýatyrylar, köne salgy saklanar. DNS üýtgeşmelerini eliň bilen yzyna al.'],
+  nodeWaiting:['İletişim bekleniyor','Waiting for contact','Ожидание связи','Aragatnaşyga garaşylýar'],
+  nodeExpired:['İstek süresi doldu','Request expired','Срок запроса истёк','Talabyň wagty gutardy'],
+  node_invalid:['Node seçimini ve alanları kontrol et.','Check node selection and fields.','Проверьте выбор узлов и поля.','Node saýlawyny we meýdanlary barla.'],
+  node_changed:['Kayıtlar değişti. Listeyi yeniden aç ve önizle.','Records changed. Reopen the list and preview again.','Записи изменились. Откройте список и повторите просмотр.','Ýazgylar üýtgedi. Sanawy täzeden aç we öňünden gör.'],
+  node_unavailable:['Hedef node hazır değil. Durumu yenile.','Target node is not ready. Refresh its status.','Узел не готов. Обновите состояние.','Maksat node taýýar däl. Ýagdaýy täzele.'],
+  node_required:['Son erişim kaldırılamaz. Önce başka bir sunucu seç.','Cannot remove the last grant. Select another server first.','Нельзя убрать последний доступ. Сначала выберите другой сервер.','Soňky rugsady aýryp bolmaz. Ilki başga serwer saýla.'],
+  node_in_use:['Node kullanımda. Önce atamaları, aktif ve yedek seçimlerini kontrol et.','Node in use. Check grants, active and standby settings first.','Узел используется. Проверьте назначения, основной и резервный серверы.','Node ulanylýar. Bellemeleri we esasy hem ätiýaçlyk serwerleri barla.'],
+  node_failover_required:['Genel erişime açık iki hazır node’u aktif ve yedek olarak kaydet.','Save two ready shared nodes as primary and standby.','Выберите два готовых общих узла как основной и резервный.','Umumy rugsatly iki taýýar nody esasy we ätiýaçlyk hökmünde sakla.'],
+  node_maintenance_unavailable:['Bakım modu için önce node’u güncelle ve eşitlenmesini bekle.','Update the node and wait for sync before maintenance.','Перед обслуживанием обновите узел и дождитесь синхронизации.','Hyzmat tertibi üçin nody täzeläp, sinhronlaşmagyna garaş.'],
+  node_setup_invalid:['Kurulum bilgilerini kontrol et.','Check setup details.','Проверьте данные установки.','Gurnama maglumatlaryny barla.'],
+  node_setup_busy:['Önce bekleyen işlemi tamamla veya iptal et.','Complete or cancel the pending action first.','Завершите или отмените ожидающий запрос.','Ilki garaşylýan amaly tamamla ýa ýatyr.'],
+  node_setup_stale:['İstek değişti veya süresi doldu. Kartı yenile.','Request changed or expired. Refresh the card.','Запрос изменился или истёк. Обновите карточку.','Talap üýtgedi ýa wagty gutardy. Karty täzele.'],
+  node_setup_address:['Geçerli bir genel IPv4 adresi gir.','Enter a public IPv4 address.','Введите публичный IPv4.','Açyk IPv4 salgysyny giriz.'],
+  node_setup_domain:['Kullanılmayan, geçerli bir alan adı gir.','Enter a valid unused domain.','Введите свободное доменное имя.','Ulanylmaýan dogry domeni giriz.'],
+  node_setup_dns:['DNS’i kontrol et. Alan adı yalnızca hedef IPv4’e yönelmeli.','Check DNS. The hostname must resolve only to the target IPv4.','Проверьте DNS. Домен должен указывать только на целевой IPv4.','DNS-i barla. Domen diňe maksat IPv4 salgysyna gönükdirilmeli.'],
+  node_setup_tls:['Hedef VPS’te alan adı ve sertifikayı kontrol et.','Check hostname and certificate on the target VPS.','Проверьте домен и сертификат на целевом VPS.','Maksat VPS-de domeni we sertifikaty barla.'],
+  node_setup_wait:['Geçiş için doğrulama ve açık oturumların bitmesini bekle.','Wait for verification and for open sessions to end.','Дождитесь проверки и завершения активных сеансов.','Barlaga we açyk sessiýalaryň gutarmagyna garaş.'],
+  node_setup_exit:['Önce bu node’u tünel çıkışından çıkar.','Remove this node as a tunnel exit first.','Сначала уберите узел из выходов туннеля.','Ilki nody tuneliň çykyşyndan aýyr.'],
+  node_setup_upgrade:['Önce node yazılımını güncelle.','Update the node software first.','Сначала обновите ПО узла.','Ilki node programma üpjünçiligini täzele.'],
+};
 for (const [index, code] of ['tr', 'en', 'ru', 'tk'].entries()) {
   words[code] ||= {};
+  for (const [key, translations] of Object.entries(managedNodeWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(cardWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(adguardWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(sessionWords)) words[code][key] = translations[index];
@@ -4525,6 +4638,9 @@ async function api(path, method = 'GET', body, {customerRef} = {}) {
   if (!response.ok && data.code === 'expiry_changed') throw new Error(t('expiryChanged'));
   if (!response.ok && data.code === 'expiry_range') throw new Error(t('expiryRange'));
   const reason = data.code || data.error;
+  if (!response.ok && typeof reason === 'string' && reason.startsWith('node_') && Object.hasOwn(managedNodeWords,reason)) {
+    throw Object.assign(new Error(t(reason)), {code:reason});
+  }
   if (!response.ok && typeof reason === 'string' && reason.startsWith('health_') && Object.hasOwn(monitorWords, reason)) {
     throw Object.assign(new Error(t(reason)), {code:reason});
   }
@@ -4543,6 +4659,7 @@ function escapeHtml(value) {
 }
 
 const customerActionIcons = {
+  nodes:'<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h1M7 17.5h1M12 6.5h5M12 17.5h5"/>',
   pin:'<path d="M14 3l7 7-3 1-4 4-1 5-9-9 5-1 4-4zM8 16l-5 5"/>',
   pencil:'<path d="M16 4a3 3 0 0 1 4 4L8 20l-5 1 1-5zM14 6l4 4"/>',
   controls:'<path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>',
@@ -4631,6 +4748,8 @@ const eventLabels = {
   'Müşteri notu güncellendi':'noteEdited', 'Tünel görünümü güncellendi':'gatewayDisplayEdited',
   'Tünel giriş ayarları güncellendi':'gatewaySettingsEvent',
   'Tünel müşteri listesi güncellendi':'tunnelListSaved', 'Müşterinin VPN tüneli değiştirildi':'tunnelMoved',
+  'Müşteri node izinleri güncellendi':'nodeAccessSaved', 'Node ayarları güncellendi':'nodeSettingsEvent',
+  'Otomatik yedeğe geçiş ayarı güncellendi':'nodeFailoverEvent', 'Node kurulum işlemi':'nodeSetupEvent',
   'Müşteri tünel izinleri güncellendi':'tunnelListSaved',
   'Müşteri oluşturuldu':'eventAdd','Müşteri silindi':'eventDelete','Müşteri durduruldu':'eventDisable',
   'Müşteri etkinleştirildi':'eventEnable','Abonelik süresi güncellendi':'eventExpiry',
@@ -5033,7 +5152,7 @@ function renderUsers(users = [], info = null) {
     list.innerHTML = visible.map(user => {
       const name = escapeHtml(user.username);
       const status = customerAccountStatus(user);
-      const assigned = user.tunnel_all || assignedIds(user).length ? accessLabel(user) : '';
+      const assigned = [user.tunnel_all || assignedIds(user).length ? accessLabel(user) : '', selectedNodeLabels(user)].filter(Boolean).join(' · ');
       return `<details class="customer-detail" name="customer-profile" data-user="${name}" data-account-status="${escapeHtml(status)}" ${customerStarred(user) ? 'data-starred' : ''} ${expanded && expanded === user.profile_token ? 'open' : ''}>
           <summary class="customer-summary">
             <span class="customer-identity"><i class="customer-dot" aria-hidden="true"></i><span><strong title="${name}">${name}</strong><small class="customer-device"></small>
@@ -5068,6 +5187,7 @@ function customerDetails(user) {
               <div><dt>${label('accountState')}</dt><dd>${label(status)} · <span class="device-count"></span><small class="session-transport" hidden></small></dd></div>
               <div><dt>${label('lastDisconnect')}</dt><dd><time class="last-disconnect"></time></dd></div>
               <div><dt>${label('lastConnect')}</dt><dd><time class="last-connect"></time></dd></div>
+              ${selectedNodeLabels(user) ? `<div class="tunnel-permissions"><dt>${label('nodeAccess')}</dt><dd>${escapeHtml(selectedNodeLabels(user))}</dd></div>` : ''}
               ${user.tunnel || user.tunnel_all || user.tunnels?.length ? `<div class="tunnel-permissions"><dt>${label('customerTunnel')}</dt><dd>${escapeHtml(accessLabel(user))}</dd></div>` : ''}
             </dl>
             <div class="customer-private">
@@ -5092,6 +5212,7 @@ function customerDetails(user) {
                 <button class="button ghost customer-action-icon" type="button" data-menu-toggle="${name}" aria-label="${label('moreActions')}" title="${label('moreActions')}" aria-expanded="false" aria-haspopup="true">${customerActionIcon('more')}<span>${label('customerMoreShort')}</span></button>
                 <div class="customer-more-menu" data-menu-for="${name}" role="group" aria-label="${label('moreActions')}" hidden>
                   ${actionButton('limit', 'deviceLimitAction', `data-limit="${Number(user.max_same_clients) || 1}"`, true)}
+                  ${actionButton('nodes', 'nodeAccess', '', true)}
                   ${user.tunnel || user.tunnel_all || user.tunnels?.length || accessGates().length ? actionButton('tunnel', 'customerTunnel', '', true) : ''}
                   ${actionButton('password', 'password', '', true)}
                   <button type="button" class="button ghost customer-account-switch" role="switch" ${user.password_missing && status === 'disabled' ? 'disabled' : ''} aria-checked="${status === 'active'}" aria-label="${label('accountSwitch')}" data-action="account-switch" data-user="${name}" data-status="${escapeHtml(status)}" data-expires="${expiry}"><span class="account-switch-copy"><strong>${label('accountSwitch')}</strong><small>${label(status === 'disabled' ? 'accountPaused' : status)}</small></span><i class="account-switch-track" aria-hidden="true"></i></button>
@@ -5775,6 +5896,7 @@ $('#show-add').onclick = () => {
   clearCredentialReceipt();
   $('#add-form-wrap').classList.toggle('hidden');
   if (!$('#add-form-wrap').classList.contains('hidden')) {
+    resetNewNode();
     renderNewTunnel(true);
     $('#customers').scrollIntoView({block:'start',behavior:'auto'});
     $('#add-form input[name="username"]').focus();
@@ -5819,7 +5941,7 @@ async function closeModal(dialog) {
 }
 
 for (const dialog of document.querySelectorAll('dialog.modal')) {
-  const canDismiss = () => !dialog.classList.contains('is-closing') && (dialog.id === 'limit-dialog'
+  const canDismiss = () => !dialog.classList.contains('is-closing') && !dialog.hasAttribute('data-busy') && (dialog.id === 'limit-dialog'
     ? !dialog.querySelector('#limit-cancel').disabled : !dialog.querySelector('[type="submit"]:disabled'));
   const outside = event => {
     const rect = dialog.getBoundingClientRect();
@@ -6783,7 +6905,7 @@ function matchesTunnel(user, filter) {
   if (!filter) return true;
   if (filter === '@all') return Boolean(user.tunnel_all);
   const ids = assignedIds(user);
-  if (filter === '*') return !user.tunnel_all && !ids.length;
+  if (filter === '*') return !user.tunnel_all && !ids.length && !selectedNodeLabels(user);
   if (filter === '@multi') return !user.tunnel_all && ids.length > 1;
   return ids.includes(filter);
 }
@@ -6793,7 +6915,7 @@ function accessLabel(user, policy = cachedState?.tunnel_policy) {
     return gateway ? gatewayLabel(gateway) : (id === user.tunnel && user.tunnel_domain) || id;
   });
   if (user.tunnel_all) labels.unshift(t('accessAll'));
-  return labels.join(' · ') || t('tunnelReleased');
+  return labels.join(' · ') || selectedNodeLabels(user) || t('tunnelReleased');
 }
 function tunnelChecks(box, groups, checked, revoke = false) {
   box.replaceChildren(...groups.map(group => {
@@ -6821,7 +6943,8 @@ function tunnelFilterOptions(select, groups) {
   if ([...select.options].some(option => option.value === prior)) select.value = prior;
 }
 function tunnelTargetOptions(select, policy, selected, general, creating = false) {
-  const choices = general ? [new Option(t('tunnelReleased'), creating ? '*' : '')] : [];
+  const nodeChoice = creating && Boolean($('#new-node-mode').value);
+  const choices = general || nodeChoice ? [new Option(t(nodeChoice ? 'nodeNoTunnel' : 'tunnelReleased'), creating ? '*' : '')] : [];
   if (managedTunnels(policy).length > 1 || selected === '@multi') choices.push(new Option(t('accessSeveral'), '@multi'));
   if (policy.gateways.some(g => g.eligible) || selected === '@all') choices.push(new Option(t('accessAll'), '@all'));
   for (const gateway of creating ? policy.gateways : managedTunnels(policy)) {
@@ -7359,11 +7482,13 @@ $('#gateway-bulk-access').onclick = $('#customer-bulk-access').onclick = () => o
 function renderAccessChanges(result, policy) {
   const box = $('#access-changes');
   $('#access-impact').textContent = fill('accessImpact', {count:result.changes.length, sessions:result.disconnect_count});
+  const accounts = new Map((cachedState?.users || []).map(user => [user.username,user]));
   $('#access-change-list').replaceChildren(...result.changes.map(change => {
     const item = document.createElement('li');
     const name = document.createElement('strong');
     name.textContent = change.username;
-    const label = side => accessLabel({tunnels:change[side], tunnel_all:change[side + '_all']}, policy);
+    const account = accounts.get(change.username);
+    const label = side => accessLabel({...account,tunnel:'',tunnels:change[side], tunnel_all:change[side + '_all']}, policy);
     const access = document.createElement('span');
     access.textContent = label('before') + ' → ' + label('after');
     item.append(name, access);
@@ -7465,7 +7590,7 @@ function openTunnelAccess(gatewayId, username, sourceId) {
       if (source) {
         const detach = sourceMode.value === 'detach';
         const selected = [...additions];
-        const singles = detach ? selected.filter(m => assignedIds(m).length === 1).length : 0;
+        const singles = detach ? selected.filter(m => assignedIds(m).length === 1 && !selectedNodeLabels(m)).length : 0;
         const wildcards = selected.filter(m => m.tunnel_all).length;
         $('#access-destination-field').hidden = destination.disabled = detach;
         destination.required = !detach;
@@ -7561,6 +7686,7 @@ function openTunnelAccess(gatewayId, username, sourceId) {
     if (user) {
       $('#access-title').textContent = user.username;
       tunnelTargetOptions(target, policy, user.tunnel_all ? '@all' : multi ? '@multi' : user.tunnel || '', true);
+      if (selectedNodeLabels(user)) target.options[0].textContent = t('nodeNoTunnel');
     }
     function chooseAccess() {
       invalidatePreview();
@@ -7573,7 +7699,7 @@ function openTunnelAccess(gatewayId, username, sourceId) {
       hint.hidden = !explain;
       hint.textContent = explain ? t(explain) : '';
       if (advanced()) return;
-      const intent = t(target.value ? 'tunnelTransfer' : 'tunnelReleaseWarning');
+      const intent = target.value ? t('tunnelTransfer') : selectedNodeLabels(user) || t('tunnelReleaseWarning');
       notice(target.value === (user.tunnel || '') ? '' : intent + '\n' + accessLabel(user, policy) + ' → ' + target.selectedOptions[0].textContent);
     }
     gates.onchange = invalidatePreview;
@@ -7661,11 +7787,559 @@ function openTunnelAccess(gatewayId, username, sourceId) {
   dialog.showModal();
 }
 
+// Operator actions use separate dialogs. A periodic refresh must never
+// overwrite a form in progress, an enrollment code or a reviewed ACL.
+const nodeLabels = {ready:'nodeReady', pending:'nodePending', offline:'nodeOffline', waiting:'nodeWaiting',
+  certificate:'nodeCertificate', vpn:'nodeVpn', syncing:'nodeSyncing', expired:'nodeExpired'};
+const nodeStatusText = key => t(Object.hasOwn(nodeLabels, key) ? nodeLabels[key] : 'unknown');
+const nodeRequestPath = (id, operation) => `/api/nodes/${encodeURIComponent(id)}/${operation}`;
+const registeredNode = id => nodeRouting?.nodes?.find(item => item.id === id);
+const nodeTitle = node => node.id === 'local' ? t('tunnelLocal') :
+  node.name === node.host ? node.host : [node.name, node.host].filter(Boolean).join(' · ');
+const nodeEligible = (n, latest) => n.status !== 'pending' && n.status !== 'offline' &&
+  !['queued','running','verifying'].includes(n.update?.phase) && !n.change && isNodeUpdateAvailable(n.version, latest);
+
+function nodeError(dialog, message = '') {
+  const box = dialog.querySelector('.modal-error');
+  box.hidden = !message;
+  box.textContent = message;
+  if (message) box.scrollIntoView({block:'nearest'});
+}
+function nodeDialogLock(dialog, busy) {
+  const submit = dialog.querySelector('[type=submit]');
+  setBusy(submit, busy);
+  dialog.querySelector('[data-close]').disabled = busy;
+  dialog.toggleAttribute('data-busy', busy);
+  if (busy) nodeError(dialog);
+}
+for (const dialog of document.querySelectorAll('.node-modal')) {
+  dialog.querySelector('[data-close]').onclick = () => closeModal(dialog);
+}
+
+// New accounts remain on the existing tunnel policy unless the operator
+// explicitly opts in. Do not fetch a grants snapshot for every form opening.
+let newNodeRequest = 0;
+function nodeChecks(box, nodes, selected = []) {
+  box.replaceChildren(...nodes.map(node => {
+    const row = document.createElement('label');
+    row.className = 'access-check';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = node.id;
+    input.checked = selected.includes(node.id);
+    input.disabled = !node.ready && !input.checked;
+    const label = document.createElement('span');
+    label.textContent = nodeTitle(node) + (node.ready ? '' : ' · ' + t('unavailable'));
+    row.append(input, label);
+    return row;
+  }));
+}
+function selectedNodeLabels(user) {
+  if (user.node_all) return t('nodeAll');
+  return (user.nodes || []).map((id,i) => id === 'local' ? t('tunnelLocal') :
+    user.node_names?.[i] || registeredNode(id)?.name || id).join(' · ');
+}
+function resetNewNode() {
+  newNodeRequest++;
+  $('#new-node-mode').value = '';
+  $('#new-node-note').hidden = $('#new-node-list').hidden = true;
+  $('#new-node-list').replaceChildren();
+}
+$('#new-node-mode').onchange = async event => {
+  const request = ++newNodeRequest;
+  const mode = event.currentTarget.value;
+  const note = $('#new-node-note');
+  const box = $('#new-node-list');
+  const tunnelField = $('#new-tunnel');
+  box.hidden = true;
+  box.replaceChildren();
+  note.hidden = !mode;
+  note.textContent = t(mode === 'all' ? 'nodeAllHint' : 'loading');
+  if (!tunnelField.disabled) {
+    // When the operator selects an explicit node they may omit a tunnel,
+    // including on installations with a default tunnel.
+    const empty = !tunnelField.value || tunnelField.value === '*';
+    renderNewTunnel();
+    if (mode && empty) tunnelField.value = '*';
+    renderNewTunnelIssue();
+  }
+  if (mode !== 'selected') return;
+  try {
+    const data = await api('/api/nodes/access');
+    if (request !== newNodeRequest) return;
+    if (!data.nodes?.length) throw new Error(t('node_unavailable'));
+    nodeChecks(box,data.nodes);
+    box.hidden = false;
+    note.textContent = t('nodeSelectHint');
+  } catch (error) {
+    if (request === newNodeRequest) note.textContent = error.message;
+  }
+};
+
+// A poll started before a write can paint an older card. Queue a new read
+// after that poll regardless of which request returned first.
+async function reloadAfterNodeWrite() {
+  if (nodeRequest) await nodeRequest.catch(() => {});
+  if (nodesVisible()) await loadNodes();
+}
+
+function openNodeSettings(node) {
+  const dialog = $('#node-options');
+  const form = dialog.querySelector('form');
+  $('#node-options-address').textContent = node.host + ':' + node.port;
+  form.elements.name.value = node.name;
+  form.elements.pinned.checked = Boolean(node.pinned);
+  form.elements.maintenance.checked = Boolean(node.maintenance);
+  form.elements.maintenance.disabled = node.status === 'pending';
+  nodeError(dialog);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (dialog.hasAttribute('data-busy')) return;
+    const body = {};
+    if (form.elements.name.value.trim() !== node.name) body.name = form.elements.name.value.trim();
+    for (const field of ['pinned','maintenance']) {
+      if (form.elements[field].checked !== Boolean(node[field])) body[field] = form.elements[field].checked;
+    }
+    if (!Object.keys(body).length) return closeModal(dialog);
+    nodeDialogLock(dialog,true);
+    try {
+      await api(nodeRequestPath(node.id,'settings'),'POST',body);
+      await closeModal(dialog);
+      toast(t('serversSaved'));
+      await reloadAfterNodeWrite();
+    } catch (error) { nodeError(dialog,error.message); }
+    finally { nodeDialogLock(dialog,false); }
+  };
+  dialog.showModal();
+}
+
+$('#node-auto').onchange = async event => {
+  const check = event.currentTarget;
+  const enabled = check.checked;
+  check.checked = !enabled;
+  const primary = registeredNode(nodeRouting.active), backup = registeredNode(nodeRouting.standby);
+  if (enabled && (!primary || !backup || primary === backup ||
+      [primary,backup].some(n => n.status !== 'ready' || n.maintenance || n.private || n.route_blocked))) {
+    return toast(t('node_failover_required'),true);
+  }
+  if (!await askAction({title:'nodeAutomatic', message:enabled
+    ? fill('nodeAutoHint',{from:nodeTitle(primary),to:nodeTitle(backup)}) + ' ' + t('nodeAutoOnce') : t('nodeAutoOff')})) return;
+  if (enabled && (nodeRouting.active !== primary.id || nodeRouting.standby !== backup.id)) return toast(t('node_changed'),true);
+  await updateNodes(check, async () => {
+    await api('/api/nodes/failover','POST',{enabled});
+    toast(t('serversSaved'));
+  });
+};
+
+$('#node-batch-open').onclick = () => {
+  const dialog = $('#node-batch');
+  const form = dialog.querySelector('form');
+  const version = updateInfo?.latest;
+  const list = $('#node-batch-list'), all = $('#node-batch-all');
+  const choices = nodeRouting.nodes.filter(n => nodeEligible(n,version));
+  if (!choices.length) return toast(t('nodeUpdateNoRelease'),true);
+  nodeError(dialog);
+  $('#node-batch-version').textContent = fill('nodeUpdateAvailable',{version});
+  $('#node-batch-result').hidden = form.querySelector('[type=submit]').hidden = true;
+  nodeChecks(list, choices.map(n => ({...n,ready:true})));
+  all.checked = all.disabled = all.indeterminate = false;
+  all.onchange = () => {
+    for (const box of list.querySelectorAll('input:not(:disabled)')) box.checked = all.checked;
+    list.onchange();
+  };
+  list.onchange = () => {
+    const checked = list.querySelectorAll('input:checked:not(:disabled)').length;
+    all.checked = checked === list.querySelectorAll('input:not(:disabled)').length;
+    all.indeterminate = checked > 0 && !all.checked;
+    form.querySelector('[type=submit]').hidden = !checked;
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (dialog.hasAttribute('data-busy')) return;
+    const targets = [...list.querySelectorAll('input:checked:not(:disabled)')];
+    if (!targets.length || !await askAction({title:'nodeBatch',confirmLabel:'nodeUpdate',
+        message:fill('nodeBatchConfirm',{count:targets.length,version})})) return;
+    nodeDialogLock(dialog,true);
+    all.disabled = true;
+    const summary = $('#node-batch-result');
+    summary.hidden = false;
+    summary.textContent = t('loading');
+    let done = 0;
+    try {
+      for (const input of targets) {
+        const label = input.nextElementSibling;
+        try {
+          const job = await api(nodeRequestPath(input.value,'update'),'POST',{version});
+          input.disabled = true;
+          label.textContent = nodeTitle(choices.find(n => n.id === input.value)) + ' · ' +
+            t(job.phase === 'running' ? 'nodeUpdateRunning' : 'nodeUpdateQueued');
+          done++;
+        } catch (error) {
+          input.checked = false;
+          label.textContent = nodeTitle(choices.find(n => n.id === input.value)) + ' · ' + error.message;
+        }
+      }
+      summary.textContent = t('nodeUpdateQueued') + ' · ' + done + ' / ' + targets.length;
+      await reloadAfterNodeWrite();
+    } finally {
+      nodeDialogLock(dialog,false);
+      all.disabled = !list.querySelector('input:not(:disabled)');
+      list.onchange();
+    }
+  };
+  dialog.showModal();
+};
+
+// Only the short-lived enrollment code stays in this dialog's closure.
+// The shell command never contains the code or long-lived agent credentials.
+let renderNodeSetup = null;
+function openNodeSetup(original) {
+  const dialog = $('#node-install');
+  if (dialog.open) return;
+  const form = dialog.querySelector('form');
+  const fields = form.elements;
+  const submit = $('#node-install-submit'), cancel = $('#node-install-cancel');
+  const copyCode = $('#node-copy-code'), copyCommand = $('#node-copy-command');
+  const result = $('#node-copy-result');
+  const status = $('#node-install-status');
+  const pending = original.status === 'pending';
+  let code = '', timer, command, action;
+  let change = original.change;
+  form.reset();
+  fields.host.value = original.host;
+  fields.ip.value = original.ip || '';
+  nodeError(dialog);
+  $('#node-install-title').textContent = t(pending ? 'nodeContinue' : 'nodeAddress');
+  $('#node-install-host').textContent = nodeTitle(original) + ':' + original.port;
+  function forgetCode() {
+    clearTimeout(timer);
+    code = '';
+    copyCode.hidden = true;
+    result.textContent = '';
+  }
+  function sameHostWarning() {
+    const operation = change?.action || fields.operation.value;
+    const host = change?.host || fields.host.value.trim();
+    $('#node-same-host').hidden = pending || operation !== 'replace' ||
+      host.toLowerCase().replace(/\.$/,'') !== original.host.toLowerCase();
+  }
+  fields.host.oninput = fields.operation.onchange = sameHostWarning;
+  function paint(node) {
+    sameHostWarning();
+    const c = change;
+    const editing = !pending && !c;
+    const finished = pending && !c && node.status !== 'pending';
+    const installer = pending || c?.action === 'replace';
+    const addDomain = c?.action === 'address' && c.host !== original.host;
+    const expired = c?.status === 'expired';
+    if (expired || finished || c?.status !== 'waiting') forgetCode();
+    $('#node-install-target').hidden = fields.ip.disabled = fields.host.disabled = fields.operation.disabled = !editing;
+    const starting = installer && c?.status === 'syncing';
+    const needsCert = finished && node.status === 'certificate' || c?.status === 'certificate';
+    $('#node-install-guide').hidden = editing || (finished && !needsCert) || expired || starting;
+    $('#node-install-help').textContent = addDomain ? t('nodeDomainHint') : needsCert ? t('nodeTlsHelp') :
+      installer && (!c || c.status === 'waiting')
+        ? c?.action === 'replace' && !code ? t('nodeCodeLost') : fill('nodeGuide',{port:original.port}) + ' ' + t('nodeTlsHelp')
+        : t('nodeAwaitApply');
+    if (c) {
+      status.textContent = [c.host, c.ip, starting ? t('nodeSetupRunning') : nodeStatusText(c.status), t('nodeDeadline') + ' ' + dateText(c.expires_at,{dateStyle:'short',timeStyle:'short'})].filter(Boolean).join(' · ');
+    } else {
+      status.textContent = finished ? nodeStatusText(node.status) : pending ? t('nodeResume') : '';
+    }
+    status.hidden = !status.textContent;
+    action = finished ? '' : pending ? 'install' : c ? 'apply' : fields.operation.value;
+    submit.hidden = finished || starting || (c && !pending && c.status !== 'ready') || Boolean(code);
+    submit.textContent = t(pending ? (c ? 'nodeRenew' : 'nodeStart') : c ? 'nodeVerify' : 'nodePrepare');
+    cancel.hidden = !c;
+    copyCode.hidden = !code;
+    command = '';
+    if (addDomain && /^[A-Za-z0-9.-]+$/.test(c.host) && /^[a-f0-9]{24}$/.test(c.id)) {
+      command = `sudo any-node add-domain '${c.host}' --change-id '${c.id}'`;
+    }
+    else if (installer && !finished && (!c || c.status === 'waiting') && /^\d+\.\d+\.\d+$/.test(shownVersion) &&
+        location.protocol === 'https:' && /^[a-z0-9.:[\]-]+$/i.test(location.host)) {
+      command = installerCommand(`--node '${location.origin}'`);
+    }
+    copyCommand.hidden = !command;
+  }
+  renderNodeSetup = node => {
+    if (node?.id !== original.id || dialog.hasAttribute('data-busy')) return;
+    if (change?.id !== node.change?.id && !(pending && node.status !== 'pending' && !node.change)) {
+      forgetCode();
+      action = '';
+      submit.hidden = cancel.hidden = $('#node-install-guide').hidden = true;
+      return nodeError(dialog,t('node_setup_stale'));
+    }
+    change = node.change;
+    paint(node);
+  };
+  const copy = async (value, label, title) => {
+    if (!value) return;
+    try { await copyText(value); result.textContent = t(label); }
+    catch { await askAction({title,message:t('clipboardUnavailable'),confirmLabel:'done',copy:value}); }
+  };
+  copyCommand.onclick = () => copy(command,'tunnelInstallerCopied','nodeCopyCommand');
+  copyCode.onclick = () => copy(code,'nodeCopied','nodeCopyCode');
+  async function send(operation) {
+    if (dialog.hasAttribute('data-busy') || !operation) return;
+    const current = change?.id;
+    const title = operation === 'cancel' ? 'nodeDiscard' : operation === 'apply' ? 'nodeVerify' : 'nodeRenew';
+    if (operation === 'apply' || operation === 'cancel' || (operation === 'install' && change && change.status !== 'expired')) {
+      const hint = operation === 'apply' ? 'nodeVerifyConsent' : operation === 'cancel' ? 'nodeDiscardHint' : 'nodeReplaceCode';
+      if (!await askAction({title,message:t(hint),confirmLabel:title,danger:operation === 'cancel'})) return;
+      if (change?.id !== current) return nodeError(dialog,t('node_setup_stale'));
+    }
+    nodeDialogLock(dialog,true);
+    try {
+      const details = ['apply','cancel'].includes(operation) ? {change_id:current} :
+        operation === 'install' ? {} : {host:fields.host.value.trim(),ip:fields.ip.value.trim()};
+      const response = await api(nodeRequestPath(original.id,'setup'),'POST',{action:operation,...details});
+      if (response.applied || response.cancelled) {
+        await closeModal(dialog);
+        toast(t('done'));
+      } else {
+        forgetCode();
+        change = response.change;
+        code = response.code || '';
+        if (code) timer = setTimeout(() => {
+          forgetCode();
+          if (change) change = {...change,status:'expired'};
+          paint(original);
+        }, Math.min(900000, Math.max(0,change.expires_at * 1000 - Date.now() - serverOffset*1000)));
+        paint(original);
+      }
+      await reloadAfterNodeWrite();
+    } catch (error) { nodeError(dialog,error.message); }
+    finally { nodeDialogLock(dialog,false); }
+  }
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (!submit.hidden) void send(action === 'apply' || pending ? action : fields.operation.value);
+  };
+  cancel.onclick = () => send('cancel');
+  dialog.addEventListener('close', () => {
+    forgetCode();
+    fields.host.oninput = fields.operation.onchange = null;
+    copyCommand.onclick = copyCode.onclick = form.onsubmit = cancel.onclick = renderNodeSetup = null;
+    form.reset();
+  },{once:true});
+  paint(original);
+  dialog.showModal();
+}
+
+// Apply exactly the selection and fingerprint returned by the preview.
+// Polls may refresh cards behind the dialog, never the reviewed snapshot.
+async function openNodeAccess({id, username, start} = {}) {
+  const dialog = $('#node-access'), form = dialog.querySelector('form');
+  if (dialog.open) return;
+  const mode = $('#node-mode'), select = $('#node-select'), search = $('#node-search');
+  const list = $('#node-members'), targets = $('#node-access-targets'), destination = $('#node-destination');
+  const editor = $('#node-access-edit'), review = $('#node-review'), confirm = $('#node-confirm');
+  const submit = $('#node-submit'), back = $('#node-edit');
+  const title = $('#node-access-name');
+  const selected = new Set(username ? [username] : []);
+  let preview, view, matches = [];
+  nodeError(dialog);
+  form.reset();
+  editor.hidden = review.hidden = back.hidden = submit.hidden = true;
+  title.textContent = t('loading');
+  dialog.showModal();
+  const controller = new AbortController();
+  const {signal} = controller;
+  dialog.addEventListener('close', () => {
+    controller.abort();
+    form.onsubmit = mode.onchange = back.onclick = search.oninput = select.onclick = $('#node-clear').onclick = null;
+    list.replaceChildren();
+    $('#node-changes').replaceChildren();
+  },{once:true});
+  try {
+    view = await api('/api/nodes/access');
+    if (signal.aborted) return;
+    if (!view.revision || !Array.isArray(view.customers) || !Array.isArray(view.nodes)) throw new Error(t('node_invalid'));
+  } catch (error) {
+    if (!signal.aborted) { title.textContent = ''; nodeError(dialog,error.message); }
+    return;
+  }
+  const byId = new Map(view.nodes.map(n => [n.id,n]));
+  const source = byId.get(id);
+  const individual = username && view.customers.find(u => u.username === username);
+  if ((id && !source) || (username && !individual)) {
+    title.textContent = '';
+    return nodeError(dialog,t('node_changed'));
+  }
+  const describe = ids => ids.map(key => byId.has(key) ? nodeTitle(byId.get(key)) : key).join(', ');
+  const permissions = u => u.node_all ? t('nodeAll') : u.general ? t('tunnelReleased') :
+    describe(u.nodes || []) || t('nodeNoGrant');
+  const summary = u => [permissions(u), u.tunnel_all ? t('accessAll') :
+    (u.tunnels || []).join(' · ')].filter(Boolean).join(' · ');
+  const privateLabel = source?.private ? 'nodeShared' : 'nodePrivate';
+  const privateHint = source?.private ? 'nodeConfirmShare' : 'nodeConfirmPrivate';
+  const mayChoose = action => action === 'selected';
+  const readOnly = () => ['assigned','online'].includes(mode.value);
+  const choices = source ?
+    {assigned:'nodeAssigned',online:'onlineNow',add:'nodeAddMember',transfer:'nodeMoveMember',remove:'nodeRemoveMember',private:privateLabel} :
+    {selected:'nodeReplaceSelection',all:'nodeAll',general:'nodeReset'};
+  title.textContent = source ? nodeTitle(source) : username ? username + ' · ' + summary(individual) : t('nodeKeepTunnel');
+  mode.replaceChildren(...Object.entries(choices).map(([value,label]) => new Option(t(label),value)));
+  mode.value = start || (individual?.node_all ? 'all' : 'selected');
+  destination.replaceChildren(new Option(t('nodeChoose'),''), ...view.nodes.filter(n => n.id !== id && n.ready).map(n => new Option(nodeTitle(n),n.id)));
+  function countSelected() {
+    $('#node-member-count').textContent = readOnly() ? t(choices[mode.value]) + ' · ' + (mode.value === 'online' && source.online == null ? '—' : matches.length) :
+      fill('accessSelected',{count:selected.size});
+  }
+  function displayCustomers() {
+    const query = search.value.trim().toLowerCase();
+    const available = mode.value !== 'online' || source.online != null;
+    matches = view.customers.filter(user => {
+      if (!user.username.toLowerCase().includes(query)) return false;
+      if (!source) return true;
+      if (mode.value === 'online') return available && user.online.includes(id);
+      const assigned = user.nodes.includes(id);
+      return mode.value === 'add' ? !assigned : assigned;
+    });
+    const read = readOnly();
+    select.textContent = t(query ? 'tunnelSelectShown' : 'nodeSelectAll');
+    select.disabled = !matches.length;
+    list.replaceChildren(...matches.map(user => {
+      const row = document.createElement(read ? 'div' : 'label');
+      row.className = 'access-check';
+      if (!read) {
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = selected.has(user.username);
+        input.value = user.username;
+        row.append(input);
+      }
+      const label = document.createElement('span');
+      label.textContent = user.username;
+      const includeStatus = ['expired','disabled'].includes(user.status);
+      const online = source ? user.online.includes(id) : user.online.length > 0;
+      if (includeStatus || online) {
+        const mark = document.createElement('b');
+        mark.className = includeStatus ? 'node-muted' : 'node-online';
+        mark.textContent = ' · ' + t(includeStatus ? user.status : 'online');
+        label.append(mark);
+      }
+      const detail = document.createElement('small');
+      detail.textContent = summary(user);
+      label.append(detail);
+      row.append(label);
+      return row;
+    }));
+    if (!matches.length) list.textContent = t(available ? 'noMatchingCustomers' : 'unavailable');
+    countSelected();
+  }
+  function edit() {
+    nodeError(dialog);
+    preview = null;
+    confirm.required = confirm.checked = false;
+    review.hidden = back.hidden = true;
+    editor.hidden = false;
+    submit.hidden = readOnly();
+    submit.textContent = t('accessPreview');
+  }
+  function setMode() {
+    const operation = mode.value;
+    edit();
+    if (!username) selected.clear();
+    search.value = destination.value = '';
+    $('#node-destination-field').hidden = destination.disabled = operation !== 'transfer';
+    destination.required = !destination.disabled;
+    targets.hidden = !mayChoose(operation);
+    if (!targets.hidden) nodeChecks(targets,view.nodes,individual?.nodes || []);
+    $('#node-customers').hidden = Boolean(username || operation === 'private');
+    $('#node-selectors').hidden = readOnly();
+    const hint = {private:privateHint,all:'nodeAllHint',selected:'nodeSelectHint',general:'nodeResetHint',
+      transfer:'nodeTransferHint',remove:'nodeRemoveHint',add:'nodeSelectHint',assigned:source?.private ? 'nodePrivate' : 'nodeShared'};
+    $('#node-access-hint').textContent = hint[operation] ? t(hint[operation]) : '';
+    if (!$('#node-customers').hidden) displayCustomers();
+  }
+  function showPreview(payload,result) {
+    if (!result.preview_token || !result.changes?.length && payload.mode !== 'private') throw new Error(t('accessNoChanges'));
+    preview = {...payload, preview:false, preview_token:result.preview_token};
+    const changes = result.changes || [];
+    const detail = (row,step) => {
+      const ids = row[step] || [];
+      if (row[step+'_all']) return t('nodeAll');
+      if (row[step+'_general']) return t('tunnelReleased') + (ids.length ? ' · ' + describe(ids) : '');
+      return describe(ids) || t('nodeNoGrant');
+    };
+    $('#node-impact').textContent = fill('accessImpact',{count:changes.length,sessions:result.disconnect_count ?? '—'}) +
+      (result.expires_at ? ' · ' + t('nodeDeadline') + ' ' + dateText(result.expires_at,{timeStyle:'medium'}) : '');
+    const items = $('#node-changes');
+    items.hidden = changes.length === 0;
+    items.replaceChildren(...changes.map(row => {
+      const item = document.createElement('li');
+      const path = document.createElement('small');
+      item.textContent = row.username;
+      path.textContent = detail(row,'before') + ' → ' + detail(row,'after');
+      item.append(path);
+      return item;
+    }));
+    const warnings = [];
+    if (payload.mode === 'private') warnings.push(t(privateHint));
+    if (changes.some(c => c.before_general && !c.after_general)) warnings.push(t('nodeGeneralEnds'));
+    if (changes.some(c => c.before_all && !c.after_all)) warnings.push(t('nodeAllEnds'));
+    if (result.unconfirmed?.length) warnings.push(t('nodeUnconfirmed') + ' · ' + describe(result.unconfirmed));
+    if (result.remote_pending) warnings.push(t('nodeRemotePending'));
+    if (result.disconnect_count) warnings.push(t('nodeTransferHint'));
+    const alert = $('#node-private-impact');
+    alert.hidden = !warnings.length;
+    alert.textContent = warnings.join(' ');
+    submit.textContent = t('accessApply');
+    editor.hidden = true;
+    confirm.required = true;
+    confirm.checked = false;
+    back.hidden = review.hidden = false;
+    dialog.scrollTop = 0;
+  }
+  list.addEventListener('change', event => {
+    const input = event.target;
+    if (input.checked) selected.add(input.value);
+    else selected.delete(input.value);
+    countSelected();
+  }, {signal});
+  search.oninput = displayCustomers;
+  select.onclick = () => { matches.forEach(user => selected.add(user.username)); displayCustomers(); };
+  $('#node-clear').onclick = () => { selected.clear(); displayCustomers(); };
+  mode.onchange = setMode;
+  back.onclick = edit;
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (dialog.hasAttribute('data-busy') || readOnly()) return;
+    const commit = Boolean(preview);
+    if (commit && !confirm.checked) return;
+    const operation = mode.value;
+    const payload = preview || {revision:view.revision,mode:operation,members:[...selected],preview:true,
+      nodes:operation === 'transfer' ? [id,destination.value] : mayChoose(operation) ? checkedGates(targets) : source ? [id] : [],
+      ...(operation === 'private' ? {private:!source.private} : {})};
+    if (operation !== 'private' && !payload.members.length) return nodeError(dialog,t('accessPickMember'));
+    if (mayChoose(operation) && !payload.nodes.length) return nodeError(dialog,t('nodeChoose'));
+    nodeDialogLock(dialog,true);
+    editor.inert = back.disabled = confirm.disabled = true;
+    try {
+      const response = await api('/api/nodes/access','POST',payload);
+      if (!commit) return showPreview(payload,response);
+      await closeModal(dialog);
+      toast(t(response.sessions_pending ? 'tunnelSessionsPending' : response.remote_pending ? 'nodeRemotePending' : 'nodeAccessSaved'),
+        Boolean(response.sessions_pending));
+      if (nodesVisible()) await reloadAfterNodeWrite();
+      else await syncCustomers({force:true});
+    } catch (error) {
+      if (commit) edit();
+      nodeError(dialog,error.message);
+    } finally {
+      editor.inert = back.disabled = confirm.disabled = false;
+      nodeDialogLock(dialog,false);
+    }
+  };
+  setMode();
+}
+$('#node-access-bulk').onclick = () => openNodeAccess();
+
 function renderNodes(reset = false) {
   if (!nodeRouting) return;
   const form = $('#node-route-form');
-  const statusKeys = { ready:'nodeReady', pending:'nodePending', offline:'nodeOffline',
-    certificate:'nodeCertificate', vpn:'nodeVpn', syncing:'nodeSyncing' };
   for (const [slot, placeholder] of [['active', 'nodeLocal'], ['standby', 'nodeNoStandby']]) {
     const select = form.elements[slot];
     const selected = reset || !select.options.length ? nodeRouting[slot] : select.value;
@@ -7675,74 +8349,121 @@ function renderNodes(reset = false) {
       options.push(new Option(`${t('tunnelTitle')} · ${endpoint.host}`, id));
     }
     for (const node of nodeRouting.nodes) {
-      if (node.route_blocked) continue;
+      if (node.route_blocked || node.private) continue;
       const option = new Option(node.name === node.host ? node.name : `${node.name} · ${node.host}`, node.id);
-      option.disabled = node.status !== 'ready' && nodeRouting[slot] !== node.id;
+      option.disabled = (node.status !== 'ready' || node.maintenance) && nodeRouting[slot] !== node.id;
       options.push(option);
     }
     select.replaceChildren(...options);
     select.value = options.some(option => option.value === selected && !option.disabled) ? selected : nodeRouting[slot];
   }
   $('#promote-node').disabled = !availableStandby(nodeRouting.standby);
+  const auto = $('#node-auto');
+  $('#node-failover').hidden = !nodeRouting.nodes.length;
+  auto.checked = Boolean(nodeRouting.auto_failover);
+  const recent = nodeRouting.last_failover, last = $('#node-auto-last');
+  last.hidden = !recent?.at;
+  if (!last.hidden) last.textContent = [t('nodeAutoLast'),dateText(recent.at,{dateStyle:'short',timeStyle:'short'}),
+    [recent.from,recent.to].map(id => registeredNode(id)?.name || id).join(' → ')].join(' · ');
+  $('#node-batch-open').hidden = !nodeRouting.nodes.some(n => nodeEligible(n,updateInfo?.latest));
   const list = $('#node-list');
-  list.innerHTML = nodeRouting.nodes.map(node => {
-    const e = escapeHtml;
+  const opened = new Set([...list.querySelectorAll('details[open]')].map(d => d.dataset.tools));
+  const bytes = n => Number.isFinite(n) ? trafficText(n) : '—';
+  const rate = n => Number.isFinite(n) ? speedText(n * 8 / 1e6,customerFormats().decimal) : '—';
+  const percent = n => new Intl.NumberFormat(locale(), {style:'percent',maximumFractionDigits:1}).format(n/100);
+  const e = escapeHtml;
+  const label = key => e(t(key));
+  const sorted = nodeRouting.nodes.slice().reverse().sort((a,b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+  const cards = sorted.map(node => {
+    renderNodeSetup?.(node);
+    const id = e(node.id), name = e(node.name);
     const role = nodeRouting.active === node.id ? t('active') : nodeRouting.standby === node.id ? t('backup') : '';
-    const certificate = node.certificate_expires ? dateText(node.certificate_expires, { dateStyle:'medium' }) : '—';
-    const lastSeen = node.last_seen ? dateText(node.last_seen, { dateStyle:'medium', timeStyle:'short' }) : '—';
+    const certificate = node.certificate_expires ? dateText(node.certificate_expires,{dateStyle:'medium'}) : '—';
+    const lastSeen = node.last_seen ? dateText(node.last_seen,{dateStyle:'medium',timeStyle:'short'}) : '—';
     const stats = node.telemetry;
-    const ramPercent = stats?.memory_used != null && stats.memory_total > 0 ? 100 * stats.memory_used / stats.memory_total : null;
-    const percent = value => new Intl.NumberFormat(locale(), { style:'percent', maximumFractionDigits:1 }).format(value / 100);
+    const ramPercent = stats?.memory_used != null && stats.memory_total > 0 ? 100*stats.memory_used/stats.memory_total : null;
     const keyLabel = node.can_recover_key ? 'nodeRecover' : node.has_key ? 'nodeReveal' : 'nodeKeyWaiting';
     const latest = updateInfo?.latest;
     const phase = node.update?.phase;
     const queued = phase === 'queued' || phase === 'running' || phase === 'verifying';
     const available = isNodeUpdateAvailable(node.version, latest);
-    const connected = node.status !== 'pending' && node.status !== 'offline';
+    const pending = node.status === 'pending';
+    const connected = !pending && node.status !== 'offline';
     const updateLabel = { queued:'nodeUpdateQueued', running:'nodeUpdateRunning', verifying:'nodeUpdateVerifying', installed:'nodeUpdateInstalled',
       failed:'nodeUpdateFailed', expired:'nodeUpdateExpired' }[phase];
     const releaseText = available ? fill('nodeUpdateAvailable', { version:latest })
       : t(latest ? 'nodeUpdateCurrent' : 'nodeUpdateNoRelease');
-    return `<article class="node-card">
+    const metric = (key,n,scope) => `<div><dt>${label(key)}</dt><dd>${scope
+      ? `<button type="button" class="gateway-online-link" data-node-scope="${scope}" aria-label="${label(key)} · ${name}">${e(n ?? '—')} ›</button>`
+      : e(n ?? '—')}</dd></div>`;
+    const mayRemove = !role && !node.count && !node.change && !node.online && !stats?.sessions;
+    return `<article class="node-card" data-node="${id}">
       <header class="node-card-head">
         <div class="node-identity">
-          <span class="status-dot ${node.status === 'ready' ? 'online' : ''}"></span>
-          <div><strong>${e(node.name)}</strong><p class="muted">${e(node.host)}:${e(node.port)}</p></div>
+          <span class="status-dot ${node.status === 'ready' && !node.maintenance ? 'online' : ''}"></span>
+          <div>
+            <strong>${node.pinned ? `<span class="gateway-pin" role="img" aria-label="${label('cardPinned')}">${customerActionIcon('pin')}</span>` : ''}${name}</strong>
+            <p class="muted">${e(node.host)}:${e(node.port)}</p>
+          </div>
         </div>
         <div class="node-state">
           ${role ? `<span class="node-role">${e(role)}</span>` : ''}
-          <strong class="node-status">${e(t(statusKeys[node.status] || 'unknown'))}</strong>
+          <strong class="node-status">${e(nodeStatusText(node.status))}</strong>
         </div>
+        <button type="button" class="gateway-icon" data-node-options="${id}" aria-label="${label('nodeOptions')} · ${name}" title="${label('nodeOptions')}">${customerActionIcon('controls')}</button>
       </header>
-      ${node.usage_pending ? `<p class="notice warning node-usage-pending">${e(t('nodeUsagePending'))}</p>` : ''}
-      ${stats ? `<dl class="node-metrics">
-        <div><dt>${e(t('nodeTraffic'))}</dt><dd>${stats.traffic == null ? '—' : e(trafficText(stats.traffic))}</dd></div>
-        <div><dt>${e(t('nodeRam'))}</dt><dd>${ramPercent == null ? '—' : e(percent(ramPercent))}</dd>
-          ${ramPercent == null ? '' : `<small>${e(trafficText(stats.memory_used))} / ${e(trafficText(stats.memory_total))}</small>`}</div>
-        <div><dt>${e(t('nodeCpu'))}</dt><dd>${stats.cpu == null ? '—' : e(percent(stats.cpu))}</dd></div>
-        <div><dt>${e(t('nodeSessions'))}</dt><dd>${stats.sessions == null ? '—' : e(stats.sessions)}</dd></div>
-      </dl>` : `<p class="muted node-metrics-note">${e(t(node.status === 'offline' ? 'nodeOffline' : node.status === 'pending' ? 'nodePending' : 'nodeMetricsWait'))}</p>`}
-      ${node.version ? `<div class="node-update-row">
-        <div><strong>${e(t('nodeVersion'))} v${e(node.version)}</strong>
-          ${!connected || available || !updateLabel || phase === 'installed' ? `<small class="muted">${e(connected ? releaseText : t('nodeOffline'))}</small>` : ''}
-          ${updateLabel ? `<span class="node-update-status" data-phase="${e(phase)}" role="status">${e(t(updateLabel))} · v${e(node.update.version)}</span>` : ''}
-        </div>
-        ${available ? `<button type="button" class="button ghost" data-node-update="${e(node.id)}" ${queued || !connected ? 'disabled' : ''}>${e(t('nodeUpdate'))}</button>` : ''}
-      </div>` : connected ? `<p class="muted node-metrics-note">${e(t('nodeUpdateBootstrap'))}</p>` : ''}
-      <div class="node-card-foot">
-        <dl><div><dt>${e(t('nodeLastSeen'))}</dt><dd>${e(lastSeen)}</dd></div>
-          <div><dt>${e(t('nodeCertExpiry'))}</dt><dd>${e(certificate)}</dd></div></dl>
-        <div class="node-actions">
-          <button type="button" class="button ghost node-eye" data-node-key="${e(node.id)}" title="${e(t(keyLabel))}" aria-label="${e(t(keyLabel))}" ${node.has_key || node.can_recover_key ? '' : 'disabled'}>
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>
-          </button>
-          <button type="button" class="button ghost" data-node-test="${e(node.id)}">${e(t('nodeTest'))}</button>
-          ${nodeRouting.active === node.id ? '' : `<button type="button" class="button danger" data-remove-node="${e(node.id)}">${e(t('delete'))}</button>`}
-        </div>
+      <div class="node-visibility">
+        <button type="button" class="text-button" data-node-scope="private">${label(node.private ? 'nodePrivate' : 'nodeShared')} ›</button>
+        ${node.maintenance ? `<strong class="node-muted">${label('nodeMaintenance')}</strong>` : ''}
       </div>
+      ${node.usage_pending ? `<p class="notice warning node-usage-pending">${label('nodeUsagePending')}</p>` : ''}
+      ${node.change ? `<p class="node-step">${e(node.change.host)} · ${e(nodeStatusText(node.change.status))}</p>` : ''}
+      ${node.status === 'certificate' ? `<p class="notice warning">${label('nodeTlsHelp')}</p>` : ''}
+      ${pending && !node.change ? `<p class="muted node-metrics-note">${label('nodeResume')}</p>` : ''}
+      ${!pending || node.count ? `<dl class="node-counts">
+        ${metric('tunnelAssignedCount',node.count,'assigned')}
+        ${metric('tunnelOnlineCount',node.online,'online')}
+        ${metric('tunnelSessionsCount',stats?.sessions)}
+      </dl>` : ''}
+      <div class="node-actions node-main-actions">
+        ${pending || node.change ? `<button type="button" class="button primary" data-node-setup>${label('nodeContinue')}</button>` : ''}
+        ${!pending || node.count ? `<button type="button" class="button ghost" data-node-scope="assigned">${label('customers')}</button>
+          <button type="button" class="button primary" data-node-scope="${node.count ? 'transfer' : 'add'}">${label(node.count ? 'nodeBulk' : 'nodeAddMember')}</button>` : ''}
+      </div>
+      ${node.version ? `<div class="node-update-row">
+        <div><strong>${label('nodeVersion')} v${e(node.version)}</strong>
+          ${!connected || available || !updateLabel || phase === 'installed' ? `<small class="muted">${e(connected ? releaseText : t('nodeOffline'))}</small>` : ''}
+          ${updateLabel ? `<span class="node-update-status" data-phase="${e(phase)}" role="status">${label(updateLabel)} · v${e(node.update.version)}</span>` : ''}
+        </div>
+        ${available ? `<button type="button" class="button ghost" data-node-update="${id}" ${queued || !connected || node.change ? 'disabled' : ''}>${label('nodeUpdate')}</button>` : ''}
+      </div>` : connected ? `<p class="muted node-metrics-note">${label('nodeUpdateBootstrap')}</p>` : ''}
+      <details class="node-tools" data-tools="${id}" ${opened.has(node.id) ? 'open' : ''}>
+        <summary>${label('nodeMore')}</summary>
+        ${pending ? '' : `<dl class="node-metrics">
+          ${metric('monitorToday',bytes(node.daily))}${metric('monitorMonth',bytes(node.monthly))}
+          ${metric('speedDownload',rate(node.down_bps))}${metric('speedUpload',rate(node.up_bps))}
+          ${metric('nodeTraffic',bytes(stats?.traffic))}${metric('nodeRam',ramPercent == null ? '—' : percent(ramPercent) + ' · ' + bytes(stats.memory_used) + ' / ' + bytes(stats.memory_total))}
+          ${metric('nodeCpu',stats?.cpu == null ? '—' : percent(stats.cpu))}
+          <div><dt>DTLS / TLS</dt><dd>${e(node.dtls ?? '—')} / ${e(node.tls ?? '—')}</dd></div>
+        </dl>`}
+        <div class="node-card-foot">
+          <dl>${metric('nodeLastSeen',lastSeen)}${metric('nodeCertExpiry',certificate)}</dl>
+          ${node.ip ? `<span class="muted">IPv4 · ${e(node.ip)}</span>` : ''}
+          <div class="node-actions">
+            ${!pending && !node.change ? `<button type="button" class="button ghost" data-node-setup>${label('nodeAddress')}</button>` : ''}
+            <button type="button" class="button ghost" data-node-test="${id}">${label('nodeTest')}</button>
+            <button type="button" class="button ghost node-eye" data-node-key="${id}" title="${label(keyLabel)}" aria-label="${label(keyLabel)}" ${node.has_key || node.can_recover_key ? '' : 'disabled'}>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>
+            </button>
+            ${mayRemove ? `<button type="button" class="button danger" data-remove-node="${id}">${label('delete')}</button>` : `<small class="muted">${label('node_in_use')}</small>`}
+          </div>
+        </div>
+      </details>
     </article>`;
-  }).join('') || `<p class="muted node-empty">${escapeHtml(t('nodeEmpty'))}</p>`;
+  }).join('') || `<p class="muted node-empty">${label('nodeEmpty')}</p>`;
+  if (list.innerHTML !== cards) list.innerHTML = cards;
 }
+
 
 let tunnel = null;
 let tunnelSaving = false;
@@ -8076,11 +8797,15 @@ $('#tunnel-route').elements.target.onchange = (event) => {
 $('#tunnel-enroll').elements.mode.onchange = renderTunnel;
 $('#tunnel-hub-refresh').onclick = () => loadTunnel(true);
 
-async function copyTunnelInstaller(option, title) {
-  if (!/^\d+\.\d+\.\d+$/.test(shownVersion)) return toast(t('nodeUpdateNoRelease'), true);
+function installerCommand(option) {
   const ref = 'v' + shownVersion;
   const script = '/root/userrtm-install.sh';
-  const command = `curl -fsSLo ${script} https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/${ref}/install.sh && USERRTM_INSTALL_REF=${ref} bash ${script} ${option}`;
+  return `curl -fsSLo ${script} https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/${ref}/install.sh && USERRTM_INSTALL_REF=${ref} bash ${script} ${option}`;
+}
+
+async function copyTunnelInstaller(option, title) {
+  if (!/^\d+\.\d+\.\d+$/.test(shownVersion)) return toast(t('nodeUpdateNoRelease'), true);
+  const command = installerCommand(option);
   try { await copyText(command); toast(t('tunnelInstallerCopied')); }
   catch { await askAction({title, confirmLabel:'done', copy:command}); }
 }
@@ -8382,7 +9107,7 @@ $('#node-route-form').onsubmit = async (event) => {
 function availableStandby(id) {
   if (id === 'local' && !nodeRouting?.local_route_blocked) return {id, name:t('tunnelLocal')};
   if (nodeRouting?.tunnels?.[id]) return {id, name:nodeRouting.tunnels[id].host};
-  return nodeRouting?.nodes.find(node => node.id === id && !node.route_blocked && node.status === 'ready');
+  return nodeRouting?.nodes.find(node => node.id === id && !node.private && !node.maintenance && !node.route_blocked && node.status === 'ready');
 }
 
 $('#promote-node').onclick = async (event) => {
@@ -8397,10 +9122,12 @@ $('#node-add-form').onsubmit = async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   await updateNodes(event.submitter, async () => {
-    await api('/api/nodes', 'POST', Object.fromEntries(new FormData(form)));
+    const payload = {...Object.fromEntries(new FormData(form)), private:form.elements.private.checked};
+    const created = await api('/api/nodes', 'POST', payload);
     form.reset();
     form.closest('details').open = false;
     toast(t('nodeSaved'));
+    if (created.id) openNodeSetup({...payload,id:created.id,status:'pending'});
   });
 };
 $('#copy-node-key').onclick = async () => {
@@ -8414,6 +9141,13 @@ $('#node-key-dialog form').onsubmit = (event) => {
   void closeModal($('#node-key-dialog'));
 };
 $('#node-list').onclick = async (event) => {
+  const buttonTarget = event.target.closest('button');
+  if (!buttonTarget) return;
+  const item = registeredNode(buttonTarget.closest('[data-node]')?.dataset.node);
+  if (!item) return;
+  if (buttonTarget.hasAttribute('data-node-options')) return openNodeSettings(item);
+  if (buttonTarget.hasAttribute('data-node-setup')) return openNodeSetup(item);
+  if (buttonTarget.dataset.nodeScope) return openNodeAccess({id:item.id,start:buttonTarget.dataset.nodeScope});
   const update = event.target.closest('[data-node-update]');
   if (update) {
     const node = nodeRouting?.nodes.find(item => item.id === update.dataset.nodeUpdate);
@@ -8490,6 +9224,11 @@ $('#add-form').onsubmit = async (event) => {
       ...(target === '@multi' ? {tunnels:checkedGates($('#new-tunnel-list'))}
         : target === '@all' ? {tunnel_all:true} : {tunnel:target === '*' ? '' : target})
     };
+    const nodeMode = $('#new-node-mode').value;
+    if (nodeMode === 'selected') {
+      assignment.nodes = checkedGates($('#new-node-list'));
+      if (!assignment.nodes.length) throw new Error(t('nodeChoose'));
+    } else if (nodeMode === 'all') assignment.node_all = true;
     const result = await api('/api/users', 'POST', { username, password, ...expiry, max_same_clients, ...assignment });
     form.reset();
     syncCopyPreference();
@@ -8694,6 +9433,7 @@ $('#users-body').onclick = async (event) => {
   if (action === 'qr') { openProfileQr(user, button.dataset.url); return; }
   if (action === 'clients') { void openClientHistory(user); return; }
   if (action === 'disconnects') { void toggleDisconnects(row, button); return; }
+  if (action === 'nodes') { void openNodeAccess({username:user}); return; }
   if (action === 'tunnel') { openTunnelAccess(null, user); return; }
   // Capture before the first dialog or await. A refresh can replace a
   // customer with a different account using the same username.
@@ -9616,7 +10356,7 @@ let healthPageSize = 6;
 let healthLoadedAt = 0;
 let healthExpiry;
 
-const healthKinds = {devices:'monitorDevicesAlerts', unclosed:'monitorUnclosed', expiring:'monitorExpiring', gateway:'monitorGateway', latency:'monitorLatency', certificate:'monitorCertificate', speed:'monitorSpeedDrop',
+const healthKinds = {node:'nodeTitle', devices:'monitorDevicesAlerts', unclosed:'monitorUnclosed', expiring:'monitorExpiring', gateway:'monitorGateway', latency:'monitorLatency', certificate:'monitorCertificate', speed:'monitorSpeedDrop',
   slowdown:'slowdownSuspect', panel_sync:'panelSync', panel_web:'panelWeb',
   cpu:'cpuUsage', ram:'memoryUsage', queue:'monitorQueue', sessions:'monitorCapacity', service:'monitorService'};
 const panelWebReasons = {ok:'testOk', timeout:'panelTimeout', refused:'panelRefused', http:'panelHTTP', tls:'panelTLS'};
@@ -9625,7 +10365,7 @@ const slowdownStates = {normal:'monitorLoadNormal', suspect:'slowdownSuspect', i
 const slowdownColumns = {online:'online', active:'slowdownActive', eligible:'slowdownEligible', slow:'slowdownSlow',
   mbps:'slowdownMedian', baseline:'slowdownBaseline'};
 const healthStates = {reminder:'monitorReminder', observed:'monitorObserved', open:'monitorOpen', resolved:'monitorResolved'};
-const healthReasons = {...probeLabels, public_timeout:'probeTimeoutBadge', stale:'monitorStale'};
+const healthReasons = {...probeLabels, node_offline:'nodeOffline', node_vpn:'nodeVpn', node_certificate:'nodeCertificate', public_timeout:'probeTimeoutBadge', stale:'monitorStale'};
 const healthDelivery = {pending:'monitorPending', ok:'monitorSent', failed:'monitorFailed'};
 const healthRecoveryLabels = {pending:'monitorRecoverPending', restarted:'monitorRestarted',
   failed:'monitorRecoverFailed', blocked:'monitorBlocked'};

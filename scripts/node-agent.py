@@ -128,24 +128,50 @@ def has_admission_hooks():
                for key in ('connect-script', 'disconnect-script'))
 
 
-def enrollment(preflight=False):
-    if CONFIG.is_file():
-        current = read_json(CONFIG, {})
+def enrollment(preflight=False, origin=None):
+    current = read_json(CONFIG, {})
+    guided = bool(origin) and not current
+    if current and origin and panel_origin(origin) != current.get('panel'):
+        raise ValueError('This VPS is already linked to a different panel.')
+    retry = origin and current.get('staged') and current.get('reenroll')
+    if current and not retry:
+        if origin:
+            raise ValueError('This VPS is already registered. Use the panel to update it. '
+                             'Use --node without a panel URL to resume an interrupted installation.')
         print(f"Registered node: {current['host']}:{current['port']}")
         return
-    config = {'panel': panel_origin(input('Main panel HTTPS address: ').strip()),
-              'key': getpass.getpass('Node enrollment key from the panel: ').strip()}
+    origin = panel_origin(origin or input('Main panel HTTPS address: ').strip())
+    secret = getpass.getpass('One-time setup code or node registration key: ').strip()
+    one_time = secret.startswith('N1-')
+    config = {'panel': origin, 'key': secret.removeprefix('N1-')}
     if not KEY.fullmatch(config['key']):
         raise ValueError('Invalid node enrollment key.')
-    reply = fetch(config, {})
+    if retry and (not one_time or config['key'].partition('.')[0] != current['key'].partition('.')[0]):
+        raise ValueError('Use a new replacement code for this same node.')
+    reply = fetch(config, {'preflight': True}, action='enroll') if one_time else fetch(config, {})
     host, port = reply['host'], reply['port']
     if not isinstance(host, str) or not NAME.fullmatch(host) or '.' not in host:
         raise ValueError('Invalid VPN hostname in the enrollment response.')
     if type(port) is not int or not 1 <= port <= 65535 or port == 80:
         raise ValueError('Invalid VPN port in the enrollment response.')
-    if preflight:
+    if retry and (host, port) != (current['host'], current['port']):
+        raise ValueError('Use the same replacement hostname and port, or a fresh VPS.')
+    if preflight and not retry:
         checks = runpy.run_path(str(Path(__file__).with_name('install-preflight.py')))
         checks['check_node'](host, port)
+    if one_time:
+        exchange = fetch(config, {}, action='enroll')
+        key = exchange.get('key')
+        if (not isinstance(key, str) or not KEY.fullmatch(key)
+                or key.partition('.')[0] != config['key'].partition('.')[0]
+                or (host, port) != (exchange.get('host'), exchange.get('port'))):
+            raise ValueError('Invalid node enrollment response.')
+        config['key'] = key
+        if guided:
+            config['guided'] = True
+        # A cancelled first install or replacement may be retried on this
+        # same unactivated VPS when its credential is explicitly rejected.
+        config['staged'] = True
     config.update(host=host, port=port)
     CONFIG.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     write_json(CONFIG, config)
@@ -162,11 +188,13 @@ def prepare_runtime():
 
 
 def local_health(config):
+    fingerprint = ''
     try:
         context = ssl.create_default_context()
         with socket.create_connection(('127.0.0.1', config['port']), timeout=2) as conn:
             with context.wrap_socket(conn, server_hostname=config['host']) as tls:
                 expires = int(ssl.cert_time_to_seconds(tls.getpeercert()['notAfter']))
+                fingerprint = hashlib.sha256(tls.getpeercert(binary_form=True)).hexdigest()
     except (OSError, ValueError):
         expires = 0
     nat = command('/usr/local/sbin/ocserv-nat', '--check', check=False, timeout=6)
@@ -179,6 +207,7 @@ def local_health(config):
                       'nat': nat.returncode == 0, 'udp': bool(udp.stdout)}
     recovery_checks = runpy.run_path(TRAFFIC)['recovery_checks'](config_text)
     return {'certificate_expires': expires,
+            'setup': {'host': config.get('next_host', config['host']), 'fingerprint': fingerprint},
             'vpn_ready': bool(expires) and service.returncode == 0 and all(network_checks.values()),
             'checks': {**network_checks, **recovery_checks, **runpy.run_path(CONNECTIVITY)['mtu_diagnostics'](config_text)}}
 
@@ -214,7 +243,14 @@ def telemetry_config(text):
 
 def repair_transport(*, if_needed=False):
     with CONFIG.with_suffix('.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if if_needed else 0))
+        except BlockingIOError:
+            # A certificate request can take several minutes. Its lock must
+            # not block the sync timer or renewals of the account lease.
+            if if_needed:
+                return
+            raise
         original = OCSERV.read_bytes()
         transport = runpy.run_path(TRAFFIC)['recovery_config']
         candidate = telemetry_config(transport(original.decode(), preserve_mtu=True)).encode()
@@ -427,7 +463,6 @@ def accept_update(job, report):
 
 
 def synchronize():
-    config = read_json(CONFIG, {})
     with (RUNTIME / 'sync.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if OCSERV.is_file():
@@ -435,6 +470,7 @@ def synchronize():
                 repair_transport(if_needed=True)
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 print(f'VPN recovery settings could not be applied: {error}', file=sys.stderr)
+        config = read_json(CONFIG, {})
         snapshot = read_json(SNAPSHOT, {})
         if snapshot.get('deadline', 0) <= boot_seconds():
             SNAPSHOT.unlink(missing_ok=True)
@@ -475,9 +511,19 @@ def synchronize():
             if exc.code == 401:
                 SNAPSHOT.unlink(missing_ok=True)
                 apply_accounts({})
+                if config.get('staged') and not config.get('reenroll'):
+                    write_json(CONFIG, {**config, 'reenroll': True})
             raise
         if (reply['host'], reply['port']) != (config['host'], config['port']):
-            raise ValueError('The panel node address changed. Re-enroll this server.')
+            if reply['host'] != config.get('next_host') or reply['port'] != config['port']:
+                raise ValueError('The panel node address changed. Re-enroll this server.')
+            config['host'] = config.pop('next_host')
+            config.pop('previous_pair', None)
+            write_json(CONFIG, config)
+        if config.get('staged') and reply.get('staged') is not True:
+            config.pop('staged')
+            config.pop('reenroll', None)
+            write_json(CONFIG, config)
         revision, accounts = reply['revision'], reply['accounts']
         if not isinstance(revision, str) or not REVISION.fullmatch(revision):
             raise ValueError('Invalid VPN account snapshot revision.')
@@ -521,6 +567,12 @@ def synchronize():
             accept_update(reply.get('node_update'), update)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(f'Node update service could not be started: {error}', file=sys.stderr)
+        if (config.get('next_host') and 'pending_host' in reply
+                and reply['pending_host'] != config['next_host']):
+            try:
+                rollback_domain(config)
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                print(f'Could not restore the previous node certificate: {error}', file=sys.stderr)
 
 
 def initial_certificate_config(cert, key, port):
@@ -570,12 +622,17 @@ def certificate_config(original, cert, key, port, active):
     return header + original[end:], True
 
 
-def certificate(config, files):
+def certificate(config, files, *, also_cover=None, single=False, rollback=False, check_intent=None):
     host, port = config['host'], config['port']
+    if single and (files or also_cover or config.get('next_host')):
+        raise ValueError('Wait for the panel to confirm the new hostname before retiring the old one.')
     if files is None:
         # Run in the terminal so a first-time email prompt can read stdin.
         email = subprocess.check_output((CONNECTIVITY, '--acme-email'), text=True).strip()
-        command('certbot', 'certonly', '--standalone', '--non-interactive', '--agree-tos', '--keep-until-expiring',
+        options = ['--force-renewal'] if single else ['--keep-until-expiring']
+        if also_cover:
+            options = ['--expand', '-d', also_cover]
+        command('certbot', 'certonly', '--standalone', '--non-interactive', '--agree-tos', *options,
                 '--email', email, '--cert-name', host, '-d', host, timeout=180)
         lineage = Path('/etc/letsencrypt/live') / host
         files = [lineage / 'fullchain.pem', lineage / 'privkey.pem']
@@ -585,9 +642,16 @@ def certificate(config, files):
     validator = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     validator.load_cert_chain(cert, key, password=lambda: '')
     command('openssl', 'verify', '-purpose', 'sslserver', '-verify_hostname', host, '-untrusted', cert, cert)
+    if also_cover:
+        command('openssl', 'verify', '-purpose', 'sslserver', '-verify_hostname', also_cover, '-untrusted', cert, cert)
+    if check_intent:
+        # A long ACME request may outlive the pending operation.
+        check_intent()
     original = OCSERV.read_bytes() if OCSERV.exists() else None
     active = command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode == 0
     text, managed = certificate_config((original or b'').decode(), cert, key, port, active)
+    if rollback and not (active and managed):
+        raise ValueError('The node service was stopped or replaced. Check its certificate manually.')
     original_mode = OCSERV.stat().st_mode & 0o777 if original is not None else 0o600
     prepare_runtime()
     with tempfile.NamedTemporaryFile(dir=OCSERV.parent) as stream:
@@ -595,9 +659,13 @@ def certificate(config, files):
         stream.flush()
         command('ocserv', '-t', '-c', stream.name)
     atomic_write(OCSERV, text.encode(), original_mode if managed else 0o600)
+    reload_only = bool(active and managed and (also_cover or single or rollback))
     try:
-        command('systemctl', 'enable', 'ocserv.service')
-        command('systemctl', 'restart', 'ocserv.service', timeout=35)
+        if reload_only:
+            command('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service')
+        else:
+            command('systemctl', 'enable', 'ocserv.service')
+            command('systemctl', 'restart', 'ocserv.service', timeout=35)
         deadline = time.monotonic() + 12
         while not local_health(config)['vpn_ready']:
             if time.monotonic() >= deadline:
@@ -608,7 +676,9 @@ def certificate(config, files):
             OCSERV.unlink(missing_ok=True)
         else:
             atomic_write(OCSERV, original, original_mode)
-        if active:
+        if reload_only:
+            command('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service', check=False)
+        elif active:
             command('systemctl', 'restart', 'ocserv.service', check=False)
         else:
             command('systemctl', 'disable', '--now', 'ocserv.service', check=False)
@@ -616,18 +686,81 @@ def certificate(config, files):
     print(f'SSL certificate configured for {host}. Check the node status in the main panel.')
 
 
+def primary_certificate_pair():
+    header = re.split(r'(?m)^[ \t]*\[', OCSERV.read_text(), maxsplit=1)[0]
+    pair = []
+    for field in ('server-cert', 'server-key'):
+        values = re.findall(rf'(?mi)^[ \t]*{field}[ \t]*=[ \t]*"?(/[A-Za-z0-9_./-]+)"?[ \t]*$', header)
+        if len(values) != 1:
+            raise ValueError('Check the single active global TLS certificate and key before changing domain.')
+        pair.append(values[0])
+    return pair
+
+
+def rollback_domain(config):
+    """Only restore the managed pair we staged, never overwrite a later manual edit."""
+    with CONFIG.with_suffix('.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        current = read_json(CONFIG, {})
+        if current.get('next_host') != config['next_host'] or not current.get('previous_pair'):
+            return
+        lineage = f"/etc/letsencrypt/live/{current['next_host']}"
+        if primary_certificate_pair() == [lineage + '/fullchain.pem', lineage + '/privkey.pem']:
+            certificate(current, current['previous_pair'], rollback=True)
+        current.pop('next_host')
+        current.pop('previous_pair')
+        write_json(CONFIG, current)
+
+
+def verify_domain_intent(current, host, change_id):
+    intent = fetch(current, {}, action='intent')
+    if (intent.get('pending') is not True or intent.get('host') != host or intent.get('current') != current['host']
+            or not isinstance(intent.get('id'), str) or not UPDATE_ID.fullmatch(intent['id'])
+            or change_id is not None and change_id != intent['id']):
+        raise ValueError('This domain request is stale or belongs to another node. Copy the current panel command.')
+    return intent['id']
+
+
+def add_domain(host, change_id=None):
+    host = host.strip().lower()
+    current = read_json(CONFIG, {})
+    if (len(host) > 253 or '.' not in host or re.fullmatch(r'[0-9.]+', host)
+            or any(not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label)
+                   for label in host.split('.')) or host == current['host'] or current.get('staged')
+            or current.get('next_host')):
+        raise ValueError('Enter the new node domain staged in the panel.')
+    # Keep a certificate valid for the published hostname throughout the
+    # transition. Only an authenticated sync may change the local primary name.
+    intent = verify_domain_intent(current, host, change_id)
+    old_pair = primary_certificate_pair()
+    certificate({**current, 'host': host}, None, also_cover=current['host'],
+                check_intent=lambda: verify_domain_intent(current, host, intent))
+    current = read_json(CONFIG, {})
+    current['next_host'] = host
+    current['previous_pair'] = old_pair
+    write_json(CONFIG, current)
+    print('Confirm the verified address in the panel. Keep both DNS names until the next successful sync.')
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='action', required=True)
-    sub.add_parser('enroll').add_argument('--preflight', action='store_true')
+    enroll = sub.add_parser('enroll')
+    enroll.add_argument('--preflight', action='store_true')
+    enroll.add_argument('origin', nargs='?')
     for action in ('prepare', 'sync', 'enable-telemetry', 'repair-transport'):
         sub.add_parser(action)
-    sub.add_parser('certificate').add_argument('--files', nargs=2, metavar=('FULLCHAIN', 'KEY'))
+    cert = sub.add_parser('certificate')
+    cert.add_argument('--files', nargs=2, metavar=('FULLCHAIN', 'KEY'))
+    cert.add_argument('--single', action='store_true', help='Renew only the approved primary name after a domain change.')
+    domain = sub.add_parser('add-domain')
+    domain.add_argument('host')
+    domain.add_argument('--change-id', help='Pending domain request ID shown by the panel.')
     args = parser.parse_args()
     if os.geteuid() != 0:
         raise ValueError('Run this command as root.')
     if args.action == 'enroll':
-        enrollment(args.preflight)
+        enrollment(args.preflight, args.origin)
     elif args.action == 'prepare':
         prepare_runtime()
     elif args.action == 'sync':
@@ -640,7 +773,10 @@ def main():
     else:
         with CONFIG.with_suffix('.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            certificate(read_json(CONFIG, {}), args.files)
+            if args.action == 'add-domain':
+                add_domain(args.host, args.change_id)
+            else:
+                certificate(read_json(CONFIG, {}), args.files, single=args.single)
 
 
 if __name__ == '__main__':

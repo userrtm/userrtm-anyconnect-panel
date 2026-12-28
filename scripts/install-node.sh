@@ -19,12 +19,22 @@ flock -n 9 || { echo "A VPN node installation is already running."; exit 1; }
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NODE_CONFIG=/etc/ocserv-node/node.json
 AGENT=/usr/local/sbin/any-node
+if (( $# > 1 )) || [[ $# == 1 && "$1" != https://* ]]; then
+  echo "Usage: --node [HTTPS_PANEL_URL]. Enter the setup code only at the hidden prompt." >&2
+  exit 2
+fi
 if [[ ! -f "$NODE_CONFIG" && -f /etc/ocserv/ocserv.conf ]]; then
   echo "An unmanaged ocserv configuration already exists. Use a new VPS for the node."
   exit 1
 fi
+FRESH_NODE=0
+if [[ $# == 1 && ! -f "$NODE_CONFIG" && ! -x "$AGENT" ]]; then
+  FRESH_NODE=1
+fi
 
-/usr/bin/python3 -I "$SCRIPTS/node-agent.py" enroll --preflight
+echo "[1/4] Checking node registration, DNS and VPN ports..."
+/usr/bin/python3 -I "$SCRIPTS/node-agent.py" enroll --preflight "$@"
+echo "[2/4] Installing the VPN node software..."
 if [[ ! -x "$AGENT" ]]; then
   export DEBIAN_FRONTEND=noninteractive
   systemctl mask ocserv.service ocserv.socket
@@ -123,6 +133,7 @@ if command -v ufw >/dev/null 2>&1 && LC_ALL=C ufw status | grep -q '^Status: act
   ufw allow "$PORT/udp"
 fi
 systemctl daemon-reload
+echo "[3/4] Starting the connection to the panel..."
 echo "Applying VPN idle-connection recovery settings..."
 if grep -q 'passwd=/run/ocserv-node/ocpasswd' /etc/ocserv/ocserv.conf 2>/dev/null; then
   "$AGENT" repair-transport
@@ -131,10 +142,21 @@ fi
 systemctl enable --now userrtm-node-sync.timer
 systemctl start --no-block userrtm-node-sync.service
 
-echo "Point the registered node hostname to this VPS. Open 80/TCP for Let's Encrypt and $PORT/TCP+UDP for VPN at the provider firewall."
-echo "Set up TLS now or later with sudo any-node certificate."
-if [[ -t 0 ]] && ! grep -q 'passwd=/run/ocserv-node/ocpasswd' /etc/ocserv/ocserv.conf &&
-   read -rp "Request a Let's Encrypt certificate now? [y/N]: " CERT_NOW &&
-   [[ "$CERT_NOW" =~ ^[yYeE]$ ]]; then
-  "$AGENT" certificate
+echo "[4/4] Point the registered node hostname to this VPS. Open 80/TCP for Let's Encrypt and $PORT/TCP+UDP for VPN at the provider firewall."
+echo "For manual TLS setup or retry, use sudo any-node certificate."
+if ! grep -q 'passwd=/run/ocserv-node/ocpasswd' /etc/ocserv/ocserv.conf; then
+  if [[ "$FRESH_NODE" == 1 ]] && /usr/bin/python3 -I -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("guided") else 1)' "$NODE_CONFIG"; then
+    if [[ -t 0 || -s /etc/userrtm-acme-email || -n "${USERRTM_ACME_EMAIL:-}" ]] &&
+       /usr/bin/python3 -I "$SCRIPTS/install-preflight.py" node-acme; then
+      echo "Requesting the TLS certificate. Enter your contact email if prompted."
+      "$AGENT" certificate
+      systemctl start --no-block userrtm-node-sync.service
+    else
+      echo "TLS pending. Check DNS, TCP/80 and the contact email. Retry with sudo any-node certificate."
+    fi
+  elif [[ -t 0 ]] && read -rp "Request a Let's Encrypt certificate now? [y/N]: " CERT_NOW &&
+       [[ "$CERT_NOW" =~ ^[yYeE]$ ]]; then
+    "$AGENT" certificate
+  fi
 fi
+echo "Check TLS, VPN and account sync in the panel. For a replacement, verify the new address and confirm the switch there."

@@ -60,10 +60,25 @@ def assert_network_untouched(env):
 
 
 @pytest.mark.parametrize('outcome', ['success', 'bad-backup', 'missing-hub', 'bad-health'])
-def test_four_ingress_online_update_and_recovery(installation, outcome):
+@pytest.mark.parametrize('previous,revision', [
+    ('1.8.72', '19fb0b23f7cef1e43123f22a87a38e7a7e2d58dc'),
+    ('1.8.73', '66f27038239710533c08e97593fbc6f1b618f634'),
+])
+def test_four_ingress_online_update_and_recovery(installation, outcome, previous, revision):
     env = installation
-    old, before = prior_updater('1.8.72', '19fb0b23f7cef1e43123f22a87a38e7a7e2d58dc')
+    old, before = prior_updater(previous, revision)
     populate_four_ingress_hub(env)
+    if previous == '1.8.73':
+        # Include the registration of an unenrolled server alongside a live one.
+        first, pending = '1' * 24, '2' * 24
+        registry = dict(active=first, standby='', nodes={
+            first: dict(name='West', host='west.example.test', port=443, token_digest='a' * 64,
+                        admission=True, last_seen=1796000300, telemetry={'sessions': 2}),
+            pending: dict(name='Pending', host='pending.example.test', port=443, token_digest='b' * 64)},
+            admission=dict(epoch='', slots={first: {'other': {'101': {'at': 1796000300}}}}))
+        path = 'etc/ocserv-panel/nodes.json'
+        env.retained[path] = json.dumps(registry).encode()
+        (env.root / path).write_bytes(env.retained[path])
     if outcome in ('bad-backup', 'missing-hub'):
         if outcome == 'bad-backup':
             env.retained['var/lib/ocserv-panel/panel.db'] = b'broken'
@@ -88,7 +103,7 @@ def test_four_ingress_online_update_and_recovery(installation, outcome):
     if outcome == 'bad-health':
         with pytest.raises(RuntimeError, match='simulated panel failure'):
             install_candidate(old)
-        assert checked == [CANDIDATE, '1.8.72']
+        assert checked == [CANDIDATE, previous]
     else:
         install_candidate(old)
         assert checked == [CANDIDATE]
@@ -102,7 +117,7 @@ def test_four_ingress_online_update_and_recovery(installation, outcome):
         for name, expected in env.retained.items():
             assert z.read('root/' + name) == expected
     snapshot, = updater.list_snapshots()
-    assert snapshot['version'] == '1.8.72'
+    assert snapshot['version'] == previous
     if outcome == 'success':
         env.cli('--rollback', snapshot['id'])
         assert json.loads(updater.STATUS.read_text())['phase'] == 'rolled_back'

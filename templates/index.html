@@ -164,6 +164,17 @@
           <small id="new-tunnel-issue" class="gateway-probe" role="status" hidden></small>
           <button type="button" class="button ghost" id="new-tunnel-recheck" data-i18n="probeAgain" hidden>Yeniden kontrol et</button>
         </div>
+        <div id="new-node-field">
+          <label><span data-i18n="nodeAccess"></span>
+            <select id="new-node-mode">
+              <option value="" data-i18n="nodeDefaultAccess"></option>
+              <option value="selected" data-i18n="nodeSelected"></option>
+              <option value="all" data-i18n="nodeAll"></option>
+            </select>
+          </label>
+          <div id="new-node-list" role="group" aria-labelledby="new-node-mode" class="tunnel-checks" hidden></div>
+          <small id="new-node-note" role="status" class="muted" hidden></small>
+        </div>
         <label><span data-i18n="subscriptionTerm">Abonelik süresi</span><select id="new-expiry-mode"><option value="days" selected data-i18n="byDays">Gün sayısı</option><option value="date" data-i18n="specificDate">Bitiş tarihi</option><option value="unlimited" data-i18n="unlimited">Sınırsız</option></select></label>
         <label id="new-days-wrap"><span data-i18n="days">Gün</span><input name="days" type="number" min="1" max="3650" value="30" inputmode="numeric" required></label>
         <label id="new-date-wrap" class="hidden"><span data-i18n="expiryDate">Bitiş tarihi</span><input name="expiry_date" type="date"></label>
@@ -793,12 +804,21 @@
           <label><span data-i18n="nodeActive">Aktif VPN sunucusu</span><select name="active"></select></label>
           <label><span data-i18n="nodeStandby">Yedek VPN sunucusu</span><select name="standby"></select></label>
         </div>
+        <label id="node-failover" class="access-check" hidden>
+          <input type="checkbox" id="node-auto"><span data-i18n="nodeAutomatic"></span>
+        </label>
+        <p id="node-auto-last" class="muted" hidden></p>
         <p class="muted" data-i18n="generalRouteHelp">Ana paneli veya hazır bir node’u seç ve kaydet. Müşteri aynı kurulum linkindeki Bağlan düğmesiyle seçilen sunucuya bağlanır.</p>
         <div class="node-actions">
           <button type="submit" class="button primary" data-i18n="save">Kaydet</button>
           <button id="promote-node" type="button" class="button ghost" data-i18n="nodeFailover">Yedeğe geç</button>
         </div>
       </form>
+      <div class="node-panel-head">
+        <h3 data-i18n="nodeHeading"></h3>
+        <button type="button" class="button ghost" id="node-access-bulk" data-i18n="nodeAccess"></button>
+        <button type="button" class="button ghost" id="node-batch-open" data-i18n="nodeBatch" hidden></button>
+      </div>
       <div id="node-list" class="node-list" aria-live="polite"><p class="muted" data-i18n="loading">Yükleniyor</p></div>
       <details class="setting-block node-add">
         <summary data-i18n="nodeAdd">Node ekle</summary>
@@ -808,10 +828,103 @@
             <label><span data-i18n="nodeHost">VPN ve sertifika alan adı</span><input name="host" inputmode="url" placeholder="vpn2.example.com" maxlength="253" required></label>
             <label><span data-i18n="port">Port</span><input name="port" type="number" min="1" max="65535" value="443" required></label>
           </div>
-          <button type="submit" class="button primary" data-i18n="nodeMakeKey">Kayıt anahtarı oluştur</button>
+          <label class="access-check"><input type="checkbox" name="private" checked><span data-i18n="nodePrivate"></span></label>
+          <button type="submit" class="button primary" data-i18n="nodeAdd">Node ekle</button>
         </form>
       </details>
     </section>
+    <dialog id="node-options" class="modal node-modal" aria-labelledby="node-options-title">
+      <form>
+        <div class="modal-head"><h2 id="node-options-title" data-i18n="nodeOptions"></h2><p class="muted" id="node-options-address"></p></div>
+        <label><span data-i18n="nodeName"></span><input name="name" maxlength="64" required autocomplete="off"></label>
+        <label class="access-check"><input name="pinned" type="checkbox"><span data-i18n="cardPin"></span></label>
+        <label class="access-check"><input name="maintenance" type="checkbox"><span><span data-i18n="nodeMaintenance"></span><small data-i18n="nodeMaintenanceHint"></small></span></label>
+        <p class="modal-error" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="button ghost" data-close data-i18n="cancel"></button>
+          <button type="submit" class="button primary" data-i18n="save"></button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="node-install" class="modal node-modal" aria-labelledby="node-install-title">
+      <form autocomplete="off">
+        <div class="modal-head"><h2 id="node-install-title"></h2><p id="node-install-host" class="muted"></p></div>
+        <div id="node-install-target" class="node-fields">
+          <label><span data-i18n="accessAction"></span>
+            <select name="operation">
+              <option value="address" data-i18n="nodeAddress"></option>
+              <option value="replace" data-i18n="nodeReplace"></option>
+            </select>
+          </label>
+          <label><span data-i18n="nodeHost"></span><input name="host" inputmode="url" required maxlength="253" spellcheck="false" autocapitalize="off"></label>
+          <label><span data-i18n="nodeNewIp"></span><input name="ip" inputmode="decimal" maxlength="15" required spellcheck="false" placeholder="203.0.113.1"></label>
+          <p class="muted" data-i18n="nodeAddressHint"></p>
+        </div>
+        <p id="node-same-host" class="notice warning" role="alert" data-i18n="nodeSameHost" hidden></p>
+        <p id="node-install-status" role="status" class="node-step"></p>
+        <div id="node-install-guide" class="node-fields" hidden>
+          <p class="muted" id="node-install-help"></p>
+          <button type="button" class="button ghost" id="node-copy-command" data-i18n="nodeCopyCommand"></button>
+          <button type="button" class="button primary" id="node-copy-code" data-i18n="nodeCopyCode" hidden></button>
+          <p id="node-copy-result" class="muted" role="status"></p>
+        </div>
+        <p class="modal-error" role="alert" hidden></p>
+        <div class="node-actions">
+          <button type="button" class="button ghost" data-close data-i18n="closeModal"></button>
+          <button type="button" class="button danger" id="node-install-cancel" data-i18n="nodeDiscard" hidden></button>
+          <button type="submit" class="button primary" id="node-install-submit"></button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="node-batch" class="modal node-modal" aria-labelledby="node-batch-title">
+      <form>
+        <div class="modal-head"><h2 id="node-batch-title" data-i18n="nodeBatch"></h2><p class="muted" id="node-batch-version"></p></div>
+        <label class="access-check"><input type="checkbox" id="node-batch-all"><span data-i18n="nodeSelectAll"></span></label>
+        <div id="node-batch-list" class="tunnel-checks"></div>
+        <p class="modal-error" role="alert" hidden></p>
+        <p class="muted" id="node-batch-result" role="status" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="button ghost" data-close data-i18n="closeModal"></button>
+          <button type="submit" class="button primary" data-i18n="nodeUpdate"></button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="node-access" class="modal node-modal" aria-labelledby="node-access-title">
+      <form>
+        <div class="modal-head">
+          <h2 id="node-access-title" data-i18n="nodeAccess"></h2>
+          <p class="muted" id="node-access-name"></p>
+        </div>
+        <div id="node-access-edit" class="node-fields">
+          <label><span data-i18n="accessAction"></span><select id="node-mode"></select></label>
+          <label id="node-destination-field"><span data-i18n="sourceDestination"></span><select id="node-destination"></select></label>
+          <section id="node-access-targets" class="tunnel-checks" role="group" aria-labelledby="node-access-title" hidden></section>
+          <p class="muted" id="node-access-hint"></p>
+          <div class="node-fields" id="node-customers">
+            <label><span data-i18n="searchCustomers"></span><input type="search" id="node-search" autocomplete="off" spellcheck="false"></label>
+            <div class="node-actions" id="node-selectors">
+              <button type="button" class="button ghost" id="node-select" data-i18n="nodeSelectAll"></button>
+              <button type="button" class="button ghost" id="node-clear" data-i18n="tunnelClear"></button>
+            </div>
+            <div id="node-members" class="tunnel-checks"></div>
+            <p id="node-member-count" role="status" class="muted"></p>
+          </div>
+        </div>
+        <section id="node-review" aria-live="polite" hidden>
+          <strong id="node-impact"></strong>
+          <ul id="node-changes" class="tunnel-checks"></ul>
+          <p id="node-private-impact" class="notice warning" hidden></p>
+          <p class="muted" data-i18n="nodeReconnect"></p>
+          <label class="access-check"><input type="checkbox" id="node-confirm"><span data-i18n="accessConsent"></span></label>
+        </section>
+        <p class="modal-error" role="alert" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="button ghost" data-close data-i18n="closeModal"></button>
+          <button type="button" class="button ghost" id="node-edit" data-i18n="nodeBack" hidden></button>
+          <button type="submit" class="button primary" id="node-submit" data-i18n="accessPreview"></button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="node-key-dialog" class="modal" aria-labelledby="node-key-title">
       <form method="dialog">
         <div class="modal-head"><h2 id="node-key-title" data-i18n="nodeReveal">Kayıt anahtarı</h2></div>
