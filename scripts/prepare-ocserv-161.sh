@@ -207,16 +207,33 @@ cd "$HOME"
 # executable or relaxing its syscall restrictions on newer Ubuntu versions.
 python3 -I -c '
 import sys, tarfile
+from pathlib import Path
 
+licenses = []
 def source_filter(member, destination):
     root = "ocserv-1.6.1"
     if (member.name != root and not member.name.startswith(root + "/")) or (
             member.name == root and not member.isdir()) or ".." in member.name.split("/"):
         raise SystemExit("Beklenmeyen ocserv kaynak dizini.")
+    # Python 3.10 on Jammy interprets the upstream CCAN relative
+    # license links from the wrong base. Never extract a link. Materialize
+    # these license texts from the regular files in the verified source.
+    parts = member.name.split("/")
+    if (member.issym() and len(parts) == 5 and parts[1:3] == ["src", "ccan"]
+            and parts[3].isidentifier() and parts[4] == "LICENSE"
+            and member.linkname in ("../licenses/CC0", "../licenses/LGPL-2.1", "../licenses/BSD-MIT")):
+        licenses.append((parts[3], member.linkname.rsplit("/", 1)[1]))
+        return None
+    if not (member.isdir() or member.isreg()):
+        raise SystemExit("Beklenmeyen ocserv kaynak dosyası.")
     return tarfile.data_filter(member, destination)
 
 with tarfile.open(fileobj=sys.stdin.buffer, mode="r|xz") as archive:
     archive.extractall("src", filter=source_filter)
+ccan = Path("src/ocserv-1.6.1/src/ccan")
+for component, license_name in licenses:
+    with (ccan / component / "LICENSE").open("xb") as out:
+        out.write((ccan / "licenses" / license_name).read_bytes())
 '
 cd src/ocserv-1.6.1
 test -f meson.build

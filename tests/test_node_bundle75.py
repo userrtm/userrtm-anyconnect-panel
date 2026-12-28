@@ -241,3 +241,30 @@ systemd-run() {
 '''
     subprocess.run(['bash', '-c', shim + launch, 'test', tmp_path, source, prefix], check=True)
     assert (tmp_path / 'programs.tar').read_bytes() == b'literal|build|' + prefix.encode() + b'|' + source.read_bytes()
+
+
+def test_jammy_license_links_materialized_without_symlinks(tmp_path):
+    import io
+    import sys
+    script = (ROOT / 'scripts/prepare-ocserv-161.sh').read_text()
+    code = script.split("python3 -I -c '\nimport sys, tarfile", 1)[1].split("\n'\ncd src/", 1)[0]
+    code = 'import sys, tarfile' + code
+    root = 'ocserv-1.6.1/src/ccan/'
+    for i, link in enumerate(('../licenses/CC0', '../../outside')):
+        target = tmp_path / str(i)
+        target.mkdir()
+        stream = io.BytesIO()
+        with tarfile.open(fileobj=stream, mode='w:xz') as ar:
+            for name in ('example/test', 'licenses/CC0'):
+                entry = tarfile.TarInfo(root + name)
+                entry.size = 4
+                ar.addfile(entry, io.BytesIO(b'text'))
+            entry = tarfile.TarInfo(root + 'example/LICENSE')
+            entry.type, entry.linkname = tarfile.SYMTYPE, link
+            ar.addfile(entry)
+        run = subprocess.run([sys.executable, '-I', '-c', code], cwd=target, input=stream.getvalue())
+        assert (run.returncode == 0) == (i == 0)
+        license_file = target / 'src' / root / 'example/LICENSE'
+        assert not license_file.is_symlink()
+        if not i:
+            assert license_file.read_bytes() == b'text'
