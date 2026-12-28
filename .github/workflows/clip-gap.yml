@@ -16,8 +16,8 @@ jobs:
       matrix:
         include:
           - {version: mobile-recovery, trial: baseline}
-          - {version: mobile-recovery, trial: grace}
-          - {version: mobile-adaptive, trial: grace}
+          - {version: mobile-recovery, trial: wait}
+          - {version: mobile-adaptive, trial: wait}
     runs-on: ubuntu-24.04
     timeout-minutes: 14
     steps:
@@ -53,7 +53,7 @@ jobs:
             *) exit 2 ;;
           esac
           python3 -I tests/clip-grace.py --check
-          if [[ "${{ matrix.trial }}" == grace ]]; then
+          if [[ "${{ matrix.trial }}" == wait ]]; then
             sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT python3 -I tests/clip-grace.py "$VARIANT"
           else
             sudo bash scripts/prepare-ocserv-161.sh "${args[@]}"
@@ -70,4 +70,5 @@ jobs:
             [[ "$(command -v "$executable")" == "$LAB_PREFIX/"* ]]
           done
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT env PATH="$PATH" python3 -I tests/clip-gap.py "$VARIANT"
+
 

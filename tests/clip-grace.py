@@ -22,37 +22,68 @@ def change(old, new):
         raise SystemExit('Unexpected source shape')
     s=s.replace(old,new)
 
-change('time_t confirmed, sent;', 'time_t confirmed, sent, recent_data, grace_end;')
+change('time_t confirmed, sent;', 'time_t confirmed, sent, recent_data;')
+change('static void ios_reset(time_t now)',
+       'static void ios_unpause(void);\n\nstatic void ios_reset(time_t now)')
 change('ios_path.confirmed = ios_path.sent = now;',
-       'ios_path.confirmed = ios_path.sent = now;\n\tios_path.recent_data = ios_path.grace_end = 0;')
+       'ios_path.confirmed = ios_path.sent = now;\n\tios_path.recent_data = 0;\n\tios_unpause();')
 change('ios_path.confirmed = now;',
-       'ios_path.confirmed = now;\n\t\tios_path.grace_end = 0;')
+       'ios_path.confirmed = now;\n\t\tios_unpause();')
 a='if (ios_path.enabled && dtls == DTLS_ACTIVE(ws)) {'
 change(a, a+'''
                 if (data.size > 1 && data.data[0] == AC_PKT_DATA)
                     ios_path.recent_data = tnow->tv_sec;''')
-change(' * After an idle interval send the first payload on CSTP while checking UDP. */',
-       ' * Lab only: distinguish an idle return from unanswered probes. */')
-change('''if (now < ios_path.confirmed || now - ios_path.confirmed >= 7) {
-\t\tios_path.fallback = true;
-\t\tdtls->udp_state = UP_INACTIVE;
-\t}''', '''if (now < ios_path.confirmed || now - ios_path.confirmed >= 7) {
-        /* Only after a quiet interval and a fresh authenticated data record.
-         * Do not give credit for an unanswered probe. Never use data to reset
-         * a fallback or renew the grace. Keep the existing probe below. */
-        if (ios_path.grace_end == 0 && !ios_path.waiting &&
-            !ios_path.fallback && dtls->udp_state == UP_ACTIVE &&
-            now >= ios_path.confirmed && now >= ios_path.sent &&
-            now - ios_path.sent >= 7 && ios_path.confirmed >= ios_path.sent &&
-            now >= ios_path.recent_data && now - ios_path.recent_data <= 1)
-            ios_path.grace_end = now + 2;
-        if (now < ios_path.confirmed || now < ios_path.sent ||
-            now >= ios_path.grace_end || ios_path.fallback ||
-            dtls->udp_state != UP_ACTIVE) {
-            ios_path.fallback = true;
-            dtls->udp_state = UP_INACTIVE;
-        }
-    }''')
+a='static void tun_watcher_cb(EV_P_ ev_io *w, int revents)\n{'
+change(a, '''/* Lab only. Use existing DPD and fallback policy. Keep data in the
+ * TUN briefly while a single fresh probe traverses a recently idle path.
+ * Never block the event loop, stop the receive watchers, change confirmation
+ * timestamps or extend the deadline on more inbound traffic. */
+static ev_io *ios_paused_reader;
+static ev_timer ios_resume_timer;
+
+static void ios_unpause(void)
+{
+    ev_io *reader = ios_paused_reader;
+    if (reader == NULL)
+        return;
+    ios_paused_reader = NULL;
+    ev_timer_stop(worker_loop, &ios_resume_timer);
+    ev_io_start(worker_loop, reader);
+}
+
+static void ios_timeout_cb(EV_P_ ev_timer *timer, int events)
+{
+    (void)timer;
+    (void)events;
+    ios_unpause();
+}
+
+static bool ios_wait_for_return(worker_st *ws, ev_io *reader, time_t now)
+{
+    if (!ios_path.enabled || ios_path.fallback || ios_path.waiting ||
+        ios_paused_reader != NULL || !ev_is_active(reader) ||
+        DTLS_ACTIVE(ws)->udp_state != UP_ACTIVE ||
+        now < ios_path.confirmed || now - ios_path.confirmed < 7 ||
+        ios_path.confirmed < ios_path.sent ||
+        now < ios_path.recent_data || now - ios_path.recent_data > 1)
+        return false;
+    /* This marks the path inactive BEFORE waiting. Expiry preserves TCP.
+     * Only the original authenticated DTLS reply or handshake restores UDP. */
+    ios_downlink(ws, now);
+    if (!ios_path.waiting || !ios_path.fallback)
+        return false;
+    ios_paused_reader = reader;
+    ev_io_stop(worker_loop, reader);
+    ev_timer_init(&ios_resume_timer, ios_timeout_cb, 0.300, 0.0);
+    ev_timer_start(worker_loop, &ios_resume_timer);
+    return true;
+}
+
+''' + a)
+a='ret = tun_mainloop(ws, &tnow);'
+change(a, '''if (!(revents & EV_ERROR) && ios_wait_for_return(ws, w, tnow.tv_sec))
+            return;
+        ''' + a)
 p.write_bytes(s.encode())
 print('GAP_TRIAL digest',hashlib.sha256(p.read_bytes()).hexdigest(),file=__import__('sys').stderr)
 GAPCHECK
