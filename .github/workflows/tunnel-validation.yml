@@ -270,8 +270,10 @@ jobs:
           mkdir -p "$work/source/scripts"
           cp "$source" "$work/src/ocserv-1.6.1/COPYING" "$work/source/"
           cp scripts/{prepare-ocserv-161.sh,build-ios-relay.py,ios-relay-worker.py} "$work/source/scripts/"
+          mkdir -p "$work/source/tests"
+          cp tests/{build-hub26.sh,hub-guest26.sh,check-relay82.py} "$work/source/tests/"
           cat >"$work/source/NOTICE" <<'EOF'
-          OpenConnect VPN Server 1.6.1, Ubuntu 24.04 amd64 hub worker
+          OpenConnect VPN Server 1.6.1, Ubuntu 24.04 and 26.04 amd64 hub workers
           Copyright belongs to upstream contributors and patch authors.
           Distributed under the GNU GPL version 2 or later, without warranty.
           See COPYING and the unmodified upstream archive for individual notices.
@@ -280,6 +282,7 @@ jobs:
           From this directory as a regular user run
           python3 -I scripts/build-ios-relay.py --hub-worker ocserv-1.6.1.tar.xz ./out
           The worker is out/build/src/ocserv-worker. No service is installed.
+          The exact 26.04 build dependencies are also listed in tests/build-hub26.sh.
           EOF
           tar --sort=name --owner=0 --group=0 --numeric-owner -czf "$sources" -C "$work" source
           echo "worker_sha=$(sha256sum "$worker" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
@@ -308,6 +311,25 @@ jobs:
         with:
           name: node-engines
           path: ${{ runner.temp }}/engines.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+  hub-resolute:
+    name: Ubuntu 26.04 hub worker and existing TLS clients
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      worker_sha: ${{ steps.worker.outputs.worker_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build native worker, verify upgrade and rollback in an offline guest
+        id: worker
+        run: bash tests/build-hub26.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-relay-hub26
+          path: ${{ runner.temp }}/ios-relay-ubuntu26-amd64-${{ github.sha }}
           if-no-files-found: error
           retention-days: 3
   jammy-engines:
@@ -396,7 +418,7 @@ jobs:
   release-1882:
     name: Publish v1.8.82 after main checks
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'userrtm/userrtm-anyconnect-panel'
-    needs: [ubuntu, multi-server, youtube-linux, capacity, five-tunnels, transition, node-engine]
+    needs: [ubuntu, multi-server, youtube-linux, capacity, five-tunnels, transition, node-engine, hub-resolute]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -415,10 +437,15 @@ jobs:
         with:
           name: ios-relay-hub
           path: ${{ runner.temp }}/ios-relay
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-relay-hub26
+          path: ${{ runner.temp }}/ios-relay
       - name: Publish the tested main commit once
         env:
           GH_TOKEN: ${{ github.token }}
           WORKER_SHA: ${{ needs.transition.outputs.worker_sha }}
+          RESOLUTE_SHA: ${{ needs.hub-resolute.outputs.worker_sha }}
           SOURCE_SHA: ${{ needs.transition.outputs.source_sha }}
         run: |
           set -euo pipefail
@@ -435,6 +462,9 @@ jobs:
           mv "$RUNNER_TEMP/jammy/engines.tar.gz" "$RUNNER_TEMP/$jammy"
           worker="$RUNNER_TEMP/ios-relay/ios-relay-ubuntu24-amd64-$GITHUB_SHA"
           sources="$RUNNER_TEMP/ios-relay/ios-relay-source-$GITHUB_SHA.tar.gz"
+          worker26="$RUNNER_TEMP/ios-relay/ios-relay-ubuntu26-amd64-$GITHUB_SHA"
+          [[ "$RESOLUTE_SHA" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$RESOLUTE_SHA" "$worker26" | sha256sum --strict -c -
           [[ "$WORKER_SHA" =~ ^[0-9a-f]{64}$ && "$SOURCE_SHA" =~ ^[0-9a-f]{64}$ ]]
           printf '%s  %s\n' "$WORKER_SHA" "$worker" "$SOURCE_SHA" "$sources" | sha256sum --strict -c -
           gh release create v1.8.82 "$RUNNER_TEMP/$asset" "$RUNNER_TEMP/$jammy" "$worker" "$sources" \

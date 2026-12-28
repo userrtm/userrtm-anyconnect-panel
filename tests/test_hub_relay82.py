@@ -49,11 +49,13 @@ def test_reject_stale_action(hub):
 
 
 @pytest.mark.parametrize('fault', ['', 'tag', 'host', 'digest', 'missing', 'size', 'variant', 'draft', 'os'])
-def test_release_is_pinned(hub, fault):
+@pytest.mark.parametrize('os_version', ['24.04', '26.04'])
+def test_release_is_pinned(hub, fault, os_version):
+    hub['host_platform'] = lambda: dict(os='ubuntu', release=os_version, arch='amd64')
     revision = 'e'*40
     version = '1.8.82'
     repo = 'example/test'
-    name = f'ios-relay-ubuntu24-amd64-{revision}'
+    name = f'ios-relay-ubuntu{os_version[:2]}-amd64-{revision}'
     url = f'https://github.com/{repo}/releases/download/v{version}/{name}'
     data = b'\x7fELF\x02\x01' + bytes(12) + b'\x3e\x00DTLS timer fired' + hub['_RELAY_MARK']
     data += b''.join(list(hub['_ENGINE_MARKERS'].values())[:-1])
@@ -75,7 +77,7 @@ def test_release_is_pinned(hub, fault):
     if fault == 'draft':
         release.update(draft=True)
     if fault == 'os':
-        asset.update(name=name.replace('ubuntu24', 'ubuntu22'))
+        asset.update(name=name.replace(os_version[:2], '22'))
     api = dict(REPO=repo, update_candidate=lambda: (version, revision), api_json=lambda _: release)
     hub['runpy'] = SimpleNamespace(run_path=lambda _: api)
     opener = Mock()
@@ -139,6 +141,7 @@ def test_restore_without_a_restart(hub, tmp_path, failure):
         state['config'] = data == hub['_relay_config'](new)
 
     hub.update(_relay_backup=backup, _relay_check=check, _RELAY_HISTORY=tmp_path, run=command,
+               os=SimpleNamespace(statvfs=lambda _: SimpleNamespace(f_flag=1), ST_RDONLY=1),
                _engine_service=lambda: identity, Path=lambda _: Proc(), write_config_file=write,
                _relay_record=lambda _: hub['_relay_config'](new if state['config'] else old))
     if failure:

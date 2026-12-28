@@ -27,6 +27,8 @@ Her hücre bir 12 saniyelik akışta **ardışık veriler arasındaki en uzun s�
 - İki kısa yanıt kaybında yeni tünel oturumu DTLS'de kaldı. İstemciye giden tüm UDP kesildiğinde veri eski sürümde 5,94 saniye, yeni sürümde 5,76 saniye sonra TCP ile geri geldi. Sırasıyla 246 ve 253 paket ulaştı. Kesinti sırasında kayıp oldu. Son iki saniyedeki verilerin tamamı ulaştı ve VPN yeniden bağlanmadı.
 - v1.8.80 (`ae21aa4`) ve v1.8.81 adayı (`3e303c1`) üzerinde ayrı ayrı 442 test ve 3 alt test geçti. C testleri saniye sınırındaki 1.000 başlangıç anını, kapsam dışı oturumları, geç yanıtları ve gerçek kesinti eşiğini de denetler.
 
+Aynı deneyde ana sunucunun derleme yollarını kullanan sürüm tekrar sınandı. Geciken yüklemede en uzun aralık 2.217,1 ms'den 61,9 ms'ye, yavaş dış TCP'de 2.318,9 ms'den 220,0 ms'ye indi. Ayrı bir QEMU denemesinde salt okunur dosya bağlama ve geri alma sırasında açık DTLS oturumunun işlem kimliği değişmedi. İki aşamada toplam 240 paketin tamamı ulaştı. Yeni TLS bağlantılarında her aşamaya karşılık gelen worker dosyası doğrulandı.
+
 ## Geliştirici için tekrar üretim
 
 Derleme normal kullanıcı hesabıyla boş bir çıktı yolunda çalışır. Gerekli paketleri `bash scripts/prepare-ocserv-161.sh --dependencies` listeler. Arşiv, hazırlama betiği ve worker kaynağı beklenen SHA-256 değerleriyle eşleşmelidir.
@@ -38,7 +40,7 @@ python3 -I scripts/build-ios-relay.py ocserv-1.6.1.tar.xz ./lab-new --lab
 python3 -m pytest -q tests/test_ios_relay_worker.py
 ```
 
-`--prepare-only` Meson öncesinde durur. Tam derleme ayrı bir `1.6.1-mobile-relay` öneki kullanır. Betik kurulum yapmaz. Ubuntu 24.04 paketinde `--hub-worker` mevcut yardımcı dosya yollarını korur. Asıl motorun dosyaları değiştirilmez. Yalnızca yeni bağlantılar yeni worker ile açılır.
+`--prepare-only` Meson öncesinde durur. Tam derleme ayrı bir `1.6.1-mobile-relay` öneki kullanır. Betik kurulum yapmaz. Ubuntu 24.04 ve 26.04 paketlerinde `--hub-worker` mevcut yardımcı dosya yollarını korur. Asıl motorun dosyaları değiştirilmez. Yalnızca yeni bağlantılar yeni worker ile açılır.
 
 Ağ deneyi yalnızca tek kullanımlık, harici disksiz, `-nic none` ile açılmış QEMU initramfs içinde çalıştırılmalıdır. Deney misafirdeki worker dosyasını değiştirir. Kullanılan ortam Linux 6.12, Python 3.13, iproute2, nftables, WireGuard, OpenSSL, ping, OpenConnect ve ocserv araçlarını içerir. TUN, veth, ağ ad alanları, NAT, netem, prio ve u32 desteği gerekir.
 

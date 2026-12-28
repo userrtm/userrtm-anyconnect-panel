@@ -8326,12 +8326,19 @@ class _RelayRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _relay_platform():
+    host = host_platform()
+    _relay_require(host['os'] == 'ubuntu' and host['release'] in ('24.04', '26.04')
+                   and host['arch'] == 'amd64', 'Bu paket Ubuntu 24.04 ve 26.04 amd64 ana sunucular içindir.')
+    return UBUNTU_TARGETS[host['release']]
+
+
 def _relay_download():
     updater = runpy.run_path('/opt/ocserv-panel/update_panel.py')
     version, revision = updater['update_candidate']()
     _relay_require(version == _RELAY_VERSION, 'Önce ana panelde doğrulanmış güncel sürümü kurun.')
     release = updater['api_json']('releases/latest')
-    name = f'ios-relay-ubuntu24-amd64-{revision}'
+    name = f'ios-relay-{_relay_platform()}-amd64-{revision}'
     url = f'https://github.com/{updater["REPO"]}/releases/download/v{version}/{name}'
     asset, = [a for a in release['assets'] if a.get('name') == name]
     size = asset.get('size')
@@ -8366,8 +8373,7 @@ def _relay_stage(payload):
 
 
 def _relay_check():
-    _relay_require(host_platform() == dict(os='ubuntu', release='24.04', arch='amd64'),
-                   'Bu paket Ubuntu 24.04 amd64 ana sunucular içindir.')
+    _relay_platform()
     _relay_require(Path('/opt/ocserv-panel/VERSION').read_text().strip() == _RELAY_VERSION
                    and not Path('/etc/ocserv-node/node.json').exists()
                    and Path('/sys/class/net/userrtm-hub').is_dir())
@@ -8389,6 +8395,7 @@ def _relay_check():
     worker = _RELAY_NEW if active else _RELAY_BASE
     _relay_require(_relay_record(_RELAY_DROP) == _relay_config(worker)
                    and (proc / 'root/usr/sbin/ocserv-worker').samefile(worker)
+                   and os.statvfs(proc / 'root/usr/sbin/ocserv-worker').f_flag & os.ST_RDONLY
                    and _engine_service() == identity)
     return identity, active
 
@@ -8437,7 +8444,7 @@ def _relay_switch(identity, active):
         if not active:
             write_config_file(_RELAY_HISTORY / 'ios-relay/current', backup.encode(), 0o600)
         _relay_bind(new)
-        _relay_require(_engine_service() == identity and view.samefile(new)
+        _relay_require(_engine_service() == identity and view.samefile(new) and os.statvfs(view).f_flag & os.ST_RDONLY
                        and _relay_record(_RELAY_DROP) == _relay_config(old))
         _relay_persist(new)
         _relay_require(_relay_check() == (identity, not active))
