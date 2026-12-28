@@ -2440,7 +2440,7 @@ const words = {
     testFail: "Kontrol et",
     repairDone: "VPN trafik ve mobil yeniden bağlanma ayarları uygulandı. Gerekirse müşteriler yeniden bağlansın.",
     confirmRepair: "VPN ayarları onarılacak. VPN servisi yeniden başlarsa bağlı müşterilerin bağlantısı kısa süre kesilebilir. Devam edilsin mi?",
-    panelName:'ANYCONNECT PANELİ',overview:'Genel bakış',customers:'Müşteriler',settings:'Ayarlar',activity:'Hareketler',panelVersion:'Panel sürümü',logout:'Çıkış yap',controlCenter:'KONTROL MERKEZİ',language:'Dil',lightTheme:'Açık tema',darkTheme:'Koyu tema',serverStatus:'SUNUCU DURUMU',loading:'Yükleniyor',checkingService:'Servis kontrol ediliyor',customerAccounts:'MÜŞTERİ HESAPLARI',activeAndDisabled:'Aktif ve devre dışı hesaplar',vpnAddress:'VPN ADRESİ',connectionPort:'Bağlantı portu:',domainWarning:'VPN alan adı sertifika ayarlarından bulunamadı. Profil URL’leri çalışmayabilir; kurulum betiğini aynı VPN alan adıyla güncelle.',authWarning:'VPN kullanıcı dosyası',authWarningEnd:'bulunamadı. Panelde oluşturulan hesaplar bağlanamayabilir.',accessManagement:'ERİŞİM YÖNETİMİ',addCustomer:'＋ Müşteri ekle',username:'Kullanıcı adı',vpnPassword:'VPN şifresi',passwordPlaceholder:'İstediğin parolayı yaz veya üret',generatePassword:'Güvenli şifre üret',deviceLimit:'Eşzamanlı cihaz sınırı',deviceLimitShort:'CİHAZ SINIRI',device1:'1 cihaz',device2:'2 cihaz',device3:'3 cihaz',device4:'4 cihaz',subscriptionTerm:'Abonelik süresi',byDays:'Gün sayısı',specificDate:'Bitiş tarihi',unlimited:'Sınırsız',days:'Gün',expiryDate:'Bitiş tarihi',createCustomer:'Müşteri oluştur',cancel:'Vazgeç',status:'DURUM',expiry:'BİTİŞ TARİHİ',profile:'ANYCONNECT PROFİLİ',actions:'İŞLEMLER',customersLoading:'Müşteriler yükleniyor…',serverSettings:'SUNUCU YAPILANDIRMASI',dnsNote:'DNS kaydı VPN servisini yeniden başlatır',subscriptionAndServers:'Sabit abonelik ve VPN sunucuları',subscriptionNote:'Bu adres ortak ve kişisel kurulum linklerinde kullanılır. XML, seçtiğin aktif VPN sunucusunu önce, yedeği sonra gösterir.',subscriptionBase:'Ana abonelik adresi',subscriptionRequired:'Müşteri oluşturmadan önce Ayarlar bölümünde ana abonelik adresini kaydet.',subscriptionExample:'Örnek: https://sub.example.com. HTTPS kullanan Fly.io gibi bir ters proxy adresi de girebilirsin.',primaryVpn:'Birincil VPN domain/IP',backupVpn:'Yedek VPN domain/IP',hostPlaceholder:'vpn.example.com veya IP',backupPlaceholder:'Yedek domain veya IP',port:'Port',backupPort:'Yedek port',activeServer:'Profilde ilk gösterilecek sunucu',primary:'Birincil',backup:'Yedek',saveServers:'Abonelik ve sunucuları kaydet',dnsServers:'DNS sunucuları',dnsHelp:'Her satıra bir IPv4 veya IPv6 adresi yaz',saveDns:'DNS ayarını kaydet',vpnService:'VPN servisi',serviceCheckNote:'Yeniden başlatmadan önce yapılandırmayı kontrol edebilirsin.',checkConfig:'Yapılandırmayı kontrol et',restartVpn:'VPN’i yeniden başlat',changePanelPassword:'Panel şifresini değiştir',currentPassword:'Mevcut panel şifresi',newPassword:'Yeni şifre',newPasswordPlaceholder:'İstediğin parolayı gir',updatePanelPassword:'Panel şifresini güncelle',adminActions:'YÖNETİCİ EYLEMLERİ',recentActivity:'Son hareketler',refresh:'Yenile',activityLoading:'Hareketler yükleniyor…',vpnLogs:'VPN servis günlükleri',chooseExpiry:'Süreyi nasıl belirlemek istiyorsun?',save:'Kaydet',unlimitedDate:'Sınırsız',unknown:'Bilinmiyor',serviceStartUnknown:'Başlangıç zamanı alınamadı',notConfigured:'Ayarlanmamış',noLogs:'Henüz kayıt yok.',noCustomers:'Henüz müşteri yok. İlk hesabı ekleyebilirsin.',noActivity:'Henüz yönetici hareketi yok.',done:'İşlem tamamlandı',active:'Aktif',expired:'Süresi doldu',disabled:'Devre dışı',stop:'Durdur',extend:'Süreyi uzat',enable:'Etkinleştir',unavailable:'Kullanılamıyor',term:'Süre',deviceLimitAction:'Cihaz sınırı',password:'Şifre',delete:'Sil',daysPrompt:'Aynı anda izin verilen cihaz sayısı (1-10):',limitInvalid:'Cihaz sınırı 1 ile 10 arasında olmalı.',confirmDelete:'“{user}” hesabı kalıcı olarak silinsin mi?',confirmDisable:'“{user}” hesabı devre dışı bırakılsın mı?',confirmRestart:'VPN servisi yeniden başlatılsın mı? Bağlı kullanıcıların bağlantısı kesilir.',passwordPrompt:'{user} için yeni VPN şifresi:',passwordInvalid:'Şifre boş olamaz; en fazla 128 karakter olabilir.',expiryInvalid:'Süre 1–3650 gün arasında olmalı.',dateRequired:'Bir bitiş tarihi seç.',createdCopied:'Müşteri eklendi. Giriş bilgileri ve profili panoya kopyalandı.',customerAdded:'Müşteri eklendi.',limitUpdated:'Eşzamanlı cihaz sınırı güncellendi.',customerDeleted:'Müşteri silindi.',enabledToast:'Hesap etkinleştirildi.',disabledToast:'Hesap durduruldu.',expiryUpdated:'Abonelik süresi güncellendi.',passwordUpdated:'VPN şifresi güncellendi.',dnsSaved:'DNS ayarları kaydedildi.',serversSaved:'Abonelik ve sunucular kaydedildi.',configValid:'Yapılandırma geçerli.',vpnRestarted:'VPN servisi yeniden başlatıldı.',creating:'Oluşturuluyor…',unlimitedTerm:'Sınırsız',expiryTitle:'Abonelik süresi: {user}',unnamed:'Kullanıcı',copyCredentials:'Kullanıcı adı: {user}\nVPN şifresi: {password}\nEşzamanlı cihaz sınırı: {limit}\nKişisel AnyConnect kurulum linki: {url}',eventAdd:'Müşteri oluşturuldu',eventDelete:'Müşteri silindi',eventDisable:'Müşteri durduruldu',eventEnable:'Müşteri etkinleştirildi',eventExpiry:'Abonelik süresi güncellendi',eventPassword:'VPN parolası yenilendi',eventDns:'DNS ayarları değiştirildi',eventRestart:'VPN servisi yeniden başlatıldı',eventNetwork:'Abonelik ve VPN uçları güncellendi'
+    panelName:'ANYCONNECT PANELİ',overview:'Genel bakış',customers:'Müşteriler',settings:'Ayarlar',activity:'Hareketler',panelVersion:'Panel sürümü',logout:'Çıkış yap',controlCenter:'KONTROL MERKEZİ',language:'Dil',lightTheme:'Açık tema',darkTheme:'Koyu tema',serverStatus:'SUNUCU DURUMU',loading:'Yükleniyor',checkingService:'Servis kontrol ediliyor',customerAccounts:'MÜŞTERİ HESAPLARI',activeAndDisabled:'Aktif ve devre dışı hesaplar',vpnAddress:'VPN ADRESİ',connectionPort:'Bağlantı portu:',domainWarning:'VPN alan adı sertifika ayarlarından bulunamadı. Profil URL’leri çalışmayabilir; kurulum betiğini aynı VPN alan adıyla güncelle.',authWarning:'VPN kullanıcı dosyası',authWarningEnd:'bulunamadı. Panelde oluşturulan hesaplar bağlanamayabilir.',accessManagement:'ERİŞİM YÖNETİMİ',addCustomer:'＋ Müşteri ekle',username:'Kullanıcı adı',vpnPassword:'VPN şifresi',passwordPlaceholder:'İstediğin parolayı yaz veya üret',generatePassword:'Güvenli şifre üret',deviceLimit:'Eşzamanlı cihaz sınırı',deviceLimitShort:'CİHAZ SINIRI',device1:'1 cihaz',device2:'2 cihaz',device3:'3 cihaz',device4:'4 cihaz',subscriptionTerm:'Abonelik süresi',byDays:'Gün sayısı',specificDate:'Bitiş tarihi',unlimited:'Sınırsız',days:'Gün',expiryDate:'Bitiş tarihi',createCustomer:'Müşteri oluştur',cancel:'Vazgeç',status:'DURUM',expiry:'BİTİŞ TARİHİ',profile:'ANYCONNECT PROFİLİ',actions:'İŞLEMLER',customersLoading:'Müşteriler yükleniyor…',serverSettings:'SUNUCU YAPILANDIRMASI',dnsNote:'DNS kaydı VPN servisini yeniden başlatır',subscriptionAndServers:'Sabit abonelik ve VPN sunucuları',subscriptionNote:'Bu adres ortak ve kişisel kurulum linklerinde kullanılır. XML, seçtiğin aktif VPN sunucusunu önce, yedeği sonra gösterir.',subscriptionBase:'Ana abonelik adresi',subscriptionRequired:'Müşteri oluşturmadan önce Ayarlar bölümünde ana abonelik adresini kaydet.',subscriptionExample:'Örnek: https://sub.example.com. HTTPS kullanan Fly.io gibi bir ters proxy adresi de girebilirsin.',primaryVpn:'Birincil VPN domain/IP',backupVpn:'Yedek VPN domain/IP',hostPlaceholder:'vpn.example.com veya IP',backupPlaceholder:'Yedek domain veya IP',port:'Port',backupPort:'Yedek port',activeServer:'Profilde ilk gösterilecek sunucu',primary:'Birincil',backup:'Yedek',saveServers:'Abonelik ve sunucuları kaydet',dnsServers:'DNS sunucuları',dnsHelp:'Her satıra bir IPv4 veya IPv6 adresi yaz',saveDns:'DNS ayarını kaydet',vpnService:'VPN servisi',serviceCheckNote:'Yeniden başlatmadan önce yapılandırmayı kontrol edebilirsin.',checkConfig:'Yapılandırmayı kontrol et',restartVpn:'VPN’i yeniden başlat',changePanelPassword:'Panel şifresini değiştir',currentPassword:'Mevcut panel şifresi',newPassword:'Yeni şifre',newPasswordPlaceholder:'İstediğin parolayı gir',updatePanelPassword:'Panel şifresini güncelle',adminActions:'YÖNETİCİ EYLEMLERİ',recentActivity:'Son hareketler',refresh:'Yenile',activityLoading:'Hareketler yükleniyor…',vpnLogs:'VPN servis günlükleri',chooseExpiry:'Süreyi nasıl belirlemek istiyorsun?',save:'Kaydet',unlimitedDate:'Sınırsız',unknown:'Bilinmiyor',serviceStartUnknown:'Başlangıç zamanı alınamadı',notConfigured:'Ayarlanmamış',noLogs:'Henüz kayıt yok.',noCustomers:'Henüz müşteri yok. İlk hesabı ekleyebilirsin.',noActivity:'Henüz yönetici hareketi yok.',done:'İşlem tamamlandı',active:'Aktif',expired:'Süresi doldu',disabled:'Devre dışı',stop:'Durdur',extend:'Süreyi uzat',enable:'Etkinleştir',unavailable:'Kullanılamıyor',term:'Süre',deviceLimitAction:'Cihaz sınırı',password:'Şifre',delete:'Sil',daysPrompt:'Aynı anda izin verilen cihaz sayısı (1-10):',limitInvalid:'Cihaz sınırı 1 ile 10 arasında olmalı.',confirmDelete:'“{user}” hesabı silinsin mi?',confirmDisable:'“{user}” hesabı devre dışı bırakılsın mı?',confirmRestart:'VPN servisi yeniden başlatılsın mı? Bağlı kullanıcıların bağlantısı kesilir.',passwordPrompt:'{user} için yeni VPN şifresi:',passwordInvalid:'Şifre boş olamaz; en fazla 128 karakter olabilir.',expiryInvalid:'Süre 1–3650 gün arasında olmalı.',dateRequired:'Bir bitiş tarihi seç.',createdCopied:'Müşteri eklendi. Giriş bilgileri ve profili panoya kopyalandı.',customerAdded:'Müşteri eklendi.',limitUpdated:'Eşzamanlı cihaz sınırı güncellendi.',customerDeleted:'Müşteri silindi.',enabledToast:'Hesap etkinleştirildi.',disabledToast:'Hesap durduruldu.',expiryUpdated:'Abonelik süresi güncellendi.',passwordUpdated:'VPN şifresi güncellendi.',dnsSaved:'DNS ayarları kaydedildi.',serversSaved:'Abonelik ve sunucular kaydedildi.',configValid:'Yapılandırma geçerli.',vpnRestarted:'VPN servisi yeniden başlatıldı.',creating:'Oluşturuluyor…',unlimitedTerm:'Sınırsız',expiryTitle:'Abonelik süresi: {user}',unnamed:'Kullanıcı',copyCredentials:'Kullanıcı adı: {user}\nVPN şifresi: {password}\nEşzamanlı cihaz sınırı: {limit}\nKişisel AnyConnect kurulum linki: {url}',eventAdd:'Müşteri oluşturuldu',eventDelete:'Müşteri silindi',eventDisable:'Müşteri durduruldu',eventEnable:'Müşteri etkinleştirildi',eventExpiry:'Abonelik süresi güncellendi',eventPassword:'VPN parolası yenilendi',eventDns:'DNS ayarları değiştirildi',eventRestart:'VPN servisi yeniden başlatıldı',eventNetwork:'Abonelik ve VPN uçları güncellendi'
   },
   ru: {
     liveSpeed: "Текущая скорость VPN",
@@ -2564,7 +2564,7 @@ const words = {
     testFail: "Проверить",
     repairDone: "Настройки трафика и переподключения VPN применены. При необходимости клиентам нужно подключиться заново.",
     confirmRepair: "Настройки VPN будут исправлены. Если служба VPN перезапустится, активные подключения ненадолго прервутся. Продолжить?",
-    panelName:'ПАНЕЛЬ ANYCONNECT',overview:'Обзор',customers:'Клиенты',settings:'Настройки',activity:'События',panelVersion:'Версия панели',logout:'Выйти',controlCenter:'ЦЕНТР УПРАВЛЕНИЯ',language:'Язык',lightTheme:'Светлая тема',darkTheme:'Тёмная тема',serverStatus:'СОСТОЯНИЕ СЕРВЕРА',loading:'Загрузка',checkingService:'Проверяем службу',customerAccounts:'АККАУНТЫ КЛИЕНТОВ',activeAndDisabled:'Активные и отключённые аккаунты',vpnAddress:'АДРЕС VPN',connectionPort:'Порт подключения:',domainWarning:'Домен VPN не найден в настройках сертификата. Ссылки профилей могут не работать; обновите установщик с тем же доменом VPN.',authWarning:'Файл пользователей VPN',authWarningEnd:'не найден. Созданные в панели аккаунты могут не подключаться.',accessManagement:'УПРАВЛЕНИЕ ДОСТУПОМ',addCustomer:'＋ Добавить клиента',username:'Имя пользователя',vpnPassword:'Пароль VPN',passwordPlaceholder:'Введите пароль или сгенерируйте его',generatePassword:'Создать надёжный пароль',deviceLimit:'Лимит одновременных устройств',deviceLimitShort:'ЛИМИТ УСТРОЙСТВ',device1:'1 устройство',device2:'2 устройства',device3:'3 устройства',device4:'4 устройства',subscriptionTerm:'Срок подписки',byDays:'Количество дней',specificDate:'Дата окончания',unlimited:'Без ограничений',days:'Дни',expiryDate:'Дата окончания',createCustomer:'Создать клиента',cancel:'Отмена',status:'СТАТУС',expiry:'ДАТА ОКОНЧАНИЯ',profile:'ПРОФИЛЬ ANYCONNECT',actions:'ДЕЙСТВИЯ',customersLoading:'Загрузка клиентов…',serverSettings:'НАСТРОЙКИ СЕРВЕРА',dnsNote:'Изменение DNS перезапустит службу VPN',subscriptionAndServers:'Постоянная подписка и серверы VPN',subscriptionNote:'Этот адрес используется в общих и личных ссылках настройки. В XML сначала указан активный VPN-сервер, затем резервный.',subscriptionBase:'Основной адрес подписки',subscriptionRequired:'Перед созданием клиента сохраните основной адрес подписки в настройках',subscriptionExample:'Пример: https://sub.example.com. Можно указать HTTPS-адрес обратного прокси, например Fly.io.',primaryVpn:'Основной домен/IP VPN',backupVpn:'Резервный домен/IP VPN',hostPlaceholder:'vpn.example.com или IP',backupPlaceholder:'Резервный домен или IP',port:'Порт',backupPort:'Резервный порт',activeServer:'Первый сервер в профиле',primary:'Основной',backup:'Резервный',saveServers:'Сохранить подписку и серверы',dnsServers:'DNS-серверы',dnsHelp:'Укажите по одному IPv4 или IPv6 адресу в строке',saveDns:'Сохранить DNS',vpnService:'Служба VPN',serviceCheckNote:'Перед перезапуском можно проверить конфигурацию.',checkConfig:'Проверить конфигурацию',restartVpn:'Перезапустить VPN',changePanelPassword:'Изменить пароль панели',currentPassword:'Текущий пароль панели',newPassword:'Новый пароль',newPasswordPlaceholder:'Введите новый пароль',updatePanelPassword:'Обновить пароль панели',adminActions:'ДЕЙСТВИЯ АДМИНИСТРАТОРА',recentActivity:'Последние события',refresh:'Обновить',activityLoading:'Загрузка событий…',vpnLogs:'Журнал службы VPN',chooseExpiry:'Как задать срок?',save:'Сохранить',unlimitedDate:'Без ограничений',unknown:'Неизвестно',serviceStartUnknown:'Время запуска недоступно',notConfigured:'Не настроено',noLogs:'Записей пока нет.',noCustomers:'Клиентов пока нет. Создайте первый аккаунт.',noActivity:'Действий администратора пока нет.',done:'Выполнено',active:'Активен',expired:'Срок истёк',disabled:'Отключён',stop:'Отключить',extend:'Продлить',enable:'Включить',unavailable:'Недоступно',term:'Срок',deviceLimitAction:'Лимит устройств',password:'Пароль',delete:'Удалить',daysPrompt:'Количество одновременных устройств (1–10):',limitInvalid:'Лимит устройств должен быть от 1 до 10.',confirmDelete:'Удалить аккаунт «{user}» без возможности восстановления?',confirmDisable:'Отключить аккаунт «{user}»?',confirmRestart:'Перезапустить VPN? Подключённые клиенты отключатся.',passwordPrompt:'Новый пароль VPN для {user}:',passwordInvalid:'Пароль не может быть пустым и должен содержать не более 128 символов.',expiryInvalid:'Срок должен быть от 1 до 3650 дней.',dateRequired:'Выберите дату окончания.',createdCopied:'Клиент создан. Данные для входа и профиль скопированы.',customerAdded:'Клиент добавлен.',limitUpdated:'Лимит одновременных устройств обновлён.',customerDeleted:'Клиент удалён.',enabledToast:'Аккаунт включён.',disabledToast:'Аккаунт отключён.',expiryUpdated:'Срок подписки обновлён.',passwordUpdated:'Пароль VPN обновлён.',dnsSaved:'Настройки DNS сохранены.',serversSaved:'Подписка и серверы сохранены.',configValid:'Конфигурация корректна.',vpnRestarted:'Служба VPN перезапущена.',creating:'Создание…',unlimitedTerm:'Без ограничений',expiryTitle:'Срок подписки: {user}',unnamed:'Пользователь',copyCredentials:'Имя пользователя: {user}\nПароль VPN: {password}\nЛимит одновременных устройств: {limit}\nЛичная ссылка для настройки AnyConnect: {url}',eventAdd:'Создан клиент',eventDelete:'Клиент удалён',eventDisable:'Клиент отключён',eventEnable:'Клиент включён',eventExpiry:'Срок подписки обновлён',eventPassword:'Пароль VPN обновлён',eventDns:'Настройки DNS изменены',eventRestart:'Служба VPN перезапущена',eventNetwork:'Обновлены подписка и VPN-серверы'
+    panelName:'ПАНЕЛЬ ANYCONNECT',overview:'Обзор',customers:'Клиенты',settings:'Настройки',activity:'События',panelVersion:'Версия панели',logout:'Выйти',controlCenter:'ЦЕНТР УПРАВЛЕНИЯ',language:'Язык',lightTheme:'Светлая тема',darkTheme:'Тёмная тема',serverStatus:'СОСТОЯНИЕ СЕРВЕРА',loading:'Загрузка',checkingService:'Проверяем службу',customerAccounts:'АККАУНТЫ КЛИЕНТОВ',activeAndDisabled:'Активные и отключённые аккаунты',vpnAddress:'АДРЕС VPN',connectionPort:'Порт подключения:',domainWarning:'Домен VPN не найден в настройках сертификата. Ссылки профилей могут не работать; обновите установщик с тем же доменом VPN.',authWarning:'Файл пользователей VPN',authWarningEnd:'не найден. Созданные в панели аккаунты могут не подключаться.',accessManagement:'УПРАВЛЕНИЕ ДОСТУПОМ',addCustomer:'＋ Добавить клиента',username:'Имя пользователя',vpnPassword:'Пароль VPN',passwordPlaceholder:'Введите пароль или сгенерируйте его',generatePassword:'Создать надёжный пароль',deviceLimit:'Лимит одновременных устройств',deviceLimitShort:'ЛИМИТ УСТРОЙСТВ',device1:'1 устройство',device2:'2 устройства',device3:'3 устройства',device4:'4 устройства',subscriptionTerm:'Срок подписки',byDays:'Количество дней',specificDate:'Дата окончания',unlimited:'Без ограничений',days:'Дни',expiryDate:'Дата окончания',createCustomer:'Создать клиента',cancel:'Отмена',status:'СТАТУС',expiry:'ДАТА ОКОНЧАНИЯ',profile:'ПРОФИЛЬ ANYCONNECT',actions:'ДЕЙСТВИЯ',customersLoading:'Загрузка клиентов…',serverSettings:'НАСТРОЙКИ СЕРВЕРА',dnsNote:'Изменение DNS перезапустит службу VPN',subscriptionAndServers:'Постоянная подписка и серверы VPN',subscriptionNote:'Этот адрес используется в общих и личных ссылках настройки. В XML сначала указан активный VPN-сервер, затем резервный.',subscriptionBase:'Основной адрес подписки',subscriptionRequired:'Перед созданием клиента сохраните основной адрес подписки в настройках',subscriptionExample:'Пример: https://sub.example.com. Можно указать HTTPS-адрес обратного прокси, например Fly.io.',primaryVpn:'Основной домен/IP VPN',backupVpn:'Резервный домен/IP VPN',hostPlaceholder:'vpn.example.com или IP',backupPlaceholder:'Резервный домен или IP',port:'Порт',backupPort:'Резервный порт',activeServer:'Первый сервер в профиле',primary:'Основной',backup:'Резервный',saveServers:'Сохранить подписку и серверы',dnsServers:'DNS-серверы',dnsHelp:'Укажите по одному IPv4 или IPv6 адресу в строке',saveDns:'Сохранить DNS',vpnService:'Служба VPN',serviceCheckNote:'Перед перезапуском можно проверить конфигурацию.',checkConfig:'Проверить конфигурацию',restartVpn:'Перезапустить VPN',changePanelPassword:'Изменить пароль панели',currentPassword:'Текущий пароль панели',newPassword:'Новый пароль',newPasswordPlaceholder:'Введите новый пароль',updatePanelPassword:'Обновить пароль панели',adminActions:'ДЕЙСТВИЯ АДМИНИСТРАТОРА',recentActivity:'Последние события',refresh:'Обновить',activityLoading:'Загрузка событий…',vpnLogs:'Журнал службы VPN',chooseExpiry:'Как задать срок?',save:'Сохранить',unlimitedDate:'Без ограничений',unknown:'Неизвестно',serviceStartUnknown:'Время запуска недоступно',notConfigured:'Не настроено',noLogs:'Записей пока нет.',noCustomers:'Клиентов пока нет. Создайте первый аккаунт.',noActivity:'Действий администратора пока нет.',done:'Выполнено',active:'Активен',expired:'Срок истёк',disabled:'Отключён',stop:'Отключить',extend:'Продлить',enable:'Включить',unavailable:'Недоступно',term:'Срок',deviceLimitAction:'Лимит устройств',password:'Пароль',delete:'Удалить',daysPrompt:'Количество одновременных устройств (1–10):',limitInvalid:'Лимит устройств должен быть от 1 до 10.',confirmDelete:'Удалить аккаунт «{user}»?',confirmDisable:'Отключить аккаунт «{user}»?',confirmRestart:'Перезапустить VPN? Подключённые клиенты отключатся.',passwordPrompt:'Новый пароль VPN для {user}:',passwordInvalid:'Пароль не может быть пустым и должен содержать не более 128 символов.',expiryInvalid:'Срок должен быть от 1 до 3650 дней.',dateRequired:'Выберите дату окончания.',createdCopied:'Клиент создан. Данные для входа и профиль скопированы.',customerAdded:'Клиент добавлен.',limitUpdated:'Лимит одновременных устройств обновлён.',customerDeleted:'Клиент удалён.',enabledToast:'Аккаунт включён.',disabledToast:'Аккаунт отключён.',expiryUpdated:'Срок подписки обновлён.',passwordUpdated:'Пароль VPN обновлён.',dnsSaved:'Настройки DNS сохранены.',serversSaved:'Подписка и серверы сохранены.',configValid:'Конфигурация корректна.',vpnRestarted:'Служба VPN перезапущена.',creating:'Создание…',unlimitedTerm:'Без ограничений',expiryTitle:'Срок подписки: {user}',unnamed:'Пользователь',copyCredentials:'Имя пользователя: {user}\nПароль VPN: {password}\nЛимит одновременных устройств: {limit}\nЛичная ссылка для настройки AnyConnect: {url}',eventAdd:'Создан клиент',eventDelete:'Клиент удалён',eventDisable:'Клиент отключён',eventEnable:'Клиент включён',eventExpiry:'Срок подписки обновлён',eventPassword:'Пароль VPN обновлён',eventDns:'Настройки DNS изменены',eventRestart:'Служба VPN перезапущена',eventNetwork:'Обновлены подписка и VPN-серверы'
   },
   en: {
     liveSpeed: "Current VPN speed",
@@ -2688,7 +2688,7 @@ const words = {
     testFail: "Check",
     repairDone: "VPN traffic and mobile reconnect settings applied. Clients may need to reconnect.",
     confirmRepair: "VPN settings will be repaired. Restarting the VPN service may briefly disconnect connected customers. Continue?",
-    panelName:'ANYCONNECT PANEL',overview:'Overview',customers:'Customers',settings:'Settings',activity:'Activity',panelVersion:'Panel version',logout:'Sign out',controlCenter:'CONTROL CENTER',language:'Language',lightTheme:'Light theme',darkTheme:'Dark theme',serverStatus:'SERVER STATUS',loading:'Loading',checkingService:'Checking service',customerAccounts:'CUSTOMER ACCOUNTS',activeAndDisabled:'Active and disabled accounts',vpnAddress:'VPN ADDRESS',connectionPort:'Connection port:',domainWarning:'The VPN domain was not found in the certificate settings. Profile URLs may not work; update the installer with the same VPN domain.',authWarning:'VPN user file',authWarningEnd:'was not found. Accounts created in the panel may not connect.',accessManagement:'ACCESS MANAGEMENT',addCustomer:'＋ Add customer',username:'Username',vpnPassword:'VPN password',passwordPlaceholder:'Enter a password or generate one',generatePassword:'Generate secure password',deviceLimit:'Concurrent device limit',deviceLimitShort:'DEVICE LIMIT',device1:'1 device',device2:'2 devices',device3:'3 devices',device4:'4 devices',subscriptionTerm:'Subscription term',byDays:'Number of days',specificDate:'Expiry date',unlimited:'Unlimited',days:'Days',expiryDate:'Expiry date',createCustomer:'Create customer',cancel:'Cancel',status:'STATUS',expiry:'EXPIRY DATE',profile:'ANYCONNECT PROFILE',actions:'ACTIONS',customersLoading:'Loading customers…',serverSettings:'SERVER SETTINGS',dnsNote:'Changing DNS restarts the VPN service',subscriptionAndServers:'Stable subscription and VPN servers',subscriptionNote:'This address is used in shared and personal setup links. The XML lists the selected active VPN server first, then the backup.',subscriptionBase:'Primary subscription URL',subscriptionRequired:'Save the primary subscription URL in Settings before creating a customer.',subscriptionExample:'Example: https://sub.example.com. An HTTPS reverse proxy address such as Fly.io is supported.',primaryVpn:'Primary VPN domain/IP',backupVpn:'Backup VPN domain/IP',hostPlaceholder:'vpn.example.com or IP',backupPlaceholder:'Backup domain or IP',port:'Port',backupPort:'Backup port',activeServer:'Server listed first in profile',primary:'Primary',backup:'Backup',saveServers:'Save subscription and servers',dnsServers:'DNS servers',dnsHelp:'Enter one IPv4 or IPv6 address per line',saveDns:'Save DNS settings',vpnService:'VPN service',serviceCheckNote:'Check the configuration before restarting.',checkConfig:'Check configuration',restartVpn:'Restart VPN',changePanelPassword:'Change panel password',currentPassword:'Current panel password',newPassword:'New password',newPasswordPlaceholder:'Enter the new password',updatePanelPassword:'Update panel password',adminActions:'ADMIN ACTIONS',recentActivity:'Recent activity',refresh:'Refresh',activityLoading:'Loading activity…',vpnLogs:'VPN service logs',chooseExpiry:'How do you want to set the term?',save:'Save',unlimitedDate:'Unlimited',unknown:'Unknown',serviceStartUnknown:'Start time unavailable',notConfigured:'Not configured',noLogs:'No logs yet.',noCustomers:'No customers yet. Add the first account.',noActivity:'No administrator activity yet.',done:'Done',active:'Active',expired:'Expired',disabled:'Disabled',stop:'Disable',extend:'Extend term',enable:'Enable',unavailable:'Unavailable',term:'Term',deviceLimitAction:'Device limit',password:'Password',delete:'Delete',daysPrompt:'Concurrent device limit (1–10):',limitInvalid:'Device limit must be from 1 to 10.',confirmDelete:'Permanently delete account “{user}”?',confirmDisable:'Disable account “{user}”?',confirmRestart:'Restart the VPN service? Connected users will be disconnected.',passwordPrompt:'New VPN password for {user}:',passwordInvalid:'Password cannot be empty and must be 128 characters or fewer.',expiryInvalid:'Term must be from 1 to 3650 days.',dateRequired:'Choose an expiry date.',createdCopied:'Customer added. Login details and profile copied to clipboard.',customerAdded:'Customer added.',limitUpdated:'Concurrent device limit updated.',customerDeleted:'Customer deleted.',enabledToast:'Account enabled.',disabledToast:'Account disabled.',expiryUpdated:'Subscription term updated.',passwordUpdated:'VPN password updated.',dnsSaved:'DNS settings saved.',serversSaved:'Subscription and servers saved.',configValid:'Configuration is valid.',vpnRestarted:'VPN service restarted.',creating:'Creating…',unlimitedTerm:'Unlimited',expiryTitle:'Subscription term: {user}',unnamed:'User',copyCredentials:'Username: {user}\nVPN password: {password}\nConcurrent device limit: {limit}\nPersonal AnyConnect setup link: {url}',eventAdd:'Customer created',eventDelete:'Customer deleted',eventDisable:'Customer disabled',eventEnable:'Customer enabled',eventExpiry:'Subscription term updated',eventPassword:'VPN password reset',eventDns:'DNS settings changed',eventRestart:'VPN service restarted',eventNetwork:'Subscription and VPN endpoints updated'
+    panelName:'ANYCONNECT PANEL',overview:'Overview',customers:'Customers',settings:'Settings',activity:'Activity',panelVersion:'Panel version',logout:'Sign out',controlCenter:'CONTROL CENTER',language:'Language',lightTheme:'Light theme',darkTheme:'Dark theme',serverStatus:'SERVER STATUS',loading:'Loading',checkingService:'Checking service',customerAccounts:'CUSTOMER ACCOUNTS',activeAndDisabled:'Active and disabled accounts',vpnAddress:'VPN ADDRESS',connectionPort:'Connection port:',domainWarning:'The VPN domain was not found in the certificate settings. Profile URLs may not work; update the installer with the same VPN domain.',authWarning:'VPN user file',authWarningEnd:'was not found. Accounts created in the panel may not connect.',accessManagement:'ACCESS MANAGEMENT',addCustomer:'＋ Add customer',username:'Username',vpnPassword:'VPN password',passwordPlaceholder:'Enter a password or generate one',generatePassword:'Generate secure password',deviceLimit:'Concurrent device limit',deviceLimitShort:'DEVICE LIMIT',device1:'1 device',device2:'2 devices',device3:'3 devices',device4:'4 devices',subscriptionTerm:'Subscription term',byDays:'Number of days',specificDate:'Expiry date',unlimited:'Unlimited',days:'Days',expiryDate:'Expiry date',createCustomer:'Create customer',cancel:'Cancel',status:'STATUS',expiry:'EXPIRY DATE',profile:'ANYCONNECT PROFILE',actions:'ACTIONS',customersLoading:'Loading customers…',serverSettings:'SERVER SETTINGS',dnsNote:'Changing DNS restarts the VPN service',subscriptionAndServers:'Stable subscription and VPN servers',subscriptionNote:'This address is used in shared and personal setup links. The XML lists the selected active VPN server first, then the backup.',subscriptionBase:'Primary subscription URL',subscriptionRequired:'Save the primary subscription URL in Settings before creating a customer.',subscriptionExample:'Example: https://sub.example.com. An HTTPS reverse proxy address such as Fly.io is supported.',primaryVpn:'Primary VPN domain/IP',backupVpn:'Backup VPN domain/IP',hostPlaceholder:'vpn.example.com or IP',backupPlaceholder:'Backup domain or IP',port:'Port',backupPort:'Backup port',activeServer:'Server listed first in profile',primary:'Primary',backup:'Backup',saveServers:'Save subscription and servers',dnsServers:'DNS servers',dnsHelp:'Enter one IPv4 or IPv6 address per line',saveDns:'Save DNS settings',vpnService:'VPN service',serviceCheckNote:'Check the configuration before restarting.',checkConfig:'Check configuration',restartVpn:'Restart VPN',changePanelPassword:'Change panel password',currentPassword:'Current panel password',newPassword:'New password',newPasswordPlaceholder:'Enter the new password',updatePanelPassword:'Update panel password',adminActions:'ADMIN ACTIONS',recentActivity:'Recent activity',refresh:'Refresh',activityLoading:'Loading activity…',vpnLogs:'VPN service logs',chooseExpiry:'How do you want to set the term?',save:'Save',unlimitedDate:'Unlimited',unknown:'Unknown',serviceStartUnknown:'Start time unavailable',notConfigured:'Not configured',noLogs:'No logs yet.',noCustomers:'No customers yet. Add the first account.',noActivity:'No administrator activity yet.',done:'Done',active:'Active',expired:'Expired',disabled:'Disabled',stop:'Disable',extend:'Extend term',enable:'Enable',unavailable:'Unavailable',term:'Term',deviceLimitAction:'Device limit',password:'Password',delete:'Delete',daysPrompt:'Concurrent device limit (1–10):',limitInvalid:'Device limit must be from 1 to 10.',confirmDelete:'Delete account “{user}”?',confirmDisable:'Disable account “{user}”?',confirmRestart:'Restart the VPN service? Connected users will be disconnected.',passwordPrompt:'New VPN password for {user}:',passwordInvalid:'Password cannot be empty and must be 128 characters or fewer.',expiryInvalid:'Term must be from 1 to 3650 days.',dateRequired:'Choose an expiry date.',createdCopied:'Customer added. Login details and profile copied to clipboard.',customerAdded:'Customer added.',limitUpdated:'Concurrent device limit updated.',customerDeleted:'Customer deleted.',enabledToast:'Account enabled.',disabledToast:'Account disabled.',expiryUpdated:'Subscription term updated.',passwordUpdated:'VPN password updated.',dnsSaved:'DNS settings saved.',serversSaved:'Subscription and servers saved.',configValid:'Configuration is valid.',vpnRestarted:'VPN service restarted.',creating:'Creating…',unlimitedTerm:'Unlimited',expiryTitle:'Subscription term: {user}',unnamed:'User',copyCredentials:'Username: {user}\nVPN password: {password}\nConcurrent device limit: {limit}\nPersonal AnyConnect setup link: {url}',eventAdd:'Customer created',eventDelete:'Customer deleted',eventDisable:'Customer disabled',eventEnable:'Customer enabled',eventExpiry:'Subscription term updated',eventPassword:'VPN password reset',eventDns:'DNS settings changed',eventRestart:'VPN service restarted',eventNetwork:'Subscription and VPN endpoints updated'
   }
 };
 
@@ -3245,7 +3245,7 @@ words.tk = {
   deviceLimitAction: "Enjam çägi",
   password: "Parol",
   delete: "Poz",
-  confirmDelete: "«{user}» hasaby hemişelik pozulsynmy?",
+  confirmDelete: "«{user}» hasaby pozulsynmy?",
   confirmDisable: "«{user}» hasaby duruzylsynmy?",
   confirmRestart: "VPN hyzmaty gaýtadan işe girizilsinmi? Häzir birigen ulanyjylaryň birikmesi kesiler.",
   passwordPrompt: "«{user}» üçin täze VPN paroly",
@@ -3703,6 +3703,7 @@ const tunnelDiagnosticWords = {
   missingPasswordHint: ['Bu hesabı açmadan önce Şifre menüsünden yeni bir VPN şifresi belirle.', 'Set a VPN password from the Password menu before enabling this account.', 'Задайте пароль VPN в меню «Пароль» перед включением аккаунта.', 'Hasaby işe girizmezden öň Parol bölüminde täze VPN parolyny belläň.'],
   customerPages: ['Müşteri sayfaları', 'Customer pages', 'Страницы клиентов', 'Müşderi sahypalary'],
   updateProgress: ['Güncelleme ilerlemesi', 'Update progress', 'Ход обновления', 'Täzelenmäniň gidişi'],
+  bin81Notice: ['Yalnızca hesap ayarları geri dönüşüm kutusuna taşınır. Parola saklanmaz.', 'Only account settings go to the recycle bin. The password is discarded.', 'В корзине сохраняются только настройки аккаунта. Пароль удаляется.', 'Sebetde diňe hasabyň sazlamalary saklanýar. Parol pozulýar.'],
   deleteConsequences: ['Profil bağlantısı geçersiz olacak. Cihaz ve trafik kayıtları silinecek.', 'The profile link will stop working. Device and traffic records will be erased.', 'Ссылка на профиль перестанет действовать. История устройств и трафика будет удалена.', 'Profil baglanyşygy güýjüni ýitirer. Enjam we trafik ýazgylary pozular.'],
   deleteRefresh: ['Hesap doğrulanamadı. Müşteri listesini yenileyip tekrar dene.', 'Could not verify the account. Refresh the customer list and try again.', 'Не удалось проверить аккаунт. Обновите список клиентов и повторите попытку.', 'Hasaby barlap bolmady. Müşderileriň sanawyny täzeläp, gaýtadan synanyşyň.'],
   sessionIndex: ['Oturum {n}', 'Session {n}', 'Сеанс {n}', '{n}-nji sessiýa'],
@@ -4548,6 +4549,22 @@ const monitorWords = {
   health_invalid:['Ayar doğrulanamadı. Durumu yenile.','Setting not confirmed. Refresh the status.','Настройка не подтверждена. Обновите статус.','Sazlama tassyklanmady. Ýagdaýy täzele.']
 };
 const managedNodeWords = {
+  fleetTitle:['Güncellemeler ve kapasite','Updates and capacity','Обновления и ёмкость','Täzelenmeler we sygym'],
+  fleetCount:['{total} node · {ready} güncellenebilir','{total} nodes · {ready} can update','Узлов {total} · можно обновить {ready}','{total} node · {ready} sanyny täzeläp bolýar'],
+  fleetSlots:['Kullanılan / sınır','Used / limit','Занято / лимит','Ulanylýan / çäk'],
+  fleetReserve:['Tahmini boş oturum','Est. free sessions','Оценка свободных сеансов','Takmynan boş sessiýa'],
+  fleetInput:['Ölçüm bekleniyor','Awaiting samples','Ожидание замеров','Ölçeglere garaşylýar'],
+  fleetAt:['Zirve {peak} · {count} ölçüm','{count} samples · peak {peak}','Замеров {count} · пик {peak}','{count} ölçeg · iň köp {peak}'],
+  fleetIntro:['Tahmin, oturum sınırından son 6 dakikadaki en yüksek kullanımı çıkarır. En az 2 dakikaya yayılan 3 ölçüm gerekir. Hız veya yeni müşteri garantisi vermez. Eski ajanlarda veri eksik olabilir.',
+    'Free sessions are estimated from the configured limit minus peak usage in the last six minutes. At least three samples over two minutes are required. This does not predict speed or customer count. Older agents may lack data.',
+    'Из лимита сеансов вычитается пик за последние 6 минут. Нужны минимум 3 замера за период от 2 минут. Оценка не гарантирует скорость или число клиентов. Старые агенты могут не передавать данные.',
+    'Sessiýa çäginden soňky 6 minutdaky iň ýokary ulanyş aýrylýar. Azyndan 2 minutda 3 ölçeg gerek. Tizligi ýa-da müşderi sanyny kepillendirmeýär. Köne agentlerde maglumat ýetmän biler.'],
+  fleetPanel:['Ana sunucu','Main server','Основной сервер','Esasy serwer'],
+  fleetBusy:['Başka işlem sürüyor','Another change is in progress','Выполняется другое действие','Başga amal dowam edýär'],
+  fleetFind:['Node adı veya adresi','Node name or address','Имя или адрес узла','Node ady ýa-da salgysy'],
+  fleetPending:['Yalnız güncelleme gerekenler','Only outdated agents','Только устаревшие агенты','Diňe köne agentler'],
+  fleetMissing:['Sürüm bilinmiyor','Unknown version','Версия неизвестна','Wersiýa näbelli'],
+  fleetBatch:['Güncellenecek node’ları seç','Choose agents to update','Выбрать агенты для обновления','Täzelenjek nodelary saýla'],
   vpnEngine:['Çalışan ocserv','Running ocserv','Запущенный ocserv','Işleýän ocserv'],
   mainEngine:['Ana sunucu','Main server','Основной сервер','Esasy serwer'],
   engineFiles:['VPN motoru dosyaları','VPN engine files','Файлы VPN-сервера','VPN hereketlendirijisiniň faýllary'],
@@ -4841,18 +4858,24 @@ const toast = (message, error = false) => {
   el.hideTimer = setTimeout(() => el.classList.remove('show'), 3500);
 };
 
-async function api(path, method = 'GET', body, {customerRef, signal} = {}) {
+async function api(path, method = 'GET', body, {customerRef, signal, snapshot} = {}) {
   const response = await fetch(path, {
     method, signal, cache: 'no-store',
     ...(customerRef ? {redirect:'error', mode:'same-origin'} : {}),
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, ...(customerRef ? {'X-Customer-Ref':customerRef} : {}) },
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, ...(customerRef ? {'X-Customer-Ref':customerRef} : {}),
+      ...(snapshot?.tag ? {'If-None-Match':snapshot.tag} : {}) },
     body: body === undefined ? undefined : JSON.stringify(body)
   });
+  if (snapshot && response.status === 304 && snapshot.tag) return null;
+  if (snapshot) snapshot.tag = response.headers.get('etag');
   const data = await response.json().catch(() => ({ error: 'Unexpected server response.' }));
   if (response.status === 400 && data.code === 'invalid_csrf') { location.reload(); throw new Error(t('sessionRefreshed')); }
   if (response.status === 401) { location.href = '/login'; throw new Error(data.error || 'Session expired.'); }
   if (!response.ok && data.code === 'node_usage_unreadable') throw new Error(t('nodeUsageUnreadable'));
   if (!response.ok && data.code === 'customer_changed') throw Object.assign(new Error(t('deleteRefresh')), {code:data.code});
+  if (!response.ok && path === '/api/management81') {
+    throw Object.assign(new Error(data.error || 'management_failed'), {code:data.code || 'management_failed'});
+  }
   if (!response.ok && data.code === 'expiry_changed') throw new Error(t('expiryChanged'));
   if (response.status === 409 && data.code === 'tunnel_review' && data.review_required) {
     throw Object.assign(new Error(t('accessConsent')), {review:data});
@@ -4909,7 +4932,7 @@ function dateText(value, options = { dateStyle: 'medium' }) {
 }
 
 const accountWords = {
-  customerQuery:['Ad veya not','Name or note','Имя или заметка','At ýa-da bellik'],
+  customerQuery:['Ad, not, grup, bayi','Name, note, group, dealer','Имя, заметка, группа, дилер','At, bellik, topar, diler'],
   customerFavorites:['★ Favoriler','★ Favorites','★ Избранные','★ Halanlarym'],
   customerStar:['Bu tarayıcıda favorilere ekle','Favorite in this browser','В избранное в этом браузере','Bu brauzerde halanlaryma goş'],
   customerUnstar:['Favorilerden çıkar','Remove favorite','Убрать из избранного','Halanlarymdan aýyr'],
@@ -5245,6 +5268,7 @@ function customerStarred(user) {
   return validPin(user.favorite_id) ? customerStars.has(user.favorite_id) : transientStars.has(user.profile_token);
 }
 function toggleCustomerStar(user) {
+  sortedCustomers81.delete(cachedState.users);
   const saved = validPin(user.favorite_id);
   const key = saved ? user.favorite_id : user.profile_token;
   const pins = saved ? customerStars : transientStars;
@@ -5268,6 +5292,7 @@ function toggleCustomerStar(user) {
 window.addEventListener('storage', event => {
   if (event.key !== pinStore && event.key !== null) return;
   customerStars = readCustomerStars();
+  if (cachedState) sortedCustomers81.delete(cachedState.users);
   if (cachedState) renderUsers(cachedState.users);
 });
 
@@ -5292,7 +5317,8 @@ function matchingCustomers(users, search, filter, tunnel, now = new Date(Date.no
   end.setHours(0, 0, 0, 0);
   end.setDate(end.getDate() + (days || 0));
   return users.filter(user => {
-    if (query && !user.username.toLowerCase().includes(query) && !(user.note || '').toLowerCase().includes(query)) return false;
+    if (query && !user.username.toLowerCase().includes(query) && !(user.note || '').toLowerCase().includes(query)
+        && !(user.group || '').toLowerCase().includes(query) && !(user.dealer || '').toLowerCase().includes(query)) return false;
     if (!matchesTunnel(user, tunnel)) return false;
     if (filter === 'favorites') return customerStarred(user);
     if (filter === 'inactive7') return offlineForWeek(user, now.getTime() / 1000);
@@ -5301,11 +5327,23 @@ function matchingCustomers(users, search, filter, tunnel, now = new Date(Date.no
     return filter === 'all' || connectionFor(user) === filter;
   });
 }
+// Each sync replaces the snapshot. Only reuse static ordering, never activity or expiry filters.
+const sortedCustomers81 = new WeakMap();
 function visibleCustomers(users, now) {
   const filter = $('#customer-filter').value;
   const days = filter.startsWith('expiry');
   const compareNames = customerFormats().names;
-  return matchingCustomers(users, $('#customer-search').value, filter, $('#tunnel-filter').value, now).sort((a, b) => {
+  const query = $('#customer-search').value, tunnel = $('#tunnel-filter').value;
+  const reuse = users.length >= 1000 && filter === 'all' && !customerTrafficFirst && !tunnel;
+  let cache = reuse && sortedCustomers81.get(users);
+  if (cache && cache.language === language && cache.length === users.length) {
+    if (cache.query !== query) {
+      cache.rows = query.trim() ? matchingCustomers(cache.sorted,query,filter,'',now) : cache.sorted;
+      cache.query = query;
+    }
+    return cache.rows;
+  }
+  const sorted = matchingCustomers(users, reuse ? '' : query, filter, tunnel, now).sort((a, b) => {
     if (customerTrafficFirst) {
       const traffic = customerTraffic(b) - customerTraffic(a);
       if (traffic) return traffic;
@@ -5314,6 +5352,10 @@ function visibleCustomers(users, now) {
     return pinned || (days ? a.expires_at - b.expires_at : (Number(b.created_at) || 0) - (Number(a.created_at) || 0))
       || compareNames(a.username, b.username);
   });
+  if (!reuse) return sorted;
+  const rows = query.trim() ? matchingCustomers(sorted,query,filter,'',now) : sorted;
+  sortedCustomers81.set(users, {length:users.length,language,query,sorted,rows});
+  return rows;
 }
 
 function paginateCustomers(items, requestedPage, size) {
@@ -5949,6 +5991,8 @@ function sameCustomerRecords(previous, next) {
   return true;
 }
 
+// A validator is useful only for the in-memory customer list that received it.
+const customerTags81 = new WeakMap();
 async function syncCustomers({ force = false, reportError = false } = {}) {
   if (customerSyncRequest) return customerSyncRequest;
   if (document.hidden || !cachedState || !['customers','overview','nodes'].includes(document.body.dataset.view)) return false;
@@ -5956,8 +6000,12 @@ async function syncCustomers({ force = false, reportError = false } = {}) {
   customerSyncRequest = (async () => {
     try {
       const before = cachedState;
-      const result = await api('/api/customers');
+      const previous = customerTags81.get(before);
+      const snapshot = {tag:previous && previous.users === before.users && previous.policy === before.tunnel_policy
+        ? previous.tag : null};
+      const result = await api('/api/customers','GET',undefined,{snapshot});
       if (before !== cachedState) return false;
+      if (result === null && snapshot.tag) return true;
       const users = result.users || [];
       if (!sameCustomerRecords(cachedState.users || [], users)
           || JSON.stringify(cachedState.tunnel_policy) !== JSON.stringify(result.tunnel_policy)) {
@@ -5970,6 +6018,7 @@ async function syncCustomers({ force = false, reportError = false } = {}) {
         renderUsers(users,null,true);
         if (replaced) await refreshTelemetry();
       }
+      if (before === cachedState) customerTags81.set(before,{tag:snapshot.tag,users:before.users,policy:before.tunnel_policy});
       return true;
     } catch (error) {
       if (reportError) toast(error.message, true);
@@ -8323,6 +8372,11 @@ $('#node-batch-open').onclick = () => {
       for (const input of targets) {
         const label = input.nextElementSibling;
         try {
+          const before = choices.find(n => n.id === input.value);
+          const current = registeredNode(input.value);
+          if (!current || !before || current.host !== before.host || current.port !== before.port ||
+              current.version !== before.version || current.ip !== before.ip || updateInfo?.latest !== version ||
+              !nodeEligible(current,version)) throw new Error(t('node_changed'));
           const job = await api(nodeRequestPath(input.value,'update'),'POST',{version});
           input.disabled = true;
           label.textContent = nodeTitle(choices.find(n => n.id === input.value)) + ' · ' +
@@ -8802,9 +8856,68 @@ function nodeEngineCard(node, connected) {
   </div>` : ''}`;
 }
 
+const updatePhases81 = { queued:'nodeUpdateQueued', running:'nodeUpdateRunning', verifying:'nodeUpdateVerifying',
+  installed:'nodeUpdateInstalled', failed:'nodeUpdateFailed', expired:'nodeUpdateExpired' };
+let fleetReadAt = 0;
+function renderFleet81() {
+  if (!nodeRouting) return;
+  const box = $('#fleet81'), nodes = nodeRouting.nodes, latest = updateInfo?.latest;
+  const ready = nodes.filter(n => nodeEligible(n,latest)).length;
+  $('#fleet81-count').textContent = fill('fleetCount',{total:nodes.length, ready});
+  if (!box.open) return;
+  const query = $('#fleet81-find').value.trim().toLowerCase();
+  const outdated = $('#fleet81-outdated').checked;
+  const e = escapeHtml;
+  const measured = nodeRouting.measured_at;
+  const now = Number.isFinite(measured) ? measured + Math.max(0,performance.now()-fleetReadAt)/1000 : Date.now()/1000 + serverOffset;
+  const rows = [];
+  function row(name, sub, version, status, phase, sample, ttl) {
+    const current = sample && Number.isSafeInteger(sample.at) && sample.at <= now && now-sample.at <= ttl
+      && Number.isSafeInteger(sample.used) && sample.used >= 0 && Number.isSafeInteger(sample.limit) && sample.limit > 0;
+    const reserve = current && Number.isSafeInteger(sample.spare) && sample.spare >= 0 && sample.spare <= sample.limit;
+    const peak = current && fill('fleetAt',{count:sample.samples,peak:sample.peak});
+    const stamp = current && dateText(sample.at,{dateStyle:'short',timeStyle:'medium'});
+    const tone = ['failed','expired','offline'].includes(phase) ? 'warn' : phase === 'installed' ? 'ok' : '';
+    rows.push(`<li class="fleet-row">
+      <div><b>${e(name)}</b><small>${e(sub)}</small></div>
+      <div><b>${e(version ? 'v'+version : t('fleetMissing'))}</b><small data-tone="${tone}">${e(status)}</small></div>
+      <div><small>${e(t('fleetSlots'))}</small><b>${current ? e(sample.used+' / '+sample.limit) : '—'}</b>
+        ${current ? `<progress value="${Math.min(sample.used,sample.limit)}" max="${sample.limit}" aria-label="${e(t('fleetSlots'))}"></progress>` : ''}</div>
+      <div><small>${e(t('fleetReserve'))}</small><b>${reserve ? e(sample.spare) : '—'}</b>
+        <small>${current ? e(peak) : e(t('fleetInput'))}</small>${current ? `<small>${e(stamp)}</small>` : ''}</div>
+    </li>`);
+  }
+  if (!query && !outdated) row(t('fleetPanel'), t('panelVersion'), shownVersion, '', '', nodeRouting.local_capacity,180);
+  for (const n of nodes) {
+    if (query && ![n.name,n.host].some(x => x?.toLowerCase().includes(query))) continue;
+    const behind = isNodeUpdateAvailable(n.version,latest);
+    if (outdated && !behind) continue;
+    const phase = n.update?.phase;
+    const state = n.status === 'offline' ? 'nodeOffline' : n.status === 'pending' ? 'nodePending' : '';
+    const status = [];
+    if (state) status.push(t(state));
+    if (Object.hasOwn(updatePhases81,phase)) {
+      status.push([t(updatePhases81[phase]),n.update.version && 'v'+n.update.version].filter(Boolean).join(' · '));
+    }
+    if (behind && !['queued','running','verifying'].includes(phase)) status.push(fill('nodeUpdateAvailable',{version:latest}));
+    if (activeNodeChange(n) || aligningEngine(n)) status.push(t('fleetBusy'));
+    if (n.maintenance) status.push(t('nodeMaintenance'));
+    if (!status.length && n.version) status.push(t(latest ? 'nodeUpdateCurrent' : 'nodeUpdateNoRelease'));
+    row(n.name,n.host,n.version,status.join(' · '),state ? n.status : phase,n.status === 'ready' ? n.capacity : null,65);
+  }
+  const list = $('#fleet81-list');
+  const html = rows.join('') || `<li class="muted">${e(t('nodeEmpty'))}</li>`;
+  if (list.innerHTML !== html) list.innerHTML = html;
+  $('#fleet81-batch').hidden = !ready;
+}
+$('#fleet81').ontoggle = renderFleet81;
+$('#fleet81-find').oninput = $('#fleet81-outdated').onchange = renderFleet81;
+$('#fleet81-batch').onclick = () => $('#node-batch-open').click();
+
 function renderNodes(reset = false) {
   if (!nodeRouting) return;
   renderSystemCompatibility(nodeRouting);
+  renderFleet81();
   const form = $('#node-route-form');
   for (const [slot, placeholder] of [['active', 'nodeLocal'], ['standby', 'nodeNoStandby']]) {
     const select = form.elements[slot];
@@ -8858,8 +8971,7 @@ function renderNodes(reset = false) {
     const available = isNodeUpdateAvailable(node.version, latest);
     const pending = node.status === 'pending';
     const connected = !pending && node.status !== 'offline';
-    const updateLabel = { queued:'nodeUpdateQueued', running:'nodeUpdateRunning', verifying:'nodeUpdateVerifying', installed:'nodeUpdateInstalled',
-      failed:'nodeUpdateFailed', expired:'nodeUpdateExpired' }[phase];
+    const updateLabel = updatePhases81[phase];
     const releaseText = available ? fill('nodeUpdateAvailable', { version:latest })
       : t(latest ? 'nodeUpdateCurrent' : 'nodeUpdateNoRelease');
     const metric = (key,n,scope) => `<div><dt>${label(key)}</dt><dd>${scope
@@ -9510,6 +9622,7 @@ async function refreshNodeView() {
     const fields = $('#node-route-form').elements;
     const savedSelection = nodeRouting && fields.active.value === nodeRouting.active && fields.standby.value === nodeRouting.standby;
     nodeRouting = result;
+    fleetReadAt = performance.now();
     renderNodes(savedSelection);
   } catch (error) { toast(error.message, true); }
   if (!nodesVisible() || nodeMutation) return;
@@ -9538,6 +9651,7 @@ function loadNodes() {
 function pollNodeView() {
   if (!nodesVisible() || nodeRequest || nodeMutation || tunnelRequest || tunnelSaving
       || checkingTunnel !== null || recoveringTunnel !== null) return;
+  if ($('#fleet81').open && performance.now()-fleetReadAt > 12000) renderFleet81();
   if (Date.now() >= nextNodePoll) return loadNodes();
   // A settled gateway only needs the normal refresh. Track active changes
   // even when an operator collapses the settings while waiting for them.
@@ -9564,6 +9678,7 @@ async function updateNodes(button, action) {
 async function saveNodeRouting(button, routing) {
   await updateNodes(button, async () => {
     nodeRouting = await api('/api/nodes/routing', 'POST', routing);
+    fleetReadAt = performance.now();
     renderNodes(true);
     toast(t('nodeRoutingSaved'));
     await load();
@@ -10005,7 +10120,7 @@ $('#users-body').onclick = async (event) => {
       await api(`${path}/limit`, 'POST', change);
       toast(t('limitUpdated'));
     } else if (action === 'delete') {
-      const message = `${fill('confirmDelete', { user })} ${t('deleteConsequences')}`;
+      const message = `${fill('confirmDelete', { user })} ${t('deleteConsequences')} ${t('bin81Notice')}`;
       if (!await askAction({ title:'deleteAccount', message, confirmLabel:'delete', danger:true })) return;
       const result = await api(path, 'DELETE', { expected_profile:expectedProfile });
       toast(t(result.sessions_pending ? 'closingPending' : 'customerDeleted'), Boolean(result.sessions_pending));
@@ -12257,3 +12372,539 @@ Promise.all([load({ waitForTelemetry:true }), new Promise(resolve => setTimeout(
   .finally(() => $('#refresh-customers').classList.remove('panel-refreshing'));
 refreshUpdate();
 
+/* Customer tools. The selected identities and review ticket exist only in this dialog. */
+;(() => {
+  const opener = document.getElementById('management81-open');
+  if (!opener) return;
+  const labels = {
+    title:['Müşteri araçları','Customer tools','Управление клиентами','Müşderi gurallary'],
+    batch:['Toplu işlem','Batch actions','Действия','Toparlaýyn amal'],
+    groups:['Gruplar','Groups','Группы','Toparlar'],
+    money:['Ücret','Pricing','Оплата','Töleg'],
+    history:['Geçmiş','History','История','Taryh'],
+    trash:['Çöp kutusu','Trash','Корзина','Sebet'],
+    group:['Müşteri grubu','Customer group','Группа клиентов','Müşderi topary'],
+    dealer:['Bayi','Reseller','Дилер','Diler'],
+    groupsHint:['Gruba veya bayiye göre listele. Yeni ad vermek için müşterileri seçip toplu işlem yap.','Filter by group or reseller. Assign or rename a group by selecting customers in Batch actions.','Фильтр по группе или дилеру. Чтобы задать новое имя, выберите клиентов в разделе «Действия».','Topar ýa diler boýunça süz. Täze at bermek üçin toparlaýyn amalda müşderileri saýla.'],
+    setGroup:['Grup ata','Assign group','Задать группу','Topar belle'],
+    setDealer:['Bayi ata','Assign reseller','Назначить дилера','Diler belle'],
+    remove:['Atamayı kaldır','Remove assignment','Снять назначение','Bellemäni aýyr'],
+    unassigned:['Atanmamış','Unassigned','Не назначено','Bellenmedik'],
+    newName:['Mevcut veya yeni ad','Existing or new name','Текущее или новое имя','Öňki ýa täze at'],
+    kind:['İşlem','Action','Действие','Amal'],
+    extend:['Süre uzat','Extend term','Продлить срок','Möhleti uzalt'],
+    limit:['Cihaz limiti','Device limit','Лимит устройств','Enjam çägi'],
+    pause:['Duraklat','Pause','Приостановить','Togtat'],
+    resume:['Yeniden aç','Resume','Возобновить','Täzeden aç'],
+    days:['Eklenecek gün','Days to add','Добавить дней','Goşuljak gün'],
+    chosen:['Seçili','Selected','Выбрано','Saýlanan'],
+    picked:['Seçilenleri göster','Show selected','Только выбранные','Saýlananlary görkez'],
+    selectPage:['Sayfayı seç','Select page','Выбрать страницу','Sahypany saýla'],
+    selectAll:['Tüm sonuçları seç','Select all matches','Выбрать все результаты','Ähli netijeleri saýla'],
+    clear:['Temizle','Clear','Сбросить','Arassala'],
+    previous:['Önceki','Previous','Назад','Öňki'],
+    next:['Sonraki','Next','Далее','Indiki'],
+    review:['Önizle','Preview','Просмотр','Öňünden gör'],
+    back:['Geri','Back','Назад','Yza'],
+    apply:['Değişiklikleri uygula','Apply changes','Применить изменения','Üýtgeşmeleri ulan'],
+    undo:['Geri al','Undo','Отменить действие','Yzyna al'],
+    confirmUndo:['İşlemin tamamını incele','Review the whole batch','Просмотреть всю операцию','Ähli amaly gözden geçir'],
+    warning:['Duraklatılan hesapların açık bağlantıları kapanabilir.','Open sessions on paused accounts may close.','Открытые сеансы приостановленных аккаунтов могут завершиться.','Togtadylan hasaplaryň açyk birikmeleri ýapylyp biler.'],
+    reviewHint:['Yalnız hazır satırlar uygulanır. Önizleme 5 dakika geçerli.','Only ready rows will be applied. Preview is valid for 5 minutes.','Будут изменены только готовые записи. Просмотр действует 5 минут.','Diňe taýýar ýazgylar üýtgär. Öňünden görüş 5 minut güýjünde.'],
+    ready:['Hazır','Ready','Готово','Taýýar'],
+    applied:['Uygulandı','Applied','Применено','Ulanyldy'],
+    changed:['Kayıt değişti','Record changed','Запись изменена','Ýazgy üýtgedi'],
+    unchanged:['Değişiklik yok','No change','Без изменений','Üýtgeşme ýok'],
+    unlimited:['Süresiz','No expiry','Бессрочно','Möhletsiz'],
+    expired:['Süresi doldu','Expired','Срок истёк','Möhleti gutardy'],
+    out_of_range:['Sınır aşıldı','Out of range','Вне диапазона','Çäkden daşarda'],
+    limit_busy:['Limiti tek tek incele','Review this limit separately','Проверьте лимит отдельно','Çägi aýratyn barla'],
+    unavailable:['Uygun değil','Unavailable','Недоступно','Elýeterli däl'],
+    failed:['Başarısız','Failed','Ошибка','Şowsuz'],
+    finished:['İşlem sonuçları','Action results','Результаты','Amalyň netijeleri'],
+    historyHint:['Son 20 işlem. Geri alma tüm işlemi inceler.','Last 20 batches. Undo reviews the whole batch.','Последние 20 операций. Отмена проверяет всю операцию.','Soňky 20 amal. Yzyna almak tutuş amaly barlaýar.'],
+    trashHint:['Son 100 silinen hesap. Yeniden kullanılan adlar geri yüklenemez.','Last 100 deleted accounts. Reused names cannot be restored.','Последние 100 удалённых аккаунтов. Занятые имена нельзя восстановить.','Soňky 100 pozulan hasap. Gaýtadan ulanylan atlary dikeldip bolmaýar.'],
+    restore:['Geri yükle','Restore','Восстановить','Dikelt'],
+    purge:['Kalıcı sil','Delete permanently','Удалить навсегда','Düýpli poz'],
+    restoreHint:['Hesap kapalı olarak, yeni parola ve bağlantılarla geri gelir. Bitiş tarihi, cihaz limiti, notlar ve gruplar korunur. Trafik sıfırlanır. Açmadan önce sunucu ve tünel yetkilerini kontrol et.','The account returns paused with a new password and links. Expiry, device limit, notes and groups are kept. Traffic resets. Check server and tunnel access before enabling.','Аккаунт будет приостановлен. Пароль и ссылки обновятся. Срок, лимит, заметки и группы сохранятся. Трафик обнулится. Перед включением проверьте доступ к серверам и туннелям.','Hasap togtadylan görnüşde täze parol we baglanyşyklar bilen dikeldiler. Möhlet, enjam çägi, bellikler we toparlar saklanar. Trafik nollanar. Açmazdan öň serwer we tunel rugsatlaryny barla.'],
+    purgeHint:['Bu kaydı çöp kutusundan kalıcı olarak silmek geri alınamaz.','Permanently deleting this entry cannot be undone.','Запись будет удалена из корзины без возможности восстановления.','Sebetden düýpli pozulan bu ýazgyny yzyna alyp bolmaz.'],
+    password:['Yeni VPN parolası','New VPN password','Новый пароль VPN','Täze VPN paroly'],
+    restored:['Hesap kapalı olarak geri yüklendi. Yetkileri kontrol et.','Account restored in paused state. Check access.','Аккаунт восстановлен и приостановлен. Проверьте доступ.','Hasap togtadylan görnüşde dikeldildi. Rugsatlary barla.'],
+    purged:['Kayıt kalıcı olarak silindi.','Entry permanently deleted.','Запись удалена навсегда.','Ýazgy düýpli pozuldy.'],
+    empty:['Kayıt yok','No records','Нет записей','Ýazgy ýok'],
+    waiting:['Lütfen bekle…','Please wait…','Подождите…','Garaşyň…'],
+    refresh:['Listeyi yenile','Refresh list','Обновить список','Sanawy täzele'],
+    management_invalid:['Seçimi ve değerleri kontrol et.','Check selection and values.','Проверьте выбор и значения.','Saýlawy we bahalary barla.'],
+    management_changed:['Kayıt değişti veya önizleme eskidi. Yenile ve tekrar önizle.','Record changed or preview expired. Refresh and preview again.','Данные изменились или срок просмотра истёк. Обновите список и повторите просмотр.','Ýazgy üýtgedi ýa-da wagty gutardy. Sanawy täzeläp täzeden barla.'],
+    management_conflict:['Kullanıcı adı yeniden kullanıldı.','Username has been reused.','Имя уже используется.','Ulanyjy ady gaýtadan ulanyldy.'],
+    management_pending:['Silme henüz tamamlanmadı.','Deletion is still pending.','Удаление ещё не завершено.','Pozmak entek tamamlanmady.'],
+    management_failed:['Sonuç doğrulanamadı. Tekrar denemeden önce listeyi ve geçmişi kontrol et.','Result not confirmed. Check the list and history before retrying.','Результат не подтверждён. Перед повтором проверьте список и историю.','Netije tassyklanmady. Gaýtalamazdan öň sanawy we taryhy barla.'],
+    calcHint:['İki paket için aynı dönem uzunluğunu kullan. Bu hesaplama ödeme almaz ve hesabı değiştirmez.','Use the same term for both plans. This estimate does not charge or change the account.','Укажите одинаковый срок для обоих тарифов. Расчёт не списывает деньги и не меняет аккаунт.','Iki paket üçin hem şol bir möhleti ulan. Hasaplama töleg almaýar we hasaby üýtgetmeýär.'],
+    current:['Mevcut paket','Current plan','Текущий тариф','Häzirki paket'],
+    proposed:['Yeni paket','New plan','Новый тариф','Täze paket'],
+    term:['Dönem (gün)','Term (days)','Срок (дни)','Möhlet (gün)'],
+    left:['Kalan gün','Days left','Осталось дней','Galan günler'],
+    credit:['Kalan ücret','Unused value','Остаток оплаты','Galan töleg'],
+    cost:['Kalan günlerin yeni ücreti','New cost for remaining days','Новая цена за остаток срока','Galan günleriň täze bahasy'],
+    difference:['Paket farkı','Plan difference','Разница тарифов','Paket tapawudy'],
+    paid:['Fark için alınan ödeme','Payment toward difference','Оплаченная доплата','Tapawut üçin alnan töleg'],
+    due:['Alınacak tutar','Amount due','К доплате','Alynmaly töleg'],
+    refund:['İade tutarı','Refund due','К возврату','Gaýtarylmaly töleg'],
+    calcError:['Tutarları ve kalan günü kontrol et.','Check prices and remaining days.','Проверьте суммы и оставшиеся дни.','Bahalary we galan günleri barla.']
+  };
+  for (const [index, code] of ['tr','en','ru','tk'].entries()) words[code].management81Title = labels.title[index];
+  opener.dataset.i18n = 'management81Title';
+  opener.textContent = t('management81Title');
+  opener.hidden = false;
+  const label = key => labels[key][['tr','en','ru','tk'].indexOf(language)];
+  const esc = escapeHtml;
+  const amount = (n) => customerFormats().integer.format(n);
+  const date = (n) => n ? customerFormats().timestamp.format(n*1000) : label('unlimited');
+  const tabs = ['batch','groups','money','history','trash'];
+  const actions = ['extend','pause','resume','limit','group','dealer'];
+  const button = (action, text, tone='') =>
+    `<button type="button" class="button ${tone}" data-m81="${action}">${esc(text)}</button>`;
+  const option = (value, text) => `<option value="${esc(value)}">${esc(text)}</option>`;
+  const field = (title, control) => `<label><span>${esc(title)}</span>${control}</label>`;
+  const request = async body => {
+    // Leave time for the helper's deadline. Never automatically resubmit a timed-out change.
+    const controller = new AbortController();
+    const timer = setTimeout(()=>controller.abort(),60000);
+    try { return await api('/api/management81','POST',body,{signal:controller.signal}); }
+    finally { clearTimeout(timer); }
+  };
+
+  opener.addEventListener('click', () => {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'modal';
+    dlg.id = 'management81';
+    dlg.setAttribute('aria-labelledby','m81-title');
+    dlg.innerHTML = `<div class="m81-head"><h2 id="m81-title">${esc(label('title'))}</h2>
+      <button type="button" class="button ghost" aria-label="${esc(label('refresh'))}" data-m81="refresh">↻</button>
+      ${button('close',t('closeModal'),'ghost')}</div>
+      <nav aria-label="${esc(label('title'))}">${tabs.map(k=>button(k,label(k),'ghost')).join('')}</nav>
+      <p role="status" id="m81-alert" hidden></p>
+      <div id="m81-body" tabindex="-1"></div><div id="m81-actions"></div>`;
+    document.body.append(dlg);
+    const find = id => dlg.querySelector('#m81-'+id);
+    const byAction = key => dlg.querySelector(`[data-m81="${key}"]`);
+    const body = find('body'), footer = find('actions'), alert = find('alert');
+    let busy = false, users = [], names, view, draft, selected, groups;
+    const message = (text='', danger=false) => {
+      alert.hidden = !text;
+      alert.classList.toggle('modal-error',danger);
+      alert.textContent = text;
+    };
+    function screen(tab, html, controls='') {
+      view = tab;
+      byAction('refresh').hidden = view==='money';
+      message();
+      for (const key of tabs) byAction(key).setAttribute('aria-pressed',String(key===tab));
+      body.innerHTML = html;
+      footer.innerHTML = controls;
+      body.scrollTop = 0;
+      if (dlg.open) body.focus({preventScroll:true});
+    }
+    function reset() {
+      users = (cachedState?.users || []).slice();
+      names = new Map(users.map(user=>[user.username,user]));
+      selected = new Map();
+      draft = {kind:'extend',values:{extend:'30', limit:'1'},filter:'',query:'',page:1,picked:false};
+      groups = [];
+      for (const kind of ['group','dealer']) {
+        const counts = new Map();
+        for (const user of users) {
+          const value = user[kind] || '';
+          counts.set(value,(counts.get(value)||0)+1);
+        }
+        for (const value of [...counts.keys()].sort(customerFormats().names)) {
+          groups.push({kind,value,count:counts.get(value)});
+        }
+      }
+    }
+    async function run(task) {
+      if (busy) return;
+      busy = true;
+      dlg.setAttribute('aria-busy','true');
+      const sections = [dlg.querySelector('nav'),body,footer,dlg.querySelector('.m81-head')];
+      for (const section of sections) section.inert = true;
+      message(label('waiting'));
+      try {
+        await task();
+        if (alert.textContent === label('waiting')) message();
+      } catch (error) {
+        const code = error.code || error.message;
+        message(label(Object.hasOwn(labels,code) ? code : 'management_failed'),true);
+      } finally {
+        busy = false;
+        dlg.removeAttribute('aria-busy');
+        for (const section of sections) section.inert = false;
+        if (!dlg.contains(document.activeElement) || document.activeElement===dlg) body.focus({preventScroll:true});
+      }
+    }
+    async function refresh() {
+      if (!await syncCustomers({force:true})) throw new Error('management_failed');
+      reset();
+    }
+    dlg.addEventListener('cancel',event=>{ if (busy) event.preventDefault(); });
+    dlg.addEventListener('close',()=>dlg.remove(),{once:true});
+    dlg.querySelector('nav').onclick = event => {
+      const key = event.target.closest('button')?.dataset.m81;
+      if (!busy && tabs.includes(key)) open(key);
+    };
+    byAction('close').onclick = () => dlg.close();
+    byAction('refresh').onclick = () => {
+      if (view==='trash' || view==='history') return open(view);
+      void run(async()=>{
+        await refresh();
+        open(view);
+      });
+    };
+    function open(tab) {
+      if (tab==='batch') return batch();
+      if (tab==='groups') return groupList();
+      if (tab==='money') return calculator();
+      screen(tab,'');
+      void run(async()=>{
+        const data = await request({action:'overview'});
+        if (tab==='history') historyList(data.history);
+        else trashList(data.trash);
+      });
+    }
+
+
+    const status = user => {
+      const current = customerAccountStatus(user);
+      return current==='disabled' ? t('accountPaused') : current==='expired' ? label('expired') : t('active');
+    };
+    const numberField = (id, value, max, min=1) =>
+      `<input id="m81-${id}" type="number" inputmode="numeric" min="${min}" max="${max}" required value="${esc(value)}">`;
+    const searchBox = (value='') => `<input id="m81-search" type="search" autocomplete="off" value="${esc(value)}"
+      placeholder="${esc(t('searchCustomers'))}" aria-label="${esc(t('searchCustomers'))}">`;
+    function pager(info, go) {
+      const nav = find('pager');
+      nav.innerHTML = `<button type="button" class="button ghost" aria-label="${esc(label('previous'))}"
+        ${info.page===1?'disabled':''}>‹</button><span>${amount(info.start)}–${amount(info.end)} / ${amount(info.total)}</span>
+        <button type="button" class="button ghost" aria-label="${esc(label('next'))}" ${info.page===info.pages?'disabled':''}>›</button>`;
+      nav.firstElementChild.onclick = () => go(info.page-1);
+      nav.lastElementChild.onclick = () => go(info.page+1);
+    }
+    function groupList() {
+      screen('groups',`<p class="muted">${esc(label('groupsHint'))}</p>
+        <div class="m81-line">${button('setGroup',label('setGroup'))}${button('setDealer',label('setDealer'))}</div>
+        <input id="m81-search" type="search" aria-label="${esc(label('groups'))}" placeholder="${esc(label('groups'))}">
+        <div id="m81-list"></div>`,'<div id="m81-pager"></div>');
+      const choose = (kind,filter) => {
+        selected.clear();
+        Object.assign(draft,{kind,filter,query:'',page:1,picked:false,remove:false,status:''});
+        draft.values[kind] = '';
+        batch();
+      };
+      byAction('setGroup').onclick = () => choose('group',null);
+      byAction('setDealer').onclick = () => choose('dealer',null);
+      function list(page) {
+        const q = find('search').value.toLowerCase().trim();
+        const matches = groups.filter(g=>!q || (g.value || label('unassigned')).toLowerCase().includes(q));
+        const info = paginateCustomers(matches,page,20);
+        find('list').innerHTML = info.rows.map(g=>`<button type="button" class="button ghost m81-between">
+          <span><small>${esc(label(g.kind))}</small>${esc(g.value || label('unassigned'))}</span>
+          <b>${amount(g.count)} ›</b></button>`).join('') || esc(label('empty'));
+        Array.from(find('list').children).forEach((btn,i)=>{
+          const group = info.rows[i];
+          btn.onclick = () => choose(group.kind,group);
+        });
+        pager(info,list);
+      }
+      find('search').oninput = () => list(1);
+      list(1);
+    }
+    function batch() {
+      screen('batch',`<div class="m81-fields">
+          ${field(label('kind'),`<select id="m81-kind">${actions.map(k=>option(k,label(k))).join('')}</select>`)}
+          <div id="m81-param"></div>
+        </div>
+        ${draft.filter ? button('unfilter',label(draft.filter.kind)+' · '+(draft.filter.value||label('unassigned'))+' ×') : ''}
+        <div class="m81-fields">${searchBox(draft.query)}
+          <select id="m81-status" aria-label="${esc(t('customerFilter'))}">
+          ${option('',t('allCustomers'))}${option('active',t('active'))}${option('expired',label('expired'))}
+          ${option('disabled',t('accountPaused'))}</select>
+        </div>
+        <div class="m81-line m81-tools">${button('selectPage',label('selectPage'),'ghost')}
+        ${button('selectAll',label('selectAll'),'ghost')}${button('clear',label('clear'),'ghost')}</div>
+        <div id="m81-list"></div>`,`<div id="m81-pager"></div>
+          <div class="m81-between">${button('picked','','ghost')}${button('review',label('review'),'primary')}</div>`);
+      find('kind').value = draft.kind;
+      find('status').value = draft.status || '';
+      function param() {
+        const kind = draft.kind;
+        const value = draft.values[kind] || '';
+        const assign = ['group','dealer'].includes(kind);
+        if (assign) {
+          find('param').innerHTML = field(label('newName'),`<input id="m81-value" list="m81-suggest" autocomplete="off"
+            maxlength="48" value="${esc(value)}" required><datalist id="m81-suggest"></datalist>`) +
+            `<label class="m81-check"><input id="m81-remove" type="checkbox">${esc(label('remove'))}</label>`;
+          const remove = find('remove');
+          remove.checked = Boolean(draft.remove);
+          find('value').disabled = remove.checked;
+          remove.onchange = () => { draft.remove = remove.checked; find('value').disabled = draft.remove; };
+        } else {
+          find('param').innerHTML = kind==='extend' ? field(label('days'),numberField('value',value,3650))
+            : kind==='limit' ? field(label('limit'),numberField('value',value,10)) : '';
+        }
+        const input = find('value');
+        if (input) {
+          const suggest = () => {
+            const query = input.value.toLowerCase();
+            const results = [];
+            for (const group of groups) {
+              if (group.kind===kind && group.value && group.value.toLowerCase().includes(query)) {
+                results.push(option(group.value,group.value));
+                if (results.length>=60) break;
+              }
+            }
+            find('suggest').innerHTML = results.join('');
+          };
+          input.oninput = () => { draft.values[kind]=input.value; if (assign) suggest(); };
+          if (assign) suggest();
+        }
+      }
+      find('kind').onchange = () => { draft.kind=find('kind').value; draft.remove=false; param(); };
+      param();
+      let info, available, matches;
+      const chosen = u => selected.has(u.username);
+      const selectable = u => u.profile_token && !chosen(u);
+      function controls() {
+        // A selection cannot cover more than 100 accounts, including earlier pages.
+        available = matches.length>100 ? [] : matches.filter(selectable);
+        const left = 100-selected.size;
+        const pageCount = info.rows.filter(selectable).length;
+        byAction('selectPage').disabled = !pageCount || pageCount>left;
+        byAction('selectAll').disabled = !available.length || available.length>left;
+        byAction('clear').disabled = !selected.size;
+        byAction('review').disabled = !selected.size;
+        const picked = byAction('picked');
+        picked.textContent = label('chosen')+' · '+amount(selected.size)+' / 100';
+        picked.title = label('picked');
+        picked.setAttribute('aria-pressed',String(draft.picked));
+        picked.disabled = !selected.size && !draft.picked;
+        for (const input of find('list').querySelectorAll('input')) {
+          const user = info.rows[input.dataset.row];
+          input.checked = chosen(user);
+          input.disabled = !user.profile_token || (!left && !input.checked);
+        }
+      }
+      function list(page) {
+        const q = draft.query.toLowerCase().trim(), group = draft.filter;
+        const source = draft.picked ? [...selected.keys()].map(name=>names.get(name)) : users;
+        matches = draft.picked ? source : source.filter(u=>{
+          if (group && (u[group.kind]||'')!==group.value) return false;
+          if (draft.status && customerAccountStatus(u)!==draft.status) return false;
+          return !q || [u.username,u.note,u.group,u.dealer].some(s=>s && s.toLowerCase().includes(q));
+        });
+        info = paginateCustomers(matches,page,10);
+        draft.page = info.page;
+        find('list').innerHTML = info.rows.map((u,index)=>{
+          const details = [status(u),remainingTime(u),label('limit')+' '+(u.max_same_clients ?? '—')];
+          for (const key of ['group','dealer']) if (u[key]) details.push(label(key)+' · '+u[key]);
+          return `<label class="m81-check"><input type="checkbox" data-row="${index}">
+            <span>${esc(u.username)}<small>${esc(details.join(' · '))}</small></span></label>`;
+        }).join('') || `<p class="muted">${esc(t('noMatchingCustomers'))}</p>`;
+        find('search').disabled = find('status').disabled = draft.picked;
+        if (byAction('unfilter')) byAction('unfilter').hidden = draft.picked;
+        pager(info,p=>{ list(p); find('list').scrollIntoView({block:'start'}); });
+        controls();
+      }
+      function select(user,checked) {
+        const {username,profile_token} = user;
+        if (!checked) selected.delete(username);
+        else if (selectable(user) && selected.size<100) selected.set(username,{username,profile_token});
+      }
+      find('list').onchange = event => {
+        const input = event.target;
+        select(info.rows[input.dataset.row],input.checked);
+        if (draft.picked) list(draft.page);
+        else controls();
+      };
+      find('search').oninput = () => { draft.query=find('search').value; list(1); };
+      find('status').onchange = () => { draft.status=find('status').value; list(1); };
+      if (draft.filter) byAction('unfilter').onclick = () => { draft.filter=null; batch(); };
+      byAction('picked').onclick = () => { draft.picked=!draft.picked; list(1); body.scrollTop=0; };
+      byAction('clear').onclick = () => { selected.clear(); draft.picked=false; list(1); };
+      byAction('selectPage').onclick = () => { info.rows.forEach(u=>select(u,true)); list(draft.page); };
+      byAction('selectAll').onclick = () => { available.forEach(u=>select(u,true)); list(draft.page); };
+      byAction('review').onclick = () => {
+        const kind = draft.kind, input = find('value');
+        if (input && !input.reportValidity()) return;
+        const payload = {kind,members:[...selected.values()]};
+        if (['limit','extend'].includes(kind)) payload.value = input.valueAsNumber;
+        if (['group','dealer'].includes(kind)) {
+          payload.value = draft.remove ? '' : input.value.trim();
+          if (!draft.remove && !payload.value) return message(label('management_invalid'),true);
+        }
+        preview(payload);
+      };
+      list(draft.page);
+    }
+
+
+    const actionName = kind => label(actions.includes(kind) || kind==='undo' ? kind : 'kind');
+    function details(row, kind) {
+      const shown = record => {
+        if (!record) return '—';
+        const values = {
+          pause:status(record), resume:status(record), extend:date(record.expires_at),
+          limit:record.max_same_clients, group:record.group || label('unassigned'), dealer:record.dealer || label('unassigned')
+        };
+        if (kind==='extend') return values.extend+' · '+values.resume;
+        if (actions.includes(kind)) return values[kind];
+        return [values.resume,values.extend,label('limit')+' '+values.limit,label('group')+' · '+values.group,
+          label('dealer')+' · '+values.dealer].join(' · ');
+      };
+      const before = shown(row.before), after = shown(row.after);
+      const text = before===after ? before : before+' → '+after;
+      const good = ['ready','applied'].includes(row.result);
+      const outcome = Object.hasOwn(labels,row.result) ? label(row.result) : label('unavailable');
+      return `<div class="m81-result"><div class="m81-between"><b>${esc(row.username)}</b>
+        <span class="${good?'m81-good':'muted'}">${esc(outcome)}</span></div><small>${esc(text)}</small></div>`;
+    }
+    function preview(payload) {
+      void run(async()=>{
+        const {ticket,rows} = await request({...payload,action:'preview'});
+        const changes = rows.filter(r=>r.result==='ready');
+        const warning = payload.kind==='pause' || changes.some(row=>row.before?.status==='active' && row.after?.status==='disabled');
+        const tab = payload.kind==='undo' ? 'history' : 'batch';
+        screen(tab,`<div class="m81-between"><h3>${esc(label('review'))} · ${esc(actionName(payload.kind))}</h3>
+          <b>${amount(changes.length)} / ${amount(rows.length)}</b></div>
+          <p class="muted">${esc(label('reviewHint'))}</p>
+          ${warning?`<p class="notice warning">${esc(label('warning'))}</p>`:''}
+          <div id="m81-review">${rows.map(r=>details(r,payload.kind)).join('')}</div>`,
+          button('back',label('back'),'ghost')+(changes.length && ticket ?
+            button('apply',label('apply'),warning?'danger':'primary'):''));
+        byAction('back').onclick = () => open(tab);
+        const confirm = byAction('apply');
+        if (confirm) confirm.onclick = () => {
+          confirm.disabled=true;
+          void run(async()=>{
+            const done = await request({...payload,action:'apply',ticket});
+            const changed = done.rows.filter(r=>r.result==='applied').length;
+            screen('history',`<h3>${esc(label('finished'))} · ${esc(actionName(done.kind))} · ${amount(changed)} / ${amount(done.rows.length)}</h3>
+              ${done.sessions_pending ? `<p class="notice warning">${esc(t('closingPending'))}</p>` : ''}
+              <div id="m81-results">${done.rows.map(r=>details(r,done.kind)).join('')}</div>`,
+              button('again',label('batch'))+button('records',label('history'),'primary'));
+            byAction('again').onclick = batch;
+            byAction('records').onclick = () => open('history');
+            reset();
+            await refresh();
+          });
+        };
+      });
+    }
+    function historyList(history) {
+      screen('history',`<p class="muted">${esc(label('historyHint'))}</p>${searchBox()}<div id="m81-list"></div>`);
+      function list() {
+        const query = find('search').value.toLowerCase().trim();
+        find('list').innerHTML = history.map((entry,i)=>{
+          const rows = entry.rows.filter(row=>row.username.toLowerCase().includes(query));
+          if (!rows.length) return '';
+          const applied = rows.filter(r=>r.result==='applied').length;
+          return `<details><summary>${esc(actionName(entry.kind))} · ${amount(applied)} / ${amount(rows.length)}
+            <small>${esc(date(entry.at))}</small></summary><div data-entry="${i}"></div></details>`;
+        }).join('') || esc(label('empty'));
+        for (const section of find('list').querySelectorAll('details')) {
+          section.ontoggle = () => {
+            const box = section.lastElementChild, entry = history[box.dataset.entry];
+            if (!section.open || box.childElementCount) return;
+            box.innerHTML = entry.rows.filter(row=>row.username.toLowerCase().includes(query)).map(row=>details(row,entry.kind)).join('');
+            if (entry.undoable) {
+              box.insertAdjacentHTML('beforeend',button('undo',label('undo')+' · '+label('confirmUndo')));
+              box.lastElementChild.onclick = () => preview({kind:'undo',id:entry.id});
+            }
+          };
+        }
+      }
+      find('search').oninput = list;
+      list();
+    }
+    function trashList(trash) {
+      screen('trash',`<p class="muted">${esc(label('trashHint'))}</p>${searchBox()}<div id="m81-list"></div>`);
+      function list() {
+        const query = find('search').value.toLowerCase().trim();
+        const matches = trash.filter(r=>r.username.toLowerCase().includes(query));
+        find('list').innerHTML = matches.map(item=>`<div class="m81-between"><span><b>${esc(item.username)}</b>
+          <small>${esc(date(item.at))}</small>${item.blocked ? `<small>${esc(label('unavailable'))}</small>`:''}</span>
+          <div class="m81-line">${item.blocked?'':button('restore',label('restore'))}${button('purge',label('purge'),'danger')}</div></div>`)
+          .join('') || esc(label('empty'));
+        Array.from(find('list').children).forEach((row,i)=>{
+          row.onclick = event => {
+            const action = event.target.closest('button')?.dataset.m81;
+            if (action) confirmTrash(matches[i],action);
+          };
+        });
+      }
+      find('search').oninput = list;
+      list();
+    }
+    function confirmTrash(item,action) {
+      const restoring = action==='restore';
+      screen('trash',`<h3>${esc(label(action))} · ${esc(item.username)}</h3>
+        <p>${esc(date(item.at))} · ${esc(label('limit'))} ${amount(item.max_same_clients)} · ${esc(date(item.expires_at))}</p>
+        <p class="notice warning">${esc(label(action+'Hint'))}</p>${restoring ?
+          field(label('password'),'<input id="m81-password" type="password" maxlength="128" required autocomplete="new-password">'):''}`,
+        button('back',label('back'),'ghost')+button('confirm',label(action),restoring?'primary':'danger'));
+      byAction('back').onclick=()=>open('trash');
+      byAction('confirm').onclick=()=>{
+        if (restoring && !find('password').reportValidity()) return;
+        byAction('confirm').disabled=true;
+        const payload = {action,id:item.id};
+        if (restoring) {
+          payload.password = find('password').value;
+          find('password').value = '';
+        }
+        void run(async()=>{
+          await request(payload);
+          if (restoring) await refresh();
+          const data = await request({action:'overview'});
+          trashList(data.trash);
+          message(label(restoring?'restored':'purged'));
+        });
+      };
+    }
+
+    // Work in integer tenge (1/100 TMT), rounding the prorated difference once.
+    function calculator() {
+      const price = (key,initial) => field(label(key)+' · TMT',
+        `<input type="text" inputmode="decimal" id="m81-${key}" maxlength="12" value="${initial}" autocomplete="off">`);
+      screen('money',`<p class="muted">${esc(label('calcHint'))}</p>
+        <div class="m81-fields">${price('current','150')}${price('proposed','250')}
+          ${field(label('term'),numberField('term',30,3650))}${field(label('left'),numberField('left',20,3650,0))}
+        </div>${price('paid','0')}<div id="m81-bill" role="status"></div>`);
+      const cents = id => {
+        const match = /^(\d{1,8})(?:[.,](\d{1,2}))?$/.exec(find(id).value.trim());
+        return match ? Number(match[1])*100+Number((match[2]||'').padEnd(2,'0')) : NaN;
+      };
+      const formatter = new Intl.NumberFormat(locale(),{minimumFractionDigits:2,maximumFractionDigits:2});
+      function evaluate() {
+        const current = cents('current'), proposed = cents('proposed'), paid = cents('paid');
+        const term = find('term').valueAsNumber, left = find('left').valueAsNumber;
+        const bill = find('bill');
+        if (![current,proposed,paid].every(Number.isFinite) || !find('term').validity.valid ||
+            !find('left').validity.valid || left>term) {
+          bill.textContent = label('calcError');
+          return;
+        }
+        const prorate = price => Math.sign(price)*Math.round(Math.abs(price)*left/term);
+        const difference = prorate(proposed-current), balance = difference-paid;
+        const item = (key,value) => `<div class="m81-between" data-bill="${key}"><span>${esc(label(key))}</span>
+          <b>${esc(formatter.format(value/100))} TMT</b></div>`;
+        bill.innerHTML = item('credit',prorate(current))+item('cost',prorate(proposed))+
+          item('difference',difference)+item(balance<0?'refund':'due',Math.abs(balance));
+      }
+      body.querySelectorAll('input').forEach(input=>{input.oninput=evaluate;});
+      evaluate();
+    }
+
+    reset();
+    batch();
+    dlg.showModal();
+  });
+})();

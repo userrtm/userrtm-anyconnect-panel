@@ -178,7 +178,9 @@ def test_new_account_nodes_and_selected_agent_update(panel):
         assert page.locator('.node-card').first.evaluate('el=>el.scrollWidth<=el.clientWidth')
     assert '1 Mbps' in page.locator('.node-metrics').first.inner_text()
     page.click('#node-auto')
-    page.click('#submit-action')
+    # The dialog closes before the asynchronous POST reaches the offline route.
+    with page.expect_response('**/api/nodes/failover'):
+        page.click('#submit-action')
     pw.expect(page.locator('#action-dialog')).to_be_hidden()
     assert [payload for path,method,payload in calls if path == '/api/nodes/failover'] == [{'enabled':True}]
     page.click('#node-batch-open')

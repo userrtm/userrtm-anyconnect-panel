@@ -7,6 +7,7 @@ import tempfile
 import time
 import unittest
 from contextlib import ExitStack
+from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -33,10 +34,12 @@ ACCOUNT = 'customer:*:$5$example$notAnActualPasswordHash'
 
 class NodeTests(unittest.TestCase):
     def setUp(self):
-        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.contexts = ExitStack()
+        self.addCleanup(self.contexts.close)
+        directory = self.contexts.enter_context(tempfile.TemporaryDirectory())
         self.root = Path(directory)
         self.now = int(time.time())
-        self.enterContext(patch.multiple(
+        self.contexts.enter_context(patch.multiple(
             helper, NODES=self.root / 'nodes.json', META=self.root / 'users.json',
             PASSWD=self.root / 'primary.passwd', CUSTOMER_LOCK=self.root / 'panel.lock',
             SECRET_KEY=self.root / 'secret_key', TUNNEL=self.root / 'tunnel.json',
@@ -45,7 +48,7 @@ class NodeTests(unittest.TestCase):
         ))
         helper.SECRET_KEY.write_text('fixture-panel-key')
         write_config = helper.write_config_file
-        self.enterContext(patch.object(helper, 'write_config_file', side_effect=lambda path, data, mode:
+        self.contexts.enter_context(patch.object(helper, 'write_config_file', side_effect=lambda path, data, mode:
                                        write_config(path, data, mode, (os.getuid(), os.getgid()))))
         helper.PASSWD.write_text(
             f'{ACCOUNT}\nlegacy:*:$6$old$keptWithoutMetadata\nsuspended:*:!$6$hash$lockedByOcpasswd\n'
@@ -55,7 +58,7 @@ class NodeTests(unittest.TestCase):
                          'setup_password': 'encrypted-password', 'profile_token': 'private-profile', 'web_login_codes': ['otp']},
         }}))
         runtime = self.root / 'runtime'
-        self.enterContext(patch.multiple(
+        self.contexts.enter_context(patch.multiple(
             agent, CONFIG=self.root / 'node.json', RUNTIME=runtime, PASSWD=runtime / 'ocpasswd',
             SNAPSHOT=runtime / 'snapshot.json', LIMITS=runtime / 'limits', REVOCATIONS=runtime / 'revocations.json',
         ))
@@ -335,14 +338,14 @@ class NodeTests(unittest.TestCase):
         key = self.panel('tunnel_enroll', domain=original, automatic=True, public_ip='8.8.8.8')['key']
         peer = 'B' * 43 + '='
         before = self.panel('tunnel_sync', key=key, wireguard_key=peer, forwarding_ready=True)['hub']
-        self.enterContext(patch.multiple(tunnel_hub, LOCK=self.root / 'hub.lock', RETRIES=self.root / 'retry'))
-        self.enterContext(patch.object(tunnel_hub, 'vpn_ports', return_value=(443, 443)))
-        self.enterContext(patch.object(tunnel_hub, 'reconcile_firewall'))
-        self.enterContext(patch.object(tunnel_hub, 'reconcile_peers'))
-        self.enterContext(patch.object(tunnel_hub, 'valid_cert', return_value=True))
-        dns = self.enterContext(patch.object(tunnel_hub, 'dns_matches', return_value=True))
-        vhosts = self.enterContext(patch.object(tunnel_hub, 'reconcile_vhosts'))
-        checks = self.enterContext(patch.object(helper, 'public_endpoint_checks', return_value={'endpoint_tls': True}))
+        self.contexts.enter_context(patch.multiple(tunnel_hub, LOCK=self.root / 'hub.lock', RETRIES=self.root / 'retry'))
+        self.contexts.enter_context(patch.object(tunnel_hub, 'vpn_ports', return_value=(443, 443)))
+        self.contexts.enter_context(patch.object(tunnel_hub, 'reconcile_firewall'))
+        self.contexts.enter_context(patch.object(tunnel_hub, 'reconcile_peers'))
+        self.contexts.enter_context(patch.object(tunnel_hub, 'valid_cert', return_value=True))
+        dns = self.contexts.enter_context(patch.object(tunnel_hub, 'dns_matches', return_value=True))
+        vhosts = self.contexts.enter_context(patch.object(tunnel_hub, 'reconcile_vhosts'))
+        checks = self.contexts.enter_context(patch.object(helper, 'public_endpoint_checks', return_value={'endpoint_tls': True}))
         def sync():
             tunnel_hub.synchronize_hub(helper.__dict__)
             return self.panel('tunnel_status', gateway=original)

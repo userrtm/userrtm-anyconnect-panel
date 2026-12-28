@@ -90,7 +90,7 @@ def panel(browser, request):
         if path in ("/", "/login"):
             return route.fulfill(content_type="text/html", body=render("login.html" if path == "/login" else "index.html"),
                                  headers={"content-security-policy": "script-src 'self' 'nonce-offline'"})
-        if path in ("/static/app.js", "/static/style.css"):
+        if path in ("/static/app.js", "/static/style.css", "/static/userrtm-vpn-logo.svg"):
             return route.fulfill(path=ROOT / path[1:])
         if path.startswith("/api/"):
             if path == "/api/backups/restore":
