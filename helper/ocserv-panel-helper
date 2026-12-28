@@ -112,7 +112,7 @@ CUSTOMER_OPERATIONS = {
     'nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key',
 }
 CUSTOMER_OPERATIONS.update(TUNNEL_OPERATIONS)
-NODE_MANAGEMENT = {'node_setup', 'node_enroll', 'node_intent', 'node_settings', 'node_failover'}
+NODE_MANAGEMENT = {'node_align_engine', 'node_setup', 'node_enroll', 'node_intent', 'node_settings', 'node_failover'}
 CUSTOMER_OPERATIONS.update(NODE_MANAGEMENT | {'node_access', 'set_node_access'})
 CUSTOMER_OPERATIONS.update({'youtube_sync', 'set_customer_note', 'set_tunnel_display'})
 CUSTOMER_OPERATIONS.update({'tunnel_policy', 'set_tunnel_policy', 'set_user_tunnel', 'set_tunnel_access', 'profile', 'server_presence'})
@@ -2858,6 +2858,61 @@ def bounded_number(value, maximum):
     return value if type(value) in (int, float) and 0 <= value <= maximum else None
 
 
+# Node version tracks the management agent. These facts describe ocserv itself.
+# Accept no executable names, paths, flags or free-form command output.
+ENGINE_BUILDS = frozenset(('system', 'stock', 'oneconnect', 'sleep', 'mobile',
+                           'mobile-recovery', 'mobile-adaptive'))
+
+
+def checked_engine(raw):
+    if not isinstance(raw, dict) or set(raw) != {'version', 'build', 'digest'}:
+        return None
+    version, build, digest = raw['version'], raw['build'], raw['digest']
+    if (not valid_node_version(version) or not version.isascii()
+            or not isinstance(build, str) or build not in ENGINE_BUILDS
+            or (build != 'system' and version != '1.6.1')
+            or (digest is not None and (not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest)))):
+        return None
+    return {'version': version, 'build': build, 'digest': digest}
+
+
+def engine_label(value):
+    return {key: value[key] for key in ('version', 'build')} if value else None
+
+
+def engine_comparison(local, remote):
+    # This is a match of the reported executable pair, never configuration,
+    # network reachability, client compatibility or third-party attestation.
+    if not local or not remote:
+        return 'unknown'
+    if any(local[key] != remote[key] for key in ('version', 'build')):
+        return 'different'
+    if not local['digest'] or not remote['digest']:
+        return 'unknown'
+    return 'same' if local['digest'] == remote['digest'] else 'different'
+
+
+def fresh_node_check(node, now):
+    seen = node.get('last_seen')
+    return type(seen) is int and seen > 0 and 0 <= now - seen <= NODE_HEARTBEAT_MAX_AGE
+
+
+def add_engine_comparisons(view):
+    # Called after releasing the customer lock. Probe the local service at
+    # most once per view, and only if a node has reported a running engine.
+    records = view['nodes']
+    local = checked_engine(running_ocserv_engine()) if any(n.get('_engine') for n in records) else None
+    view['local_engine'] = engine_label(local)
+    now = int(time.time())
+    for item in records:
+        raw = item.pop('_engine', None)
+        engine = raw if fresh_node_check(item, now) else None
+        item.update(engine=engine_label(engine), engine_comparison=engine_comparison(local, engine))
+        sync = item['engine_sync']
+        sync['available'] = bool(sync['available'] and eligible_engine(local, engine))
+    return view
+
+
 def node_report(req):
     metrics = req.get('telemetry')
     checks = req.get('checks')
@@ -2872,11 +2927,15 @@ def node_report(req):
             'sessions': bounded_number(metrics.get('sessions'), 1000000),
         }
     clean = {
-        key: checks[key] for key in ('forwarding', 'routing', 'nat', 'udp', 'dns', 'https', 'keepalive',
+        key: checks[key] for key in ('forwarding', 'routing', 'nat', 'udp', 'udp_forwarding', 'udp_firewall',
+                                     'dns', 'https', 'keepalive',
                                      'mobile_dpd', 'tcp_fallback', 'roaming_allowed', 'session_timeouts_disabled')
         if isinstance(checks, dict) and type(checks.get(key)) is bool
     }
     if isinstance(checks, dict):
+        engine = checked_engine(checks.get('engine'))
+        if engine:
+            clean['engine'] = engine
         reconnect_window = checks.get('reconnect_window')
         if type(reconnect_window) is int and 0 <= reconnect_window <= 9_999_999:
             clean['reconnect_window'] = reconnect_window
@@ -3122,7 +3181,7 @@ def isolate_restored_nodes(staged, restored_meta):
         if node_registered(node):
             node['ever_registered'] = True
         # A restore never resumes a queued operation or a pre-restore heartbeat.
-        for key in ('change', 'usage_ticket', 'usage_epoch', 'pending_disconnects', 'last_seen', 'revision', 'update_job',
+        for key in ('change', 'usage_ticket', 'usage_epoch', 'pending_disconnects', 'last_seen', 'revision', 'update_job', 'engine_job',
                     'telemetry', 'checks', 'vpn_ready', 'certificate_expires'):
             node.pop(key, None)
         target = staged / (BACKUP_NODE_USAGE_PREFIX + node_id + '.json')
@@ -3793,6 +3852,83 @@ def node_update_phase(job, now):
     return 'expired' if phase in NODE_UPDATE_PENDING and now >= job['deadline'] else phase
 
 
+ENGINE_PENDING = ('queued', 'running')
+ENGINE_PHASES = (*ENGINE_PENDING, 'installed', 'unchanged', 'failed', 'rolled_back', 'busy', 'expired')
+
+
+def engine_phase(node, now):
+    job = node.get('engine_job') or {}
+    phase = job.get('phase')
+    if phase in ENGINE_PENDING and now >= job.get('deadline', 0):
+        return 'expired'
+    return phase if phase in ENGINE_PHASES else ''
+
+
+def eligible_engine(main, node):
+    # The system package is distribution-specific. Never downgrade a node,
+    # remove mobile fixes or replace a build solely for a file hash difference.
+    order = ('system', 'stock', 'oneconnect', 'sleep', 'mobile', 'mobile-recovery', 'mobile-adaptive')
+    return bool(main and main['digest'] and node and main['build'] != 'system'
+                and node_version_number(node['version']) <= node_version_number(main['version'])
+                and order.index(node['build']) < order.index(main['build']))
+
+
+def engine_node_ready(node, revision, now):
+    return (node.get('version') == '1.8.75' and node.get('admission') is True
+            and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
+            and (node.get('change') or {}).get('expires_at', 0) <= now
+            and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
+
+
+def queue_node_engine(registry, req, now):
+    node_id = req.get('id')
+    nodes = registry['nodes']
+    node = nodes.get(node_id) if isinstance(node_id, str) else None
+    if not node:
+        raise ValueError('node_changed')
+    if engine_phase(node, now) in ENGINE_PENDING:
+        raise ValueError('node_setup_busy')
+    revision = node_accounts(node_id, context=(load_meta()['users'], users_list(), nodes))[1]
+    main = checked_engine(req.get('_local_engine'))
+    remote = checked_engine((node.get('checks') or {}).get('engine'))
+    if not engine_node_ready(node, revision, now) or not eligible_engine(main, remote):
+        raise ValueError('node_setup_wait')
+    node['engine_job'] = {'id': secrets.token_hex(12), 'build': main['build'],
+                          'phase': 'queued', 'deadline': now + 240}
+    save_nodes(registry)
+    return {'ok': True, 'phase': 'queued'}
+
+
+def report_node_engine(node, req, now, revision):
+    job = node.get('engine_job')
+    if not job:
+        return None
+    job['phase'] = engine_phase(node, now)
+    if job['phase'] not in ENGINE_PENDING:
+        return None
+    status = req.get('engine_status')
+    if isinstance(status, dict) and status.get('id') == job['id']:
+        phase = status.get('phase')
+        if phase in ('busy', 'failed', 'rolled_back', 'expired'):
+            job['phase'] = phase
+            return None
+        if phase in ('installed', 'unchanged'):
+            engine = checked_engine(node['checks'].get('engine'))
+            if (engine and engine['digest'] and engine['build'] == job['build']
+                    and engine_node_ready(node, revision, now)):
+                job['phase'] = phase
+            return None
+        if phase == 'running':
+            job['phase'] = 'running'
+            return None
+    if job['phase'] != 'queued' or not engine_node_ready(node, revision, now):
+        return None
+    # Dispatch once. A lost response expires without silently scheduling
+    # another restart. The worker checks active users locally at activation.
+    job.update(phase='running', deadline=now + 1800)
+    return {'id': job['id'], 'build': job['build'], 'deadline': now + 120}
+
+
 def report_node_update(node, request, now, revision):
     version = request.get('version')
     node['version'] = version if valid_node_version(version) else None
@@ -4007,7 +4143,8 @@ def node_setup(registry, req, now):
         raise ValueError('node_setup_invalid')
     if change and change['expires_at'] > now and (action != 'install' or change.get('exchanged_at')):
         raise ValueError('node_setup_busy')
-    if node_update_phase(node.get('update_job', {}), now) in NODE_UPDATE_PENDING:
+    if (node_update_phase(node.get('update_job', {}), now) in NODE_UPDATE_PENDING
+            or engine_phase(node, now) in ENGINE_PENDING):
         raise ValueError('node_setup_busy')
     host, ip = node['host'], ''
     if action != 'install':
@@ -4239,6 +4376,8 @@ def node_action(req):
     registry = load_nodes()
     nodes = registry['nodes']
     now = int(time.time())
+    if op == 'node_align_engine':
+        return queue_node_engine(registry, req, now)
     if op == 'node_settings':
         return node_settings(registry, req, now)
     if op == 'node_failover':
@@ -4295,7 +4434,7 @@ def node_action(req):
         node = nodes.get(node_id) if isinstance(node_id, str) else None
         if not node:
             raise ValueError('Node not found.')
-        if node.get('change', {}).get('expires_at', 0) > now:
+        if engine_phase(node, now) in ENGINE_PENDING or node.get('change', {}).get('expires_at', 0) > now:
             raise ValueError('node_setup_busy')
         if now - node.get('last_seen', 0) > NODE_HEARTBEAT_MAX_AGE:
             raise ValueError('Wait for the node to connect to the panel.')
@@ -4373,6 +4512,7 @@ def node_action(req):
                 job['sent'] = True
             commands[name] = job['keys']
         update = report_node_update(node, req, now, revision)
+        engine_job = report_node_engine(node, req, now, revision)
         check_node_failover(registry, node_id, now)
         save_nodes(registry)
         pending_host = (change['host'] if change.get('action') == 'address' and change['expires_at'] > now else '')
@@ -4381,7 +4521,8 @@ def node_action(req):
                 'accounts': None if reported == revision else accounts,
                 'usage_ticket': node['usage_ticket'], 'usage_epoch': epoch, 'usage_resets': resets,
                 'admission': bool(node.get('admission') and admission_state(registry) is not None),
-                'disconnect_sessions': commands, 'node_update': update}
+                'disconnect_sessions': commands, 'node_update': update,
+                **({'engine_job': engine_job} if engine_job else {})}
     if op in ('reveal_node_key', 'recover_node_key'):
         node_id = req.get('id')
         node = nodes.get(node_id) if isinstance(node_id, str) else None
@@ -4406,6 +4547,8 @@ def node_action(req):
             raise ValueError('Switch away from this VPN tunnel exit before removing the node.')
         if node_id == registry['active']:
             raise ValueError('Switch to another active VPN server before removing this node.')
+        if engine_phase(nodes[node_id], now) in ENGINE_PENDING:
+            raise ValueError('node_setup_busy')
         guard_node_removal(registry, node_id, now)
         if node_id == registry['standby']:
             registry['standby'] = ''
@@ -4466,6 +4609,10 @@ def node_action(req):
          'update': {'phase': node_update_phase(node.get('update_job', {}), now),
                     'version': node.get('update_job', {}).get('version')},
          **node_metrics(node_id, node, now),
+         'engine_sync': {'phase': engine_phase(node, now),
+                         'available': engine_phase(node, now) not in ENGINE_PENDING
+                                      and engine_node_ready(node, revisions[node_id], now)},
+         '_engine': checked_engine((node.get('checks') or {}).get('engine')) if fresh_node_check(node, now) else None,
          'change': node_setup_view(node, now), 'ip': node.get('ip', ''),
          'has_key': bool(node.get('encrypted_token')),
          'usage_pending': bool(node.get('usage_pending')),
@@ -5289,14 +5436,14 @@ def save_dns(values, mode='manual'):
         return {'dns': addresses, 'changed': changed}
 
 
-def ufw_udp_status(port=443, *, apply=False):
+def ufw_udp_status(port=443, *, apply=False, timeout=8):
     if type(port) is not int or not 1 <= port <= 65535:
         raise ValueError('Invalid VPN UDP port.')
     ufw = shutil.which('ufw')
     if not ufw:
         return None
     try:
-        status = run([ufw, 'status'], timeout=8)
+        status = run([ufw, 'status'], timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return None
     if status.returncode or not re.search(r'(?m)^Status:\s*active\s*$', status.stdout):
@@ -7247,6 +7394,135 @@ def mtu_comparison(report):
     return None if type(wg) is not int or not values else max(values) <= wg
 
 
+_ENGINE_ROOT = Path('/')
+# Each maintained overlay adds one worker feature to the preceding build.
+# Keep these in sync with scripts/prepare-ocserv-161.sh.
+_ENGINE_MARKERS = {
+    'oneconnect': b'Clavister OneConnect/',
+    'sleep': b'X-CSTP-TCP-Keepalive: false\r\n',
+    'mobile': b'mobile CSTP grace and DTLS fallback active',
+    'mobile-recovery': b'iOS DTLS downlink checks active',
+    'mobile-adaptive': b'iOS adaptive DTLS size checks active',
+}
+
+
+def _engine_service():
+    result = run(['/usr/bin/systemctl', 'show', '-p', 'ActiveState', '-p', 'MainPID',
+                  '-p', 'InvocationID', 'ocserv.service'], timeout=1)
+    if result.returncode or len(result.stdout) > 512:
+        raise ValueError('VPN service unavailable.')
+    lines = result.stdout.splitlines()
+    props = dict(line.split('=', 1) for line in lines)
+    if (len(lines) != 3 or props.get('ActiveState') != 'active'
+            or not re.fullmatch('[1-9][0-9]{0,9}', props.get('MainPID', '')) or props['MainPID'] == '1'
+            or not re.fullmatch('[a-f0-9]{32}', props.get('InvocationID', ''))):
+        raise ValueError('Unknown VPN service.')
+    return props['MainPID'], props['InvocationID']
+
+
+def _engine_stamp(info):
+    return info.st_dev, info.st_ino, info.st_ctime_ns, info.st_size
+
+
+def _engine_trusted(path):
+    for parent in path.parents:
+        info = parent.lstat()
+        if not filemode.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise ValueError('Untrusted VPN directory.')
+        if parent == _ENGINE_ROOT:
+            break
+    info = path.lstat()
+    manifest = path.name == 'SHA256SUMS'
+    if (not filemode.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1
+            or info.st_mode & 0o022 or not 0 < info.st_size <= (1024 if manifest else 32 * 1024 * 1024)
+            or (not manifest and not info.st_mode & 0o100)):
+        raise ValueError('Untrusted VPN file.')
+    return info
+
+
+def _engine_file(path, observed):
+    info = _engine_trusted(path)
+    observed[path] = _engine_stamp(info)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as stream:
+        if _engine_stamp(os.fstat(fd)) != observed[path]:
+            raise ValueError('VPN file replaced.')
+        data = stream.read(info.st_size + 1)
+        if len(data) != info.st_size or (path.name != 'SHA256SUMS' and not data.startswith(b'\x7fELF')):
+            raise ValueError('Invalid VPN file.')
+    return data
+
+
+def _engine_overlay(build, manifest, daemon_digest, worker_digest, worker):
+    names = ('bin/occtl', 'bin/ocpasswd', 'sbin/ocserv', 'sbin/ocserv-worker', 'libexec/ocserv-fw')
+    lines = manifest.decode('ascii').splitlines()
+    if len(lines) != len(names) or not all(
+            re.fullmatch('[a-f0-9]{64}  ' + re.escape(name), line) for name, line in zip(names, lines)):
+        return False
+    required = ('stock', *_ENGINE_MARKERS).index(build)
+    return (lines[2][:64] == daemon_digest.hex()
+            and lines[3][:64] == worker_digest.hex()
+            and all((marker in worker) == (index < required)
+                    for index, marker in enumerate(_ENGINE_MARKERS.values()))
+            and (required < 2 or b'X-CSTP-TCP-Keepalive: true' not in worker))
+
+
+def running_ocserv_engine():
+    """Identify the service and its selected worker, independent of PATH and the agent version."""
+    try:
+        system = _ENGINE_ROOT / 'usr/sbin/ocserv'
+        _engine_trusted(system)
+        pid, invocation = _engine_service()
+        proc = _ENGINE_ROOT / 'proc' / pid
+        exe = proc / 'exe'
+        service_binary = proc / 'root/usr/sbin/ocserv'
+        if not exe.samefile(service_binary):
+            return None
+        candidates = {'system': system}
+        for build in ('stock', *_ENGINE_MARKERS):
+            folder = '1.6.1' if build == 'stock' else '1.6.1-' + build
+            candidates[build] = _ENGINE_ROOT / 'opt/userrtm-ocserv' / folder / 'sbin/ocserv'
+        # A renamed, removed or unrecognized running executable must never be
+        # reported as the currently installed package. Never run /proc/PID/exe.
+        (build, binary), = [(k, path) for k, path in candidates.items() if path.is_file() and exe.samefile(path)]
+        observed = {}
+        daemon_digest = hashlib.sha256(_engine_file(binary, observed)).digest()
+        worker = binary.with_name('ocserv-worker')
+        mounted_worker = service_binary.with_name('ocserv-worker')
+        # Check both the compiled prefix and any worker bind mount. The
+        # transition only adds the mount if the distro ships a worker.
+        views = []
+        if build != 'system':
+            views.append(proc / 'root' / worker.relative_to(_ENGINE_ROOT))
+        if os.path.lexists(system.with_name('ocserv-worker')) or os.path.lexists(mounted_worker):
+            views.append(mounted_worker)
+        digest = None
+        if views:
+            data = _engine_file(worker, observed)
+            worker_digest = hashlib.sha256(data).digest()
+            if build != 'system':
+                manifest = _engine_file(binary.parent.parent / 'SHA256SUMS', observed)
+                if not _engine_overlay(build, manifest, daemon_digest, worker_digest, data):
+                    return None
+            if not all(worker.samefile(view) for view in views):
+                return None
+            digest = hashlib.sha256(daemon_digest + worker_digest).hexdigest()
+        result = run([str(binary), '--version'], timeout=1)
+        output = result.stdout + '\n' + result.stderr
+        if result.returncode or len(output) > 16384:
+            return None
+        version, = re.findall(r'(?im)^(?:OpenConnect VPN Server|ocserv)[ \t]+([0-9.]+)(?=[-+\s]|$)', output)
+        if not NODE_VERSION.fullmatch(version) or (build != 'system' and version != '1.6.1'):
+            return None
+        if (_engine_service() != (pid, invocation) or not exe.samefile(binary)
+                or not service_binary.samefile(binary) or not all(worker.samefile(view) for view in views)
+                or any(_engine_stamp(path.lstat()) != old for path, old in observed.items())):
+            return None
+        return {'version': version, 'build': build, 'digest': digest}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 def installed_ocserv_version():
     """Only for manual diagnostics on this VPN exit. Never expose raw command output."""
     try:
@@ -7287,6 +7563,7 @@ def diagnostics():
         'udp': bool(udp_listener and udp_listener.returncode == 0 and 'ocserv' in udp_listener.stdout),
         'udp_port': udp_port,
         'ocserv_version': installed_ocserv_version(),
+        'engine': engine_label(checked_engine(running_ocserv_engine())),
         **mtu_diagnostics(content),
         **vpn_service_checks(),
         'transport_update': transport['recovery_config'](content) != content,
@@ -9676,11 +9953,15 @@ def diagnose_target(identifier):
     if not target:
         raise ValueError('Choose a configured VPN server.')
     node = load_nodes()['nodes'].get(identifier) or {}
-    seen = node.get('last_seen', 0)
     endpoint = None
     internal = {**diagnostics(), **check_whatsapp_media(CONFIG.read_text())} if identifier == 'local' else {}
-    if node and seen and time.time() - seen <= NODE_HEARTBEAT_MAX_AGE:
-        internal = {**(node.get('checks') or {}), 'udp_port': target['port']}
+    if node:
+        local = checked_engine(running_ocserv_engine())
+        # Validate cached data too, including older/restored node reports.
+        _, checks = node_report(node) if fresh_node_check(node, int(time.time())) else (None, {})
+        remote = checks.pop('engine', None)
+        internal = {**checks, 'udp_port': target['port'], 'engine': engine_label(remote),
+                    'local_engine': engine_label(local), 'engine_comparison': engine_comparison(local, remote)}
     if identifier.startswith('tunnel:'):
         gateways = load_tunnels()['gateways']
         gateway_id = identifier.split(':', 1)[1]
@@ -9705,6 +9986,7 @@ def diagnose_target(identifier):
         if exit_id == 'local':
             internal['local_exit'] = True
             internal['ocserv_version'] = installed_ocserv_version()
+            internal['engine'] = engine_label(checked_engine(running_ocserv_engine()))
             content = CONFIG.read_text(encoding='utf-8')
             section = gateway_vhost_section(content, target['host'])
             mtu_source = section if config_values(section, 'mtu') else ''.join(global_config_lines(content)[0])
@@ -10363,7 +10645,8 @@ def action(req, *, include_service=True):
     if op in ('node_access', 'set_node_access'):
         return node_access(req)
     if op in NODE_MANAGEMENT or op in ('node_admission', 'nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key'):
-        return node_action(req)
+        view = node_action(req)
+        return add_engine_comparisons(view) if include_service and op in ('nodes', 'route_nodes') else view
     if op == 'telemetry':
         return fleet_usage()
     if op == 'customer_disconnects':
@@ -10681,6 +10964,10 @@ def finish_tunnel_probe(desired, key):
 
 
 def locked_action(req):
+    if req.get('op') == 'node_align_engine':
+        # The target always comes from the actual service, never from JSON.
+        # Avoid blocking customer admissions during process inspection.
+        req = {'op': 'node_align_engine', 'id': req.get('id'), '_local_engine': running_ocserv_engine()}
     if req.get('op') == 'node_setup':
         req = {key: value for key, value in req.items() if key != '_verified_change'}
         if req.get('action') == 'apply':
@@ -10719,6 +11006,8 @@ def locked_action(req):
         else:
             fcntl.flock(lock, fcntl.LOCK_EX)
         result = action(req, include_service=False)
+    if req.get('op') in ('nodes', 'route_nodes'):
+        return add_engine_comparisons(result)
     if req.get('op') == 'state':
         # UFW, NAT, socket, systemd and journal checks can each take longer
         # than a VPN hook's two-second admission deadline.

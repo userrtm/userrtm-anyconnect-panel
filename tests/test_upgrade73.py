@@ -63,12 +63,13 @@ def assert_network_untouched(env):
 @pytest.mark.parametrize('previous,revision', [
     ('1.8.72', '19fb0b23f7cef1e43123f22a87a38e7a7e2d58dc'),
     ('1.8.73', '66f27038239710533c08e97593fbc6f1b618f634'),
+    ('1.8.74', '19bf3395a296e6b0e9342f15f98f4e519845b34c'),
 ])
 def test_four_ingress_online_update_and_recovery(installation, outcome, previous, revision):
     env = installation
     old, before = prior_updater(previous, revision)
     populate_four_ingress_hub(env)
-    if previous == '1.8.73':
+    if previous in ('1.8.73', '1.8.74'):
         # Include the registration of an unenrolled server alongside a live one.
         first, pending = '1' * 24, '2' * 24
         registry = dict(active=first, standby='', nodes={
@@ -76,6 +77,14 @@ def test_four_ingress_online_update_and_recovery(installation, outcome, previous
                         admission=True, last_seen=1796000300, telemetry={'sessions': 2}),
             pending: dict(name='Pending', host='pending.example.test', port=443, token_digest='b' * 64)},
             admission=dict(epoch='', slots={first: {'other': {'101': {'at': 1796000300}}}}))
+        if previous == '1.8.74':
+            registry['nodes'][first]['version'] = previous
+            registry['nodes'][pending]['private'] = True
+            customer_path = 'etc/ocserv-panel/users.json'
+            rows = json.loads(env.retained[customer_path])
+            rows['users']['test0']['nodes'] = [first]
+            env.retained[customer_path] = json.dumps(rows).encode()
+            (env.root / customer_path).write_bytes(env.retained[customer_path])
         path = 'etc/ocserv-panel/nodes.json'
         env.retained[path] = json.dumps(registry).encode()
         (env.root / path).write_bytes(env.retained[path])

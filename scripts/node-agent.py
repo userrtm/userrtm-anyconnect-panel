@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 from contextlib import closing
+from functools import lru_cache
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -103,6 +104,19 @@ def fetch(config, report, *, action='sync'):
 
 def request_admission(event):
     """Only negotiated nodes use the online gate, legacy panels retain their local policy."""
+    if event['event'] == 'connect':
+        # No new worker can pass the last zero-session check of a transition.
+        # This never disconnects a worker, nor delays disconnect accounting.
+        try:
+            with (SNAPSHOT.parent / 'engine-admission.lock').open('a') as gate:
+                fcntl.flock(gate, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                return _request_admission(event)
+        except BlockingIOError:
+            return False
+    return _request_admission(event)
+
+
+def _request_admission(event):
     config = read_json(CONFIG, {})
     if not config.get('admission'):
         return True
@@ -187,14 +201,30 @@ def prepare_runtime():
         pass
 
 
+@lru_cache(maxsize=1)
+def connectivity_tools():
+    # Each sync is a one-shot process. Load the shared MTU, engine and UFW
+    # helpers once, even if a release is installed during this heartbeat.
+    return runpy.run_path(CONNECTIVITY)
+
+
 def local_health(config):
     fingerprint = ''
     try:
         context = ssl.create_default_context()
+        # A certificate change must work on mobile clients which require a DNS
+        # SAN. The regular heartbeat retains the existing admission policy.
+        expected = config.get('_expected_leaf')
+        if expected is not None:
+            context.hostname_checks_common_name = False
         with socket.create_connection(('127.0.0.1', config['port']), timeout=2) as conn:
             with context.wrap_socket(conn, server_hostname=config['host']) as tls:
                 expires = int(ssl.cert_time_to_seconds(tls.getpeercert()['notAfter']))
                 fingerprint = hashlib.sha256(tls.getpeercert(binary_form=True)).hexdigest()
+                if expected is not None and fingerprint != expected:
+                    # The prior certificate can still be valid for this name
+                    # while the daemon is processing the reload.
+                    expires = 0
     except (OSError, ValueError):
         expires = 0
     nat = command('/usr/local/sbin/ocserv-nat', '--check', check=False, timeout=6)
@@ -209,7 +239,51 @@ def local_health(config):
     return {'certificate_expires': expires,
             'setup': {'host': config.get('next_host', config['host']), 'fingerprint': fingerprint},
             'vpn_ready': bool(expires) and service.returncode == 0 and all(network_checks.values()),
-            'checks': {**network_checks, **recovery_checks, **runpy.run_path(CONNECTIVITY)['mtu_diagnostics'](config_text)}}
+            'checks': {**network_checks, **recovery_checks, **connectivity_tools()['mtu_diagnostics'](config_text)}}
+
+
+def report_checks(config, health):
+    """Augment a sync report without changing certificate or readiness decisions."""
+    checks = dict(health.get('checks', {}))
+    if not checks:
+        return checks
+    # A successful ocserv-nat --check includes explicit bidirectional UDP
+    # forwarding rules. Failure may instead be an unrelated TCP MSS rule.
+    if checks.get('nat') is True:
+        checks['udp_forwarding'] = True
+    port = config['port']
+    if checks.pop('udp', None) is not None:
+        # The fast local readiness check only knows a socket exists. Do not
+        # report another service on this port as an ocserv UDP listener.
+        try:
+            result = command('ss', '-Hlnup', f'sport = :{port}', check=False, timeout=1)
+            if not result.returncode:
+                rows = [line for line in result.stdout.splitlines() if line.strip()]
+                owners = [re.findall(r'\("([^"]+)",pid=\d+,', row) for row in rows]
+                if any(name in ('ocserv', 'ocserv-main') for group in owners for name in group):
+                    checks['udp'] = True
+                elif not rows or all(owners):
+                    checks['udp'] = False
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+    try:
+        tools = connectivity_tools()
+    except (OSError, ValueError, ImportError, SyntaxError):
+        return checks
+    # Optional fields are absent on older releases or unsupported hosts.
+    try:
+        allowed = tools['ufw_udp_status'](port, timeout=1)
+        if type(allowed) is bool:
+            checks['udp_firewall'] = allowed
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
+        pass
+    try:
+        engine = tools['checked_engine'](tools['running_ocserv_engine']())
+        if engine is not None:
+            checks['engine'] = engine
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
+        pass
+    return checks
 
 
 def enforce_mtu(text):
@@ -462,6 +536,121 @@ def accept_update(job, report):
     command('systemctl', 'start', '--no-block', 'userrtm-node-update.service', timeout=5)
 
 
+ENGINE_BUILDS = ('stock', 'oneconnect', 'sleep', 'mobile', 'mobile-recovery', 'mobile-adaptive')
+ENGINE_LOCK = Path('/run/userrtm-node-install.lock')
+ENGINE_FILES = {'VERSION', 'scripts/node-engine.py', 'scripts/node-bundle.py', 'scripts/prepare-ocserv-161.sh'}
+
+
+def engine_state():
+    try:
+        state = read_json(CONFIG.parent / 'engine-status.json', {})
+        if isinstance(state, dict) and state.get('id'):
+            return {'engine_status': {'id': state['id'], 'phase': state.get('phase')}}
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def engine_progress(run_id, phase):
+    write_json(CONFIG.parent / 'engine-status.json', {'id': run_id, 'phase': phase})
+
+
+def accept_engine(job, config):
+    if (not isinstance(job, dict) or set(job) != {'id', 'build', 'deadline'}
+            or not isinstance(job['id'], str) or not UPDATE_ID.fullmatch(job['id'])
+            or job['build'] not in ENGINE_BUILDS or type(job['deadline']) is not int
+            or not 0 < job['deadline'] - time.time() <= 180 or config.get('admission') is not True
+            or config.get('next_host') or config.get('staged') or not has_admission_hooks()
+            or NODE_VERSION.read_text().strip() != '1.8.75'):
+        return
+    run_id = job['id']
+    if engine_state().get('engine_status', {}).get('id') == run_id:
+        return
+    engine_progress(run_id, 'running')
+    try:
+        # Only a fixed executable from this installation. The management
+        # channel cannot supply a path, URL, environment or shell fragment.
+        command('systemd-run', '--quiet', '--collect', '--no-block', '--unit=userrtm-node-engine',
+                '-p', 'UMask=0077', '-p', 'Nice=10', '-p', 'RuntimeMaxSec=1680',
+                '/usr/bin/python3', '-I', '/usr/local/sbin/any-node',
+                'align-engine', run_id, job['build'], str(job['deadline']), timeout=6)
+    except (OSError, subprocess.SubprocessError):
+        engine_progress(run_id, 'failed')
+        raise
+
+
+class ReleaseRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urlsplit(newurl)
+        if parsed.scheme != 'https' or parsed.netloc != 'release-assets.githubusercontent.com':
+            raise ValueError('Unexpected engine asset host.')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def download_engines(updater, version, revision, archive):
+    release = updater['api_json']('releases/latest')
+    name = f'ocserv-1.6.1-ubuntu24-amd64-{revision}.tar.gz'
+    base = f"https://github.com/{updater['REPO']}/releases/download/v{version}/"
+    url = base + name
+    asset, = [a for a in release['assets'] if a.get('name') == name]
+    size = asset.get('size')
+    digest = asset.get('digest')
+    if (release.get('tag_name') != 'v' + version or release.get('target_commitish') != revision
+            or release.get('draft') is not False or release.get('prerelease') is not False
+            or asset.get('state') != 'uploaded' or asset.get('browser_download_url') != url
+            or type(size) is not int or not 0 < size <= 64 * 1024 * 1024
+            or not isinstance(digest, str) or not re.fullmatch('sha256:[a-f0-9]{64}', digest)):
+        raise ValueError('Engine archive metadata mismatch.')
+    with build_opener(ProxyHandler({}), ReleaseRedirect()).open(url, timeout=60) as response:
+        payload = response.read(size + 1)
+    if len(payload) != size or digest != 'sha256:' + hashlib.sha256(payload).hexdigest():
+        raise ValueError('Engine archive integrity check failed.')
+    atomic_write(archive, payload)
+
+
+def prepare_and_align(build, directory, deadline):
+    # Use the same immutable GitHub revision, published tag and completed
+    # workflow checks as normal updates. Never execute a panel-supplied file.
+    updater = runpy.run_path(str(NODE_VERSION.with_name('update_panel.py')))
+    version, revision = updater['update_candidate']()
+    if version != '1.8.75' or NODE_VERSION.read_text().strip() != version:
+        raise ValueError('Node release changed.')
+    updater['fetch_release'](version, revision, directory, files=ENGINE_FILES)
+    scripts = directory / 'scripts'
+    switch = runpy.run_path(str(scripts / 'node-engine.py'))
+    prefix = switch['prefix'](build)
+    if not os.path.lexists(prefix):
+        archive = directory / 'engines.tar.gz'
+        download_engines(updater, version, revision, archive)
+        runpy.run_path(str(scripts / 'node-bundle.py'))['stage'](build, archive)
+    flags = [] if build == 'stock' else ['--' + build]
+    command('/bin/bash', str(scripts / 'prepare-ocserv-161.sh'), *flags, '--verify', timeout=35)
+    if not 0 < deadline - time.time() <= 180:
+        return 'expired'
+    return switch['activate'](build)
+
+
+def align_engine(run_id, build, deadline):
+    if (not UPDATE_ID.fullmatch(run_id) or build not in ENGINE_BUILDS or
+            engine_state().get('engine_status') != {'id': run_id, 'phase': 'running'}):
+        raise ValueError('Unknown engine operation.')
+    result = 'failed'
+    try:
+        with ENGINE_LOCK.open('a') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                result = 'busy'
+                return
+            if not 0 < deadline - time.time() <= 180:
+                result = 'expired'
+                return
+            with tempfile.TemporaryDirectory(prefix='node-engine-') as name:
+                result = prepare_and_align(build, Path(name), deadline)
+    finally:
+        engine_progress(run_id, result)
+
+
 def synchronize():
     with (RUNTIME / 'sync.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -482,8 +671,8 @@ def synchronize():
             health = {'certificate_expires': 0, 'vpn_ready': False}
         sample = collect_node_report()
         update = report_update()
-        report = {'revision': snapshot.get('revision', ''), **health, **update, 'telemetry': sample.get('summary'),
-                  'checks': {**health.get('checks', {}), **collect_connectivity(),
+        report = {'revision': snapshot.get('revision', ''), **health, **update, **engine_state(), 'telemetry': sample.get('summary'),
+                  'checks': {**report_checks(config, health), **collect_connectivity(),
                              'admission': has_admission_hooks()}}
         if report['checks']['admission'] and not config.get('admission'):
             # Seed sessions already active when upgrading before enabling new
@@ -564,7 +753,10 @@ def synchronize():
             except (OSError, ValueError) as error:
                 print(f'Customer usage report failed: {error}', file=sys.stderr)
         try:
-            accept_update(reply.get('node_update'), update)
+            if reply.get('node_update'):
+                accept_update(reply['node_update'], update)
+            elif reply.get('engine_job'):
+                accept_engine(reply['engine_job'], config)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(f'Node update service could not be started: {error}', file=sys.stderr)
         if (config.get('next_host') and 'pending_host' in reply
@@ -591,6 +783,8 @@ config-per-user = {LIMITS}/
 ipv4-network = 10.20.30.0/24
 keepalive = 30
 switch-to-tcp-timeout = 25
+try-mtu-discovery = false
+compression = false
 dns = 1.1.1.1
 dns = 8.8.8.8
 route = default
@@ -641,6 +835,8 @@ def certificate(config, files, *, also_cover=None, single=False, rollback=False,
         raise ValueError('Use certificate and key paths without spaces or special characters.')
     validator = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     validator.load_cert_chain(cert, key, password=lambda: '')
+    leaf, end, _ = Path(cert).read_text().partition('-----END CERTIFICATE-----')
+    expected = hashlib.sha256(ssl.PEM_cert_to_DER_cert(leaf + end)).hexdigest()
     command('openssl', 'verify', '-purpose', 'sslserver', '-verify_hostname', host, '-untrusted', cert, cert)
     if also_cover:
         command('openssl', 'verify', '-purpose', 'sslserver', '-verify_hostname', also_cover, '-untrusted', cert, cert)
@@ -648,7 +844,12 @@ def certificate(config, files, *, also_cover=None, single=False, rollback=False,
         # A long ACME request may outlive the pending operation.
         check_intent()
     original = OCSERV.read_bytes() if OCSERV.exists() else None
-    active = command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode == 0
+    status = command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode
+    if status not in (0, 3) or (status == 3 and command(
+            'systemctl', 'show', '-p', 'ActiveState', '--value', 'ocserv.service'
+    ).stdout.strip() not in ('inactive', 'failed')):
+        raise RuntimeError('Cannot determine the VPN service state. Certificate change cancelled.')
+    active = status == 0
     text, managed = certificate_config((original or b'').decode(), cert, key, port, active)
     if rollback and not (active and managed):
         raise ValueError('The node service was stopped or replaced. Check its certificate manually.')
@@ -659,17 +860,19 @@ def certificate(config, files, *, also_cover=None, single=False, rollback=False,
         stream.flush()
         command('ocserv', '-t', '-c', stream.name)
     atomic_write(OCSERV, text.encode(), original_mode if managed else 0o600)
-    reload_only = bool(active and managed and (also_cover or single or rollback))
+    # A routine manual renewal must be as gentle as a domain change. Reload
+    # only the main process. Do not disconnect workers even on rollback.
+    reload_only = active and managed
     try:
         if reload_only:
             command('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service')
         else:
             command('systemctl', 'enable', 'ocserv.service')
-            command('systemctl', 'restart', 'ocserv.service', timeout=35)
+            command('systemctl', 'start', 'ocserv.service', timeout=35)
         deadline = time.monotonic() + 12
-        while not local_health(config)['vpn_ready']:
+        while not local_health({**config, '_expected_leaf': expected})['vpn_ready']:
             if time.monotonic() >= deadline:
-                raise RuntimeError('VPN health check failed after applying the certificate. Check DNS, ports and ocserv logs.')
+                raise RuntimeError('VPN health check failed. Check the served certificate, DNS SAN, chain, ports and ocserv logs.')
             time.sleep(1)
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
         if original is None:
@@ -678,8 +881,6 @@ def certificate(config, files, *, also_cover=None, single=False, rollback=False,
             atomic_write(OCSERV, original, original_mode)
         if reload_only:
             command('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service', check=False)
-        elif active:
-            command('systemctl', 'restart', 'ocserv.service', check=False)
         else:
             command('systemctl', 'disable', '--now', 'ocserv.service', check=False)
         raise
@@ -750,6 +951,10 @@ def main():
     enroll.add_argument('origin', nargs='?')
     for action in ('prepare', 'sync', 'enable-telemetry', 'repair-transport'):
         sub.add_parser(action)
+    align = sub.add_parser('align-engine')
+    align.add_argument('run_id')
+    align.add_argument('build', choices=ENGINE_BUILDS)
+    align.add_argument('deadline', type=int)
     cert = sub.add_parser('certificate')
     cert.add_argument('--files', nargs=2, metavar=('FULLCHAIN', 'KEY'))
     cert.add_argument('--single', action='store_true', help='Renew only the approved primary name after a domain change.')
@@ -766,6 +971,8 @@ def main():
     elif args.action == 'sync':
         prepare_runtime()
         synchronize()
+    elif args.action == 'align-engine':
+        align_engine(args.run_id, args.build, args.deadline)
     elif args.action == 'repair-transport':
         repair_transport()
     elif args.action == 'enable-telemetry':

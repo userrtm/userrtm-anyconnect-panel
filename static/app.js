@@ -2436,8 +2436,6 @@ const words = {
     testDns: "VPN DNS sunucusu",
     testHttps: "VPS HTTPS erişimi",
     testUdp: "VPN UDP dinleyicisi",
-    udpForwarding: "VPN UDP yönlendirme/NAT kuralları",
-    udpFirewall: "Sunucu güvenlik duvarında UDP 443",
     testOk: "Sağlam",
     testFail: "Kontrol et",
     repairDone: "VPN trafik ve mobil yeniden bağlanma ayarları uygulandı. Gerekirse müşteriler yeniden bağlansın.",
@@ -2562,8 +2560,6 @@ const words = {
     testDns: "DNS-сервер VPN",
     testHttps: "Доступ к HTTPS с VPS",
     testUdp: "Порт UDP VPN",
-    udpForwarding: "Правила пересылки/NAT для UDP VPN",
-    udpFirewall: "UDP 443 в брандмауэре сервера",
     testOk: "Работает",
     testFail: "Проверить",
     repairDone: "Настройки трафика и переподключения VPN применены. При необходимости клиентам нужно подключиться заново.",
@@ -2688,8 +2684,6 @@ const words = {
     testDns: "VPN DNS resolver",
     testHttps: "VPS HTTPS access",
     testUdp: "VPN UDP listener",
-    udpForwarding: "VPN UDP forwarding/NAT rules",
-    udpFirewall: "UDP 443 in server firewall",
     testOk: "Passed",
     testFail: "Check",
     repairDone: "VPN traffic and mobile reconnect settings applied. Clients may need to reconnect.",
@@ -2750,13 +2744,13 @@ const dashboardWords = {
     nodeRecover:'Yeni kayıt anahtarı oluştur', nodeKeyWaiting:'Anahtar, node yeniden iletişim kurunca görünecek.',
     nodeSaved:'Node kaydedildi. Kayıt anahtarı göz düğmesinde.', testServer:'Test edilecek VPN sunucusu',
     testLocal:'Ana panel sunucusu', testEndpointDns:'Alan adı çözümleme', testEndpointTcp:'VPN TCP erişimi',
-    testEndpointTls:'TLS sertifikası doğrulama', testExternal:'Node iç kontrolleri son raporundan gelir. Bağlantı kurtarma ayarları için node kurulum betiğini güncelle.',
+    testEndpointTls:'TLS sertifikası doğrulama', testExternal:'Node’un son raporu yerel kontrolleri gösterir. Eşleşme yalnızca ocserv ve ocserv-worker dosyalarını kapsar. UFW kuralı, dışarıdan UDP erişimini doğrulamaz.',
     nodeMetricsWait:'Ölçüm bekleniyor. Bu VPS’te güncel node kurulumunu çalıştır.',
-    nodeVersion:"Node sürümü",
-    nodeUpdate:"Node’u güncelle",
+    nodeVersion:"Node ajanı",
+    nodeUpdate:"Ajanı güncelle",
     nodeUpdateAvailable:"v{version} yüklenebilir",
     nodeUpdateCurrent:"Güncel",
-    nodeUpdateConfirm:"“{name}” node’una v{version} yüklensin mi?",
+    nodeUpdateConfirm:"“{name}” node’unda yönetim ajanı v{version} sürümüne güncellensin mi? VPN motoru korunur.",
     nodeUpdateQueued:"Güncelleme sırada",
     nodeUpdateRunning:"Güncelleniyor",
     nodeUpdateVerifying:"VPN ve hesap eşitlemesi doğrulanıyor",
@@ -2844,13 +2838,13 @@ const dashboardWords = {
     nodeRecover:'Create replacement enrollment key', nodeKeyWaiting:'The key will appear after the node contacts the panel.',
     nodeSaved:'Node saved. Use the eye button for its key.', testServer:'VPN server to test',
     testLocal:'Main panel server', testEndpointDns:'DNS resolution', testEndpointTcp:'VPN TCP reachability',
-    testEndpointTls:'TLS certificate validation', testExternal:'Node internal checks come from its latest report. Rerun the current node installer to apply connection recovery settings.',
+    testEndpointTls:'TLS certificate validation', testExternal:'Local checks come from the latest node report. A match covers only the ocserv and ocserv-worker files. A UFW rule cannot confirm external UDP access.',
     nodeMetricsWait:'Waiting for metrics. Run the current node installer on this VPS.',
-    nodeVersion:"Node version",
-    nodeUpdate:"Update node",
+    nodeVersion:"Node agent",
+    nodeUpdate:"Update agent",
     nodeUpdateAvailable:"v{version} is available",
     nodeUpdateCurrent:"Up to date",
-    nodeUpdateConfirm:"Install v{version} on “{name}”?",
+    nodeUpdateConfirm:"Update the management agent on “{name}” to v{version}? The VPN engine stays unchanged.",
     nodeUpdateQueued:"Update queued",
     nodeUpdateRunning:"Updating",
     nodeUpdateVerifying:"Checking VPN health and account sync",
@@ -2938,13 +2932,13 @@ const dashboardWords = {
     nodeRecover:'Создать новый ключ регистрации', nodeKeyWaiting:'Ключ появится после подключения узла к панели.',
     nodeSaved:'Узел сохранён. Нажмите значок глаза, чтобы увидеть ключ.', testServer:'Сервер VPN для проверки',
     testLocal:'Сервер основной панели', testEndpointDns:'Разрешение домена', testEndpointTcp:'Доступность VPN по TCP',
-    testEndpointTls:'Проверка сертификата TLS', testExternal:'Внутренние проверки узла берутся из последнего отчёта. Для применения настроек восстановления соединения запустите актуальный установщик узла.',
+    testEndpointTls:'Проверка сертификата TLS', testExternal:'Локальные проверки взяты из последнего отчёта узла. Сравниваются только файлы ocserv и ocserv-worker. Правило UFW не подтверждает доступ по UDP извне.',
     nodeMetricsWait:'Ожидание данных. Запустите актуальный установщик узла на этом VPS.',
-    nodeVersion:"Версия узла",
-    nodeUpdate:"Обновить узел",
+    nodeVersion:"Агент узла",
+    nodeUpdate:"Обновить агент",
     nodeUpdateAvailable:"Доступна версия {version}",
     nodeUpdateCurrent:"Актуальная версия",
-    nodeUpdateConfirm:"Установить версию {version} на узел «{name}»?",
+    nodeUpdateConfirm:"Обновить агент управления узла «{name}» до v{version}? Версия VPN-сервера сохранится.",
     nodeUpdateQueued:"Обновление в очереди",
     nodeUpdateRunning:"Идёт обновление",
     nodeUpdateVerifying:"Проверка VPN и синхронизации аккаунтов",
@@ -3323,13 +3317,13 @@ words.tk = {
   testEndpointDns: "DNS salgysyny çözmek",
   testEndpointTcp: "VPN TCP birikmesi",
   testEndpointTls: "TLS sertifikatyny barlamak",
-  testExternal: "Node barlaglary soňky hasabatdan alyndy. Birikmäni dikeldiş sazlamalaryny ulanmak üçin häzirki node gurnaýjysyny gaýtadan işlediň.",
+  testExternal: "Ýerli barlaglar nodyň soňky hasabatyndan alyndy. Diňe ocserv we ocserv-worker faýllary deňeşdirilýär. UFW düzgüni daşarky UDP elýeterliligini tassyklamaýar.",
   nodeMetricsWait: "Görkezijilere garaşylýar. Şu VPS-de häzirki node gurnaýjysyny işlediň.",
-  nodeVersion: "Node wersiýasy",
-  nodeUpdate: "Node serwerini täzele",
+  nodeVersion: "Node agenti",
+  nodeUpdate: "Agenti täzele",
   nodeUpdateAvailable: "v{version} elýeterli",
   nodeUpdateCurrent: "Iň täze wersiýa",
-  nodeUpdateConfirm: "«{name}» serwerinde v{version} gurnalsynmy?",
+  nodeUpdateConfirm: "«{name}» serweriniň dolandyryş agenti v{version} wersiýasyna täzelensinmi? VPN hereketlendirijisi üýtgemez.",
   nodeUpdateQueued: "Täzelenme nobata goşuldy",
   nodeUpdateRunning: "Täzelenýär",
   nodeUpdateVerifying: "VPN we hasaplaryň sinhronlaşmagy barlanýar",
@@ -3767,8 +3761,10 @@ const tunnelDiagnosticWords = {
   gatewayProbeMs: ['Dış TCP ve TLS testi', 'External TCP and TLS test', 'Внешняя проверка TCP и TLS', 'Daşarky TCP we TLS barlagy'],
   gatewayProbeCount: ['Bağlantı denemesi sayısı', 'Connection attempts', 'Попыток подключения', 'Birikmek synanyşyklarynyň sany'],
   ocservRestarts: ['Otomatik ocserv yeniden başlatmaları', 'Automatic ocserv restarts', 'Автоматические перезапуски ocserv', 'ocserv-iň awtomatik gaýtadan başladylyşy'],
-  udpForwarding: ['VPN UDP yönlendirme/NAT kuralları', 'VPN UDP forwarding/NAT rules', 'Правила пересылки/NAT для UDP VPN', 'VPN UDP ugradyş/NAT düzgünleri'],
-  udpFirewall: ['Sunucu güvenlik duvarında UDP 443', 'UDP 443 in server firewall', 'UDP 443 в брандмауэре сервера', 'Serwer gorag diwarynda UDP 443'],
+  udpForwarding: ['Yerel UDP yönlendirme ve NAT', 'Local UDP forwarding and NAT', 'Локальная пересылка UDP и NAT', 'Ýerli UDP ugradyş we NAT'],
+  udpFirewall: ['UFW izin kuralı · UDP', 'UFW allow rule · UDP', 'Разрешающее правило UFW · UDP', 'UFW rugsat düzgüni · UDP'],
+  udpRuleFound: ['Bulundu', 'Detected', 'Найдено', 'Tapyldy'],
+  udpRuleMissing: ['Tespit edilmedi', 'Not detected', 'Не обнаружено', 'Tapylmady'],
   detailedSpeedTest: ["WireGuard hız testi","WireGuard speed test","Тест скорости WireGuard","WireGuard tizlik synagy"],
   speedHint: ["WireGuard hattı · Test hedefi TCP 75, UDP 35 Mbps. Telefon hızını ölçmez.","WireGuard link · Test targets TCP 75, UDP 35 Mbps. Excludes the phone link.","Канал WireGuard · Цели теста TCP 75, UDP 35 Мбит/с. Без участка до телефона.","WireGuard ugry · Synag maksady TCP 75, UDP 35 Mbps. Telefonyň tizligini ölçemeýär."],
   speedUntested: ['Test edilmedi', 'Not tested', 'Тест не проводился', 'Barlanmady'],
@@ -4284,7 +4280,7 @@ const monitorWords = {
   disconnectTimeout:['Oturum süresi doldu','Session time limit reached','Время сеанса истекло','Sessiýanyň möhleti gutardy'],
   disconnectError:['Oturum hatası','Session error','Ошибка сеанса','Sessiýa ýalňyşlygy'],
   disconnectReconnect:['Geçici kesinti · AnyConnect','Temporary disconnect · AnyConnect','Временное отключение · AnyConnect','Wagtlaýyn kesildi · AnyConnect'],
-  ocservVersion:['ocserv sürümü','ocserv version','Версия ocserv','ocserv wersiýasy'],
+  ocservVersion:['Komut satırındaki ocserv','Command-line ocserv','ocserv в командной строке','Buýruk setirindäki ocserv'],
   disconnectShutdown:['Sunucu bağlantıyı kapattı','Server closed the connection','Сервер закрыл соединение','Serwer birikmäni ýapdy'],
   sessionDuration:['Oturum süresi','Session duration','Длительность сеанса','Sessiýanyň dowamlylygy'],
   elapsedSeconds:['{seconds} sn','{seconds} s','{seconds} с','{seconds} sek'],
@@ -4433,6 +4429,30 @@ const monitorWords = {
   health_invalid:['Ayar doğrulanamadı. Durumu yenile.','Setting not confirmed. Refresh the status.','Настройка не подтверждена. Обновите статус.','Sazlama tassyklanmady. Ýagdaýy täzele.']
 };
 const managedNodeWords = {
+  vpnEngine:['Çalışan ocserv','Running ocserv','Запущенный ocserv','Işleýän ocserv'],
+  mainEngine:['Ana sunucu','Main server','Основной сервер','Esasy serwer'],
+  engineFiles:['VPN motoru dosyaları','VPN engine files','Файлы VPN-сервера','VPN hereketlendirijisiniň faýllary'],
+  engineSame:['Dosyalar eşleşiyor','Files match','Файлы совпадают','Faýllar gabat gelýär'],
+  engineDifferent:['Dosyalar farklı','Files differ','Файлы различаются','Faýllar tapawutlanýar'],
+  engineUnknown:['Karşılaştırma yapılamadı','Comparison unavailable','Сравнение недоступно','Deňeşdirmek mümkin däl'],
+  engineSystem:['Sistem paketi','System package','Системный пакет','Ulgam paketi'],
+  engineStock:['Standart','Stock','Стандартная сборка','Standart'],
+  engineAlign:['VPN motorunu eşitle','Match VPN engine','Синхронизировать VPN-сервер','VPN hereketlendirijisini deňle'],
+  engineProceed:['Eşitle','Continue','Продолжить','Deňle'],
+  engineConfirm:[
+    'Ana sunucudaki ocserv {build} derlemesi bu node’a kurulsun mu? Açık oturumlar kapatılmaz. Node meşgulse oturumlar bittikten sonra tekrar dene. Geçiş sırasında yeni girişler kısa süre durur. Sistem uyumsuzsa veya bir bileşen eksikse hazırlık başarısız olabilir.',
+    'Install the main server’s ocserv {build} build on this node? Active sessions stay open. If the node is busy, retry after sessions end. New sign-ins pause briefly during the switch. Preparation may fail on an incompatible system or if components are missing.',
+    'Установить на этом узле сборку ocserv {build} с основного сервера? Активные сеансы сохранятся. Если узел занят, повторите после завершения сеансов. При переходе новые входы ненадолго приостановятся. Для подготовки нужны совместимая система и все компоненты.',
+    'Esasy serwerdäki ocserv {build} wersiýasyny şu noda gurnamalymy? Açyk sessiýalar ýapylmaz. Node işli bolsa, sessiýalar gutarandan soň gaýtadan synanyş. Geçiş wagtynda täze girişler gysga wagtlyk saklanar. Ulgam gabat gelmese ýa-da zerur bölekler ýetmese, taýýarlyk şowsuz bolup biler.'],
+  engineQueued:['VPN motoru eşitleme isteği sırada.','VPN engine change queued.','Смена VPN-сервера в очереди.','VPN hereketlendirijisini deňlemek nobatda.'],
+  engineRunning:['VPN motoru eşitleniyor.','Updating the VPN engine.','Идёт синхронизация VPN-сервера.','VPN hereketlendirijisi deňlenýär.'],
+  engineInstalled:['VPN motoru kuruldu.','VPN engine installed.','ПО VPN-сервера установлено.','VPN hereketlendirijisi gurnaldy.'],
+  engineUnchanged:['İstenen derleme zaten kurulu.','Requested build already installed.','Нужная сборка уже установлена.','Gerekli wersiýa eýýäm gurnalan.'],
+  engineBusy:['Node meşgul. Oturumlar bittikten sonra tekrar dene.','Node busy. Retry when sessions end.','Узел занят. Повторите после завершения сеансов.','Node işli. Sessiýalar gutaranda gaýtadan synanyş.'],
+  engineFailed:['VPN motoru eşitlenemedi. Node’u ve gerekli bileşenleri kontrol et.','VPN engine change failed. Check the node and its dependencies.','Сбой синхронизации. Проверьте узел и необходимые компоненты.','VPN hereketlendirijisi deňlenmedi. Nody we zerur bölekleri barla.'],
+  engineRollback:['Önceki VPN motoruna dönüldü.','Previous VPN engine restored.','Восстановлена предыдущая версия VPN-сервера.','Öňki VPN hereketlendirijisi dikeldildi.'],
+  engineExpired:['Eşitleme isteğinin süresi doldu. Node’u kontrol et.','Request expired. Check the node.','Срок запроса истёк. Проверьте узел.','Deňleme talabynyň wagty gutardy. Nody barla.'],
+  engineUnconfirmed:['Son motor durumu doğrulanamadı.','Current engine status unavailable.','Не удалось подтвердить состояние VPN-сервера.','VPN hereketlendirijisiniň häzirki ýagdaýy tassyklanmady.'],
   nodeTitle:['VPN node durumu','VPN node health','Состояние узла VPN','VPN nody ýagdaýy'],
   nodeSaved:['Node kaydedildi.','Node saved.','Узел сохранён.','Node ýatda saklandy.'],
   nodeAccessSaved:['Müşteri node izinleri güncellendi.','Node grants updated.','Доступ клиентов к узлам обновлён.','Müşderi node rugsatlary täzelendi.'],
@@ -4461,8 +4481,11 @@ const managedNodeWords = {
   nodeAutoOnce:['Geçişten sonra otomatik yedek kapanır. Eski sunucuya otomatik dönüş yapılmaz.','Automatic failover turns off after one switch. There is no automatic switch back.','После одного переключения автопереход отключится. Автоматического возврата нет.','Bir geçişden soň awtomatiki geçiş öçýär. Öňki serwere awtomatiki gaýdylmaýar.'],
   nodeAutoLast:['Son otomatik geçiş','Last automatic failover','Последний автопереход','Soňky awtomatiki geçiş'],
   nodeAutoOff:['Otomatik yedeğe geçiş kapatılsın mı?','Turn automatic failover off?','Отключить автопереход?','Awtomatiki geçiş öçürilsinmi?'],
-  nodeBatch:['Toplu güncelle','Bulk update','Обновить несколько','Toparlaýyn täzele'],
-  nodeBatchConfirm:['{count} node için v{version} güncellemesi sıraya alınsın mı?','Queue v{version} for {count} nodes?','Поставить обновление v{version} в очередь для узлов ({count})?','{count} node üçin v{version} täzelenmesi nobata goşulsynmy?'],
+  nodeBatch:['Ajanları güncelle','Update agents','Обновить агенты','Agentleri täzele'],
+  nodeBatchConfirm:['{count} node’un yönetim ajanı v{version} güncellemesi için sıraya alınsın mı? VPN motorları korunur.',
+    'Queue the v{version} agent update for {count} nodes? VPN engines stay unchanged.',
+    'Поставить обновление агентов до v{version} в очередь для узлов ({count})? Версии VPN-серверов сохранятся.',
+    '{count} nodyň dolandyryş agentini v{version} wersiýasyna täzelemek üçin nobata goşmalymy? VPN hereketlendirijileri üýtgemez.'],
   nodeSelectAll:['Tümünü seç','Select all','Выбрать все','Ählisini saýla'],
   nodeMore:['Durum ve araçlar','Status and tools','Состояние и инструменты','Ýagdaý we gurallar'],
   nodeAccess:['Node erişimi','Node access','Доступ к узлам','Node rugsady'],
@@ -7796,8 +7819,9 @@ const nodeRequestPath = (id, operation) => `/api/nodes/${encodeURIComponent(id)}
 const registeredNode = id => nodeRouting?.nodes?.find(item => item.id === id);
 const nodeTitle = node => node.id === 'local' ? t('tunnelLocal') :
   node.name === node.host ? node.host : [node.name, node.host].filter(Boolean).join(' · ');
+const aligningEngine = n => ['queued','running'].includes(n.engine_sync?.phase);
 const nodeEligible = (n, latest) => n.status !== 'pending' && n.status !== 'offline' &&
-  !['queued','running','verifying'].includes(n.update?.phase) && !n.change && isNodeUpdateAvailable(n.version, latest);
+  !['queued','running','verifying'].includes(n.update?.phase) && !n.change && !aligningEngine(n) && isNodeUpdateAvailable(n.version, latest);
 
 function nodeError(dialog, message = '') {
   const box = dialog.querySelector('.modal-error');
@@ -8337,6 +8361,54 @@ async function openNodeAccess({id, username, start} = {}) {
 }
 $('#node-access-bulk').onclick = () => openNodeAccess();
 
+function engineLabel(engine) {
+  if (typeof engine?.version !== 'string' || !/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(engine.version)) return null;
+  const build = engine.build;
+  if (!['system','stock','oneconnect','sleep','mobile','mobile-recovery','mobile-adaptive'].includes(build)) return null;
+  return engine.version + ' · ' + (build === 'system' ? t('engineSystem') : build === 'stock' ? t('engineStock') : build);
+}
+
+function engineDetails(engine, localEngine, comparison) {
+  const running = engineLabel(engine), main = engineLabel(localEngine);
+  // Only the server can compare the daemon and worker files. Equal version
+  // numbers alone cannot distinguish patched builds or incomplete reports.
+  let state = 'engineUnknown';
+  if (running && main) {
+    if (comparison === 'different') state = 'engineDifferent';
+    if (comparison === 'same' && running === main) state = 'engineSame';
+  }
+  return {running:running || t('unknown'), main:main || t('unknown'), state};
+}
+
+const enginePhases = {
+  queued:'engineQueued', running:'engineRunning', installed:'engineInstalled', busy:'engineBusy',
+  unchanged:'engineUnchanged', failed:'engineFailed', rolled_back:'engineRollback', expired:'engineExpired'
+};
+
+function engineTarget(node) {
+  if (!node || node.engine_sync?.available !== true || node.status !== 'ready' || node.change ||
+      aligningEngine(node) || ['queued','running','verifying'].includes(node.update?.phase)) return null;
+  return engineLabel(nodeRouting.local_engine);
+}
+
+function nodeEngineCard(node, connected) {
+  const info = engineDetails(connected ? node.engine : null, nodeRouting.local_engine, node.engine_comparison);
+  const phase = node.engine_sync?.phase;
+  const progress = phase && (connected && Object.hasOwn(enginePhases,phase) ? enginePhases[phase] : 'engineUnconfirmed');
+  const target = engineTarget(node);
+  return `<dl class="node-engines">
+    <div><dt>${escapeHtml(t('vpnEngine'))}</dt><dd>${escapeHtml(info.running)}</dd></div>
+    <div><dt>${escapeHtml(t('mainEngine'))}</dt><dd>${escapeHtml(info.main)}</dd></div>
+    <div class="node-compare" data-comparison="${info.state}">
+      <dt>${escapeHtml(t('engineFiles'))}</dt><dd>${escapeHtml(t(info.state))}</dd>
+    </div>
+  </dl>
+  ${progress || target ? `<div class="node-engine-action">
+    ${progress ? `<span role="status" class="node-update-status" data-phase="${progress === 'engineUnconfirmed' ? 'unknown' : escapeHtml(phase)}">${escapeHtml(t(progress))}</span>` : ''}
+    ${target ? `<button class="button ghost" type="button" data-node-align="${escapeHtml(node.id)}">${escapeHtml(t('engineAlign'))}</button>` : ''}
+  </div>` : ''}`;
+}
+
 function renderNodes(reset = false) {
   if (!nodeRouting) return;
   const form = $('#node-route-form');
@@ -8435,8 +8507,9 @@ function renderNodes(reset = false) {
           ${!connected || available || !updateLabel || phase === 'installed' ? `<small class="muted">${e(connected ? releaseText : t('nodeOffline'))}</small>` : ''}
           ${updateLabel ? `<span class="node-update-status" data-phase="${e(phase)}" role="status">${label(updateLabel)} · v${e(node.update.version)}</span>` : ''}
         </div>
-        ${available ? `<button type="button" class="button ghost" data-node-update="${id}" ${queued || !connected || node.change ? 'disabled' : ''}>${label('nodeUpdate')}</button>` : ''}
+        ${available ? `<button type="button" class="button ghost" data-node-update="${id}" ${queued || !connected || node.change || aligningEngine(node) ? 'disabled' : ''}>${label('nodeUpdate')}</button>` : ''}
       </div>` : connected ? `<p class="muted node-metrics-note">${label('nodeUpdateBootstrap')}</p>` : ''}
+      ${pending ? '' : nodeEngineCard(node, connected)}
       <details class="node-tools" data-tools="${id}" ${opened.has(node.id) ? 'open' : ''}>
         <summary>${label('nodeMore')}</summary>
         ${pending ? '' : `<dl class="node-metrics">
@@ -9148,6 +9221,21 @@ $('#node-list').onclick = async (event) => {
   if (buttonTarget.hasAttribute('data-node-options')) return openNodeSettings(item);
   if (buttonTarget.hasAttribute('data-node-setup')) return openNodeSetup(item);
   if (buttonTarget.dataset.nodeScope) return openNodeAccess({id:item.id,start:buttonTarget.dataset.nodeScope});
+  if (buttonTarget.hasAttribute('data-node-align')) {
+    const build = engineTarget(item);
+    if (!build || buttonTarget.dataset.nodeAlign !== item.id) return;
+    const message = nodeTitle(item) + ' · ' + fill('engineConfirm',{build});
+    if (!await askAction({title:'engineAlign',message,confirmLabel:'engineProceed'})) return;
+    await updateNodes(buttonTarget, async () => {
+      // The node list can refresh while the confirmation is open.
+      const current = registeredNode(item.id);
+      if (engineTarget(current) !== build || current.host !== item.host || current.port !== item.port ||
+          current.name !== item.name || current.version !== item.version) return toast(t('node_changed'),true);
+      await api(nodeRequestPath(item.id,'align-engine'),'POST',{});
+      toast(t('engineQueued'));
+    });
+    return;
+  }
   const update = event.target.closest('[data-node-update]');
   if (update) {
     const node = nodeRouting?.nodes.find(item => item.id === update.dataset.nodeUpdate);
@@ -11107,7 +11195,8 @@ function renderDiagnostics() {
   $('#raise-capacity').classList.toggle('hidden', !capacityConfirmation(64));
   $('#raise-capacity-100').classList.toggle('hidden', !capacityConfirmation(100));
   const note = $('#diagnostic-note');
-  note.hidden = !diagnosticsReport || selectedDiagnosticTarget === 'local';
+  const nodeTarget = /^[0-9a-f]{24}$/.test(selectedDiagnosticTarget);
+  note.hidden = !diagnosticsReport || !(nodeTarget || selectedDiagnosticTarget.startsWith('tunnel:'));
   note.textContent = t('testExternal');
   if (!diagnosticsReport) {
     $('#diagnostic-list').replaceChildren();
@@ -11133,12 +11222,24 @@ function renderDiagnostics() {
     ['whatsapp_dns', 'whatsappDns'], ['whatsapp_tls', 'whatsappTls']]) {
     if (result[field] !== undefined) fields.push([field, label]);
   }
-  $('#diagnostic-list').innerHTML = fields.map(([key, title]) =>
-    `<li><span>${escapeHtml(t(title))}${key === 'udp' && result.udp_port ? ' · ' + escapeHtml(result.udp_port) : ''}</span><b data-result="${result[key]}">${escapeHtml(t(result[key] === true ? 'testOk' : result[key] === false ? 'testFail' : 'unknown'))}</b></li>`
-  ).join('');
-  if (Object.hasOwn(result, 'ocserv_version')) {
-    $('#diagnostic-list').insertAdjacentHTML('beforeend', diagnosticRow('ocservVersion', result.ocserv_version || t('unknown')));
+  const info = engineDetails(result.engine, result.local_engine, result.engine_comparison);
+  const engines = [];
+  if (nodeTarget || selectedDiagnosticTarget === 'local' || Object.hasOwn(result, 'engine')) {
+    engines.push(diagnosticRow('vpnEngine', info.running));
   }
+  if (nodeTarget) {
+    engines.push(diagnosticRow('mainEngine', info.main), diagnosticRow('engineFiles', t(info.state)));
+  }
+  if (Object.hasOwn(result, 'ocserv_version')) {
+    engines.push(diagnosticRow('ocservVersion', result.ocserv_version || t('unknown')));
+  }
+  $('#diagnostic-list').innerHTML = engines.join('') + fields.map(([key, title]) => {
+    const port = ['udp','udp_firewall'].includes(key) && result.udp_port ? ' · ' + result.udp_port : '';
+    const value = typeof result[key] === 'boolean' ? result[key] : null;
+    const status = value === null ? 'unknown' : key === 'udp_firewall'
+      ? (value ? 'udpRuleFound' : 'udpRuleMissing') : (value ? 'testOk' : 'testFail');
+    return diagnosticRow(t(title) + port, t(status), key === 'udp_firewall' ? null : value);
+  }).join('');
   for (const [field, label] of [['reconnect_window', 'reconnectWindow'], ['ocserv_restarts', 'ocservRestarts']]) {
     if (result[field] !== undefined) $('#diagnostic-list').insertAdjacentHTML('beforeend', diagnosticRow(label, result[field]));
   }

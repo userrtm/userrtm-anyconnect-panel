@@ -22,6 +22,8 @@ body[data-view="customers"] #subscription-warning:not(.hidden){display:block}
 .button.update-chip{color:var(--accent);border-color:var(--accent);animation:panel-enter .35s ease both}
 .diagnostic-list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;font-size:12px}
 .diagnostic-list li{display:flex;justify-content:space-between;gap:8px}
+#diagnostic-list li>*{min-width:0;overflow-wrap:anywhere}
+#diagnostic-list li>b{text-align:end}
 .diagnostic-list [data-result="true"]{color:var(--good)}
 .diagnostic-list [data-result="false"]{color:var(--danger)}
 .last-version-check:not(:empty){margin-top:6px;font-size:11px}
@@ -1555,6 +1557,16 @@ body.setup-page:not(.portal) .setup-connect{background:linear-gradient(110deg,#1
 .node-card .node-card-foot{flex-direction:column;align-items:stretch;margin-top:10px}
 .node-card .node-metrics dd{font-size:14px}
 .node-update-row{font-size:12px}
+.node-card .node-engines{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px;padding:9px 10px;background:var(--surface);border:1px solid var(--border);border-radius:9px}
+.node-engines dd{font-weight:600;font-variant-numeric:tabular-nums}
+.node-engines .node-compare{grid-column:1/-1;display:flex;align-items:baseline;justify-content:space-between;gap:3px 8px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:6px}
+.node-engines .node-compare dd{margin:0;color:var(--muted)}
+.node-compare[data-comparison="engineSame"] dd{color:var(--good)}
+.node-compare[data-comparison="engineDifferent"] dd{color:var(--accent)}
+.node-engine-action{display:grid;gap:7px;min-width:0}
+.node-engine-action .button{justify-self:end}
+.node-engine-action [data-phase="unknown"]{color:var(--muted)}
+.node-engine-action :is([data-phase="busy"],[data-phase="rolled_back"]){color:var(--warning,var(--accent))}
 .node-step{border-left:3px solid var(--accent);padding:8px 12px;color:var(--text);background:var(--bg);border-radius:4px 10px 10px 4px;margin:0;font-size:13px;overflow-wrap:anywhere}
 #new-node-field,.node-modal .node-fields{display:grid;gap:8px;min-width:0}
 #new-node-field label,.node-modal .node-fields{grid-template-columns:minmax(0,1fr)}
@@ -1592,6 +1604,7 @@ body[data-theme="light"] .node-muted{color:#965600}
 }
 @media(max-width:480px){
   .node-card{padding:11px}
+  .node-engine-action .button{justify-self:stretch}
   .node-panel-head h3{flex-basis:100%}
   .node-card .node-card-head{flex-wrap:wrap;gap:7px}
   .node-card .node-card-head>.node-state{max-width:38%}
