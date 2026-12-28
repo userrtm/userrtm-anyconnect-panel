@@ -1,23 +1,28 @@
 """Private administrative UI, tested with local HTML and synthetic account records."""
 import time
 
+import pytest
+
 from test_ui_browser import BASE, LABELS, browser, dashboard, fits, panel, pw, tunnel_dashboard
 
 
-def manual(page):
+def manual(page, *, clock_skew=0):
     page.add_init_script("localStorage.setItem('oc-customer-refresh','0')")
-    page.clock.install()
+    page.clock.install(time=time.time() + clock_skew if clock_skew else None)
     dashboard(page)
     page.evaluate("refreshTelemetry()")
 
 
-def test_access_and_reported_session_must_never_share_a_green_indicator(panel):
+@pytest.mark.parametrize("clock_skew", [-60, 60])
+def test_access_and_reported_session_must_never_share_a_green_indicator(panel, clock_skew):
     page, _ = panel
-    manual(page)
+    # Expiry belongs to the panel clock. A slow page load or a skewed phone
+    # must not turn a synthetic expired account into a future timer.
+    manual(page, clock_skew=clock_skew)
     page.evaluate("""() => {
         const [expired,paused,active] = cachedState.users;
-        expired.expires_at = Math.floor(Date.now()/1000) - 1;
-        active.expires_at = Math.floor(Date.now()/1000) + 360000;
+        expired.expires_at = telemetry.server_time - 1;
+        active.expires_at = telemetry.server_time + 360000;
         telemetry.users[paused.username] = {sessions:2};
         for (const account of [expired,paused,active])
             trafficMeasurement.users.set(account.username,{download:4,upload:1,seconds:10});
