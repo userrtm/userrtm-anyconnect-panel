@@ -23,6 +23,7 @@ from urllib.request import Request, urlopen
 REPO = "userrtm/userrtm-anyconnect-panel"
 TUNNEL_POLICY_VERSION = 1
 MULTI_TUNNEL_ACCESS = 1
+NODE_ACCESS_VERSION = 1
 APP = Path("/opt/ocserv-panel")
 PRIVATE_RECOVERY = Path("/var/lib/userrtm-panel-recovery")
 CONFIG = Path("/etc/ocserv/ocserv.conf")
@@ -991,6 +992,39 @@ def tunnel_protection_requirements():
     return protected, multi
 
 
+def check_node_compatibility(staged):
+    """Reject software that would silently turn node grants back into shared access."""
+    try:
+        records = json.loads(STATUS.with_name('users.json').read_bytes())['users']
+    except FileNotFoundError:
+        records = None
+    try:
+        nodes = json.loads(STATUS.with_name('nodes.json').read_bytes())['nodes']
+    except FileNotFoundError:
+        nodes = {}
+    missing_accounts = records is None and bool(nodes)
+    if records is None:
+        records = {}
+    if (not isinstance(records, dict) or not isinstance(nodes, dict)
+            or not all(isinstance(row, dict) for row in nodes.values())
+            or not all(isinstance(row, dict) for row in records.values())):
+        raise ValueError('Cannot verify node permissions.')
+    restricted = missing_accounts or any('nodes' in row or 'node_all' in row for row in records.values())
+    if not restricted and not any(n.get('private') or n.get('maintenance') or n.get('change') for n in nodes.values()):
+        return False
+    for name in ('helper/ocserv-panel-helper', 'helper/panel-traffic', 'update_panel.py'):
+        marker = (f'TUNNEL_POLICY_VERSION = {TUNNEL_POLICY_VERSION}' if name == 'helper/panel-traffic'
+                  else f'NODE_ACCESS_VERSION = {NODE_ACCESS_VERSION}').encode('ascii')
+        path = FILES[name]
+        if path in staged:
+            data, mode = staged[path][:2] if staged[path] else (b'', 0)
+        else:
+            data, mode = (path.read_bytes(), path.stat().st_mode) if path.is_file() else (b'', 0)
+        if marker not in data.splitlines() or (name.startswith('helper/') and not mode & 0o111):
+            raise RuntimeError('This snapshot cannot enforce the active node policy.')
+    return True
+
+
 def check_tunnel_compatibility(staged):
     """Software rollback keeps users.json, so it must also retain the access checks."""
     protected, multi = tunnel_protection_requirements()
@@ -1018,6 +1052,7 @@ def check_tunnel_compatibility(staged):
 def apply_release(staged, *, report=ignore_progress, recovery_source=None, recovering=False, restart_panel=False):
     """Use one transaction for upgrades and manual rollbacks, including rollback of a failed rollback."""
     protected = check_tunnel_compatibility(staged)
+    protected = check_node_compatibility(staged) or protected
     if protected and CONFIG in staged and recovery_source is None and not CONFIG.is_file():
         raise RuntimeError('Restore the current VPN configuration before rolling back with an active tunnel policy.')
     if CONFIG in staged and CONFIG.is_file() and recovery_source is None:

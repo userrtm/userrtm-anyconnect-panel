@@ -1,8 +1,14 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.73](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.73)**
+**[Kararlı sürüm v1.8.74](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.74)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.74
+
+[Node kurulumu, adres değişikliği ve müşteri yönetimi](RELEASE-1.8.74.md)
+
+**VPN sunucuları** bölümünde yeni bir node kurabilir, müşterileri tek tek veya toplu seçebilir, IP ya da alan adı değişikliğini doğrulayıp uygulayabilirsin. Mevcut atamalar korunur. Otomatik yedeğe geçiş başlangıçta kapalıdır.
 
 ## Sürüm 1.8.73
 
@@ -564,7 +570,7 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te şu komutu çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.53 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.53/install.sh)
+USERRTM_INSTALL_REF=v1.8.74 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.74/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.
@@ -575,10 +581,10 @@ Sağlayıcı güvenlik duvarında 80/TCP (Let's Encrypt), VPN için 443/TCP ve 4
 
 ## Yönetilen VPN sunucuları ve yedek
 
-1. Ana panelde **VPN sunucuları → Node ekle** bölümüne node adını, VPN alan adını ve portunu gir. Panel, o VPS’e özel bir kayıt anahtarı verir.
-2. Node alan adının A kaydını yeni Ubuntu VPS’e yönlendir. Bir AAAA kaydı kullanıyorsan IPv6 ile aynı VPS’e erişilebildiğini kontrol et. VPS’te aynı kurulum betiğini çalıştırıp **VPN node** seç. Ana panelin HTTPS adresini ve kayıt anahtarını gir. Node, ana panele HTTPS üzerinden bağlanır.
-3. Node’da **`sudo any-node certificate`** komutunu çalıştır. Let's Encrypt doğrulaması için alan adı bu VPS’e yönlenmeli ve 80/TCP dışarıdan erişilebilir olmalı. VPN portunu sağlayıcı güvenlik duvarında hem TCP hem UDP için aç. Mevcut bir sertifikan varsa `sudo any-node certificate --files /tam/yol/fullchain.pem /tam/yol/privkey.pem` ile bağlayabilirsin. Sertifika anahtarı node’da kalır.
-4. Panelde node **Hazır** olduğunda aktif ya da yedek olarak kaydet. Birincil VPN çalışmadığında **Yedeğe geç** ile yedek node’u etkinleştir. Müşteri aynı kurulum linkini yeniden açıp **Bağlan**’a dokunur ve kendi VPN parolasıyla bağlanır. Önceden içe aktarılan XML profiline yeni adresi eklemek için profili yeniden içe aktar.
+1. Alan adının A kaydını node VPS’ine yönlendir. AAAA varsa aynı VPS’e ulaşmalı. Sağlayıcıda sertifika için TCP 80’i ve VPN portunu hem TCP hem UDP için aç.
+2. **VPN sunucuları → Node ekle** ile ad, alan adı ve portu kaydet. Yeni node varsayılan olarak yalnızca atanan müşterilere açıktır. Bekleyen kaydı **Kuruluma devam et** ile kullanabilirsin.
+3. Panelin ürettiği komutu yeni VPS’te root olarak çalıştır. Terminal istediğinde ayrı kopyaladığın tek kullanımlık kodu gir. DNS ve port uygunsa sertifika işlemi başlar. İlk kurulumda e-posta istenebilir. Gerektiğinde `sudo any-node certificate` ile tekrar dene. Kendi sertifikanı `sudo any-node certificate --files /tam/yol/fullchain.pem /tam/yol/privkey.pem` ile bağlayabilirsin.
+4. **Hazır** olduğunda **Müşteri ekle** veya **Node erişimi** ile izinleri seçip önizlemeyi kontrol et. Genel erişime açık iki hazır node’u aktif ve yedek olarak seçebilirsin. **Yedeğe geç** elle çalışır. İsteğe bağlı otomatik geçiş ve profil yenileme ayrıntıları [sürüm notlarında](RELEASE-1.8.74.md).
 
 Ana panel, birincil VPN VPS’i erişilemez olduğunda da kullanılacaksa paneli ve sabit abonelik alan adını ayrı, erişilebilir bir VPS’te tut. Birincil ve yedek VPN’leri farklı VPS’lerde çalıştır.
 

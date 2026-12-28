@@ -1,5 +1,6 @@
 """Read-only local checks used by the Ubuntu role installers before setup."""
 import argparse
+import ipaddress
 import json
 import re
 import runpy
@@ -47,6 +48,19 @@ def check_node(host, port):
     check_port(80, 'tcp', optional=True)
 
 
+def check_node_acme(host):
+    """Only request a certificate automatically for DNS answers bound to this VPS."""
+    answers = {ipaddress.ip_address(row[4][0])
+               for row in socket.getaddrinfo(host, 80, type=socket.SOCK_STREAM)}
+    links = subprocess.run(['ip', '-j', 'address', 'show'], capture_output=True, text=True, check=True)
+    addresses = {ipaddress.ip_address(entry['local']) for link in json.loads(links.stdout)
+                 for entry in link.get('addr_info', []) if entry.get('local') and entry.get('scope') == 'global'}
+    if (not answers or not answers <= addresses
+            or any(not ip.is_global or ip.is_multicast or ip.is_reserved for ip in answers)):
+        raise ValueError(f'Check that all public DNS addresses for {host} point to this VPS.')
+    check_port(80, 'tcp')
+
+
 def check_gateway(args):
     agent = runpy.run_path(str(Path(__file__).with_name('tunnel-agent.py')))
     config, wg = agent['CONFIG'], agent['WG_CONFIG']
@@ -67,6 +81,7 @@ def check_gateway(args):
 def main():
     parser = argparse.ArgumentParser()
     roles = parser.add_subparsers(dest='role', required=True)
+    roles.add_parser('node-acme')
     panel = roles.add_parser('panel')
     panel.add_argument('domain')
     panel.add_argument('profile')
@@ -82,7 +97,9 @@ def main():
     exit_role.add_argument('host')
     exit_role.add_argument('--certificate', action='store_true')
     args = parser.parse_args()
-    if args.role == 'panel':
+    if args.role == 'node-acme':
+        check_node_acme(json.loads(Path('/etc/ocserv-node/node.json').read_bytes())['host'])
+    elif args.role == 'panel':
         for host in dict.fromkeys((args.domain, args.profile)):
             check_dns(host)
         check_vpn_ports(443, owner='ocserv')

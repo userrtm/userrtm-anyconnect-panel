@@ -112,10 +112,13 @@ CUSTOMER_OPERATIONS = {
     'nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key',
 }
 CUSTOMER_OPERATIONS.update(TUNNEL_OPERATIONS)
+NODE_MANAGEMENT = {'node_setup', 'node_enroll', 'node_intent', 'node_settings', 'node_failover'}
+CUSTOMER_OPERATIONS.update(NODE_MANAGEMENT | {'node_access', 'set_node_access'})
 CUSTOMER_OPERATIONS.update({'youtube_sync', 'set_customer_note', 'set_tunnel_display'})
 CUSTOMER_OPERATIONS.update({'tunnel_policy', 'set_tunnel_policy', 'set_user_tunnel', 'set_tunnel_access', 'profile', 'server_presence'})
 TUNNEL_POLICY_VERSION = 1
 MULTI_TUNNEL_ACCESS = 1
+NODE_ACCESS_VERSION = 1
 MAX_EXPIRY = 10 * 365 * 86400
 NAT = '/usr/local/sbin/ocserv-nat'
 TRAFFIC = '/usr/local/sbin/ocserv-panel-traffic'
@@ -150,6 +153,8 @@ def load_meta():
         if (TUNNEL.exists() and users_list() and
                 any(g.get('hub_address') for g in load_tunnels()['gateways'].values())):
             raise RuntimeError('Missing hub customer metadata. Restore users.json from backup.')
+        if NODES.exists() and users_list() and load_nodes()['nodes']:
+            raise RuntimeError('Missing node customer metadata. Restore users.json from backup.')
         data = {'users': {}}
     if not isinstance(data, dict) or not isinstance(data.get('users'), dict):
         raise RuntimeError('Customer metadata is invalid; restore /etc/ocserv-panel/users.json from backup.')
@@ -489,7 +494,7 @@ def expire_users(meta=None, *, retry_inactive=False, fast=False):
     pending = pending_revocations(meta)
     if retry_inactive:
         if not fast and (meta.get('tunnel_policy') or any(
-                row.get('tunnel_all') for row in meta['users'].values() if isinstance(row, dict))):
+                row.get('tunnel_all') or has_node_access(row) for row in meta['users'].values() if isinstance(row, dict))):
             try:
                 close_tunnel_sessions(incompatible_tunnel_sessions(meta, load_tunnels()['gateways'], timeout=0.8))
             except (OSError, ValueError, KeyError):
@@ -659,7 +664,7 @@ def configured_profile_endpoints(config, reserved):
             if candidates[key]['host'] and candidates[key]['host'].lower() not in reserved]
 
 
-def profile_endpoints(config=None, *, meta=None, assigned='', registry=None, local=None):
+def profile_endpoints(config=None, *, meta=None, assigned='', registry=None, local=None, routing=None):
     if config is None:
         config = network_settings()
     if registry is None:
@@ -689,8 +694,10 @@ def profile_endpoints(config=None, *, meta=None, assigned='', registry=None, loc
             raise ValueError('tunnel_unavailable')
         return [endpoint for _, endpoint in sorted(options, key=lambda pair: pair[0])]
     reserved = private_tunnel_hosts(managed, registry['gateways'])
+    if routing is None:
+        routing = load_nodes()
+    reserved.update(node['host'].lower() for node in routing['nodes'].values() if node.get('private'))
     endpoints = configured_profile_endpoints(config, reserved)
-    routing = load_nodes()
     selection = active_vpn_selection(routing, registry, relays)
     endpoint = local_vpn_endpoint(local) if 'local' in (selection, routing['standby']) else None
     active = endpoint if selection == 'local' else relays.get(selection) or routing['nodes'].get(selection)
@@ -813,6 +820,8 @@ def profile_details(meta=None, record=None, *, prefer_stable_ios=False):
     # never turn a restricted account into a general subscription.
     selected = selected_tunnels(row)
     registry = load_tunnels() if prefer_stable_ios is True and (assigned == '*' or len(selected) > 1) else None
+    if has_node_access(row):
+        return node_profile_details(meta, row, network, selected, prefer_stable_ios)
     endpoints = profile_endpoints(network, meta=meta, assigned='*' if assigned == '*' else selected, registry=registry)
     if not endpoints:
         raise RuntimeError('No active VPN endpoint is configured.')
@@ -1121,7 +1130,8 @@ def tunnel_policy_view(meta, gateways):
         identities.append((key, host, eligible, display, gateway.get('key_hash'), gateway.get('hub_address'),
                            gateway.get('hub_key'), (gateway.get('desired') or {}).get('id')))
     # Heartbeats and byte counters must not invalidate an open editing dialog.
-    accounts = sorted((name, row.get('tunnel'), row.get('tunnels'), row.get('tunnel_all'), row.get('profile_token'))
+    accounts = sorted((name, row.get('tunnel'), row.get('tunnels'), row.get('tunnel_all'), row.get('profile_token'),
+                       row.get('nodes'), row.get('node_all'))
                       for name, row in meta['users'].items() if isinstance(row, dict))
     revision = hashlib.sha256(json.dumps([identities, sorted(members), default, accounts]).encode()).hexdigest()
     return {'gateways': rows, 'default': default, 'revision': revision, 'hook_ready': tunnel_hook_ready()}
@@ -1193,7 +1203,7 @@ def access_fields(view, row, mode, keys, *, general_if_last=None):
             keys = list(dict.fromkeys(destination if k == source else k for k in before))
         else:
             keys = [k for k in before if k != source]
-            if not keys and not general_if_last:
+            if not keys and not general_if_last and not has_node_access(row):
                 raise ValueError('tunnel_required')
         # Removing one entry from a dynamic grant makes the remainder explicit.
         # Never truncate that list or silently make the account public.
@@ -1205,7 +1215,7 @@ def access_fields(view, row, mode, keys, *, general_if_last=None):
         remaining = [key for key in before if key not in keys]
         if remaining == before:
             return tunnel_fields(before, bool(row.get('tunnel_all')))
-        if not remaining:
+        if not remaining and not has_node_access(row):
             raise ValueError('tunnel_required')
         keys = remaining
     for key in keys:
@@ -1299,8 +1309,13 @@ def tunnel_allows(meta, source, request):
         return False
     selected = selected_tunnels(record)
     restricted = bool(selected or record.get('tunnel_all'))
+    explicit = has_node_access(record)
     if source != 'local':
-        return not restricted
+        if not explicit:
+            return not restricted
+        return source in selected_nodes(record) or bool(record.get('node_all') and NODE_ID.fullmatch(source))
+    if explicit and not restricted and 'local' not in selected_nodes(record):
+        return False
     if 'tunnel_policy' not in meta and not restricted and not TUNNEL.exists():
         return True
     gateways = load_tunnels()['gateways']
@@ -1323,6 +1338,10 @@ def tunnel_allows(meta, source, request):
     vhost = vhost.lower().rstrip('.')
     allowed = gateways if record.get('tunnel_all') else selected if restricted else members
     peer = next((key for key in allowed if gateways.get(key, {}).get('hub_address') == address), None)
+    if explicit and not peer and 'local' in selected_nodes(record):
+        # A local grant never implies permission to an automatic WireGuard ingress.
+        return (ipaddress.ip_address(address) not in HUB_NET
+                and vhost not in private_tunnel_hosts(set(gateways), gateways))
     if not restricted:
         if ipaddress.ip_address(address) in HUB_NET and not any(
                 g.get('hub_address') == address for g in gateways.values()):
@@ -1354,15 +1373,17 @@ def read_tunnel_sessions(*, timeout=5):
     return rows
 
 
-def incompatible_tunnel_sessions(meta, gateways, *, moved=None, timeout=5):
+def incompatible_tunnel_sessions(meta, gateways, *, moved=None, timeout=5, rows=None):
     """Preserve every worker already using the selected gateway."""
     if moved is None:
-        moved = {name for name, row in meta['users'].items() if isinstance(row, dict) and row.get('tunnel')}
+        moved = {name for name, row in meta['users'].items()
+                 if isinstance(row, dict) and (row.get('tunnel') or has_node_access(row))}
     if not moved:
         return []
     # Keep the periodic read below the login lock deadline. Explicit moves
     # still require a complete inventory before any assignments change.
-    rows = read_tunnel_sessions(timeout=timeout)
+    if rows is None:
+        rows = read_tunnel_sessions(timeout=timeout)
     keep = set()
     blocked = []
     eligible = eligible_tunnels(gateways)
@@ -1379,7 +1400,10 @@ def incompatible_tunnel_sessions(meta, gateways, *, moved=None, timeout=5):
         # A reported peer takes priority over SNI, including an unparseable
         # address. Only legacy records without either peer field use vhost.
         has_peer = bool(row.get('IP') or row.get('Remote IP'))
-        if 'tunnel' not in record:
+        if 'local' in selected_nodes(record) and ip and ipaddress.ip_address(ip) not in HUB_NET:
+            keep.add(name)
+            continue
+        if 'tunnel' not in record and not has_node_access(record):
             # General access still permits a public gateway or a direct session.
             targets = [key for key in eligible if key not in managed]
             if ip and ipaddress.ip_address(ip) not in HUB_NET and vhost not in private_tunnel_hosts(managed, gateways):
@@ -2325,7 +2349,8 @@ def tunnel_action(req):
             port = validate_endpoint_port(get_settings()['port'])
         else:
             node = load_nodes()['nodes'].get(target)
-            if not node or node_status(node, node_accounts()[1], now) != 'ready':
+            if (not node or node.get('private') or node.get('maintenance')
+                    or node_status(node, node_accounts(target)[1], now) != 'ready'):
                 raise ValueError('Choose a ready managed VPN node.')
             port = node['port']
         desired.update(address=address, port=port)
@@ -2345,10 +2370,90 @@ def tunnel_action(req):
     return {'desired': state['desired'], 'status': tunnel_status(state, now)}
 
 
-def node_accounts():
-    records = load_meta()['users']
-    accounts = {}
-    for username, line in sorted(users_list().items()):
+def has_node_access(row):
+    return 'nodes' in row or 'node_all' in row
+
+
+def general_access(row):
+    return not has_node_access(row) and not any(k in row for k in ('tunnel', 'tunnels', 'tunnel_all'))
+
+
+def selected_nodes(row):
+    """Validate before resolving any fallback. Empty or malformed grants never mean general access."""
+    if 'node_all' in row:
+        if row['node_all'] is not True or 'nodes' in row:
+            raise ValueError('node_invalid')
+        return []
+    if 'nodes' not in row:
+        return []
+    ids = row['nodes']
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= 33
+            or any(not isinstance(key, str) or (key != 'local' and not NODE_ID.fullmatch(key)) for key in ids)
+            or len(set(ids)) != len(ids)):
+        raise ValueError('node_invalid')
+    return ids
+
+
+def node_profile_details(meta, record, network, selected, prefer_stable_ios):
+    """Return only explicit endpoints, keeping node credentials and shared alternatives private."""
+    registry = load_nodes()
+    tunnels = load_tunnels()
+    ids = selected_nodes(record)
+    if record.get('node_all'):
+        ids = sorted(registry['nodes'])
+    endpoints, preferred = [], 0
+    if record.get('tunnel'):
+        try:
+            endpoints = profile_endpoints(network, meta=meta, assigned='*' if record.get('tunnel_all') else selected,
+                                          registry=tunnels)
+        except ValueError as exc:
+            if str(exc) != 'tunnel_unavailable':
+                raise
+        if prefer_stable_ios and 1 < len(endpoints) <= 16:
+            preferred = ios_stable_index(tunnels['gateways'], endpoints)
+            if preferred:
+                endpoints.insert(0, endpoints.pop(preferred))
+    reserved = private_tunnel_hosts(set(tunnels['gateways']), tunnels['gateways'])
+    now = int(time.time())
+    available = []
+    for key in ids:
+        node = local_vpn_endpoint() if key == 'local' else registry['nodes'].get(key)
+        if not node or node.get('maintenance') or node['host'].lower() in reserved:
+            continue
+        if key != 'local' and not node.get('admission'):
+            continue
+        healthy = key == 'local' or (node.get('vpn_ready') and node.get('certificate_expires', 0) > now
+                                     and now - node.get('last_seen', 0) <= NODE_HEARTBEAT_MAX_AGE)
+        available.append((not healthy, {field: node[field] for field in ('host', 'port', 'name')}))
+    endpoints.extend(item for _, item in sorted(available, key=lambda pair: pair[0]))
+    if not endpoints:
+        raise ValueError('node_unavailable')
+    addresses = []
+    for item in endpoints:
+        host, port = item['host'], item['port']
+        address = f'[{host}]' if ':' in host and not host.startswith('[') else host
+        addresses.append(address if port == 443 else f'{address}:{port}')
+    if len(set(addresses)) != len(addresses):
+        raise ValueError('node_invalid')
+    return {'endpoints': endpoints, 'network': {'subscription_base_url': network['subscription_base_url']},
+            'node_access': True, 'tunnel': record.get('tunnel', ''), 'tunnel_domain': addresses[0],
+            **({'ios_reordered': True} if preferred else {}),
+            **({'tunnel_domains': addresses} if len(addresses) > 1 else {})}
+
+
+def node_accounts(node_id=None, *, context=None):
+    """A distinct credential snapshot and acknowledgement for each node."""
+    if context is None:
+        context = (load_meta()['users'], users_list(), load_nodes()['nodes'] if node_id else {})
+    records, credentials, nodes = context
+    return next(node_snapshot_groups({node_id: nodes.get(node_id, {})}, records, credentials))[1]
+
+
+def node_snapshot_groups(nodes, records, credentials):
+    """Parse each account once. Identical grant sets reuse one acknowledgement hash."""
+    shared, dynamic, direct = {}, {}, {}
+    for username, line in credentials.items():
+        granted = ()
         # Mirror node-agent.validate_accounts before hashing the whole snapshot.
         # An unsupported or locked row must not revoke every other account when
         # the previous snapshot's lease expires.
@@ -2358,7 +2463,14 @@ def node_accounts():
                 or not re.fullmatch(r'[A-Za-z0-9./$+_=,-]{13,512}', fields[2])):
             continue
         record = records.get(username, {})
-        if not isinstance(record, dict) or record.get('status', 'active') != 'active' or any(k in record for k in ('tunnel', 'tunnels', 'tunnel_all')):
+        if not isinstance(record, dict) or record.get('status', 'active') != 'active':
+            continue
+        if has_node_access(record):
+            try:
+                granted = selected_nodes(record)
+            except ValueError:
+                continue
+        elif not general_access(record):
             continue
         expiry = record.get('expires_at')
         if expiry is not None and (type(expiry) is not int or expiry < 0):
@@ -2367,14 +2479,367 @@ def node_accounts():
             limit = validate_connection_limit(record.get('max_same_clients', 1))
         except ValueError:
             continue
-        accounts[username] = [line, expiry or 0, limit]
-    revision = hashlib.sha256(json.dumps(accounts, sort_keys=True).encode()).hexdigest()
-    return accounts, revision
+        account = [line, expiry or 0, limit]
+        if record.get('node_all'):
+            dynamic[username] = account
+        elif 'nodes' in record:
+            for key in granted:
+                if key in nodes:
+                    direct.setdefault(key, {})[username] = account
+        else:
+            shared[username] = account
+    common = {}
+    for key, target in nodes.items():
+        private, admission = bool(target.get('private')), bool(target.get('admission'))
+        group = (private, admission)
+        if key not in direct and group in common:
+            yield key, common[group]
+            continue
+        accounts = {} if private else shared.copy()
+        if admission:
+            accounts.update(dynamic)
+            accounts.update(direct.get(key, {}))
+        revision = hashlib.sha256(json.dumps(accounts, sort_keys=True).encode()).hexdigest()
+        if key not in direct:
+            common[group] = (accounts, revision)
+        yield key, (accounts, revision)
+
+
+def node_snapshots(nodes, meta=None):
+    """Read the account files once per pass and reuse the common snapshot on legacy fleets."""
+    if not nodes:
+        return
+    records = (meta or load_meta())['users']
+    if (not any(node.get('private') for node in nodes.values())
+            and not any(has_node_access(row) for row in records.values() if isinstance(row, dict))):
+        shared = node_accounts()
+        for key in nodes:
+            yield key, shared
+        return
+    yield from node_snapshot_groups(nodes, records, users_list())
+
+
+def node_revisions(nodes, meta=None):
+    return {key: revision for key, (_, revision) in node_snapshots(nodes, meta)}
+
+
+def assigned_node_counts(nodes, meta):
+    counts = dict.fromkeys(nodes, 0)
+    all_count = 0
+    for row in meta['users'].values():
+        if not isinstance(row, dict):
+            continue
+        for key in selected_nodes(row):
+            if key in counts:
+                counts[key] += 1
+        if row.get('node_all'):
+            all_count += 1
+    return {key: count + (all_count if nodes[key].get('admission') else 0) for key, count in counts.items()}
+
+
+def assigned_node_ids(record, nodes):
+    ids = selected_nodes(record)
+    if record.get('node_all'):
+        return sorted(key for key, node in nodes.items() if node.get('admission'))
+    return ids
+
+
+def guard_node_removal(registry, key, now):
+    """Retirement never discards assigned customers, observed workers or unreleased grants."""
+    nodes = registry['nodes']
+    dynamic = False
+    for row in load_meta()['users'].values():
+        if not isinstance(row, dict):
+            continue
+        if key in selected_nodes(row):
+            raise ValueError('node_in_use')
+        dynamic = dynamic or bool(row.get('node_all'))
+    if dynamic and not any(other != key and item.get('admission') and not item.get('maintenance')
+                           and node_status(item, node_accounts(other)[1], now) == 'ready'
+                           for other, item in nodes.items()):
+        raise ValueError('node_in_use')
+    guard_node_sessions(registry, key, now)
+
+
+def guard_node_sessions(registry, key, now):
+    node = registry['nodes'][key]
+    slots = (admission_state(registry) or {}).get('slots', {}).get(key, {})
+    report = read_node_usage(key, strict=True) if node.get('last_seen') else {}
+    # A retired offline agent's snapshot expires in 600s. Allow a full additional
+    # minute for its expiry loop; never treat one missing report as a logout.
+    deadline = now - 660
+    if (node.get('last_seen') and node['last_seen'] < deadline and report.get('received_at', 0) < deadline
+            and all(entry.get('at', now) < deadline for workers in slots.values() for entry in workers.values())):
+        return
+    if (any(not entry.get('released') for workers in slots.values() for entry in workers.values())
+            or (node.get('telemetry') or {}).get('sessions')
+            or (node_usage_fresh(report, now) and any(item.get('sessions') for item in report.get('users', {}).values()))):
+        raise ValueError('node_in_use')
+
+
+def node_choices(registry, meta, gateways, now):
+    """Keep availability out of the editor revision; a heartbeat is not a permission edit."""
+    nodes = registry['nodes']
+    reserved = private_tunnel_hosts(set(gateways), gateways)
+    local = local_vpn_endpoint()
+    choices = {'local': {'id': 'local', 'name': 'local', 'host': (local or {}).get('host', ''),
+                         'ready': bool(local and local['host'].lower() not in reserved),
+                         'private': False, 'count': 0}}
+    for key, revision in node_revisions(nodes, meta).items():
+        node = nodes[key]
+        # A traffic counter reset is independent of the acknowledged credentials.
+        ready = bool(node.get('admission') and not node.get('maintenance')
+                     and node['host'].lower() not in reserved and node_status(node, revision, now) == 'ready')
+        choices[key] = {'id': key, 'name': node['name'], 'host': node['host'], 'ready': ready,
+                        'private': bool(node.get('private')), 'count': 0}
+    return choices
+
+
+def node_membership_view(registry, meta, tunnels, now, inventory):
+    nodes, gateways = registry['nodes'], tunnels['gateways']
+    choices = node_choices(registry, meta, gateways, now)
+    local = {} if inventory is not None else None
+    if inventory:
+        # Count only direct local connections. Gateway workers have their own list.
+        for row in inventory:
+            if row.get('State') != 'connected' or not isinstance(row.get('Username'), str):
+                continue
+            ip = gateway_session_ip(row)
+            if ip and ipaddress.ip_address(ip) not in HUB_NET:
+                name = row['Username']
+                local[name] = local.get(name, 0) + 1
+    sessions, identities = {'local': local}, []
+    for key, node in nodes.items():
+        sessions[key] = node_presence(registry, key, node, meta['users'], now)
+        identities.append((key, node['name'], node['host'], node['port'], node.get('token_digest'),
+                           node.get('private'), node.get('maintenance'), node.get('admission')))
+    for key, live in sessions.items():
+        choices[key]['online'] = len(live) if live is not None else None
+    members, generations = [], []
+    all_tunnels = eligible_tunnels(gateways)
+    for name in sorted(meta['users'], key=str.casefold):
+        row = meta['users'][name]
+        if not isinstance(row, dict) or not USERNAME_RE.fullmatch(name):
+            continue
+        ids = assigned_node_ids(row, nodes)
+        for key in ids:
+            if key not in choices:
+                raise ValueError('node_invalid')
+            choices[key]['count'] += 1
+        status = row.get('status', 'active')
+        if status == 'active' and row.get('expires_at') and row['expires_at'] <= now:
+            status = 'expired'
+        members.append({'username': name, 'nodes': ids, 'node_all': bool(row.get('node_all')),
+                        'general': general_access(row), 'status': status,
+                        'tunnels': all_tunnels if row.get('tunnel_all') else selected_tunnels(row),
+                        'tunnel_all': bool(row.get('tunnel_all')),
+                        'online': [key for key, live in sessions.items() if live and live.get(name)]})
+        generations.append((name, row.get('profile_token'), row.get('created_at'), row.get('status'),
+                            row.get('tunnel'), row.get('tunnels'), row.get('tunnel_all'), ids, row.get('node_all')))
+    revision = hashlib.sha256(json.dumps([identities, generations, choices['local']['host'], all_tunnels,
+                                          registry['active'], registry['standby']]).encode()).hexdigest()
+    return {'revision': revision, 'nodes': list(choices.values()), 'customers': members}
+
+
+def node_grant(row, mode, ids, choices, nodes):
+    before = assigned_node_ids(row, nodes)
+    if mode == 'general':
+        return {}
+    if mode == 'all':
+        if not any(k != 'local' and item['ready'] for k, item in choices.items()):
+            raise ValueError('node_unavailable')
+        return {'node_all': True}
+    if not ids or any(key not in choices for key in ids):
+        raise ValueError('node_invalid')
+    after = ids
+    if mode == 'add':
+        if row.get('node_all') and 'local' not in ids:
+            return {'node_all': True}
+        after = list(dict.fromkeys([*before, *ids]))
+    elif mode == 'remove':
+        after = [key for key in before if key not in ids]
+        if before == after:
+            return {k: row[k] for k in ('nodes', 'node_all') if k in row}
+        if not after and not row.get('tunnel'):
+            raise ValueError('node_required')
+    elif mode == 'transfer':
+        source, target = ids
+        if source not in before:
+            raise ValueError('node_changed')
+        if not choices[target]['ready']:
+            raise ValueError('node_unavailable')
+        after = list(dict.fromkeys(target if key == source else key for key in before))
+    if any(not choices[key]['ready'] for key in after if key not in before):
+        raise ValueError('node_unavailable')
+    return {'nodes': after} if after else {}
+
+
+def creation_nodes(meta, req):
+    keys = selected_nodes(req)
+    check_tunnel_admission({'hook_ready': tunnel_hook_ready()})
+    registry = load_nodes()
+    choices = node_choices(registry, meta, load_tunnels()['gateways'], int(time.time()))
+    return node_grant({}, 'all' if req.get('node_all') else 'selected', keys, choices, registry['nodes'])
+
+
+def node_change(name, before, after, nodes):
+    return {'username': name, 'before': assigned_node_ids(before, nodes), 'after': assigned_node_ids(after, nodes),
+            'before_all': bool(before.get('node_all')), 'after_all': bool(after.get('node_all')),
+            'before_general': general_access(before), 'after_general': general_access(after)}
+
+
+def node_private_changes(registry, meta, tunnels, key, private):
+    """Only unassigned customers change when the shared access switch is toggled."""
+    nodes = registry['nodes']
+    if key not in nodes or type(private) is not bool:
+        raise ValueError('node_invalid')
+    node = nodes[key]
+    if bool(node.get('private')) == private:
+        return []
+    if key in (registry['active'], registry['standby']) or any(
+            (state.get(role) or {}).get('target') == key
+            for state in tunnels['gateways'].values() for role in ('applied', 'desired')):
+        raise ValueError('node_in_use')
+    before = sorted(k for k, n in nodes.items() if not n.get('private'))
+    node['private'] = private
+    after = sorted(k for k, n in nodes.items() if not n.get('private'))
+    changes = [{'username': name, 'before': before, 'after': after, 'before_all': False, 'after_all': False,
+                'before_general': True, 'after_general': True} for name, row in meta['users'].items()
+               if isinstance(row, dict) and general_access(row)]
+    if private and changes and not profile_endpoints(meta=meta, registry=tunnels, routing=registry):
+        raise ValueError('node_required')
+    return changes
+
+
+def node_worker_losses(registry, changes, now):
+    """Include remote workers and in-flight reservations in the confirmation fingerprint."""
+    affected = {}
+    shared = {key for key, node in registry['nodes'].items() if not node.get('private')}
+    slots = (admission_state(registry) or {}).get('slots', {})
+    for change in changes:
+        lost = set(change['before'])
+        if change['before_general']:
+            lost |= shared
+        if change['after_general']:
+            lost -= shared
+        for key in lost - set(change['after']) - {'local'}:
+            affected.setdefault(key, set()).add(change['username'])
+    workers, uncertain = [], []
+    for key, names in sorted(affected.items()):
+        node = registry['nodes'][key]
+        report = read_node_usage(key)
+        if node.get('last_seen') and (not node_usage_fresh(report, now) or not report.get('available')):
+            uncertain.append(key)
+        for name in sorted(names):
+            current = report.get('users', {}).get(name, {})
+            observed = {k.partition(':')[0] for k in current.get('session_keys', [])}
+            active = sorted((k, row.get('grant')) for k, row in slots.get(key, {}).get(name, {}).items()
+                            if not row.get('released') and k not in observed)
+            count = max(usage_integer(current.get('sessions')), len(observed)) + len(active)
+            if count:
+                workers.append((key, name, count, sorted(current.get('session_keys', [])), active))
+    return workers, uncertain
+
+
+def node_access(req):
+    """Called under CUSTOMER_LOCK. No credential, profile token or worker ID leaves the helper."""
+    now = int(time.time())
+    registry, meta, tunnels = load_nodes(), load_meta(), load_tunnels()
+    try:
+        inventory = read_tunnel_sessions(timeout=0.65)
+    except ValueError:
+        inventory = None
+        try:
+            status = run(['systemctl', 'is-active', 'ocserv.service'], timeout=0.4)
+            if status.returncode == 3 and status.stdout.strip() == 'inactive':
+                inventory = []
+        except (OSError, subprocess.SubprocessError):
+            pass
+    view = node_membership_view(registry, meta, tunnels, now, inventory)
+    if req['op'] == 'node_access':
+        return view
+    ids, mode, members, preview = (req.get(field) for field in ('nodes', 'mode', 'members', 'preview'))
+    if (mode not in ('add', 'remove', 'selected', 'transfer', 'general', 'all', 'private')
+            or type(preview) is not bool or not isinstance(ids, list) or not isinstance(members, list)
+            or bool(members) != (mode != 'private') or bool(ids) != (mode not in ('general', 'all'))
+            or any(not isinstance(key, str) or not key for key in ids) or len(set(ids)) != len(ids)
+            or any(not isinstance(name, str) or not USERNAME_RE.fullmatch(name) for name in members)
+            or len(set(members)) != len(members) or (mode == 'transfer' and len(ids) != 2)
+            or (mode == 'private' and len(ids) != 1) or ('private' in req) != (mode == 'private')):
+        raise ValueError('node_invalid')
+    if req.get('revision') != view['revision']:
+        raise ValueError('node_changed')
+    nodes = registry['nodes']
+    choices = {item['id']: item for item in view['nodes']}
+    with CONFIG_LOCK.open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError('node_changed') from None
+        check_tunnel_admission({'hook_ready': tunnel_hook_ready()})
+        changes, local = [], set()
+        if mode == 'private':
+            changes = node_private_changes(registry, meta, tunnels, ids[0], req.get('private'))
+        for name in members:
+            row = meta['users'].get(name)
+            if not isinstance(row, dict):
+                raise ValueError('node_changed')
+            grant = node_grant(row, mode, ids, choices, nodes)
+            previous = {field: row[field] for field in ('nodes', 'node_all') if field in row}
+            if grant == previous:
+                continue
+            before = dict(row)
+            for field in ('nodes', 'node_all', 'web_login_codes'):
+                row.pop(field, None)
+            row.update(grant)
+            change = node_change(name, before, row, nodes)
+            changes.append(change)
+            if (change['before_general'] or 'local' in change['before']) and not change['after_general']:
+                local.add(name)
+        if (mode == 'general' and any(change['after_general'] for change in changes)
+                and not profile_endpoints(meta=meta, registry=tunnels, routing=registry)):
+            raise ValueError('node_required')
+        if local and inventory is None:
+            raise ValueError('tunnel_sessions')
+        workers = incompatible_tunnel_sessions(meta, tunnels['gateways'], moved=local, rows=inventory)
+        remote, uncertain = node_worker_losses(registry, changes, now)
+        count = len(workers) + sum(item[2] for item in remote)
+        fingerprint = [view['revision'], mode, ids, members, req.get('private'), changes, sorted(workers), remote, uncertain]
+        supplied = req.get('preview_token')
+        if preview:
+            expires = now + 120
+        else:
+            if not isinstance(supplied, str) or not re.fullmatch('[a-f0-9]{72}', supplied):
+                raise ValueError('node_changed')
+            expires = int(supplied[:8], 16)
+            if not now < expires <= now + 120:
+                raise ValueError('node_changed')
+        token = f'{expires:08x}' + limit_digest(SECRET_KEY.read_bytes().strip(), ['node-access-v1', expires, fingerprint])
+        if preview:
+            return {'changes': changes, 'disconnect_count': count, 'preview_token': token,
+                    'unconfirmed': uncertain, 'remote_pending': bool(remote or uncertain), 'expires_at': expires}
+        if not secrets.compare_digest(supplied, token) or int(time.time()) >= expires:
+            raise ValueError('node_changed')
+        if mode == 'private':
+            save_nodes(registry)
+        elif changes:
+            save_meta(meta)
+    close_tunnel_sessions(workers)
+    result = node_membership_view(registry, meta, tunnels, now, inventory)
+    if workers:
+        result['_check_closed'] = {(name, worker) for name, worker, _ in workers}
+    if remote or uncertain:
+        result['remote_pending'] = True
+    return result
+
+
+def node_registered(node):
+    return bool(node.get('last_seen') or node.get('ever_registered'))
 
 
 def node_status(node, revision, now):
     if not node.get('last_seen'):
-        return 'pending'
+        return 'offline' if node_registered(node) else 'pending'
     if now - node['last_seen'] > NODE_HEARTBEAT_MAX_AGE:
         return 'offline'
     if node.get('certificate_expires', 0) <= now:
@@ -2647,12 +3112,17 @@ def isolate_restored_nodes(staged, restored_meta):
         registry['retired_usage'] = {name: row for name, row in registry['retired_usage'].items()
                                      if name in restored_meta['users']}
     registry.pop('limit_choices', None)
+    registry.pop('auto_failover', None)
     registry['usage_epoch'] = secrets.token_hex(16)
     registry['usage_resets'] = {}
     for node_id, node in registry['nodes'].items():
         node['usage_pending'] = True
+        # A restored server has no current heartbeat, but its original
+        # credentials and assignments must still require a staged replacement.
+        if node_registered(node):
+            node['ever_registered'] = True
         # A restore never resumes a queued operation or a pre-restore heartbeat.
-        for key in ('usage_ticket', 'usage_epoch', 'pending_disconnects', 'last_seen', 'revision', 'update_job',
+        for key in ('change', 'usage_ticket', 'usage_epoch', 'pending_disconnects', 'last_seen', 'revision', 'update_job',
                     'telemetry', 'checks', 'vpn_ready', 'certificate_expires'):
             node.pop(key, None)
         target = staged / (BACKUP_NODE_USAGE_PREFIX + node_id + '.json')
@@ -2778,9 +3248,10 @@ def receive_node_usage(registry, node_id, report, now):
         usage['live_traffic']['partial'] = True
     if ticket is not None:
         reconcile_node_admissions(registry, node_id, usage, now)
-    if registry.get('usage_epoch'):
+    if registry.get('usage_epoch') or node.get('usage_epoch'):
         include_restored_totals(usage, previous, known)
     keep_cumulative_usage(usage, previous, known)
+    measure_node_usage(usage, previous, now)
     if node.get('pending_disconnects'):
         node['pending_disconnects'] = pending_disconnects(node, now, usage)
     if node.get('telemetry') and (registry.get('usage_epoch') or registry.get('usage_resets') or ticket):
@@ -2914,6 +3385,11 @@ def session_admission(registry, source, request):
     if request.get('event') == 'connect':
         try:
             meta = load_meta()
+            if source != 'local':
+                node = registry['nodes'].get(source)
+                user = meta['users'].get(request.get('username'), {})
+                if not node or node.get('maintenance') or (node.get('private') and general_access(user)):
+                    return {'allowed': False}
             if not tunnel_allows(meta, source, request):
                 return {'allowed': False}
         except (ValueError, TypeError, KeyError, OSError, RuntimeError):
@@ -2980,7 +3456,6 @@ def limit_inventory(username, registry, now, secret):
     """Only return opaque choices for a complete and fresh per-customer inventory."""
     traffic = runpy.run_path(TRAFFIC)
     gates = load_tunnels()['gateways']
-    accounts, account_revision = node_accounts()
     state = admission_state(registry) or {}
     choices, samples = {}, {}
 
@@ -3025,7 +3500,8 @@ def limit_inventory(username, registry, now, secret):
         if row['Username'] == username:
             add('local', traffic['session_key'](row), traffic['session_detail'](row))
 
-    for source, node in registry['nodes'].items():
+    for source, (accounts, account_revision) in node_snapshots(registry['nodes']):
+        node = registry['nodes'][source]
         if username in pending_disconnects(node, now):
             raise ValueError('limit_pending')
         if not node.get('last_seen'):
@@ -3135,7 +3611,6 @@ def edit_connection_limit(req):
         record['updated_at'] = int(time.time())
         save_meta(meta)
         if store_choices:
-            revision = node_accounts()[1]
             registry.setdefault('limit_choices', {})[username] = selected
             for source, keys in selected.items():
                 if source == 'local':
@@ -3144,6 +3619,7 @@ def edit_connection_limit(req):
                 if int(time.time()) >= sampled + SESSION_RESET_WINDOW:
                     raise ValueError('limit_unavailable')
                 node = registry['nodes'][source]
+                revision = node_accounts(source)[1]
                 queue = pending_disconnects(node, now)
                 queue[username] = {'keys': keys, 'expires': min(now, sampled) + SESSION_RESET_WINDOW,
                                    'sample_time': sample, 'limit_revision': revision, 'selected': True}
@@ -3176,12 +3652,14 @@ def enforce_shared_limits():
         save_nodes(registry)
     if not nodes or registry.get('limit_check_until', 0) > now:
         return
-    accounts, revision = node_accounts()
+    accounts, revisions = {}, {}
     pending = set()
     sessions = {}
     samples = {}
     oldest = now
-    for source, node in nodes.items():
+    for source, (members, revision) in node_snapshots(nodes):
+        node = nodes[source]
+        revisions[source] = revision
         if not node.get('last_seen'):  # No enrolled agent has successfully synced yet.
             continue
         usage = read_node_usage(source)
@@ -3196,8 +3674,9 @@ def enforce_shared_limits():
         oldest = min(oldest, sampled)
         pending.update(pending_disconnects(node, now))
         for name, row in usage['users'].items():
-            if name not in accounts:
+            if name not in members:
                 continue
+            accounts[name] = members[name]
             keys = row.get('session_keys', [])
             if len(keys) != row.get('sessions', 0):
                 pending.add(name)
@@ -3259,7 +3738,7 @@ def enforce_shared_limits():
         queue = pending_disconnects(nodes[source], now)
         for name, keys in jobs.items():
             queue[name] = {'keys': keys, 'expires': oldest + SESSION_RESET_WINDOW,
-                           'sample_time': samples[source], 'limit_revision': revision}
+                           'sample_time': samples[source], 'limit_revision': revisions[source]}
         nodes[source]['pending_disconnects'] = queue
     # Do not reuse the same snapshots if the timer is manually retriggered.
     registry['limit_check_until'] = now + SESSION_RESET_WINDOW
@@ -3346,6 +3825,7 @@ def private_node_routes(tunnels, relays, nodes):
     """Keep both the registration and its current public hostname out of shared routing."""
     managed, _ = tunnel_membership(load_meta(), tunnels['gateways'])
     hosts = private_tunnel_hosts(managed, tunnels['gateways'])
+    hosts.update(node['host'].lower() for node in nodes.values() if node.get('private'))
     if not hosts:
         return set(), set()
     blocked = {tunnel_choice(host) for host in hosts}
@@ -3380,12 +3860,406 @@ def general_node_selection(registry, tunnels, relays, blocked, hosts):
     return active, standby
 
 
+# The enrollment ticket is separate from the long-lived agent credential.
+# A replacement can check in and prove TLS readiness, but cannot fetch accounts,
+# upload traffic, reserve slots or affect the old server before approval.
+EMPTY_NODE_REVISION = hashlib.sha256(b'{}').hexdigest()
+
+
+def node_setup_view(node, now):
+    change = node.get('change')
+    if not change:
+        return None
+    status = 'syncing' if change.get('exchanged_at') else 'waiting'
+    if change['expires_at'] <= now:
+        status = 'expired'
+    elif change.get('last_seen') and 0 <= now - change['last_seen'] <= NODE_HEARTBEAT_MAX_AGE:
+        status = change.get('status', status)
+        if change.get('certificate_expires', 0) <= now:
+            status = 'certificate'
+    return {key: change[key] for key in ('id', 'host', 'ip', 'action', 'expires_at')} | {'status': status}
+
+
+def node_setup_endpoint(nodes, node_id, host, ip, action):
+    try:
+        host = validate_endpoint_host(host)
+    except ValueError:
+        raise ValueError('node_setup_domain') from None
+    if ('.' not in host or ':' in host or re.fullmatch(r'[0-9.]+', host)
+            or host == (local_vpn_endpoint() or {}).get('host', '').lower()
+            or any(other != node_id and row['host'] == host for other, row in nodes.items())):
+        raise ValueError('node_setup_domain')
+    gateways = load_tunnels()['gateways']
+    for domain, state in gateways.items():
+        targets = [state.get(key) or {} for key in ('desired', 'applied')]
+        if domain == host or any(target.get('domain') == host for target in targets):
+            raise ValueError('node_setup_domain')
+        if action == 'replace' and any(target.get('target') == node_id for target in targets):
+            raise ValueError('node_setup_exit')
+    try:
+        ip = check_gateway_ip(ip, gateways)
+    except ValueError:
+        raise ValueError('node_setup_address') from None
+    if any(other != node_id and row.get('ip') == ip and row['port'] == nodes[node_id]['port']
+           for other, row in nodes.items()):
+        raise ValueError('node_setup_address')
+    return host, ip
+
+
+def node_setup_target(node_id, change, port):
+    return node_id, change['id'], change['host'], change['ip'], port, change.get('fingerprint')
+
+
+def prepare_node_setup(req):
+    # All endpoint values come from the stored intent. Do not resolve DNS or
+    # perform a TLS handshake under the shared account/admission lock.
+    node_id = req.get('id')
+    node = load_nodes()['nodes'].get(node_id) if isinstance(node_id, str) else None
+    change = (node or {}).get('change')
+    if not change or change['id'] != req.get('change_id') or change['action'] == 'install':
+        raise ValueError('node_setup_stale')
+    if node_setup_view(node, int(time.time()))['status'] != 'ready':
+        raise ValueError('node_setup_wait')
+    target = node_setup_target(node_id, change, node['port'])
+    host, ip, port, fingerprint = target[2:]
+    if not gateway_ip_matches(host, check_gateway_ip(ip, {})):
+        raise ValueError('node_setup_dns')
+    try:
+        with socket.create_connection((ip, port), timeout=4) as connection:
+            with ssl.create_default_context().wrap_socket(connection, server_hostname=host) as tls:
+                leaf = hashlib.sha256(tls.getpeercert(binary_form=True)).hexdigest()
+    except OSError:
+        raise ValueError('node_setup_tls') from None
+    if leaf != fingerprint:
+        raise ValueError('node_setup_tls')
+    return target
+
+
+def activate_node_replacement(registry, node_id, change, now):
+    guard_node_sessions(registry, node_id, now)
+    node = registry['nodes'][node_id]
+    previous = read_node_usage(node_id, strict=True)
+    # Keep the node ID, selection and customer ACLs. The replacement has a
+    # separate counter generation, no old grants, pending jobs or sessions.
+    if admission_state(registry) is not None:
+        registry['admission']['slots'].pop(node_id, None)
+    if node_id in (registry.get('active'), registry.get('standby')):
+        registry.pop('auto_failover', None)
+    if previous:
+        frozen = {name: {key: row[key] for key in ('upload', 'download', 'partial', 'connected_at',
+                  'disconnected_at', 'last_device', 'device_history') if key in row}
+                  for name, row in previous['users'].items()}
+        for name, row in frozen.items():
+            if not node_usage_fresh(previous, now) or previous['users'][name].get('sessions'):
+                row['partial'] = True
+        report = {'sample_time': 0, 'received_at': 0, 'available': False,
+                  'users': frozen, 'restored_users': frozen}
+        if 'periods' in previous:
+            report['periods'] = previous['periods']
+        write_config_file(node_usage_path(node_id), json.dumps(report).encode(), 0o600)
+    registry['nodes'][node_id] = {
+        **{field: node[field] for field in ('private', 'maintenance', 'pinned') if field in node},
+        'name': node['name'], 'port': node['port'], 'host': change['host'], 'ip': change['ip'],
+        'usage_epoch': secrets.token_hex(16), 'usage_pending': True,
+        'admission': admission_state(registry) is not None,
+        'last_seen': change['last_seen'], 'version': change.get('version'),
+        'certificate_expires': change['certificate_expires'], 'vpn_ready': True,
+        'token_digest': change['token_digest'], 'encrypted_token': change['encrypted_token'],
+    }
+    try:
+        save_nodes(registry)
+    except Exception:
+        if previous:
+            write_config_file(node_usage_path(node_id), json.dumps(previous).encode(), 0o600)
+        raise
+
+
+def node_setup(registry, req, now):
+    nodes = registry['nodes']
+    node_id, action = req.get('id'), req.get('action')
+    node = nodes.get(node_id) if isinstance(node_id, str) else None
+    if not node:
+        raise ValueError('node_setup_invalid')
+    change = node.get('change')
+    if action in ('cancel', 'apply'):
+        if not change or change['id'] != req.get('change_id'):
+            raise ValueError('node_setup_stale')
+        if action == 'cancel':
+            if change['action'] == 'install' and change.get('exchanged_at') and not node_registered(node):
+                save_node_token(node, secrets.token_urlsafe(32))
+            node.pop('change')
+            save_nodes(registry)
+            return {'cancelled': True}
+        if (change['action'] == 'install' or node_setup_view(node, now)['status'] != 'ready'
+                or req.get('_verified_change') != node_setup_target(node_id, change, node['port'])):
+            raise ValueError('node_setup_stale')
+        node_setup_endpoint(nodes, node_id, change['host'], change['ip'], change['action'])
+        if change['action'] == 'replace':
+            activate_node_replacement(registry, node_id, change, now)
+        else:
+            if node_status(node, node_accounts(node_id)[1], now) != 'ready':
+                raise ValueError('node_setup_wait')
+            node.update(host=change['host'], ip=change['ip'])
+            node.pop('change')
+            save_nodes(registry)
+        return {'applied': True}
+    if action not in ('install', 'address', 'replace') or (action == 'install') == node_registered(node):
+        raise ValueError('node_setup_invalid')
+    if change and change['expires_at'] > now and (action != 'install' or change.get('exchanged_at')):
+        raise ValueError('node_setup_busy')
+    if node_update_phase(node.get('update_job', {}), now) in NODE_UPDATE_PENDING:
+        raise ValueError('node_setup_busy')
+    host, ip = node['host'], ''
+    if action != 'install':
+        host, ip = node_setup_endpoint(nodes, node_id, req.get('host') or host, req.get('ip'), action)
+    if action == 'address' and (not valid_node_version(node.get('version'))
+                                or node_version_number(node['version']) < (1, 8, 74)):
+        raise ValueError('node_setup_upgrade')
+    if action == 'install' and change and change.get('exchanged_at'):
+        save_node_token(node, secrets.token_urlsafe(32))
+    change = node['change'] = {'id': secrets.token_hex(12), 'action': action, 'host': host, 'ip': ip,
+                               'expires_at': now + (3600 if action == 'address' else 900)}
+    result = {'change': node_setup_view(node, now)}
+    if action in ('install', 'replace'):
+        code = secrets.token_urlsafe(32)
+        change['code_hash'] = hashlib.sha256(code.encode()).hexdigest()
+        result['code'] = f'N1-{node_id}.{code}'
+    save_nodes(registry)
+    return result
+
+
+def exchange_node_code(registry, key, now, preflight=False):
+    if not isinstance(key, str):
+        return None
+    node_id, _, code = key.partition('.')
+    node = registry['nodes'].get(node_id)
+    change = (node or {}).get('change', {})
+    if (not NODE_ID.fullmatch(node_id) or not NODE_KEY.fullmatch(code)
+            or change.get('expires_at', 0) <= now
+            or not secrets.compare_digest(change.get('code_hash', ''), hashlib.sha256(code.encode()).hexdigest())):
+        return None
+    if preflight:
+        return {'host': change['host'], 'port': node['port']}
+    token = secrets.token_urlsafe(32)
+    if change['action'] == 'install' and not node_registered(node):
+        save_node_token(node, token)
+    elif change['action'] == 'replace':
+        save_node_token(change, token)
+    else:
+        return None
+    change.pop('code_hash')
+    change.update(exchanged_at=now, expires_at=now + 3600)
+    save_nodes(registry)
+    return {'host': change['host'], 'port': node['port'], 'key': f'{node_id}.{token}',
+            'staged': change['action'] == 'replace'}
+
+
+def report_node_setup(change, req, now, revision):
+    info = req.get('setup')
+    if not isinstance(info, dict):
+        info = {}
+    fingerprint = info.get('fingerprint')
+    cert = req.get('certificate_expires')
+    valid = (info.get('host') == change['host'] and isinstance(fingerprint, str)
+             and re.fullmatch(r'[a-f0-9]{64}', fingerprint) and type(cert) is int
+             and now < cert < now + 10 * 365 * 86400)
+    status = 'certificate'
+    if valid:
+        status = 'vpn'
+        if req.get('vpn_ready') is True:
+            status = 'ready' if req.get('revision') == revision else 'syncing'
+    change.update(last_seen=now, status=status, certificate_expires=cert if valid else 0,
+                  fingerprint=fingerprint if valid else None,
+                  version=req.get('version') if valid_node_version(req.get('version')) else None)
+
+
+def sync_replacement(registry, req, now):
+    key = req.get('key', '')
+    node_id = key.partition('.')[0]
+    node = registry['nodes'].get(node_id)
+    change = (node or {}).get('change', {})
+    if (change.get('action') != 'replace' or change.get('expires_at', 0) <= now
+            or not change.get('token_digest') or not authenticated_node({node_id: change}, key)):
+        return None
+    report_node_setup(change, req, now, EMPTY_NODE_REVISION)
+    if change['status'] == 'ready' and (not isinstance(req.get('checks'), dict)
+                                         or req['checks'].get('admission') is not True):
+        change['status'] = 'syncing'
+    save_nodes(registry)
+    return {'host': change['host'], 'port': node['port'], 'revision': EMPTY_NODE_REVISION,
+            'accounts': {}, 'staged': True}
+
+
+def node_settings(registry, req, now):
+    key = req.get('id')
+    nodes = registry['nodes']
+    changes = {field: value for field, value in req.items() if field not in ('op', 'id')}
+    if (not isinstance(key, str) or key not in nodes or not changes
+            or set(changes) - {'name', 'pinned', 'maintenance'}
+            or any(type(value) is not bool for field, value in changes.items() if field != 'name')):
+        raise ValueError('node_invalid')
+    node = nodes[key]
+    if 'name' in changes:
+        name = changes['name']
+        if not isinstance(name, str) or not name.strip() or len(name) > 64 or not name.isprintable():
+            raise ValueError('node_invalid')
+        changes['name'] = name.strip()
+    if changes.get('maintenance') and not node.get('maintenance'):
+        if (not node.get('admission') or admission_state(registry) is None
+                or not 0 <= now - node.get('last_seen', 0) <= NODE_HEARTBEAT_MAX_AGE):
+            raise ValueError('node_maintenance_unavailable')
+        # Never divert general customers implicitly when an operator starts maintenance.
+        if key in (registry.get('active'), registry.get('standby')):
+            raise ValueError('node_in_use')
+    node.update(changes)
+    save_nodes(registry)
+    return {'ok': True}
+
+
+def failover_pair(registry):
+    return [registry.get('active'), registry.get('standby')]
+
+
+def failover_eligible(registry, now, *, switching=False):
+    a, b = failover_pair(registry)
+    nodes = registry['nodes']
+    if not a or not b or a == b or a not in nodes or b not in nodes:
+        return False
+    if any(nodes[k].get('maintenance') or nodes[k].get('private') or nodes[k].get('change')
+           or node_update_phase(nodes[k].get('update_job', {}), now) in NODE_UPDATE_PENDING for k in (a, b)):
+        return False
+    if switching and not (nodes[a].get('last_seen') and now - nodes[a]['last_seen'] > NODE_HEARTBEAT_MAX_AGE):
+        return False
+    tunnels = load_tunnels()
+    relays = published_tunnels(tunnels)
+    blocked, _ = private_node_routes(tunnels, relays, nodes)
+    for k in ((b,) if switching else (a, b)):
+        node = nodes[k]
+        if (k in blocked or node.get('last_seen', 0) > now or node.get('usage_pending')
+                or node_status(node, node_accounts(k)[1], now) != 'ready'):
+            return False
+    return True
+
+
+def set_node_failover(registry, req, now):
+    if set(req) != {'op', 'enabled'} or type(req.get('enabled')) is not bool:
+        raise ValueError('node_invalid')
+    if req['enabled']:
+        if not failover_eligible(registry, now):
+            raise ValueError('node_failover_required')
+        registry['auto_failover'] = {'pair': failover_pair(registry)}
+    else:
+        registry.pop('auto_failover', None)
+    save_nodes(registry)
+    return {'ok': True}
+
+
+def check_node_failover(registry, source, now):
+    """Vote only at authenticated standby heartbeats. No probing or session shutdown."""
+    setting = registry.get('auto_failover')
+    if not setting:
+        return
+    pair = failover_pair(registry)
+    if setting.get('pair') != pair:
+        registry.pop('auto_failover', None)
+        return
+    if source == pair[0]:
+        setting.pop('votes', None)
+        return
+    if source != pair[1]:
+        return
+    if not failover_eligible(registry, now, switching=True):
+        setting.pop('votes', None)
+        return
+    votes = [stamp for stamp in setting.get('votes', []) if 0 <= now - stamp <= 90]
+    if not votes or now - votes[-1] >= 15:
+        votes.append(now)
+    setting['votes'] = votes
+    if len(votes) >= 3:
+        # Applies only to subsequent lookups of general profiles. No automatic failback.
+        registry.update(active=pair[1], standby=pair[0], selection_saved=True,
+                        last_failover={'at': now, 'from': pair[0], 'to': pair[1]})
+        registry.pop('auto_failover', None)
+
+
+def measure_node_usage(usage, previous, now):
+    """Accumulate comparable per-customer deltas. First snapshot establishes the baseline."""
+    old = previous.get('periods') or {}
+    day = now - now % 86400
+    month = health_month(now)
+    period = usage['periods'] = {'day': day, 'month': month}
+    for key, start in (('daily', 'day'), ('monthly', 'month')):
+        if old.get(start) == period[start] and type(old.get(key)) is int:
+            period[key] = old[key]
+    if not (usage['recording'] and previous.get('recording')):
+        return
+    then = previous.get('received_at', 0)
+    if not 0 < then <= now:
+        return
+    elapsed = usage['sample_time'] - previous['sample_time']
+    delta = {'upload': 0, 'download': 0}
+    partial = not usage['available'] or not previous.get('available')
+    for name, row in usage['users'].items():
+        prior = previous.get('users', {}).get(name)
+        if not prior:
+            # Unknown start point: never charge imported historical counters.
+            continue
+        partial |= bool(row.get('partial') or prior.get('partial'))
+        for direction in delta:
+            delta[direction] += max(0, row[direction] - prior[direction])
+    for key, start in (('daily', day), ('monthly', month)):
+        if then >= start:
+            period[key] = period.get(key, 0) + sum(delta.values())
+    if (not partial and 0 < elapsed <= NODE_HEARTBEAT_MAX_AGE and now - then <= NODE_HEARTBEAT_MAX_AGE
+            and node_usage_fresh(usage, now) and node_usage_fresh(previous, then)):
+        period.update(down_bps=round(delta['download'] / elapsed, 2), up_bps=round(delta['upload'] / elapsed, 2))
+
+
+def node_metrics(node_id, node, now):
+    report = read_node_usage(node_id)
+    measured = report.get('periods', {})
+    active = (not node.get('usage_pending') and report.get('available') and node_usage_fresh(report, now)
+              and 0 <= now - node.get('last_seen', 0) <= NODE_HEARTBEAT_MAX_AGE)
+    rows = [row for row in report.get('users', {}).values() if row.get('sessions')] if active else []
+    known = active and all(row.get('transport_known') for row in rows)
+    return {
+        'pinned': bool(node.get('pinned')), 'maintenance': bool(node.get('maintenance')),
+        'daily': measured.get('daily') if measured.get('day') == now - now % 86400 else None,
+        'monthly': measured.get('monthly') if measured.get('month') == health_month(now) else None,
+        'down_bps': measured.get('down_bps') if active else None,
+        'up_bps': measured.get('up_bps') if active else None,
+        'online': len(rows) if active else None,
+        'dtls': sum(row['dtls'] for row in rows) if known else None,
+        'tls': sum(row['sessions'] - row['dtls'] for row in rows) if known else None,
+    }
+
+
 def node_action(req):
     op = req['op']
     registry = load_nodes()
     nodes = registry['nodes']
     now = int(time.time())
+    if op == 'node_settings':
+        return node_settings(registry, req, now)
+    if op == 'node_failover':
+        return set_node_failover(registry, req, now)
+    if op == 'node_setup':
+        return node_setup(registry, req, now)
+    if op == 'node_enroll':
+        return exchange_node_code(registry, req.get('key'), now, req.get('preflight') is True)
+    if op == 'node_intent':
+        identity = authenticated_node(nodes, req.get('key', ''))
+        if identity is None:
+            return None
+        node = nodes[identity[0]]
+        change = node.get('change') or {}
+        if (change.get('action') != 'address' or change['expires_at'] <= now
+                or change['host'] == node['host']):
+            return {'pending': False}
+        return {'pending': True, 'id': change['id'], 'host': change['host'], 'current': node['host']}
     if op == 'add_node':
+        if type(req.get('private', False)) is not bool:
+            raise ValueError('node_invalid')
         name = req.get('name')
         host = validate_endpoint_host(req.get('host', ''))
         port = validate_endpoint_port(req.get('port', 443))
@@ -3397,6 +4271,8 @@ def node_action(req):
             raise ValueError('Port 80 is reserved for certificate validation.')
         if len(nodes) >= 32 or any(node['host'] == host for node in nodes.values()):
             raise ValueError('This node domain is already registered or the node limit was reached.')
+        if VPN_DOMAIN.is_file() and host == VPN_DOMAIN.read_text().strip().lower():
+            raise ValueError('node_setup_domain')
         if any(host in (key, (item.get('applied') or {}).get('domain'), (item.get('desired') or {}).get('domain'))
                for key, item in load_tunnels()['gateways'].items()):
             raise ValueError('This VPN gateway domain is already registered.')
@@ -3405,6 +4281,8 @@ def node_action(req):
             registry.pop('admission', None)
         node_id, token = secrets.token_hex(12), secrets.token_urlsafe(32)
         nodes[node_id] = {'name': name.strip(), 'host': host, 'port': port}
+        if req.get('private'):
+            nodes[node_id]['private'] = True
         if 'retired_usage' in registry:
             # Only the new enrollment resets its local accounting. A previously
             # enrolled VPS may return with a different domain or a restored DB.
@@ -3417,6 +4295,8 @@ def node_action(req):
         node = nodes.get(node_id) if isinstance(node_id, str) else None
         if not node:
             raise ValueError('Node not found.')
+        if node.get('change', {}).get('expires_at', 0) > now:
+            raise ValueError('node_setup_busy')
         if now - node.get('last_seen', 0) > NODE_HEARTBEAT_MAX_AGE:
             raise ValueError('Wait for the node to connect to the panel.')
         current = node.get('version')
@@ -3434,7 +4314,7 @@ def node_action(req):
     if op in ('sync_node', 'node_usage', 'node_admission'):
         identity = authenticated_node(nodes, req.get('key', ''))
         if identity is None:
-            return None
+            return sync_replacement(registry, req, now) if op == 'sync_node' else None
         node_id, token = identity
         node = nodes[node_id]
         if op == 'node_admission':
@@ -3443,7 +4323,6 @@ def node_action(req):
             return receive_node_usage(registry, node_id, req.get('usage'), now)
         if not node.get('encrypted_token'):
             save_node_token(node, token)
-        accounts, revision = node_accounts()
         reported = req.get('revision', '')
         cert = req.get('certificate_expires')
         telemetry, checks = node_report(req)
@@ -3462,6 +4341,12 @@ def node_action(req):
                         for worker in ids) for name, ids in initial.items())):
                     reconcile_admissions(registry['admission'], node_id, initial, now)
                 node['admission'] = True
+        accounts, revision = node_accounts(node_id, context=(load_meta()['users'], users_list(), nodes))
+        change = node.get('change') or {}
+        if change.get('action') == 'install':
+            node.pop('change')  # First sync completes setup, including legacy enrollments.
+        elif change.get('action') == 'address' and change['expires_at'] > now:
+            report_node_setup(change, req, now, revision)
         node['usage_ticket'] = secrets.token_hex(16)
         if (epoch or resets) and not node.get('usage_scoped'):
             node['usage_pending'] = True
@@ -3488,8 +4373,11 @@ def node_action(req):
                 job['sent'] = True
             commands[name] = job['keys']
         update = report_node_update(node, req, now, revision)
+        check_node_failover(registry, node_id, now)
         save_nodes(registry)
+        pending_host = (change['host'] if change.get('action') == 'address' and change['expires_at'] > now else '')
         return {'host': node['host'], 'port': node['port'], 'revision': revision, 'customer_usage': True,
+                **({'pending_host': pending_host} if isinstance(req.get('setup'), dict) else {}),
                 'accounts': None if reported == revision else accounts,
                 'usage_ticket': node['usage_ticket'], 'usage_epoch': epoch, 'usage_resets': resets,
                 'admission': bool(node.get('admission') and admission_state(registry) is not None),
@@ -3501,7 +4389,7 @@ def node_action(req):
             raise ValueError('Node not found.')
         if node.get('encrypted_token'):
             token = setup_cipher(b'node-key').decrypt(node['encrypted_token'].encode()).decode()
-        elif op == 'recover_node_key' and not node.get('last_seen'):
+        elif op == 'recover_node_key' and not node_registered(node):
             token = secrets.token_urlsafe(32)
             save_node_token(node, token)
             save_nodes(registry)
@@ -3518,8 +4406,10 @@ def node_action(req):
             raise ValueError('Switch away from this VPN tunnel exit before removing the node.')
         if node_id == registry['active']:
             raise ValueError('Switch to another active VPN server before removing this node.')
+        guard_node_removal(registry, node_id, now)
         if node_id == registry['standby']:
             registry['standby'] = ''
+            registry.pop('auto_failover', None)
         retire_node_usage(registry, node_id, now)
         del nodes[node_id]
         if admission_state(registry) is not None:
@@ -3532,7 +4422,9 @@ def node_action(req):
         if affected:
             save_tunnels(tunnels)
         return {'removed': True}
-    _, revision = node_accounts() if nodes else ({}, '')
+    meta = load_meta() if nodes else {'users': {}}
+    revisions = node_revisions(nodes, meta)
+    counts = assigned_node_counts(nodes, meta)
     tunnels = load_tunnels()
     published = published_tunnels(tunnels)
     blocked, hosts = private_node_routes(tunnels, published, nodes)
@@ -3549,27 +4441,35 @@ def node_action(req):
             choices = ('', 'local', *relays)
             if not isinstance(value, str) or (value not in choices and value not in nodes):
                 raise ValueError('Choose a configured VPN server.')
-            if value in nodes and value != registry[slot] and node_status(nodes[value], revision, now) != 'ready':
+            if (value in nodes and value != registry[slot] and
+                    (nodes[value].get('maintenance') or node_status(nodes[value], revisions[value], now) != 'ready')):
                 raise ValueError('Wait for the node certificate, VPN service and account sync before assigning it.')
         if active and active == standby:
             raise ValueError('Choose different active and standby VPN servers.')
         if 'local' in (active, standby) and local_vpn_endpoint() is None:
             raise ValueError('Configure the main VPN server domain and certificate first.')
+        if [active, standby] != failover_pair(registry):
+            registry.pop('auto_failover', None)
         registry.update(active=active, standby=standby, selection_saved=True)
     active, standby = general_node_selection(registry, tunnels, published, blocked, hosts)
     if op == 'route_nodes':
         save_nodes(registry)
     fields = ('name', 'host', 'port', 'last_seen', 'certificate_expires', 'version')
     return {'active': active, 'standby': standby,
+            'auto_failover': bool(registry.get('auto_failover')),
+            'last_failover': registry.get('last_failover'),
             **({'local_route_blocked': True} if 'local' in blocked else {}),
             'tunnels': relays, 'nodes': [
-        {'id': node_id, **{key: node.get(key) for key in fields}, 'status': node_status(node, revision, now),
+        {'id': node_id, **{key: node.get(key) for key in fields}, 'status': node_status(node, revisions[node_id], now),
+         'private': bool(node.get('private')), 'count': counts[node_id],
          **({'route_blocked': True} if node_id in blocked else {}),
          'update': {'phase': node_update_phase(node.get('update_job', {}), now),
                     'version': node.get('update_job', {}).get('version')},
+         **node_metrics(node_id, node, now),
+         'change': node_setup_view(node, now), 'ip': node.get('ip', ''),
          'has_key': bool(node.get('encrypted_token')),
          'usage_pending': bool(node.get('usage_pending')),
-         'can_recover_key': not node.get('encrypted_token') and not node.get('last_seen'),
+         'can_recover_key': not node.get('encrypted_token') and not node_registered(node),
          'telemetry': node.get('telemetry') if now - node.get('last_seen', 0) <= NODE_HEARTBEAT_MAX_AGE else None}
         for node_id, node in nodes.items()
     ]}
@@ -3662,6 +4562,8 @@ def extended_expiry(record, req):
 
 def snapshot(meta, *, gateways=None):
     active_entries = users_list()
+    nodes = load_nodes()['nodes'] if any(isinstance(row, dict) and has_node_access(row)
+                                         for row in meta['users'].values()) else {}
     if not meta.get('tunnel_policy') and not any(isinstance(row, dict) and row.get('tunnel_all')
                                                  for row in meta['users'].values()):
         gateways = {}
@@ -3687,6 +4589,7 @@ def snapshot(meta, *, gateways=None):
         if not isinstance(record.get('setup_token'), str) or not PROFILE_TOKEN_RE.fullmatch(record['setup_token']):
             record['setup_token'] = secrets.token_urlsafe(32)
             changed = True
+        grants = assigned_node_ids(record, nodes)
         users.append({
             'username': username,
             'status': 'disabled' if status == 'active' and username not in active_entries else status,
@@ -3700,6 +4603,8 @@ def snapshot(meta, *, gateways=None):
             'tunnel': record.get('tunnel', ''),
             'tunnels': all_ids if record.get('tunnel_all') else selected_tunnels(record),
             'tunnel_all': bool(record.get('tunnel_all')),
+            'nodes': grants, 'node_all': bool(record.get('node_all')), 'general': general_access(record),
+            'node_names': ['local' if key == 'local' else nodes.get(key, {}).get('name', key) for key in grants],
             'tunnel_domain': (gateways.get(record.get('tunnel'), {}).get('applied') or {}).get('domain', ''),
             'max_same_clients': record.setdefault('max_same_clients', 1),
         })
@@ -4805,6 +5710,7 @@ def backup_node_ids(names, read):
     nodes = registry['nodes']
     for node_id, node in nodes.items():
         if (not NODE_ID.fullmatch(node_id) or not isinstance(node, dict)
+                or any(type(node.get(field, False)) is not bool for field in ('private', 'pinned', 'maintenance'))
                 or not isinstance(node.get('name'), str) or not node['name'].strip()
                 or not isinstance(node.get('token_digest'), str)
                 or not re.fullmatch(r'[0-9a-f]{64}', node['token_digest'])
@@ -5040,6 +5946,13 @@ def validate_backup_data(names, read, *, missing_passwords=()):
         if not tunnel_hook_configured(read(BACKUP_CONFIG).decode('utf-8')):
             raise ValueError('tunnel_hook')
     node_ids = backup_node_ids(names, read)
+    for row in records.values():
+        if not has_node_access(row):
+            continue
+        if set(selected_nodes(row)) - node_ids - {'local'} or (row.get('node_all') and not node_ids):
+            raise ValueError('node_invalid')
+        if not tunnel_hook_configured(read(BACKUP_CONFIG).decode('utf-8')):
+            raise ValueError('tunnel_hook')
     for name in names:
         if backup_node_usage_id(name) in node_ids:
             try:
@@ -5529,7 +6442,7 @@ def _health_message(events):
         return None
     if events == [{'kind': 'test'}]:
         return 'UserrTM · VPN sağlık takibi · Test bildirimi. Bu bir arıza uyarısı değildir.'
-    labels = {'gateway': 'VPN girişi', 'latency': 'TLS gecikmesi', 'certificate': 'Sertifika süresi',
+    labels = {'node': 'VPN node durumu', 'gateway': 'VPN girişi', 'latency': 'TLS gecikmesi', 'certificate': 'Sertifika süresi',
               'cpu': 'İşlemci yükü', 'ram': 'Bellek kullanımı', 'queue': 'TCP kuyruğu',
               'sessions': 'Oturum sınırı', 'service': 'Ana VPN servisi',
               'speed': 'Tünel trafiğinde belirgin hız düşüşü',
@@ -5539,7 +6452,9 @@ def _health_message(events):
               'devices': 'Cihaz sınırına ulaşan hesaplar',
               'unclosed': 'Kapanmayan veya eşleşmeyen açık oturumlar',
               'expiring': '24 saat içinde süresi dolacak hesaplar'}
-    reasons = {'dns': 'DNS hatası', 'public_tcp': 'TCP hatası', 'public_timeout': 'TLS zaman aşımı',
+    reasons = {'node_offline': 'Node raporu gecikti', 'node_vpn': 'VPN hazır değil',
+               'node_certificate': 'Geçerli sertifika bildirilmedi',
+               'dns': 'DNS hatası', 'public_tcp': 'TCP hatası', 'public_timeout': 'TLS zaman aşımı',
                'public_handshake': 'TLS bağlantı hatası', 'public_name': 'Sertifika adı uyuşmuyor',
                'public_expired': 'Sertifika süresi doldu', 'public_tls': 'TLS doğrulama hatası',
                'wireguard': 'WireGuard bağlantı hatası', 'hub_cert': 'Sertifika hatası'}
@@ -7735,7 +8650,8 @@ def health_transition(db, state, now, kind, problem, *, sample=None, confirm=2):
     domain = sample.get('domain')
     key = kind + ':' + (domain or '')
     track = state.setdefault('tracks', {}).setdefault(key, {'kind': kind, 'domain': domain})
-    if now - track.get('at', 0) > HEALTH_GAP or track.get('at', 0) > now:
+    window = 660 if kind == 'node' else HEALTH_GAP
+    if now - track.get('at', 0) > window or track.get('at', 0) > now:
         track['count'] = 0
     track['at'] = now
     active = bool(track.get('since'))
@@ -8020,8 +8936,8 @@ def activity_observation(rows, now):
 
         nodes = load_nodes()['nodes']
         if nodes:
-            members, revision = node_accounts()
-            for source, node in nodes.items():
+            for source, (members, revision) in node_snapshots(nodes):
+                node = nodes[source]
                 if (not node.get('usage_scoped') or node.get('usage_pending')
                         or node.get('revision') != revision or not node.get('last_seen')):
                     continue
@@ -8219,6 +9135,40 @@ def health_dispatch(db, state, now):
         state.update(delivery='failed', retry_at=now + 300)
 
 
+def node_health_targets():
+    # Pending registrations and intentional maintenance are not incidents.
+    return {node['host']: node for node in load_nodes()['nodes'].values()
+            if node.get('last_seen') and node.get('host') and not node.get('maintenance')}
+
+
+def record_node_health(db, state, now, targets):
+    for domain, node in targets.items():
+        status = node_status(node, node.get('revision'), now)
+        issue = status in ('offline', 'vpn', 'certificate')
+        health_transition(db, state, now, 'node', issue,
+                          sample={'domain': domain, 'error': 'node_' + status if issue else None})
+
+
+def record_standalone_node_health():
+    # A standalone panel lacks the hub timer. Reuse its existing 5-minute
+    # expiry timer after the customer lock is released. Never send on enrollment.
+    if not NODES.exists() or read_tunnel_hub():
+        return
+    targets = node_health_targets()
+    now = int(time.time())
+    with health_database() as (db, state):
+        if state.get('destination') and state['destination'] != health_destination():
+            health_reset_delivery(db, state, None)
+        state.setdefault('metrics', {})
+        health_prune(db, state, now, set(targets))
+        state['tracks'] = {key: t for key, t in state.get('tracks', {}).items()
+                           if t['kind'] != 'node' or t['domain'] in targets}
+        record_node_health(db, state, now, targets)
+    if state.get('destination') and now >= state.get('retry_at', 0):
+        with health_database() as (db, state):
+            health_dispatch(db, state, now)
+
+
 def record_vpn_health(samples):
     gateways = load_tunnels()['gateways']
     registered = health_gateways(gateways)
@@ -8233,13 +9183,16 @@ def record_vpn_health(samples):
             health_reset_delivery(db, state, None)
         # Never resolve a removed ingress by manufacturing a good measurement.
         domains = set(registered.values())
-        health_prune(db, state, now, domains)
+        targets = node_health_targets()
+        health_prune(db, state, now, domains | set(targets))
         state['tracks'] = {key: t for key, t in state.get('tracks', {}).items()
-                           if (not t['domain'] or t['domain'] in domains) and t['at'] <= now}
+                           if (not t['domain'] or t['domain'] in (targets if t['kind'] == 'node' else domains))
+                           and t['at'] <= now}
         cpu, ram, counters = health_host_usage(state.get('counters'))
         metrics.update(cpu=cpu, ram=ram)
         state.update(last_sample=now, counters=counters, metrics=metrics)
         record_health_load(db, now, metrics)
+        record_node_health(db, state, now, targets)
         record_account_alerts(db, state, now, accounts)
         record_activity(db, state, now, activity)
         for field in ('cpu', 'ram'):
@@ -8312,8 +9265,10 @@ def health_report(db, state, now, destination, registered, paths=None):
     delivery = state.get('delivery') if enabled else None
     if enabled and delivery != 'failed' and db.execute('SELECT 1 FROM events WHERE pending=1 LIMIT 1').fetchone():
         delivery = 'pending'
+    node_targets = node_health_targets()
     alerts = [{k: row[k] for k in ('kind', 'domain', 'since')} for row in state.get('tracks', {}).values()
-              if row.get('since') and (not row['domain'] or row['domain'] in registered.values())]
+              if row.get('since') and (not row['domain'] or row['domain'] in
+                  (node_targets if row['kind'] == 'node' else registered.values()))]
     events = [json.loads(row[0]) for row in db.execute(
         'SELECT data FROM events WHERE at>? AND at<=? ORDER BY at DESC,id DESC LIMIT 100', (after, now))]
     insights = health_insights(db, state, now, summaries, events)
@@ -9405,7 +10360,9 @@ def action(req, *, include_service=True):
         return tunnel_action(req)
     if op == 'session_admission':
         return session_admission(load_nodes(), 'local', req.get('admission'))
-    if op in ('node_admission', 'nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key'):
+    if op in ('node_access', 'set_node_access'):
+        return node_access(req)
+    if op in NODE_MANAGEMENT or op in ('node_admission', 'nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key'):
         return node_action(req)
     if op == 'telemetry':
         return fleet_usage()
@@ -9554,7 +10511,14 @@ def action(req, *, include_service=True):
         meta = load_meta()
         if username in users_list() or username in meta['users']:
             raise ValueError('Customer already exists. Use password reset or re-enable instead.')
-        assignment = creation_tunnel(meta, req)
+        if 'nodes' in req or 'node_all' in req:
+            assignment = creation_nodes(meta, req)
+            if req.get('tunnel') or 'tunnels' in req or 'tunnel_all' in req:
+                assignment.update(creation_tunnel(meta, req))
+            elif 'tunnel' in req and req['tunnel'] != '':
+                raise ValueError('tunnel_invalid')
+        else:
+            assignment = creation_tunnel(meta, req)
         # A previous empty inventory may have raced a final worker. Check
         # the reset ledger again before handing a deleted name to a new owner.
         if username in pending_revocations(meta) or ('pending_revocations' in meta and lost_deletions({username})):
@@ -9579,7 +10543,8 @@ def action(req, *, include_service=True):
                 'created_at': time.time(),
                 'profile_token': profile_token,
                 'max_same_clients': max_same_clients,
-                **{field: assignment[field] for field in ('tunnel', 'tunnels', 'tunnel_all') if field in assignment},
+                **{field: assignment[field] for field in ('tunnel', 'tunnels', 'tunnel_all', 'nodes', 'node_all')
+                   if field in assignment},
                 **setup_credentials(username, encrypted_password),
             }
             save_meta(meta)
@@ -9716,6 +10681,10 @@ def finish_tunnel_probe(desired, key):
 
 
 def locked_action(req):
+    if req.get('op') == 'node_setup':
+        req = {key: value for key, value in req.items() if key != '_verified_change'}
+        if req.get('action') == 'apply':
+            req['_verified_change'] = prepare_node_setup(req)
     if req.get('op') == 'tunnel_replace':
         return replace_gateway(req)
     if req.get('op') not in CUSTOMER_OPERATIONS:
@@ -9744,8 +10713,8 @@ def locked_action(req):
                     if time.monotonic() >= deadline:
                         return {'allowed': False}
                     time.sleep(0.02)
-        elif req['op'] in ('youtube_sync', 'tunnel_policy', 'tunnel_metrics', 'server_presence', 'tunnel_status',
-                           'nodes', 'profile', 'customer_profile', 'customer_status'):
+        elif req['op'] in ('node_intent', 'youtube_sync', 'tunnel_policy', 'tunnel_metrics', 'server_presence', 'tunnel_status',
+                           'nodes', 'node_access', 'profile', 'customer_profile', 'customer_status'):
             fcntl.flock(lock, fcntl.LOCK_SH)
         else:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -9754,7 +10723,7 @@ def locked_action(req):
         # UFW, NAT, socket, systemd and journal checks can each take longer
         # than a VPN hook's two-second admission deadline.
         return add_service_state(result)
-    if req.get('op') in ('set_tunnel_policy', 'set_user_tunnel', 'set_tunnel_access'):
+    if req.get('op') in ('set_tunnel_policy', 'set_user_tunnel', 'set_tunnel_access', 'set_node_access'):
         # Never wait for disconnect hooks while holding the lock they need.
         old = result.pop('_check_closed', None)
         if old:
@@ -9843,7 +10812,12 @@ def main():
         print(json.dumps(check_connectivity(CONFIG.read_text(encoding='utf-8'))))
         return
     if sys.argv[1:] == ['--expire']:
-        print(json.dumps({'ok': True, 'data': locked_action({'op': 'expire'})}))
+        result = locked_action({'op': 'expire'})
+        try:
+            record_standalone_node_health()
+        except (OSError, ValueError, KeyError, RuntimeError, sqlite3.Error):
+            print('Node health unavailable.', file=sys.stderr)
+        print(json.dumps({'ok': True, 'data': result}))
         return
     if sys.argv[1:2] == ['--telegram-backup'] and (sys.argv[2:] in ([], ['--force'])
             or (len(sys.argv) == 4 and sys.argv[2] == '--force' and re.fullmatch(r'[a-f0-9]{16}', sys.argv[3]))):
