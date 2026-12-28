@@ -42,6 +42,19 @@ markers = {
     'Established DTLS connection': 'established',
     'DTLS handshake failed': 'timeout_or_error',
     'CSTP connected': 'cstp',
+    'error in DTLS receive': 'receive_error',
+    'could not set TLS': 'init_error',
+    'no DTLS ciphersuite': 'negotiation_error',
+    'connection too soon': 'too_soon',
+    'disabled for this client': 'disabled',
+    'disabling UDP': 'disabled_after_login',
+    'rehandshake': 'rehandshake',
+    'reconnect': 'reconnect',
+    'DTLS handshake timed out': 'client_timeout',
+    'Initiating DTLS': 'client_start',
+    'Attempt new DTLS connection': 'client_retry',
+    'DTLS connection failed': 'connection_error',
+    'client disconnected': 'client_gone',
 }
 for group, files in [('daemon', [base / 'server.log']), ('clients', sorted(base.glob('client*.log')))]:
     counts = collections.Counter()
@@ -131,10 +144,33 @@ wait_for_dtls() {
     echo "DTLS readiness failed for $interface, ${#active[@]} clients already started." >&2
     grep -Eio 'CSTP connected|Established DTLS connection|DTLS handshake failed|DTLS setup failed|authentication failed|login failed|connection timed out|connection refused|too many clients|address already in use|connection reset|no address available|no free IP|resource temporarily unavailable|cannot assign requested address|failed to bind|handshake was interrupted|DTLS connection failed|failed to connect|cannot open tun' "$log" 2>/dev/null | tail -10 >&2 || true
     if [[ -n "${3:-}" && "$interface" =~ ^load[0-9]+$ ]]; then
+        local port ns
         # The capacity fixture assigns one fixed UDP port per test process.
         # Read only per-port counters from this machine's private namespaces.
         port=$((21000 + ${interface#load}))
+        grep -Eio 'Attempt new DTLS connection|DTLS handshake timed out|DTLS handshake failed|DTLS setup failed|DTLS connection failed|Initiating DTLS|UDP send failed|UDP receive failed|Failed to bind|Established DTLS connection' "$log" | tail -15 || :
+        python3 - "$tmp_dir/control" "$interface" <<'EVIDENCE' || :
+import json, os, runpy, subprocess, sys
+control, name = sys.argv[1:]
+raw = subprocess.check_output(['occtl', '-s', control, '--json', 'show', 'users'], timeout=5)
+rows = [r for r in json.loads(raw) if r.get('Username') == name and r.get('State') == 'connected']
+print("Worker still connected:", len(rows), "using DTLS:", sum(bool(runpy.run_path('helper/panel-traffic')['dtls_session'](r)) for r in rows))
+# Only allow-listed events for this synthetic connection, never raw lines.
+markers = ['new UDP socket failed', 'error passing UDP', 'DTLS handshake completed',
+           'DTLS timer fired', 'setting up DTLS', 'passed UDP socket', 'error in DTLS',
+           'could not set TLS', 'received UDP connection too soon', 'DPD received',
+           'DTLS session', 'DTLS data', 'fatal alert', 'disabling UDP', 'CSTP state']
+keep = []
+with open(os.path.join(os.path.dirname(control), 'server.log'), errors='replace') as f:
+    for line in f:
+        if name + '/' in line or name + ']' in line or '[' + name + ' ' in line:
+            keep += [m for m in markers if m in line]
+print('Worker stages', keep[-25:])
+EVIDENCE
         for ns in "$load_ns" userrtm-test-hub; do
+            ip netns exec "$ns" nstat -asz 2>/dev/null | awk -v ns="$ns" '/^Udp(NoPorts|InErrors|RcvbufErrors|SndbufErrors|InCsumErrors)/{print ns,$1,$2}' || :
+            ip netns exec "$ns" ss -uanH |
+              awk -v ns="$ns" -v p="$port" '$0 ~ (":" p "([[:space:]]|$)") {print "UDP socket", ns, $1, "recvq",$2, "sendq",$3}' || :
             ip netns exec "$ns" iptables -w -t mangle -nvxL |
               awk -v ns="$ns" -v p="$port" '/^Chain /{direction=$2} $0 ~ ("[sd]pt:" p "([^0-9]|$)") {print "UDP trace", ns, direction, $1, "packets", $2, "bytes"}' || :
         done
@@ -144,8 +180,8 @@ wait_for_dtls() {
 
 # The test doesn't install client routes or change the runner's DNS.
 for attempt in 1 2; do
-    start_vpn_client fixturetun "$tmp_dir/client.log"
-    wait_for_dtls fixturetun "$tmp_dir/client.log"
+    start_vpn_client fixturetun "$tmp_dir/client-fixture-$attempt.log"
+    wait_for_dtls fixturetun "$tmp_dir/client-fixture-$attempt.log"
     if (( attempt == 1 )); then python3 tests/check-gateway-reload.py "$tmp_dir" "$server" "$client" <<< "$password"; fi
     kill -TERM "$client"
     wait "$client" || true
@@ -249,7 +285,8 @@ COUNTERS
 done
 for index in {1..100}; do
     log="$tmp_dir/client-load-$index.log"
-    ip netns exec "$load_ns" openconnect --protocol=anyconnect --user="load$index" \
+    install -m 600 /dev/null "$log"
+    ip netns exec "$load_ns" openconnect -v --protocol=anyconnect --user="load$index" \
         --non-inter --passwd-on-stdin --servercert="pin-sha256:$pin" \
         --script="$tmp_dir/load.sh" --interface="load$index" --dtls-local-port="$((21000 + index))" \
         --resolve=relay.example.test:192.0.2.2 https://relay.example.test \
