@@ -320,6 +320,10 @@ def test_customer_forms_keep_original_profile_when_name_is_reused(panel):
     page.route("**/api/users/member00/*", reject_stale)
     for action, field, value in (("limit", "max_same_clients", 2), ("password", "password", "test-new"), ("expiry", "days", 7)):
         old = page.evaluate("cachedState.users.find(u => u.username === 'member00').profile_token")
+        if action != "limit":
+            # A different profile under the same name must start collapsed.
+            assert not row.evaluate("el => el.open")
+            row.locator("summary").click()
         if action != "expiry":
             row.locator("[data-menu-toggle]").click()
         row.locator(f"[data-action={action}]").click()
@@ -339,6 +343,8 @@ def test_customer_forms_keep_original_profile_when_name_is_reused(panel):
             page.click(submit)
         pw.expect(page.locator(feedback)).to_have_text(page.evaluate("t('deleteRefresh')"))
         extra = {"expected_limit": 1} if action == "limit" else {}
+        if action == "expiry":
+            extra["expected_expiry"] = None
         assert edits[-1] == (action, {"expected_profile": old, field: value, **extra})
     assert len(edits) == 3
 

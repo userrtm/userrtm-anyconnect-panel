@@ -139,6 +139,7 @@ def validate(build, name, data, hashes):
                 (name == 'libexec/ocserv-fw' and data.startswith(b'#!')))
         if name == 'sbin/ocserv-worker':
             count = BUILDS.index(build)
+            require((b'iOS adaptive video checks v77' in data) == (build == 'mobile-adaptive'))
             require((b'DTLS timer fired' in data) == (build != 'stock'))
             require(all((marker in data) == (i < count) for i, marker in enumerate(MARKERS.values())))
             require(count < 2 or b'X-CSTP-TCP-Keepalive: true' not in data)

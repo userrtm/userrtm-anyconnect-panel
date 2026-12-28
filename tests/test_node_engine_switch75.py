@@ -30,7 +30,7 @@ def lab(tmp_path):
                                 fsync=os.fsync, replace=os.replace),
              trusted=Mock(), verify=Mock(return_value=NEW))
     m['AGENT'].write_text('engine-admission.lock')
-    m['VERSION'].write_text('1.8.76')
+    m['VERSION'].write_text('1.8.77')
     m['HELPER'].touch()
     m['TRAFFIC'].touch()
     m['SYSTEM'].touch()
@@ -199,6 +199,11 @@ def test_manifest_covers_worker_and_cli_before_invocation(tmp_path):
         path.write_bytes(b'\x7fELFtest')
         path.chmod(0o755)
     paths = ('bin/occtl', 'bin/ocpasswd', 'sbin/ocserv', 'sbin/ocserv-worker', 'libexec/ocserv-fw')
+    (root / 'SHA256SUMS').write_text(''.join(hashlib.sha256((root / p).read_bytes()).hexdigest() + '  ' + p + '\n' for p in paths))
+    with pytest.raises(ValueError):
+        m['verify'](vars(s.h), BUILD)  # pre-v77 adaptive binary
+    with (root / 'sbin/ocserv-worker').open('ab') as stream:
+        stream.write(b'iOS adaptive video checks v77')
     (root / 'SHA256SUMS').write_text(''.join(hashlib.sha256((root / p).read_bytes()).hexdigest() + '  ' + p + '\n' for p in paths))
     assert m['verify'](vars(s.h), BUILD) == s.h.running_ocserv_engine()
     (root / 'bin/occtl').write_bytes(b'\x7fELFmodified')

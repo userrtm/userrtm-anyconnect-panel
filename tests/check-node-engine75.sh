@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 [[ -d /run/systemd/system && -d /home/runner/work/_temp && -c /dev/net/tun ]]
 target=${1:-mobile-adaptive}
 [[ $target == mobile-adaptive || $target == mobile-recovery ]]
-[[ $(cat VERSION) == 1.8.76 && -x /usr/sbin/ocserv && -x /opt/userrtm-ocserv/1.6.1-$target/sbin/ocserv ]]
+[[ $(cat VERSION) == 1.8.77 && -x /usr/sbin/ocserv && -x /opt/userrtm-ocserv/1.6.1-$target/sbin/ocserv ]]
 /usr/sbin/ocserv --version
 openconnect --version
 release=/usr/local/lib/userrtm-node/current
@@ -177,13 +177,47 @@ check busy system
 kill -0 "$client"
 [[ $(systemctl show -p MainPID --value ocserv.service) == "$pid" ]]
 disconnect_client
+target=mobile-recovery
 check rolled_back system
-check installed "$target"
-check unchanged "$target"
+check installed mobile-recovery
+check unchanged mobile-recovery
+target=mobile-adaptive
+start_client
+wait_for_dtls
+pid=$(systemctl show -p MainPID --value ocserv.service)
+check busy mobile-recovery
+kill -0 "$client"
+[[ $(systemctl show -p MainPID --value ocserv.service) == "$pid" ]]
+disconnect_client
+check rolled_back mobile-recovery
+check installed mobile-adaptive
+check unchanged mobile-adaptive
+target=mobile-recovery
+check installed mobile-recovery
+target=mobile-adaptive
+check installed mobile-adaptive
+echo 'Verified mobile video upgrade, preservation on busy, recovery and return to previous binaries'
 start_client
 wait_for_dtls
 kill -0 "$client"
 occtl --json show users | python3 -c 'import json,sys; rows=json.load(sys.stdin); assert any(r["Username"] == "fixture" and r["State"] == "connected" for r in rows)'
+python3 -I - <<'PY'
+import runpy, time
+node = runpy.run_path('/usr/local/sbin/any-node')
+checks = {'engine': {'build':'mobile-adaptive'}}
+node['video_report'](checks, {'sessions':1})
+for _ in range(35):
+    time.sleep(.25)
+    if (node['RUNTIME'] / 'video/window').is_file():
+        node['video_report'](checks, {'sessions':1})
+    if checks.get('video'):
+        break
+node['video_report'](checks, {'sessions':0})
+assert checks.get('video', {}).get('links') == 1, 'No TUN sampler on adaptive worker'
+assert checks['video']['events'] == 0
+print('Verified bounded read-only TUN sampling during a live DTLS session')
+PY
+kill -0 "$client"
 disconnect_client
 
 # Withhold the first server flight and any subsequent datagrams until the

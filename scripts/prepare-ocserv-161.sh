@@ -154,6 +154,8 @@ CHECK808
     if [[ $prefix == "$base/$version-mobile-adaptive" ]]; then
         grep -aFq 'iOS adaptive DTLS size checks active' "$1/sbin/ocserv-worker" ||
             die 'iOS paket boyutu denetimi bulunamadı.'
+        grep -aFq 'iOS adaptive video checks v77' "$1/sbin/ocserv-worker" ||
+            die 'iOS video denetimi bulunamadı.'
     fi
     reported=$("$1/sbin/ocserv" --version 2>&1) || die 'ocserv çalıştırılamadı.'
     grep -Eq '^OpenConnect VPN Server 1\.6\.1([[:space:]]|$)' <<<"$reported" || die 'Beklenmeyen ocserv sürümü.'
@@ -526,12 +528,14 @@ def replace(old, new):
         raise SystemExit('Paket boyutu denetimi kaynakla eşleşmedi.')
     code = code.replace(old, new)
 
-policy = r'''/* Per worker, never change the TUN MTU or the client's advertised MTU.
- * The ordinary short DPD remains responsible for complete path loss.
- * Only divert large records after two paired, size-specific failures. */
+policy = r'''/* One authenticated worker per client. Keep both advertised MTUs intact.
+ * Derive a temporary DTLS payload ceiling from paired downlink samples.
+ * No payload inspection, idle traffic, or change to non-iOS sessions. */
 enum { IOS_BASE_DATA = 1200, IOS_MAX_DATA = 1500 };
+enum ios_pair { IOS_COMPARE, IOS_CONTROL, IOS_REVERSE, IOS_MIDDLE };
 static struct {
-	unsigned full, misses, passes;
+	unsigned full, target, misses, passes, mid_passes, short_replies;
+	enum ios_pair pair;
 	bool pending, base_ok, full_ok, limited;
 	time_t sent;
 } ios_sizes;
@@ -542,14 +546,21 @@ static void ios_sizes_reset(void)
 	memset(&ios_sizes, 0, sizeof(ios_sizes));
 }
 
-/* Use a distinct tag at each size: truncating a full echo must not
- * manufacture a successful smaller echo. Only authenticated DTLS records
- * from the current socket reach this function. */
+/* Called before ios_reply on authenticated records of the active socket.
+ * Reserve the first short response for an outstanding ordinary DPD. Some
+ * peers return only the type byte even for padded requests. Never treat a
+ * single such response as proof that a particular size made it through. */
 static void ios_size_reply(time_t now, const uint8_t *data, size_t len)
 {
 	if (!ios_sizes.pending || now < ios_sizes.sent || now - ios_sizes.sent > 3 ||
-	    (len != IOS_BASE_DATA + 1 && len != ios_sizes.full + 1) ||
-	    data[0] != AC_PKT_DPD_RESP ||
+	    !len || data[0] != AC_PKT_DPD_RESP)
+		return;
+	if (len == 1) {
+		if (!ios_path.waiting && ios_sizes.short_replies < 3)
+			++ios_sizes.short_replies;
+		return;
+	}
+	if ((len != IOS_BASE_DATA + 1 && len != ios_sizes.target + 1) ||
 	    memcmp(data + 1, &ios_serial, sizeof(ios_serial)) != 0 ||
 	    data[5] != (len == IOS_BASE_DATA + 1 ? 1 : 2))
 		return;
@@ -562,10 +573,78 @@ static void ios_size_reply(time_t now, const uint8_t *data, size_t len)
 		ios_sizes.full_ok = true;
 }
 
+static unsigned ios_middle(void)
+{
+	return IOS_BASE_DATA + (ios_sizes.full - IOS_BASE_DATA) / 2;
+}
+
+static bool ios_divert(unsigned payload)
+{
+	return ios_sizes.limited &&
+	       payload > (ios_sizes.mid_passes == 2 ? ios_middle() : IOS_BASE_DATA);
+}
+
+/* Full echoes identify a probe by serial, tag and length. With type-only
+ * replies, demand a contrast: one of two, BOTH controls of the smaller
+ * size, then one of two in reverse order. A peer that always rate-limits
+ * paired DPD or ignores padded requests cannot establish that pattern. */
+static enum ios_pair ios_sample(void)
+{
+	bool tagged = ios_sizes.base_ok || ios_sizes.full_ok;
+	bool success = tagged ? ios_sizes.full_ok : ios_sizes.short_replies == 2;
+	bool partial = tagged ? ios_sizes.base_ok : ios_sizes.short_replies == 1;
+	bool limited = ios_sizes.limited;
+
+	if (ios_sizes.pair == IOS_CONTROL)
+		return !tagged && success ? IOS_REVERSE : IOS_COMPARE;
+	if (ios_sizes.pair == IOS_MIDDLE) {
+		if (success) {
+			if (ios_sizes.mid_passes < 2)
+				++ios_sizes.mid_passes;
+		} else {
+			ios_sizes.mid_passes = 0;
+		}
+		return IOS_COMPARE;
+	}
+
+	if (success) {
+		ios_sizes.misses = 0;
+		if (ios_sizes.passes < 2)
+			++ios_sizes.passes;
+		if (ios_sizes.passes == 2) {
+			ios_sizes.limited = false;
+			ios_sizes.mid_passes = 0;
+		}
+	} else if (partial) {
+		ios_sizes.passes = 0;
+		if (!tagged && !limited) {
+			ios_sizes.misses = 0;
+			if (ios_sizes.pair != IOS_REVERSE)
+				return IOS_CONTROL;
+			ios_sizes.misses = 2;
+		} else if (ios_sizes.misses < 2) {
+			++ios_sizes.misses;
+		}
+		if (ios_sizes.misses == 2)
+			ios_sizes.limited = true;
+		/* Once limited, alternate a midpoint with the full-size check.
+		 * Re-enable intermediate sizes only after two good samples. */
+		if (limited && ios_middle() > IOS_BASE_DATA)
+			return IOS_MIDDLE;
+	} else {
+		/* Indeterminate, including no padded replies. Complete downlink
+		 * failure is handled independently by the ordinary DPD. */
+		ios_sizes.misses = ios_sizes.passes = ios_sizes.mid_passes = 0;
+		ios_sizes.limited = false;
+	}
+	return IOS_COMPARE;
+}
+
 /* This is called only for admitted downlink data. No idle probes. */
 static bool ios_large_tls(worker_st *ws, time_t now, unsigned payload)
 {
 	struct dtls_st *dtls = DTLS_ACTIVE(ws);
+	enum ios_pair next = IOS_COMPARE;
 	unsigned full;
 	if (!ios_path.enabled || payload <= IOS_BASE_DATA)
 		return false;
@@ -578,60 +657,69 @@ static bool ios_large_tls(worker_st *ws, time_t now, unsigned payload)
 	if (ios_sizes.full != full || now < ios_sizes.sent ||
 	    now - ios_sizes.sent > 15)
 		ios_sizes_reset();
-	if (ios_sizes.full && now - ios_sizes.sent < 3)
-		return ios_sizes.limited;
+	/* Type-only peers need an extra control round. Allow two seconds
+	 * per comparison, still requiring two distinct full-size misses. */
+	if (ios_sizes.full && now - ios_sizes.sent < (ios_sizes.short_replies ? 2 : 3))
+		return ios_divert(payload);
 	if (ios_sizes.pending) {
-		if (ios_sizes.full_ok) {
-			ios_sizes.misses = 0;
-			if (ios_sizes.passes < 2)
-				ios_sizes.passes++;
-			if (ios_sizes.passes == 2)
-				ios_sizes.limited = false;
-		} else if (ios_sizes.base_ok) {
-			ios_sizes.passes = 0;
-			if (ios_sizes.misses < 2)
-				ios_sizes.misses++;
-			if (ios_sizes.misses == 2)
-				ios_sizes.limited = true;
-		} else {
-			/* No padded echoes is not evidence of an MTU problem. */
-			ios_sizes.misses = ios_sizes.passes = 0;
-			ios_sizes.limited = false;
-		}
+		next = ios_sample();
 		ios_sizes.pending = false;
 	}
-	/* A single miss or a first success during recovery needs corroboration.
-	 * Otherwise, back off for healthy paths and clients ignoring padding. */
-	if (ios_sizes.full && ios_sizes.misses == 0 && !ios_sizes.limited &&
-	    now - ios_sizes.sent < 12)
+	if (ios_sizes.full && next == IOS_COMPARE && !ios_sizes.misses &&
+	    !ios_sizes.limited && now - ios_sizes.sent < 12)
 		return false;
+
 	ios_sizes.full = full;
+	ios_sizes.pair = next;
+	ios_sizes.target = next == IOS_CONTROL ? IOS_BASE_DATA :
+			   (next == IOS_MIDDLE ? ios_middle() : full);
 	ios_sizes.sent = now;
 	ios_sizes.base_ok = ios_sizes.full_ok = false;
+	ios_sizes.short_replies = 0;
 	++ios_serial;
 	uint8_t probe[IOS_MAX_DATA + 1] = {AC_PKT_DPD_OUT};
 	memcpy(probe + 1, &ios_serial, sizeof(ios_serial));
-	for (int tag = 1; tag <= 2; ++tag) {
-		int size = (tag == 1 ? IOS_BASE_DATA : full) + 1;
+	for (int i = 0; i < 2; ++i) {
+		int tag = next == IOS_REVERSE ? 2 - i : 1 + i;
+		int size = (tag == 1 ? IOS_BASE_DATA : ios_sizes.target) + 1;
 		probe[5] = tag;
 		int ret = dtls_send(dtls, probe, size);
 		if (ret != size) {
 			if (ret != GNUTLS_E_LARGE_PACKET)
 				dtls_fail(ws, dtls, "send", ret);
 			ios_sizes.misses = ios_sizes.passes = 0;
-			return ios_sizes.limited;
+			return ios_divert(payload);
 		}
 	}
 	ios_sizes.pending = true;
-	return ios_sizes.limited;
+	return ios_divert(payload);
 }
 
 '''
 replace('static void ios_reset(time_t now)\n{', policy + 'static void ios_reset(time_t now)\n{\n\tios_sizes_reset();')
-replace('ios_reply(tnow->tv_sec, data.data[0]);', '''if (data.size == 1)
-					ios_reply(tnow->tv_sec, data.data[0]);
-				else
-					ios_size_reply(tnow->tv_sec, data.data, data.size);''')
+replace('ios_reply(tnow->tv_sec, data.data[0]);', '''ios_size_reply(tnow->tv_sec, data.data, data.size);
+				if (data.size == 1)
+					ios_reply(tnow->tv_sec, data.data[0]);''')
+# The upstream worker verifies a record on a replacement UDP socket before
+# dtls_set_socket() is called. A ClientHello on the candidate slot has
+# UP_SETUP and must not affect the current path.
+rebind = '''static void ios_rebind(struct dtls_st *dtls)
+{
+	if (!ios_path.enabled || (dtls->udp_state != UP_ACTIVE &&
+				  dtls->udp_state != UP_INACTIVE))
+		return;
+	ios_sizes_reset();
+	ios_path.waiting = false;
+	ios_path.fallback = true;
+	ios_path.sent = 0;
+	dtls->udp_state = UP_INACTIVE;
+}
+
+'''
+anchor = 'void dtls_set_socket(struct dtls_st *dtls, int fd, UdpFdMsg *msg)'
+replace(anchor, rebind + anchor)
+anchor = 'int watching = ev_is_active(&dtls->io);'
+replace(anchor, anchor + '\n\tios_rebind(dtls);')
 replace('tls_retry = 0;', 'tls_retry = ios_large_tls(ws, tnow->tv_sec, dtls_to_send.size);')
 replace('''if (DTLS_ACTIVE(ws)->udp_state == UP_ACTIVE) {
 			ws->tun_bytes_out += dtls_to_send.size;''', '''if (DTLS_ACTIVE(ws)->udp_state == UP_ACTIVE && !tls_retry) {
@@ -639,9 +727,11 @@ replace('''if (DTLS_ACTIVE(ws)->udp_state == UP_ACTIVE) {
 replace('oclog(ws, LOG_DEBUG, "iOS DTLS downlink checks active");',
         '''oclog(ws, LOG_DEBUG, "iOS DTLS downlink checks active");
 	if (ios_path.enabled)
-		oclog(ws, LOG_DEBUG, "iOS adaptive DTLS size checks active");''')
+		oclog(ws, LOG_DEBUG, "iOS adaptive DTLS size checks active");
+	if (ios_path.enabled)
+		oclog(ws, LOG_DEBUG, "iOS adaptive video checks v77");''')
 updated = code.encode()
-if hashlib.sha256(updated).hexdigest() != '57369fd950bf37f8894e471f66d65e3df2bbb60f5426b526e097b729a9e369d1':
+if hashlib.sha256(updated).hexdigest() != 'a69add839a075a6a2b1683d5f910b85849568abb3f6258df10b6ddeea926911b':
     raise SystemExit('iOS boyut denetimi doğrulanamadı.')
 source.write_bytes(updated)
 ADAPTIVE73
@@ -665,8 +755,8 @@ expected = {
         '1d8c9af6ca9d645ece531a399c219f970563798df3b3ab732e4c56d3a173f5be',
     '75ef2ed76a410aab18cb8b22d01bee4f7f67e1fe73efe1c15c6cd9569ceed5b2':
         '9b454e1dbd5795add8ab69ea2c898646a2143db8a77ab25a239d81f8a6062684',
-    '57369fd950bf37f8894e471f66d65e3df2bbb60f5426b526e097b729a9e369d1':
-        'bee0fe760c0784eeb76e7ead57d5e29561545a730a7a70e0d814131a3fa0ddb5',
+    'a69add839a075a6a2b1683d5f910b85849568abb3f6258df10b6ddeea926911b':
+        'cd408f79f4153d09c3d54af54e3ee484e0cef20288184fac07cf4bf21848c242',
 }
 digest = hashlib.sha256(data).hexdigest()
 if digest not in expected:

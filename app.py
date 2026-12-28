@@ -571,6 +571,7 @@ EVENT_LABELS = {
     "set_node_access": "Müşteri node izinleri güncellendi",
     "node_settings": "Node ayarları güncellendi",
     "node_failover": "Otomatik yedeğe geçiş ayarı güncellendi",
+    "profile_balance": "Kişisel profillerde yük dağıtımı güncellendi",
     "node_setup": "Node kurulum işlemi",
     "raise_capacity": "Ana VPN sunucusunun ortak bağlantı sınırı için işlem yapıldı",
     "vpn_health_telegram": "VPN sağlık bildirimleri güncellendi",
@@ -602,7 +603,8 @@ def record_event(payload):
         detail += f" · Sınır {payload['max_same_clients']} · Kapatılması istenen {len(payload.get('disconnect', []))}"
     if op == "node_align_engine":
         mode = "Bekleme iptal edildi" if "cancel" in payload else "Boşalınca" if payload.get("wait") else "Şimdi"
-        detail = f"Node {payload['id']} · {mode}"
+        profile = {"video": "Mobil video", "restore": "Önceki mobil sürüm"}.get(payload.get("profile"))
+        detail = f"Node {payload['id']} · {mode}" + (f" · {profile}" if profile else "")
     if op == "queue_node_update":
         detail = f"VPN sunucusu {payload['id']} · v{payload['version']}"
     if op in ("tunnel_recover", "set_tunnel_display"):
@@ -612,7 +614,7 @@ def record_event(payload):
         detail = f"{payload['gateway']} · {mode[payload['mode']]}"
     if op == "set_tunnel_policy":
         detail = f"{payload['gateway']} · {len(payload['members'])} müşteri · Varsayılan: {payload['default'] or '—'}"
-    if op == "node_failover":
+    if op in ("node_failover", "profile_balance"):
         detail = "Açık" if payload["enabled"] else "Kapalı"
     if op in ("node_settings", "node_setup"):
         detail = payload["id"] + (" · " + payload["action"] if op == "node_setup" else "")
@@ -677,7 +679,7 @@ def helper(payload):
             raise CustomerProfileNotFound(message)
         raise RuntimeError(message)
     result = data["data"]
-    if payload.get("op") != "state":
+    if payload.get("op") != "state" and not (isinstance(result, dict) and result.get("review_required")):
         try:
             record_event(payload)
         except sqlite3.Error:
@@ -889,7 +891,11 @@ def operation_error(exc):
 
 def api_operation(payload):
     try:
-        return jsonify(helper(payload))
+        result = helper(payload)
+        if payload["op"] in ("set_tunnel_policy", "set_user_tunnel") and result.get("review_required"):
+            # An older panel must not display a successful save for an unconfirmed move.
+            return jsonify(code="tunnel_review", **result), 409
+        return jsonify(result)
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
         return operation_error(exc)
 
@@ -2432,23 +2438,26 @@ def api_user_extend(username):
 def api_user_expiry(username):
     try:
         body = json_body()
-        if ((set(body) - {"expected_profile"}) not in ({"days"}, {"expires_at"}, {"renew_from"})
-                or body.get("days") == ""):
-            raise ValueError("Tek bir süre seçin. Sınırsız süre için null kullanın.")
-        if "renew_from" in body:
+        if set(body) - {"expected_profile"} == {"renew_from"}:
             expiry = body["renew_from"]
             if type(expiry) is not int or expiry <= 0:
                 raise ValueError("Geçerli bir abonelik bitiş tarihi gerekli.")
             return panel_customer_edit(body, username, "set_expiry", renew_from=expiry)
+        if ((set(body) - {"expected_profile", "expected_expiry"}) not in ({"days"}, {"expires_at"})
+                or body.get("days") == ""):
+            raise ValueError("Tek bir süre seçin. Sınırsız süre için null kullanın.")
+        expected = body.get("expected_expiry")
+        if "expected_expiry" not in body or (expected is not None and (type(expected) is not int or expected <= 0)):
+            return operation_error(ValueError("Subscription changed. Refresh the customer list."))
         if "expires_at" in body:
             expires_at = body.get("expires_at")
             if expires_at is not None and (not isinstance(expires_at, int) or isinstance(expires_at, bool)):
                 raise ValueError("Bitiş tarihi geçerli değil.")
-            return panel_customer_edit(body, username, "set_expiry", expires_at=expires_at)
+            return panel_customer_edit(body, username, "set_expiry", expires_at=expires_at, expected_expiry=expected)
         days = body.get("days")
         if days is not None and days != "" and (not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= 3650):
             raise ValueError("Süre 1–3650 gün arasında veya sınırsız olmalı.")
-        return panel_customer_edit(body, username, "set_expiry", days=days)
+        return panel_customer_edit(body, username, "set_expiry", days=days, expected_expiry=expected)
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
 
@@ -2567,6 +2576,15 @@ def api_tunnel_recover():
         return operation_error(exc)
 
 
+def tunnel_edit_fields(body):
+    if "preview_token" not in body:
+        return set(body)
+    if (body.get("preview") is True or not isinstance(body["preview_token"], str)
+            or not re.fullmatch(r"[a-f0-9]{72}", body["preview_token"])):
+        raise ValueError("tunnel_invalid")
+    return set(body) - {"preview_token"}
+
+
 @app.post("/api/tunnel-access")
 @login_required
 def api_tunnel_access():
@@ -2581,7 +2599,7 @@ def api_tunnel_access():
             if (type(body.get("general_if_last")) is not bool
                     or (mode == "transfer" and body["general_if_last"])):
                 raise ValueError("tunnel_invalid")
-        if (set(body) != fields
+        if (tunnel_edit_fields(body) != fields
                 or mode not in ("selected", "all", "add", "remove", "general", "transfer", "detach")
                 or not valid_tunnel_revision(body["revision"]) or type(body["preview"]) is not bool
                 or not valid_tunnel_list(body["tunnels"])
@@ -2628,7 +2646,7 @@ def api_set_tunnel_policy():
         return jsonify(error="Tunnel administration requires HTTPS."), 403
     try:
         body = json_body()
-        if (set(body) != {"gateway", "managed", "members", "default", "revision"}
+        if (tunnel_edit_fields(body) != {"gateway", "managed", "members", "default", "revision"}
                 or not body["gateway"] or not valid_tunnel_id(body["gateway"])
                 or type(body["managed"]) is not bool or not valid_tunnel_id(body["default"])
                 or not valid_tunnel_revision(body["revision"]) or not isinstance(body["members"], list)):
@@ -2652,7 +2670,7 @@ def api_user_tunnel(username):
         return jsonify(error="Tunnel administration requires HTTPS."), 403
     try:
         body = json_body()
-        if (set(body) != {"tunnel", "expected_profile", "revision"}
+        if (tunnel_edit_fields(body) != {"tunnel", "expected_profile", "revision"}
                 or not valid_tunnel_member(username, body["expected_profile"])
                 or not valid_tunnel_id(body["tunnel"]) or not valid_tunnel_revision(body["revision"])):
             raise ValueError("tunnel_invalid")
@@ -2786,6 +2804,8 @@ def node_admin_command(operation, keys, node_id=None):
         return jsonify(error="Node administration requires HTTPS."), 403
     try:
         body = node_admin_body(2048)
+        if operation == "profile_balance" and type(body.get("enabled")) is not bool:
+            raise ValueError("node_invalid")
         if not body or set(body) - keys or (node_id is not None and not re.fullmatch(r"[a-f0-9]{24}", node_id)):
             raise ValueError("node_invalid")
         return api_operation({"op": operation, **({"id": node_id} if node_id else {}), **body})
@@ -2809,6 +2829,12 @@ def api_node_settings(node_id):
 @login_required
 def api_node_failover():
     return node_admin_command("node_failover", {"enabled"})
+
+
+@app.post("/api/nodes/profile-balance")
+@login_required
+def api_profile_balance():
+    return node_admin_command("profile_balance", {"enabled"})
 
 
 @app.route("/api/nodes/access", methods=["GET", "POST"])
@@ -2876,6 +2902,8 @@ def api_align_node_engine(node_id):
         body = node_admin_body(128)
         if not re.fullmatch(r"[a-f0-9]{24}", node_id) or not (
                 body == {} or (set(body) == {"wait"} and body["wait"] is True)
+                or (set(body) in ({"profile"}, {"profile", "wait"})
+                    and body["profile"] in ("video", "restore") and body.get("wait", True) is True)
                 or (set(body) == {"cancel"} and isinstance(body["cancel"], str)
                     and re.fullmatch(r"[a-f0-9]{24}", body["cancel"]))):
             raise ValueError("node_invalid")

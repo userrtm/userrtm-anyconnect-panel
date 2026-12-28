@@ -282,6 +282,11 @@ def report_checks(config, health):
         engine = tools['checked_engine'](tools['running_ocserv_engine']())
         if engine is not None:
             checks['engine'] = engine
+            if engine['build'] == 'mobile-adaptive' and engine['digest']:
+                marker = Path('/var/lib/userrtm-node-engine/video-origin')
+                if marker.is_file() and re.fullmatch(rb'[a-f0-9]{64} ' + engine['digest'].encode() + b'\n',
+                                                     marker.read_bytes()):
+                    checks['video_return'] = True
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
         pass
     return checks
@@ -507,6 +512,103 @@ def boot_seconds():
     return time.clock_gettime(time.CLOCK_BOOTTIME)
 
 
+def tunnel_sample(interfaces, root=Path('/sys/class/net')):
+    """TUN counters only. A recycled interface must start a fresh measurement."""
+    current = {}
+    for index, name in interfaces:
+        if not re.fullmatch(r'vpns[0-9]{1,10}', name):
+            continue
+        dev = root / name
+        try:
+            if int((dev / 'ifindex').read_text()) != index or not (dev / 'tun_flags').is_file():
+                continue
+            down = int((dev / 'statistics/tx_bytes').read_text())
+            up = int((dev / 'statistics/rx_bytes').read_text())
+            if min(down, up) >= 0 and int((dev / 'ifindex').read_text()) == index:
+                current[index] = (down, up)
+        except (OSError, ValueError):
+            continue
+    return current
+
+
+class VideoWindow:
+    """Detect abrupt delivery gaps, not app identity, loss or player state."""
+    def __init__(self):
+        self.last = None
+        self.series = {}
+        self.history = []
+
+    def advance(self, now, counters):
+        elapsed = now - self.last if self.last is not None else 0
+        self.last = now
+        if not .75 <= elapsed <= 1.5:
+            self.series = {}
+            self.history = []
+        current = {}
+        events = active = 0
+        for index, (down, up) in counters.items():
+            previous = self.series.get(index)
+            fast = gap = 0
+            if previous and down >= previous[0] and up >= previous[1]:
+                rate = (down - previous[0]) / elapsed
+                # Two seconds of inbound demand after two busy seconds.
+                # Ignore quiet players, counter resets and short bursts.
+                if rate >= 65536:
+                    fast = min(2, previous[2] + 1)
+                elif rate < 4096 and up > previous[1] and (previous[2] == 2 or previous[3]):
+                    gap = previous[3] + 1
+                    if gap >= 2:
+                        active += 1
+                        events += int(gap == 2)
+            current[index] = down, up, fast, gap
+        self.series = current
+        self.history = [(at, n) for at, n in self.history if 0 <= now - at <= 60]
+        self.history.append((now, events))
+        return {'at': now, 'seconds': int(now - self.history[0][0]),
+                'events': sum(n for _, n in self.history), 'active': active, 'links': len(current)}
+
+
+def observe_video():
+    # A short lease tied to successful node sync. No persistent service,
+    # customer identifiers, addresses, payload inspection or per-user history.
+    folder = RUNTIME / 'video'
+    window = VideoWindow()
+    started = boot_seconds()
+    while 0 <= (now := boot_seconds()) - started < 900:
+        deadline = read_json(folder / 'lease', 0)
+        if not 0 < deadline - now <= 60:
+            break
+        sample = window.advance(now, tunnel_sample(socket.if_nameindex()))
+        write_json(folder / 'window', sample)
+        time.sleep(max(.1, 1 - (boot_seconds() - now)))
+
+
+def video_report(checks, summary):
+    """Report only the most recent validated aggregate. Never gate admission."""
+    if (checks.get('engine') or {}).get('build') != 'mobile-adaptive' or not isinstance(summary, dict):
+        return
+    folder = RUNTIME / 'video'
+    try:
+        now = boot_seconds()
+        if type(summary.get('sessions')) is not int or summary['sessions'] < 1:
+            (folder / 'lease').unlink(missing_ok=True)
+            return
+        folder.mkdir(exist_ok=True, mode=0o700)
+        write_json(folder / 'lease', now + 55)
+        sample = read_json(folder / 'window', {})
+        if isinstance(sample, dict) and 0 <= now - sample.get('at', -10) <= 4:
+            if sample['seconds'] >= 4 and sample['links'] > 0:
+                checks['video'] = {key: sample[key] for key in ('seconds', 'events', 'active', 'links')}
+            return
+        command('systemd-run', '--quiet', '--collect', '--no-block', '--unit=userrtm-video-window',
+                '-p', 'RuntimeMaxSec=920', '-p', 'Nice=10', '-p', 'NoNewPrivileges=yes',
+                '-p', 'CapabilityBoundingSet=', '-p', 'ProtectSystem=strict', '-p', 'ProtectHome=yes',
+                '-p', 'ReadWritePaths=/run/ocserv-node/video', '-p', 'RestrictAddressFamilies=AF_UNIX AF_NETLINK',
+                '/usr/bin/python3', '-I', '/usr/local/sbin/any-node', 'observe-video', timeout=2)
+    except (OSError, TypeError, KeyError, ValueError, subprocess.SubprocessError):
+        pass
+
+
 def report_update():
     if not NODE_VERSION.is_file() or not UPDATE_SERVICE.is_file():
         return {}
@@ -562,7 +664,7 @@ def accept_engine(job, config):
             or job['build'] not in ENGINE_BUILDS or type(job['deadline']) is not int
             or not 0 < job['deadline'] - time.time() <= 180 or config.get('admission') is not True
             or config.get('next_host') or config.get('staged') or not has_admission_hooks()
-            or NODE_VERSION.read_text().strip() != '1.8.76'):
+            or NODE_VERSION.read_text().strip() != '1.8.77'):
         return
     run_id = job['id']
     if engine_state().get('engine_status', {}).get('id') == run_id:
@@ -632,7 +734,7 @@ def prepare_and_align(build, directory, deadline):
     try:
         updater = runpy.run_path(str(NODE_VERSION.with_name('update_panel.py')))
         version, revision = updater['update_candidate']()
-        if version != '1.8.76' or NODE_VERSION.read_text().strip() != version:
+        if version != '1.8.77' or NODE_VERSION.read_text().strip() != version:
             raise ValueError('Node release changed.')
         updater['fetch_release'](version, revision, directory, files=ENGINE_FILES)
         scripts = directory / 'scripts'
@@ -706,6 +808,7 @@ def synchronize():
                   'checks': {**report_checks(config, health), **collect_connectivity(),
                              'engine_platform': engine_platform(),
                              'admission': has_admission_hooks()}}
+        video_report(report['checks'], report['telemetry'])
         if report['checks']['admission'] and not config.get('admission'):
             # Seed sessions already active when upgrading before enabling new
             # admission checks. A partial inventory is retried on the next sync.
@@ -981,7 +1084,7 @@ def main():
     enroll = sub.add_parser('enroll')
     enroll.add_argument('--preflight', action='store_true')
     enroll.add_argument('origin', nargs='?')
-    for action in ('prepare', 'sync', 'enable-telemetry', 'repair-transport'):
+    for action in ('prepare', 'sync', 'enable-telemetry', 'repair-transport', 'observe-video'):
         sub.add_parser(action)
     align = sub.add_parser('align-engine')
     align.add_argument('run_id')
@@ -1003,6 +1106,8 @@ def main():
     elif args.action == 'sync':
         prepare_runtime()
         synchronize()
+    elif args.action == 'observe-video':
+        observe_video()
     elif args.action == 'align-engine':
         align_engine(args.run_id, args.build, args.deadline)
     elif args.action == 'repair-transport':
