@@ -59,14 +59,14 @@ def test_offline_archive_must_match_pinned_bytes(jammy):
     assert dest.read_bytes() == b'demo' and not jammy.runpy.mock_calls
 
 
-@pytest.mark.parametrize('version', ['1.8.78', '1.8.79', '1.8.80'])
+@pytest.mark.parametrize('version', ['1.8.79', '1.8.80', '1.8.81'])
 def test_release_must_be_verified_and_match_installer(jammy, version):
-    (jammy.ROOT / 'VERSION').write_text('1.8.79\n')
+    (jammy.ROOT / 'VERSION').write_text('1.8.80\n')
     release = {'update_candidate': lambda: (version, 'a'*40)}
     download = Mock()
     jammy.runpy.run_path.side_effect = [release, {'download_engines': download}]
     target = jammy.ROOT / 'download'
-    if version != '1.8.79':
+    if version != '1.8.80':
         with pytest.raises(ValueError, match='matching published installer'):
             jammy.fetch(target, {})
         assert not download.called

@@ -246,6 +246,10 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
         <input id="settings-search" type="search" autocomplete="off" aria-controls="settings-groups" data-i18n-placeholder="findSetting">
       </label>
+      <aside id="storage-alert" class="notice warning" role="status" hidden>
+        <span data-i18n="storageWarning"></span>
+        <button type="button" class="button ghost" data-settings="settings-update" data-target="backup-storage" data-i18n="storageTitle"></button>
+      </aside>
       <p id="settings-empty" class="muted" role="status" hidden data-i18n="noSetting"></p>
       <div class="settings-grid" id="settings-groups">
         <details id="vpn-health" name="settings-group" class="setting-block compact-setting setting-group" data-report>
@@ -538,11 +542,57 @@
             <i class="history-chevron" aria-hidden="true"></i>
           </summary>
           <div class="compact-setting-body">
+            <details id="migration" class="compact-setting">
+              <summary>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg>
+                <span data-i18n="migrationTitle"></span><i class="history-chevron" aria-hidden="true"></i>
+              </summary>
+              <fieldset id="migration-controls">
+                <div class="migration-endpoints">
+                  <button type="button" class="button" aria-pressed="true" aria-controls="migration-source" data-i18n="migrationSource"></button>
+                  <button type="button" class="button" aria-pressed="false" aria-controls="migration-target" data-i18n="migrationTarget"></button>
+                </div>
+                <section id="migration-source">
+                  <p data-i18n="migrationScope"></p>
+                  <div class="migration-inputs">
+                    <label><span data-i18n="migrationNewKey"></span><input id="migration-new-key" type="password" autocomplete="off" spellcheck="false" aria-describedby="migration-rules"></label>
+                    <label><span data-i18n="backupKeyConfirm"></span><input id="migration-repeat-key" type="password" autocomplete="off" spellcheck="false"></label>
+                  </div>
+                  <p id="migration-rules" class="muted" data-i18n="migrationRules"></p>
+                  <button id="migration-export" type="button" class="button primary" data-i18n="migrationDownload"></button>
+                </section>
+                <section id="migration-target" hidden>
+                  <p data-i18n="migrationTargetHint"></p>
+                  <div class="migration-inputs">
+                    <label><span data-i18n="migrationArchive"></span><input id="migration-file" type="file" accept=".ugbackup"></label>
+                    <label><span data-i18n="restoreKeyLabel"></span><input id="migration-key" type="password" autocomplete="off" spellcheck="false"></label>
+                  </div>
+                  <button id="migration-preview" type="button" class="button primary" data-i18n="migrationCheck"></button>
+                  <p class="muted" data-i18n="migrationCheckHint"></p>
+                  <section id="migration-review" tabindex="-1" aria-labelledby="migration-result" hidden>
+                    <h3 id="migration-result"></h3>
+                    <dl id="migration-stats"></dl>
+                    <ul id="migration-blockers" class="notice warning" hidden></ul>
+                    <div id="migration-cutover" hidden>
+                      <p data-i18n="migrationNext"></p>
+                      <p id="migration-hub-next" data-i18n="migrationHubNext"></p>
+                      <p class="muted" data-i18n="migrationWindow"></p>
+                      <label><span data-i18n="migrationRepeat"></span><input id="migration-restore-key" type="password" autocomplete="off" spellcheck="false"></label>
+                      <label class="migration-ack"><input id="migration-offline" type="checkbox" autocomplete="off"><span data-i18n="migrationOffline"></span></label>
+                      <button id="migration-restore" type="button" class="button danger" disabled data-i18n="migrationApply"></button>
+                    </div>
+                  </section>
+                </section>
+              </fieldset>
+              <p id="migration-status" role="status" tabindex="-1"></p>
+            </details>
             <section id="backup-summary" aria-labelledby="backup-summary-title">
               <header>
                 <h3 id="backup-summary-title" data-i18n="backupSummaryTitle">Yedekleme durumu</h3>
                 <button id="backup-summary-refresh" type="button" class="button ghost" data-i18n="refresh">Yenile</button>
               </header>
+              <div id="backup-destination" data-i18n="backupDestination"></div>
+              <div id="backup-destination-change" role="status" data-i18n="backupPendingDestination" hidden></div>
               <dl aria-live="polite">
                 <div id="backup-last-success">
                   <dt><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span data-i18n="backupLastSuccess">Son başarılı yedek</span></dt>
@@ -605,6 +655,29 @@
               <p class="muted" data-i18n="rollbackHint">Her panel güncellemesinden önce kod ve VPN yapılandırması için geri dönüş kopyası oluşturulur. Müşteri veritabanı korunur.</p>
               <div id="snapshot-list" class="snapshot-list" aria-live="polite"></div>
             </div>
+            <section id="backup-storage" class="setting-block" aria-labelledby="storage-title">
+              <div class="panel-head">
+                <h3 id="storage-title" data-i18n="storageTitle"></h3>
+                <button id="storage-refresh" type="button" class="button ghost" data-i18n="refresh"></button>
+              </div>
+              <div id="storage-usage" hidden>
+                <div id="storage-space"></div>
+                <progress id="storage-meter" aria-labelledby="storage-space"></progress>
+                <p id="storage-summary" class="muted"></p>
+              </div>
+              <p id="storage-warning" class="notice warning" role="status" data-i18n="storageWarning" hidden></p>
+              <div class="storage-config">
+                <label><span data-i18n="storageKeep"></span>
+                  <select id="storage-keep" disabled>
+                    <option value="0" data-i18n="storageOff"></option>
+                    <option>3</option><option>5</option><option>10</option><option>20</option><option>30</option>
+                  </select>
+                </label>
+                <button id="storage-save" type="button" class="button primary" data-i18n="save" disabled></button>
+              </div>
+              <p class="muted" data-i18n="storageHint"></p>
+              <p id="storage-status" role="status"></p>
+            </section>
           </div>
         </details>
         <details id="settings-advanced" name="settings-group" class="setting-block compact-setting setting-group" data-report>

@@ -277,7 +277,7 @@ def test_telegram_worker_sends_valid_multipart_only_when_due(installed, monkeypa
         assert fields["document"].get_filename().endswith(".ugbackup")
         assert fields["document"].get_content_type() == "application/octet-stream"
         sent.append(fields["document"].get_payload(decode=True))
-        return io.BytesIO(b'{"ok":true}')
+        return io.BytesIO(b'{"ok":true,"result":{"message_id":1,"chat":{"id":-123}}}')
 
     monkeypatch.setattr(h.urllib.request, "urlopen", accept)
     h.sys.argv = ["helper", "--telegram-backup"]

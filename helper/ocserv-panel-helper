@@ -4119,7 +4119,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.79' and node.get('admission') is True
+    return (node.get('version') == '1.8.80' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -4177,7 +4177,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.79'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.80'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -5784,7 +5784,7 @@ def maintenance_state():
     except (OSError, ValueError, TypeError):
         backup = {}
         backup_state = {'configured': False, 'encryption_ready': False, 'chat_id': '', 'interval_hours': 'off'}
-    backup_job = telegram_job()
+    backup_job = telegram_job(backup)
     backup_state['summary'] = telegram_summary(backup, backup_job)
     backup_job = telegram_progress(backup_job)
     controls = Path('/proc/sys/net/ipv4/tcp_available_congestion_control')
@@ -6437,7 +6437,7 @@ def validate_backup_data(names, read, *, missing_passwords=()):
 
 def validate_backup_payload(bundle, manifest):
     return validate_backup_data(manifest['files'], lambda name: bundle.read('root/' + name),
-                                missing_passwords=manifest.get('missing_passwords', []))
+                                missing_passwords=() if manifest.get('schema') == 2 else manifest.get('missing_passwords', []))
 
 
 def missing_backup_passwords(names, read):
@@ -6475,7 +6475,7 @@ def validate_live_backup_data(root, *, preflight=False):
     return validate_backup_data(names, read, missing_passwords=missing)
 
 
-def pack_backup(files, links, *, quarantine=False):
+def pack_backup(files, links, *, quarantine=False, migration=False):
     if len(files) + 1 > 5000 or len(links) > 5000:
         raise ValueError('Backup contains too many files or certificate links.')
     if any(len(entry[0]) > 64 * 1024 * 1024 for entry in files.values()):
@@ -6483,7 +6483,7 @@ def pack_backup(files, links, *, quarantine=False):
     if sum(len(entry[0]) for entry in files.values()) > 160 * 1024 * 1024:
         raise ValueError('Backup exceeds the 160 MiB expanded restore limit.')
     version_path = Path('/opt/ocserv-panel/VERSION')
-    manifest = {'schema': -1 if quarantine else 1, 'created_at': int(time.time()),
+    manifest = {'schema': -1 if quarantine else (2 if migration else 1), 'created_at': int(time.time()),
                 'panel_version': version_path.read_text(encoding='ascii').strip() if version_path.is_file() else 'unknown',
                 'files': {}, 'symlinks': links}
     if not quarantine and BACKUP_META in files and BACKUP_PASSWORDS in files:
@@ -6498,7 +6498,7 @@ def pack_backup(files, links, *, quarantine=False):
     archive.seek(0)
     content = archive.read()
     archive.close()
-    checked, checked_manifest = validate_backup_archive(content, quarantine=quarantine)
+    checked, checked_manifest = validate_backup_archive(content, quarantine=quarantine, migration=migration)
     with checked:
         if not quarantine:
             validate_backup_payload(checked, checked_manifest)
@@ -6609,7 +6609,7 @@ def standby_status():
                 armed = _standby_identity(info, hub, encryption) == record['identity']
     except (OSError, ValueError):
         pass
-    return {'last_backup_at': telegram_summary(settings, telegram_job())['last_success_at'],
+    return {'last_backup_at': telegram_summary(settings, telegram_job(settings))['last_success_at'],
             'encrypted': bool(encryption), 'interval_hours': int(interval) if interval in ('5', '10', '24') else None,
             'hub': bool(hub), 'armed': armed,
             'verify': {k: record[k] for k in ('at', 'ok', 'created_at', 'automatic')} if record else None}
@@ -6817,6 +6817,11 @@ def telegram_send_document(token, chat_id, path, content):
         raise RuntimeError('Telegram did not accept the backup file.') from None
     if not isinstance(result, dict) or result.get('ok') is not True:
         raise RuntimeError('Telegram rejected the backup file. Check the bot token and chat ID.')
+    receipt = result.get('result')
+    if (not isinstance(receipt, dict) or type(receipt.get('message_id')) is not int
+            or receipt['message_id'] <= 0 or not isinstance(receipt.get('chat'), dict)
+            or type(receipt['chat'].get('id')) is not int or receipt['chat']['id'] != int(chat_id)):
+        raise RuntimeError('The destination did not confirm delivery.')
     return True
 
 
@@ -7030,7 +7035,15 @@ def telegram_due_at(settings):
     return telegram_epoch(base + int(interval) * 3600)
 
 
-def telegram_job():
+def telegram_destination(settings):
+    """Local-only routing key. Neither chat IDs nor bot credentials go in the status file."""
+    token, chat = settings.get('token'), settings.get('chat_id')
+    if not token or not chat:
+        return ''
+    return hmac.digest(token.encode(), b'panel-backup-target-v1:' + chat.encode(), 'sha256').hex()
+
+
+def stored_telegram_job():
     try:
         if BACKUP_STATUS.is_file() and not BACKUP_STATUS.is_symlink() and BACKUP_STATUS.stat().st_size <= 65536:
             job = backup_json(BACKUP_STATUS.read_bytes())
@@ -7039,6 +7052,29 @@ def telegram_job():
     except (OSError, ValueError, TypeError):
         pass
     return {'phase': 'idle'}
+
+
+def target_job(stored, settings):
+    key = telegram_destination(settings)
+    if not key:
+        return {'phase': 'idle'}
+    if stored.get('target') == key:
+        return stored
+    records = stored.get('destinations')
+    if isinstance(records, dict) and isinstance(records.get(key), dict):
+        return {'phase': 'idle', 'history': records[key]}
+    if 'target' not in stored and not settings.get('scoped_history'):
+        # Older status files cannot prove where a successful delivery went.
+        # last_sent_at in the destination settings is independently recorded.
+        updated = telegram_epoch(stored.get('updated_at'))
+        if (stored.get('phase') == 'failed' and updated
+                and updated >= (telegram_epoch(settings.get('configured_at')) or 0)):
+            return {k: v for k, v in stored.items() if k != 'history'}
+    return {'phase': 'idle'}
+
+
+def telegram_job(settings=None):
+    return target_job(stored_telegram_job(), telegram_settings() if settings is None else settings)
 
 
 def telegram_progress(job):
@@ -7088,13 +7124,30 @@ def telegram_summary(settings, job):
     return history
 
 
-def write_telegram_job(job):
+def write_telegram_job(job, settings=None):
     # Manual queue admission and timer completion may race. Serialize only
     # this short read/modify/write, never the network send or archive creation.
     with TELEGRAM_BACKUP.with_suffix('.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        job = dict(job, history=telegram_history(telegram_job()))
+        if settings is None:
+            settings = telegram_settings()
+        stored = stored_telegram_job()
+        key = telegram_destination(settings)
+        records = stored.get('destinations')
+        records = records if isinstance(records, dict) else {}
+        # Persist only known history fields and bound growth across account changes.
+        records = {k: telegram_history({'history': v}) for k, v in records.items()
+                   if re.fullmatch('[a-f0-9]{64}', k) and k != key and isinstance(v, dict)}
+        job = dict(job, target=key, history=telegram_history(target_job(stored, settings)))
         job['history'] = telegram_history(job)
+        if key:
+            records[key] = job['history']
+        # A previous destination may finish while another manual job is queued.
+        # Keep the new job ID for the worker and polling browser in that case.
+        if (stored.get('target') != key and stored.get('phase') in ('queued', 'running')
+                and stored.get('target') == telegram_destination(telegram_settings())):
+            job = stored
+        job['destinations'] = dict(list(records.items())[-8:])
         write_config_file(BACKUP_STATUS, json.dumps(job).encode(), 0o600)
 
 
@@ -7145,6 +7198,8 @@ def _configure_telegram_backup(token, chat_id, interval, passphrase):
             raise RuntimeError(('Could not install the Telegram backup timer. ' + detail)[:300])
     data = {'token': token.strip(), 'chat_id': chat_id.strip(), 'interval_hours': interval,
             'configured_at': int(time.time())}
+    if previous.get('scoped_history') or (previous and telegram_destination(data) != telegram_destination(previous)):
+        data['scoped_history'] = True
     if ready:
         data['encryption'] = encryption
     if previous.get('last_sent_at') and all(data[key] == previous.get(key) for key in ('token', 'chat_id')):
@@ -7166,11 +7221,12 @@ def _configure_telegram_backup(token, chat_id, interval, passphrase):
             write_config_file(TELEGRAM_BACKUP, previous_bytes, 0o600)
         raise
     return {'configured': True, 'interval_hours': interval, 'encryption_ready': ready,
-            'summary': telegram_summary(data, telegram_job())}
+            'summary': telegram_summary(data, telegram_job(data))}
 
 
-def send_panel_backup():
-    settings = telegram_settings()
+def send_panel_backup(settings=None):
+    if settings is None:
+        settings = telegram_settings()
     if not settings:
         raise RuntimeError('Set the Telegram bot token and Chat ID in Settings first.')
     encryption = telegram_key(settings)
@@ -7196,11 +7252,11 @@ def send_panel_backup():
     return {'sent': True, 'encrypted': True, 'name': path.name, 'bytes': len(content)}
 
 
-def start_backup_worker(status, job_id, command):
+def start_backup_worker(status, job_id, command, *, destination=None):
     def record(phase, **detail):
         job = {'phase': phase, 'id': job_id, 'updated_at': int(time.time()), **detail}
         if status == BACKUP_STATUS:
-            write_telegram_job(dict(job, kind='manual'))
+            write_telegram_job(dict(job, kind='manual'), destination)
         else:
             write_config_file(status, json.dumps(job).encode(), 0o600)
 
@@ -7222,11 +7278,12 @@ def queue_panel_backup():
         raise RuntimeError(ENCRYPTION_REQUIRED)
     backup_id = secrets.token_hex(8)
     start_backup_worker(BACKUP_STATUS, backup_id, ['systemd-run', '--unit', f'userrtm-panel-manual-backup-{backup_id}',
-                                                  '/usr/local/sbin/ocserv-panel-helper', '--telegram-backup', '--force', backup_id])
+                                                  '/usr/local/sbin/ocserv-panel-helper', '--telegram-backup', '--force', backup_id],
+                        destination=settings)
     return {'started': True, 'backup_id': backup_id}
 
 
-def validate_backup_archive(content, *, quarantine=False):
+def validate_backup_archive(content, *, quarantine=False, migration=False):
     if not isinstance(content, bytes) or len(content) > 48 * 1024 * 1024:
         raise ValueError('Backup upload must be a ZIP file smaller than 48 MB.')
     bundle = None
@@ -7239,7 +7296,7 @@ def validate_backup_archive(content, *, quarantine=False):
             raise ValueError('Backup manifest is too large.')
         manifest = backup_json(bundle.read('manifest.json'))
         if (not isinstance(manifest, dict) or type(manifest.get('schema')) is not int
-                or manifest.get('schema') != (-1 if quarantine else 1) or not isinstance(manifest.get('files'), dict)):
+                or manifest.get('schema') != (-1 if quarantine else (2 if migration else 1)) or not isinstance(manifest.get('files'), dict)):
             raise ValueError('Unsupported or invalid backup format.')
         if set(names) != {'manifest.json', *('root/' + name for name in manifest['files'])}:
             raise ValueError('ZIP contents do not match the backup manifest.')
@@ -7247,7 +7304,9 @@ def validate_backup_archive(content, *, quarantine=False):
         allowed_roots = ('etc/ocserv/', 'etc/ocserv-panel/', 'etc/letsencrypt/', 'var/lib/ocserv-panel/')
         for name, metadata in manifest['files'].items():
             if ('\x00' in name or name.startswith('/') or '..' in Path(name).parts or posixpath.normpath(name) != name
-                    or not (name.startswith(allowed_roots) or name == 'etc/sysctl.d/90-userrtm-speed.conf')):
+                    or (migration and not migration_member(name))
+                    or not (name.startswith(allowed_roots) or name == 'etc/sysctl.d/90-userrtm-speed.conf'
+                            or migration and name == MIGRATION_WG)):
                 raise ValueError('Backup contains a path outside the allowed panel data directories.')
             if (not isinstance(metadata, dict) or type(metadata.get('mode', 0o600)) is not int
                     or not 0 <= metadata.get('mode', 0o600) <= 0o777
@@ -7265,6 +7324,9 @@ def validate_backup_archive(content, *, quarantine=False):
             if not secrets.compare_digest(hashlib.sha256(raw).hexdigest(), str(metadata.get('sha256', ''))):
                 raise ValueError('Backup integrity check failed.')
         links = manifest.get('symlinks', {})
+        if migration and (links or not isinstance(manifest.get('panel_version'), str)
+                          or not NODE_VERSION.fullmatch(manifest['panel_version'])):
+            raise ValueError('Invalid migration manifest.')
         if not isinstance(links, dict) or len(links) > 5000 or set(links) & set(manifest['files']):
             raise ValueError('Backup contains invalid or conflicting certificate links.')
         for name, target in links.items():
@@ -7406,8 +7468,273 @@ def isolate_restored_youtube(staged, incoming_files):
     incoming_files[BACKUP_YOUTUBE] = {'mode': 0o600}
 
 
-def apply_backup_archive(content, *, root=Path('/')):
-    bundle, manifest = validate_backup_archive(content)
+# Transfer archives are opt-in. Unlike routine backups, these include a private
+# WireGuard identity. Neither the Telegram worker nor the ordinary restore path
+# accepts this envelope or the schema of its decrypted ZIP.
+MIGRATION_MAGIC = b'UGMIGRAT\x01\x01'
+MIGRATION_WG = 'etc/wireguard/userrtm-hub.conf'
+MIGRATION_DOMAIN = 'etc/ocserv-panel/vpn-domain'
+MIGRATION_DATA = {BACKUP_CONFIG, BACKUP_PASSWORDS, BACKUP_META, BACKUP_SECRET, BACKUP_NODES,
+                  *BACKUP_DATABASES, *BACKUP_SETTINGS, MIGRATION_DOMAIN, MIGRATION_WG}
+MIGRATION_CERT = re.compile(r'etc/letsencrypt/live/([A-Za-z0-9][A-Za-z0-9.-]{0,252})/(fullchain|privkey)\.pem')
+MIGRATION_HOST_PATHS = {
+    'pid-file': {'/run/ocserv.pid', '/var/run/ocserv.pid'},
+    # Ubuntu 22.04, 24.04 and 26.04 distribute distinct socket names.
+    'socket-file': {'/run/ocserv.socket', '/run/ocserv-socket', 'run/ocserv-socket', '/var/run/ocserv-socket'},
+    'occtl-socket-file': {'/run/occtl.socket', '/var/run/occtl.socket'},
+    'config-per-user': {'/etc/ocserv/config-per-user', '/etc/ocserv/config-per-user/'},
+    'chroot-dir': {'/var/lib/ocserv', '/var/lib/ocserv/'},
+    'ca-cert': {'/etc/ssl/certs/ssl-cert-snakeoil.pem'},
+    'run-as-user': {'nobody', 'ocserv'},
+    'run-as-group': {'daemon', 'nogroup', 'ocserv'},
+    'auth': {'plain[passwd=/etc/ocserv/ocpasswd]', 'pam[service=ocserv-panel-web-login]', 'pam'},
+}
+
+
+def migration_member(name):
+    return (name in MIGRATION_DATA or bool(MIGRATION_CERT.fullmatch(name)) or bool(backup_node_usage_id(name))
+            or name.startswith(BACKUP_LIMIT_PREFIX) and bool(USERNAME_RE.fullmatch(name[len(BACKUP_LIMIT_PREFIX):])))
+
+
+def migration_hub(files, read):
+    # The panel hub stores dynamic peers in tunnel.json, not wg-quick. Accept
+    # only the four lines the installer generates, never hooks or extra peers.
+    if (MIGRATION_WG in files) != (BACKUP_HUB in files):
+        raise ValueError('Incomplete WireGuard hub identity.')
+    registry = backup_json(read(BACKUP_TUNNELS)) if BACKUP_TUNNELS in files else {}
+    gateways = registry.get('gateways', {'legacy': registry} if registry else {})
+    if BACKUP_HUB not in files:
+        if any(row.get('hub_key') or row.get('hub_address') for row in gateways.values()):
+            raise ValueError('Missing WireGuard hub.')
+        return len(gateways)
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+    match = re.fullmatch(rb'\[Interface\]\nPrivateKey = ([A-Za-z0-9+/]{43}=)\n'
+                         rb'Address = 10\.78\.0\.1/24\nListenPort = 51821\n?', read(MIGRATION_WG))
+    if not match:
+        raise ValueError('Unsupported WireGuard hub file.')
+    private = base64.b64decode(match[1], validate=True)
+    if base64.b64encode(private) != match[1] or private == bytes(32):
+        raise ValueError('Invalid WireGuard key.')
+    public = X25519PrivateKey.from_private_bytes(private).public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    hub = backup_json(read(BACKUP_HUB))
+    host, _, port = hub.get('endpoint', '').rpartition(':')
+    if (base64.b64encode(public).decode() != hub['public_key'] or port != '51821' or ':' in host
+            or not validate_endpoint_host(host) or not validate_endpoint_port(hub.get('tcp_port'))
+            or not validate_endpoint_port(hub.get('udp_port'))):
+        raise ValueError('Inconsistent WireGuard hub settings.')
+    addresses, keys = set(), {hub['public_key']}
+    for row in gateways.values():
+        address, peer = row.get('hub_address'), row.get('hub_key')
+        if not address and not peer:
+            continue
+        ip = ipaddress.IPv4Address(address)
+        if str(ip) != address or ip not in HUB_NET or not 2 <= ip.packed[-1] <= 254 or address in addresses:
+            raise ValueError('Invalid or duplicate WireGuard address.')
+        addresses.add(address)
+        if peer or row.get('applied'):
+            if not isinstance(peer, str) or not WIREGUARD_PUBLIC_KEY.fullmatch(peer) or peer in keys:
+                raise ValueError('Invalid or duplicate WireGuard peer.')
+            keys.add(peer)
+    return len(gateways)
+
+
+def migration_certificates(config):
+    """Only import the VPN certificates actually used by this managed configuration."""
+    names = set()
+    for line in config.decode('utf-8').splitlines():
+        stripped = line.partition('#')[0].strip()
+        if not stripped or re.fullmatch(r'\[vhost:[a-zA-Z0-9.-]+\]', stripped):
+            continue
+        field, sep, value = stripped.partition('=')
+        field = field.strip().lower().replace('_', '-')
+        value = value.strip()
+        if not sep or not re.fullmatch(r'[a-z0-9-]+', field) or '\x00' in value or '\\' in value:
+            raise ValueError('Unsupported VPN configuration.')
+        if value.startswith('"') and value.endswith('"'):
+            value = value[1:-1]
+        if 'script' in field:
+            if field not in ('connect-script', 'disconnect-script') or value != '/usr/local/sbin/ocserv-panel-traffic':
+                raise ValueError('Unsupported VPN script.')
+        if field in MIGRATION_HOST_PATHS and value not in MIGRATION_HOST_PATHS[field]:
+            raise ValueError('Unsupported VPN host setting.')
+        if field == 'auth' and value.startswith('pam') and (
+                not WEB_PAM_FILE.is_file() or WEB_PAM_FILE.read_text() != WEB_PAM_RULES
+                or value == 'pam' and not uses_default_pam_service()):
+            raise ValueError('Matching panel PAM integration is required.')
+        if field in ('server-cert', 'server-key'):
+            name = value.removeprefix('/')
+            match = MIGRATION_CERT.fullmatch(name)
+            if (not value.startswith('/') or not match or not validate_endpoint_host(match[1])
+                    or match[2] != ('fullchain' if field == 'server-cert' else 'privkey')):
+                raise ValueError('Unsupported VPN certificate path.')
+            names.add(name)
+    for name in names:
+        pair = {name.rpartition('/')[0] + '/' + base for base in ('fullchain.pem', 'privkey.pem')}
+        if not pair <= names:
+            raise ValueError('Incomplete VPN certificate pair.')
+    return names
+
+
+def migration_sources():
+    # Keep target-only settings (Telegram, panel HTTPS, API key, host hooks,
+    # certbot renewal scripts and credentials) out of the portable dataset.
+    with CONFIG_LOCK.open('a') as config, CUSTOMER_LOCK.open('a') as customers:
+        fcntl.flock(config, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        fcntl.flock(customers, fcntl.LOCK_SH)
+        src, links = backup_sources()
+        files = {path: data for path, data in src.items()
+                 if migration_member(path) and not MIGRATION_CERT.fullmatch(path)}
+        for path in migration_certificates(files[BACKUP_CONFIG][0]):
+            actual = posixpath.normpath(posixpath.join(posixpath.dirname(path), links[path])) if path in links else path
+            files[path] = src[actual]
+        wg = Path('/') / MIGRATION_WG
+        if wg.parent.is_symlink() or wg.is_symlink() or HUB_CONFIG.is_symlink():
+            raise ValueError('Unsafe WireGuard path.')
+        if wg.exists():
+            files[MIGRATION_WG] = (_standby_read(wg, 4096), 0o600, 0, 0)
+    migration_hub(files, lambda name: files[name][0])
+    return pack_backup(files, {}, migration=True)
+
+
+def migration_seal(content, passphrase):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    salt, nonce = secrets.token_bytes(16), secrets.token_bytes(12)
+    header = MIGRATION_MAGIC + salt + nonce
+    cipher = AESGCM(backup_master_key(passphrase, salt))
+    payload = cipher.encrypt(nonce, content, header)
+    if cipher.decrypt(nonce, payload, header) != content:
+        raise RuntimeError('Migration archive failed verification.')
+    return header + payload
+
+
+def migration_open(content, passphrase):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    start = len(MIGRATION_MAGIC) + 28
+    if not content.startswith(MIGRATION_MAGIC) or not start + 16 < len(content) <= MAX_TELEGRAM_BYTES:
+        raise ValueError('Invalid migration file.')
+    header = content[:start]
+    cipher = AESGCM(backup_master_key(passphrase, header[-28:-12]))
+    return cipher.decrypt(header[-12:], content[start:], header)
+
+
+def migration_token(content, issued):
+    stamp = f'{issued:08x}'
+    material = b'migration-preview-v1\0' + stamp.encode() + hashlib.sha256(content).digest()
+    key = SECRET_KEY.read_bytes().strip()
+    if not key:
+        raise ValueError('Install the destination panel before preview.')
+    return stamp + hmac.digest(key, material, 'sha256').hex()[:56]
+
+
+def migration_occupied():
+    traffic = META.with_name('traffic.db')
+    if any(p.is_symlink() for p in (CONFIG, META, PASSWD, NODES, TUNNEL, PANEL_DATABASE, SECRET_KEY,
+                                    USER_CONFIG_DIR, traffic, BACKUP_DIR)):
+        return True
+    if (users_list() or load_meta()['users'] or load_tunnels()['gateways'] or load_nodes()['nodes']
+            or USER_CONFIG_DIR.exists() and any(p for p in USER_CONFIG_DIR.iterdir() if USERNAME_RE.fullmatch(p.name))):
+        return True
+    if traffic.exists():
+        # A new panel may have created an empty ledger before the wizard ran.
+        # Never mistake an orphaned usage ledger for such an empty installation.
+        with closing(sqlite3.connect(traffic.as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
+            db.execute('PRAGMA trusted_schema = OFF')
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage'").fetchone():
+                return db.execute('SELECT 1 FROM usage LIMIT 1').fetchone() is not None
+    return False
+
+
+def migration_blockers(version, size):
+    # Repeated on preview, immediately before switching services, and under
+    # the customer lock. Idle is never inferred from an unavailable inventory.
+    reasons = []
+    if version != Path('/opt/ocserv-panel/VERSION').read_text(encoding='ascii').strip():
+        reasons.append('version')
+    if migration_occupied():
+        reasons.append('not_empty')
+    wg = Path('/') / MIGRATION_WG
+    if (wg.parent.is_symlink() or os.path.lexists(wg) or os.path.lexists(HUB_CONFIG)
+            or Path('/sys/class/net/userrtm-hub').exists() or Path('/etc/systemd/system/userrtm-tunnel-hub.timer').exists()):
+        reasons.append('hub_conflict')
+    try:
+        if read_tunnel_sessions():
+            reasons.append('sessions')
+    except ValueError:
+        reasons.append('unknown_sessions')
+    if any(shutil.disk_usage(path).free < size * 2 + 64 * 1024**2
+           for path in (CONFIG.parent, PANEL_DATABASE.parent, tempfile.gettempdir())):
+        reasons.append('disk')
+    return reasons
+
+
+def migration_summary(staged, metadata, manifest, size, tunnels, nodes, blockers):
+    traffic = staged / BACKUP_TRAFFIC_DB
+    rows = 0
+    if traffic.is_file():
+        with closing(sqlite3.connect(traffic.as_uri() + '?mode=ro', uri=True)) as db:
+            db.execute('PRAGMA trusted_schema = OFF')
+            rows = db.execute('SELECT count(*) FROM usage').fetchone()[0]
+    return {'panel_version': manifest['panel_version'], 'files': len(manifest['files']), 'bytes': size,
+            'users': len(metadata['users']), 'tunnels': tunnels, 'nodes': len(nodes),
+            'limits': len(list((staged / BACKUP_LIMIT_PREFIX).glob('*'))), 'usage_rows': rows,
+            'hub': MIGRATION_WG in manifest['files'], 'blockers': blockers, 'ready': not blockers}
+
+
+def migration_action(req):
+    # A failed archive can include private paths, identifiers and parser input.
+    # Return stable error codes only. No secret is ever passed to systemd-run.
+    op = req['op']
+    error = 'migration_unavailable' if op == 'migration_export' else 'migration_invalid'
+    try:
+        phrase = req.get('passphrase')
+        if not isinstance(phrase, str) or not 12 <= len(phrase) <= 256 or not phrase.isprintable() or phrase.strip() != phrase:
+            raise ValueError
+        if op == 'migration_export':
+            archive = migration_seal(migration_sources(), phrase)
+            name = time.strftime('userrtm-migration-%Y%m%d-%H%M%S.ugbackup', time.gmtime())
+            return {'name': name, 'archive_b64': base64.b64encode(archive).decode('ascii')}
+        encoded = req.get('archive_b64')
+        if not isinstance(encoded, str) or len(encoded) > ((MAX_TELEGRAM_BYTES + 2) // 3) * 4:
+            raise ValueError
+        archive = base64.b64decode(encoded, validate=True)
+        content = migration_open(archive, phrase)
+        if op == 'migration_preview':
+            summary = apply_backup_archive(content, migration=True, preview=True)
+            summary['token'] = migration_token(archive, int(time.time())) if summary['ready'] else ''
+            return summary
+        token = req.get('token')
+        error = 'migration_stale'
+        if (op != 'migration_restore' or req.get('confirm') is not True or not isinstance(token, str)
+                or not re.fullmatch(r'[0-9a-f]{64}', token)):
+            raise ValueError
+        issued = int(token[:8], 16)
+        if (not 0 <= time.time() - issued <= 600 or not hmac.compare_digest(token, migration_token(archive, issued))
+                or not apply_backup_archive(content, migration=True, preview=True)['ready']):
+            raise ValueError
+        error = 'migration_unavailable'
+        BACKUP_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with _standby_directory():
+            sealed = setup_cipher(b'migration-restore-stage').encrypt(content)
+            restore_id = secrets.token_hex(8)
+            upload = BACKUP_DIR / f'restore-upload-{restore_id}.migration'
+            write_config_file(upload, sealed, 0o600)
+        try:
+            start_backup_worker(RESTORE_STATUS, restore_id, ['systemd-run', '--unit', f'userrtm-panel-restore-{restore_id}',
+                                                         '/usr/local/sbin/ocserv-panel-helper', '--restore-file', str(upload)])
+        except Exception:
+            upload.unlink(missing_ok=True)
+            raise
+        return {'started': True, 'restore_id': restore_id}
+    except Exception:
+        raise ValueError(error) from None
+
+
+def apply_backup_archive(content, *, root=Path('/'), migration=False, preview=False):
+    if preview and not migration:
+        raise ValueError('Only migration packages support a dry run.')
+    bundle, manifest = validate_backup_archive(content, migration=migration)
     staged = Path(tempfile.mkdtemp(prefix='userrtm-restore-'))
     services = ('ocserv.service', 'ocserv-panel.service')
     service_states = {}
@@ -7426,9 +7753,18 @@ def apply_backup_archive(content, *, root=Path('/')):
             return bundle.read('root/' + name)
 
         restored_nodes = backup_node_ids(manifest['files'], read)
-        # The host WireGuard private key is deliberately outside this archive. Never
-        # advertise another server's public key or inherit its registered gateways.
-        if BACKUP_HUB in manifest['files']:
+        # Legacy ZIPs can't replace a host identity. A portable archive must
+        # carry its original matching key, even during a read-only rehearsal.
+        if migration:
+            tunnels = migration_hub(manifest['files'], read)
+            certificates = migration_certificates(read(BACKUP_CONFIG))
+            if certificates != {name for name in manifest['files'] if MIGRATION_CERT.fullmatch(name)}:
+                raise ValueError('Missing or unrelated VPN certificate.')
+            if MIGRATION_DOMAIN in manifest['files']:
+                validate_endpoint_host(read(MIGRATION_DOMAIN).decode('ascii').strip())
+            size = sum(bundle.getinfo('root/' + name).file_size for name in manifest['files'])
+            version = manifest['panel_version']
+        elif BACKUP_HUB in manifest['files']:
             local_hub = root / BACKUP_HUB
             local = backup_json(local_hub.read_bytes()) if local_hub.is_file() else {}
             if not isinstance(local, dict) or local.get('public_key') != backup_json(read(BACKUP_HUB))['public_key']:
@@ -7447,6 +7783,12 @@ def apply_backup_archive(content, *, root=Path('/')):
                           and (backup_node_usage_id(name) is None or backup_node_usage_id(name) in restored_nodes)}
         incoming_links = {name: target for name, target in manifest.get('symlinks', {}).items()
                           if not runtime_backup_path(name)}
+        if migration:
+            # Don't trust uploaded ownership or modes. The panel reads these
+            # three settings as its group. All other data stays owner-only.
+            for name in incoming_files:
+                group_read = name in (BACKUP_SECRET, BACKUP_NETWORK, MIGRATION_DOMAIN)
+                incoming_files[name] = {'mode': 0o640 if group_read else 0o600}
         for name, metadata in incoming_files.items():
             destination = staged / name
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -7478,6 +7820,28 @@ def apply_backup_archive(content, *, root=Path('/')):
             check = run(['ocserv', '-t', '-c', str(candidate)], timeout=15)
             if check.returncode:
                 raise ValueError('The backup ocserv configuration is invalid; live files were left unchanged.')
+        if migration:
+            blockers = migration_blockers(version, size)
+            for name in incoming_files:
+                if any((root / parent).is_symlink() for parent in Path(name).parents):
+                    raise ValueError('Unsafe destination path.')
+                if name not in certificates and (root / name).is_symlink():
+                    raise ValueError('Unsafe destination file.')
+            # Keep a target's existing certbot lineages intact. Only install
+            # complete additional VPN pairs, never a partial or mixed pair.
+            for directory in {name.rpartition('/')[0] for name in certificates}:
+                pair = [directory + '/' + base for base in ('privkey.pem', 'fullchain.pem')]
+                if any(os.path.lexists(root / name) for name in pair):
+                    if not all((root / name).is_file() and (root / name).resolve().is_relative_to(root / 'etc/letsencrypt')
+                               for name in pair):
+                        raise ValueError('Incomplete VPN certificate on target.')
+                    ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(root / pair[1], root / pair[0], password='')
+                    for name in pair:
+                        incoming_files.pop(name)
+            if preview:
+                return migration_summary(staged, restored_meta, manifest, size, tunnels, restored_nodes, blockers)
+            if blockers:
+                raise ValueError('Migration requires an empty, idle target host.')
         restore_requires_quarantine(root, preview=True)
         manage_dns = BACKUP_DNS in incoming_files or (root / BACKUP_DNS).exists()
         dns_active = restore_service_active(DNS_SERVICE) if manage_dns else False
@@ -7487,12 +7851,20 @@ def apply_backup_archive(content, *, root=Path('/')):
         for service in services:
             service_states[service] = restore_service_active(service)
         try:
+            # A migration never interrupts a populated server. Freeze new
+            # admissions, then repeat the target checks under the writer lock.
+            if migration:
+                customer_lock = locks.enter_context(CUSTOMER_LOCK.open('a', encoding='utf-8'))
+                fcntl.flock(customer_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if migration_blockers(version, size):
+                    raise ValueError('Migration target changed.')
             # Quiesce all web requests and VPN disconnect hooks before taking the safety snapshot.
             for service in reversed(services):
                 if service_states[service]:
                     restore_service(service, 'stop')
-            customer_lock = locks.enter_context(CUSTOMER_LOCK.open('a', encoding='utf-8'))
-            fcntl.flock(customer_lock, fcntl.LOCK_EX)
+            if not migration:
+                customer_lock = locks.enter_context(CUSTOMER_LOCK.open('a', encoding='utf-8'))
+                fcntl.flock(customer_lock, fcntl.LOCK_EX)
             # Recheck under lock. A transaction or disconnect during live preflight
             # must not turn a healthy installation into a quarantine snapshot.
             quarantine = restore_requires_quarantine(root, preview=False)
@@ -7524,10 +7896,12 @@ def apply_backup_archive(content, *, root=Path('/')):
             clear_database_sidecars(root, BACKUP_DATABASES)
             for name, metadata in incoming_files.items():
                 target = root / name
-                target.parent.mkdir(parents=True, exist_ok=True)
+                target.parent.mkdir(mode=0o700 if name == MIGRATION_WG else 0o755, parents=True, exist_ok=True)
                 touched.add(name)
                 write_config_file(target, (staged / name).read_bytes(), int(metadata.get('mode', 0o600)) & 0o777,
                                   backup_owner(name, metadata))
+                if migration and target.read_bytes() != (staged / name).read_bytes():
+                    raise RuntimeError('Migration file verification failed.')
             for name in sorted(stale):
                 touched.add(name)
                 (root / name).unlink(missing_ok=True)
@@ -11032,6 +11406,8 @@ def action(req, *, include_service=True):
                                          str(req['interval']) if 'interval' in req else None, req.get('passphrase', ''))
     if op == 'send_panel_backup':
         return queue_panel_backup()
+    if op in ('migration_export', 'migration_preview', 'migration_restore'):
+        return migration_action(req)
     if op == 'restore_panel_backup':
         try:
             content = base64.b64decode(req.get('archive_b64', ''), validate=True)
@@ -11059,6 +11435,17 @@ def action(req, *, include_service=True):
             upload.unlink(missing_ok=True)
             raise
         return {'started': True, 'restore_id': restore_id}
+    if op in ('snapshot_storage', 'set_snapshot_retention'):
+        options = ['--snapshot-storage']
+        if op == 'set_snapshot_retention':
+            keep = req.get('keep')
+            if type(keep) is not int or keep not in (0, 3, 5, 10, 20, 30):
+                raise ValueError('Invalid retention setting.')
+            options = ['--snapshot-keep', str(keep)]
+        result = run(['/usr/bin/python3', '-I', '/opt/ocserv-panel/update_panel.py', *options], timeout=15)
+        if result.returncode:
+            raise RuntimeError('Could not access software backup settings.')
+        return json.loads(result.stdout)
     if op == 'version_snapshots':
         result = run(['/usr/bin/python3', '-I', '/opt/ocserv-panel/update_panel.py', '--list-snapshots'], timeout=20)
         if result.returncode:
@@ -11399,8 +11786,15 @@ def acme_email(value=None):
 
 def run_telegram_backup(*, force, job_id=None):
     status = {'id': job_id or secrets.token_hex(8), 'kind': 'manual' if force else 'automatic'}
+    settings = {}
     try:
         settings = telegram_settings()
+        if job_id:
+            queued = telegram_job(settings)
+            # A delayed job must never be redirected by a destination change.
+            if queued.get('phase') != 'queued' or queued.get('id') != job_id:
+                print(json.dumps({'ok': True, 'data': {'skipped': True}}))
+                return
         interval = settings.get('interval_hours', 'off')
         if not force:
             if interval in ('off', None):
@@ -11414,8 +11808,8 @@ def run_telegram_backup(*, force, job_id=None):
             if time.time() < due:
                 print(json.dumps({'ok': True, 'data': {'skipped': True}}))
                 return
-        write_telegram_job({**status, 'phase': 'running', 'updated_at': int(time.time())})
-        result = send_panel_backup()
+        write_telegram_job({**status, 'phase': 'running', 'updated_at': int(time.time())}, settings)
+        result = send_panel_backup(settings)
         sent_at = int(time.time())
         with TELEGRAM_BACKUP.with_suffix('.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -11424,14 +11818,14 @@ def run_telegram_backup(*, force, job_id=None):
             if current and all(current.get(key) == settings.get(key) for key in ('token', 'chat_id', 'encryption')):
                 current['last_sent_at'] = sent_at
                 save_telegram_settings(current)
-        write_telegram_job({**status, 'phase': 'sent', **result, 'updated_at': sent_at})
+        write_telegram_job({**status, 'phase': 'sent', **result, 'updated_at': sent_at}, settings)
         print(json.dumps({'ok': True, 'data': result}))
     except Exception as exc:
         missing_key = str(exc) == ENCRYPTION_REQUIRED
         message = ENCRYPTION_REQUIRED if missing_key else 'Could not create or deliver the encrypted Telegram backup.'
         code = 'encryption_required' if missing_key else 'delivery_failed'
         write_telegram_job({**status, 'phase': 'failed', 'error': message, 'error_code': code,
-                            'updated_at': int(time.time())})
+                            'updated_at': int(time.time())}, settings)
         print(json.dumps({'ok': False, 'error': message}))
         sys.exit(1)
 
@@ -11461,7 +11855,7 @@ def main():
         return
     if len(sys.argv) == 3 and sys.argv[1] == '--restore-file':
         upload = Path(sys.argv[2])
-        if upload.parent != BACKUP_DIR or not re.fullmatch(r'restore-upload-[a-f0-9]{16}\.(?:zip|stage)', upload.name):
+        if upload.parent != BACKUP_DIR or not re.fullmatch(r'restore-upload-[a-f0-9]{16}\.(?:zip|stage|migration)', upload.name):
             raise ValueError('Invalid restore upload path.')
         restore_id = upload.stem.removeprefix('restore-upload-')
         try:
@@ -11470,7 +11864,11 @@ def main():
             content = upload.read_bytes()
             if upload.suffix == '.stage':
                 content = setup_cipher(b'backup-restore-stage').decrypt(content)
-            result = apply_backup_archive(content)
+            if upload.suffix == '.migration':
+                content = setup_cipher(b'migration-restore-stage').decrypt(content)
+                result = apply_backup_archive(content, migration=True)
+            else:
+                result = apply_backup_archive(content)
             write_config_file(RESTORE_STATUS, json.dumps({'phase': 'restored', 'id': restore_id,
                                                           **result, 'updated_at': int(time.time())}).encode(), 0o600)
             print(json.dumps({'ok': True, 'data': result}))

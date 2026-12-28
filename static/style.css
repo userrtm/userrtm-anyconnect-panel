@@ -828,6 +828,55 @@ body[data-theme="light"] .button.primary{color:#fff}
 #backup-summary .backup-value{font-size:14px;font-weight:650}
 #backup-summary small,#backup-summary p{font-size:12px;line-height:1.5;color:var(--muted)}
 #backup-summary small:empty{display:none}
+#backup-destination{color:var(--muted);font-size:12px;line-height:1.5;margin-top:8px}
+#backup-destination-change{color:var(--account-paused);font-size:13px;margin-top:6px;line-height:1.5}
+/* Keep the protected migration flow separate from scheduled deliveries. */
+#migration,#backup-storage{font-size:13px;line-height:1.5}
+#migration{background:var(--surface);border:1px solid var(--border);border-radius:12px;min-width:0}
+#settings #migration>summary{min-height:48px;justify-content:flex-start;padding:11px 14px;line-height:1.4;border-radius:12px}
+#migration>summary svg{width:20px;height:20px;fill:none;stroke:var(--accent);stroke-width:1.8;flex:none}
+#migration>summary span{flex:1}
+#migration:not([open]) .history-chevron{transform:rotate(45deg)}
+#migration-controls{border:0;border-top:1px solid var(--border);min-inline-size:0;padding:12px;margin:0}
+#migration p,#backup-storage p{margin:8px 0}
+#migration [role=status]:empty,#storage-status:empty{display:none}
+#migration #migration-status{padding:0 12px 12px;margin:0;font-weight:600}
+#migration [data-tone=bad],#storage-status[data-tone=bad]{color:var(--danger)}
+#migration [data-tone=good],#storage-status[data-tone=good]{color:var(--good)}
+#migration .button,.storage-config .button{min-height:44px}
+.migration-endpoints,.migration-inputs,.storage-config{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}
+.migration-endpoints{align-items:stretch;gap:4px;padding:4px;border-radius:12px;background:var(--bg)}
+#migration .migration-endpoints button{margin:0;padding:7px;line-height:1.35;border-color:transparent;background:none;color:var(--muted)}
+#migration .migration-endpoints button[aria-pressed=true]{color:var(--text);border-color:var(--accent);background:var(--surface-2)}
+#migration label{min-width:0}
+#migration-file{padding:8px;font-size:13px}
+#migration-file::file-selector-button{background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 8px;cursor:pointer}
+#migration-review{border-top:1px solid var(--border);padding-top:12px;scroll-margin-top:12px}
+#migration-review:focus{outline:none}
+#migration-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;margin-block:10px;background:var(--border);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+#migration-stats>div{background:var(--surface-2);padding:9px;min-width:0}
+#migration-stats dt{color:var(--muted);font-size:12px}
+#migration-stats dd{margin:2px 0 0;font-weight:650;font-variant-numeric:tabular-nums}
+#migration-blockers{padding-inline-start:28px;margin-bottom:0}
+#migration-blockers li+li{margin-top:5px}
+#migration .migration-ack{display:flex;align-items:center;margin-top:8px;min-height:44px;gap:10px;cursor:pointer}
+#migration-offline{width:20px;height:20px;flex:none;margin:0;accent-color:var(--accent)}
+#storage-alert:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
+#storage-alert .button{max-width:100%;overflow-wrap:anywhere}
+#backup-storage{scroll-margin-top:12px}
+#storage-space,#storage-summary{font-variant-numeric:tabular-nums}
+#storage-meter{display:block;width:100%;height:9px;margin:7px 0;accent-color:var(--accent)}
+#storage-usage:has(+ #storage-warning:not([hidden])) #storage-meter{accent-color:var(--danger)}
+.storage-config{grid-template-columns:minmax(0,1fr) auto}
+.storage-config label,.storage-config select{min-width:0;width:100%}
+@container (max-width:540px){
+  .migration-inputs,.storage-config{grid-template-columns:minmax(0,1fr)}
+  #migration-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #migration-stats>div:last-child{grid-column:1/-1}
+  #migration-controls{padding:10px}
+  #migration .button,.storage-config .button{width:100%}
+  #backup-storage .storage-config .button{margin:0}
+}
 #backup-summary p{margin:0;border-top:1px solid var(--border);padding-top:10px}
 #backup-summary p[role=status]{padding-bottom:10px}
 #backup-summary [data-tone=success] svg{color:var(--good)}

@@ -579,6 +579,9 @@ EVENT_LABELS = {
     "vpn_health_test": "Telegram sağlık bildirimi denendi",
     "vpn_health_verify": "Şifreli yedek denetimi çalıştırıldı",
     "vpn_health_recovery": "Otomatik VPN kurtarma ayarı güncellendi",
+    "migration_export": "Şifreli VPS taşıma paketi hazırlandı",
+    "migration_restore": "VPS taşıma işlemi başlatıldı",
+    "set_snapshot_retention": "Yazılım yedeklerini saklama ayarı güncellendi",
 }
 
 
@@ -664,6 +667,7 @@ def helper(payload):
         ["sudo", "-n", HELPER], input=json.dumps(payload, ensure_ascii=False), text=True, encoding="utf-8",
         capture_output=True, timeout=240 if payload.get("op") in {
             "restore_panel_backup", "save_dns_routing", "save_dns", "default_dns",
+            "migration_export", "migration_preview", "migration_restore",
         } else 45,
     )
     try:
@@ -1656,6 +1660,95 @@ def api_restore_backup():
         return jsonify(error="Invalid backup size."), 400
     return backup_operation({"op": "restore_panel_backup", "archive_b64": base64.b64encode(content).decode("ascii"),
                              "encrypted": encrypted, "passphrase": passphrase}, "started", "restore_id")
+
+
+MIGRATION_MAX = 48 * 1024 * 1024 + 4096
+MIGRATION_BLOCKERS = {"sessions", "not_empty", "unknown_sessions", "disk", "hub_conflict", "version"}
+
+
+def migration_request(action):
+    """Keep passwords and the entire authenticated package out of URLs and job arguments."""
+    if action == "export":
+        body = json_body()
+    else:
+        body = request.form
+    phrase = body.get("passphrase")
+    if not valid_backup_passphrase(phrase) or len(phrase) < 12:
+        raise ValueError("migration_invalid")
+    payload = {"op": "migration_" + action, "passphrase": phrase}
+    if action != "export":
+        uploads = request.files.getlist("backup")
+        if len(uploads) != 1 or not (uploads[0].filename or "").lower().endswith(".ugbackup"):
+            raise ValueError("migration_invalid")
+        raw = uploads[0].stream.read(MIGRATION_MAX + 1)
+        if len(raw) > MIGRATION_MAX or not raw.startswith(b"UGMIGRAT\x01\x01"):
+            raise ValueError("migration_invalid")
+        payload["archive_b64"] = base64.b64encode(raw).decode("ascii")
+    if action == "restore":
+        token = body.get("token", "")
+        if body.getlist("confirm") != ["true"] or not re.fullmatch("[a-f0-9]{64}", token):
+            raise ValueError("migration_stale")
+        payload.update(token=token, confirm=True)
+    return payload
+
+
+def migration_preview_response(result):
+    # Never echo arbitrary worker output. Only counters and fixed status labels cross the boundary.
+    counts = {k: result[k] for k in ("users", "tunnels", "nodes", "limits", "usage_rows", "files", "bytes")}
+    blockers, token, ready = result["blockers"], result["token"], result["ready"]
+    version_number(result["panel_version"])
+    if (not all(type(n) is int and n >= 0 for n in counts.values())
+            or type(result["hub"]) is not bool or not isinstance(blockers, list)
+            or not set(blockers) <= MIGRATION_BLOCKERS or ready is not (not blockers)
+            or not (re.fullmatch("[a-f0-9]{64}", token) if ready else token == "")):
+        raise ValueError("migration_invalid")
+    return jsonify(**counts, panel_version=result["panel_version"], hub=result["hub"],
+                   blockers=blockers, ready=ready, token=token)
+
+
+@app.post("/api/backups/migration/export", defaults={"action": "export"})
+@app.post("/api/backups/migration/preview", defaults={"action": "preview"})
+@app.post("/api/backups/migration/restore", defaults={"action": "restore"})
+@login_required
+def api_migration(action):
+    if not request.is_secure:
+        return jsonify(error="Migration requires HTTPS."), 403
+    try:
+        result = helper(migration_request(action))
+        if action == "export":
+            raw = base64.b64decode(result["archive_b64"], validate=True)
+            if len(raw) > MIGRATION_MAX or not raw.startswith(b"UGMIGRAT\x01\x01"):
+                raise ValueError("migration_unavailable")
+            name = time.strftime("userrtm-migration-%Y%m%d-%H%M%S.ugbackup", time.gmtime())
+            return Response(raw, mimetype="application/octet-stream",
+                            headers={"Content-Disposition": f'attachment; filename="{name}"'})
+        if action == "preview":
+            return migration_preview_response(result)
+        if result["started"] is not True or not re.fullmatch("[a-f0-9]{16}", result["restore_id"]):
+            raise ValueError("migration_unavailable")
+        return jsonify(started=True, restore_id=result["restore_id"])
+    except (RuntimeError, ValueError, TypeError, KeyError, OSError, subprocess.TimeoutExpired) as exc:
+        code = str(exc) if str(exc) in ("migration_invalid", "migration_stale") else "migration_unavailable"
+        return jsonify(error=code, code=code), 409 if code == "migration_stale" else 400
+
+
+@app.route("/api/versions/storage", methods=["GET", "POST"])
+@login_required
+def api_version_storage():
+    if not request.is_secure:
+        return jsonify(error="Storage settings require HTTPS."), 403
+    payload = {"op": "snapshot_storage"}
+    if request.method == "POST":
+        try:
+            body = json_body()
+            keep = body.get("keep")
+            if type(keep) is not int or keep not in (0, 3, 5, 10, 20, 30):
+                raise ValueError()
+        except ValueError:
+            return jsonify(error="Invalid retention setting."), 400
+        payload = {"op": "set_snapshot_retention", "keep": keep}
+    return backup_operation(payload, "free_bytes", "total_bytes", "used_bytes", "snapshot_count",
+                            "snapshot_bytes", "keep", "warning")
 
 
 @app.get("/api/versions/snapshots")
