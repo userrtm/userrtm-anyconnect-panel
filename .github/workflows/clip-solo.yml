@@ -1,0 +1,53 @@
+name: Isolated single-account listener and worker continuity
+on:
+  push:
+    branches: ['lab/clip-path-443-4444-v1873']
+    paths:
+      - '.github/workflows/clip-solo.yml'
+      - 'tests/clip-solo.py'
+      - 'tests/clip-derive.sh'
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'userrtm/userrtm-anyconnect-panel'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build and isolated network test requirements
+        run: |
+          set -euo pipefail
+          printf 'iperf3 iperf3/start_daemon boolean false\n' | sudo debconf-set-selections
+          sudo apt-get -q update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential meson ninja-build pkg-config autoconf automake libtool libtool-bin \
+            libgnutls28-dev libev-dev libreadline-dev libtasn1-bin libtasn1-6-dev libpam0g-dev \
+            liblz4-dev libsystemd-dev libseccomp-dev libnl-route-3-dev libprotobuf-c-dev libtalloc-dev \
+            protobuf-c-compiler gperf gnutls-bin libhttp-parser-dev nettle-dev libcrypt-dev \
+            ipcalc-ng gawk iptables nftables wireguard-tools dnsmasq-base conntrack iperf3 iputils-ping openconnect
+      - name: Build the unchanged reference and independent experimental listener
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_ACTIONS" == true ]]
+          bash -n tests/clip-path-lab.sh
+          bash -n tests/clip-derive.sh
+          python3 -I tests/clip-solo.py --check
+          sudo chown root:root /opt /usr/local /usr/local/bin /usr/local/sbin
+          sudo chmod go-w /opt /usr/local /usr/local/bin /usr/local/sbin
+          sudo bash scripts/prepare-ocserv-161.sh --mobile-recovery
+          sudo bash scripts/prepare-ocserv-161.sh --mobile-recovery --verify
+          sudo install -d -m711 /opt/oc-retcheck
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tests/clip-derive.sh --mobile-recovery
+          sudo bash scripts/prepare-ocserv-161.sh --mobile-recovery --verify
+      - name: Verify isolation and continuity with local traffic
+        run: |
+          set -euo pipefail
+          prefix=/opt/userrtm-ocserv/1.6.1-mobile-recovery
+          export PATH="$prefix/sbin:$prefix/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          for executable in ocserv occtl ocpasswd; do
+            [[ "$(command -v "$executable")" == "$prefix/"* ]]
+          done
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT env PATH="$PATH" python3 -I tests/clip-solo.py
