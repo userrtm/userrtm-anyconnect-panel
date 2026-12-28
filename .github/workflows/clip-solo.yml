@@ -6,6 +6,7 @@ on:
       - '.github/workflows/clip-solo.yml'
       - 'tests/clip-solo.py'
       - 'tests/clip-derive.sh'
+      - 'tests/clip-scope.py'
 permissions:
   contents: read
 jobs:
