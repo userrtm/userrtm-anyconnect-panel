@@ -37,9 +37,13 @@ jobs:
           python3 -I tests/clip-solo.py --check
           sudo chown root:root /opt /usr/local /usr/local/bin /usr/local/sbin
           sudo chmod go-w /opt /usr/local /usr/local/bin /usr/local/sbin
-          sudo bash scripts/prepare-ocserv-161.sh --mobile-recovery
+          archive="$RUNNER_TEMP/ocserv-1.6.1.tar.xz"
+          curl -q --proto '=https' --proto-redir '=https' --retry 4 --connect-timeout 20 --max-time 100 -fsSL \
+            'https://www.infradead.org/ocserv/download/ocserv-1.6.1.tar.xz' -o "$archive"
+          sudo bash scripts/prepare-ocserv-161.sh --mobile-recovery --source "$archive"
           sudo bash scripts/prepare-ocserv-161.sh --mobile-recovery --verify
           sudo install -d -m711 /opt/oc-retcheck
+          sudo install -m 600 "$archive" /opt/oc-retcheck/source.tar.xz
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tests/clip-derive.sh --mobile-recovery
           sudo bash scripts/prepare-ocserv-161.sh --mobile-recovery --verify
       - name: Verify isolation and continuity with local traffic

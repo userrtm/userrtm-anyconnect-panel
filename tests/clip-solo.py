@@ -83,6 +83,11 @@ phase='baseline identities'
 saved=$(snapshot 443)
 check_main
 echo "SOLO_BASELINE three DTLS sessions on 443 over independent WireGuard paths"
+declare -a probes
+for i in 1 3 4; do
+    ip netns exec "$prefix-c$i" ping -q -I phonevpn -c 100 -i .25 -W 2 198.18.9.2 > "$work/stream-$i.log" 2>&1 &
+    probes[i]=$!
+done
 phase='private test listener'
 ip link add solohub netns "$hub" type veth peer name solo netns "$prefix-c2"
 address "$hub" solohub 198.18.25.1/30
@@ -148,6 +153,12 @@ done
 if kill -0 "$solo_pid" 2>/dev/null; then exit 1; fi
 wait "$solo_pid" || true
 check_main
+for i in 1 3 4; do
+    wait "${probes[i]}"
+    grep -q '^100 packets transmitted, 100 received, 0% packet loss' "$work/stream-$i.log"
+done
+check_main
+echo "SOLO_PINGS 300/300 completed during baseline/trial observation"
 echo 'SOLO_OK original three DTLS worker IDs, interfaces and IPs preserved, all pings passed after stopping trial'
 """
 

@@ -30,7 +30,7 @@ change('systemd-run --quiet --wait','systemd-run --unit=oc-retcheck-compile --qu
 change('echo "Hazır • $prefix • Çalışan VPN değiştirilmedi."','echo "Yalıtılmış derleme tamamlandı."')
 src=src[:src.index('usage() {')] + """[[ $# == 1 && $1 == --mobile-recovery ]] || exit 2
 prefix=$base/$version-mobile-recovery
-shift
+set -- --source /opt/oc-retcheck/source.tar.xz
 """ + src[src.index('[[ $EUID == 0 ]]'):]
 src=src.replace('secure_dir /opt/oc-retcheck','secure_dir /opt\nsecure_dir /opt/oc-retcheck')
 src=src.replace(' --retry 2 --connect-timeout 15 --max-time 180',' --retry 1 --connect-timeout 10 --max-time 70')
