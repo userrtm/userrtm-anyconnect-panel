@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/clip-gap.yml'
       - 'tests/clip-gap.py'
+      - 'tests/clip-grace.py'
 permissions:
   contents: read
 jobs:
@@ -13,7 +14,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: [mobile, mobile-recovery, mobile-adaptive]
+        include:
+          - {version: mobile-recovery, trial: baseline}
+          - {version: mobile-recovery, trial: grace}
+          - {version: mobile-adaptive, trial: grace}
     runs-on: ubuntu-24.04
     timeout-minutes: 14
     steps:
@@ -48,7 +52,12 @@ jobs:
             sleep|mobile|mobile-recovery|mobile-adaptive) args=("--$VARIANT"); prefix+="-$VARIANT" ;;
             *) exit 2 ;;
           esac
-          sudo bash scripts/prepare-ocserv-161.sh "${args[@]}"
+          python3 -I tests/clip-grace.py --check
+          if [[ "${{ matrix.trial }}" == grace ]]; then
+            sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT python3 -I tests/clip-grace.py "$VARIANT"
+          else
+            sudo bash scripts/prepare-ocserv-161.sh "${args[@]}"
+          fi
           sudo bash scripts/prepare-ocserv-161.sh "${args[@]}" --verify
           echo "LAB_PREFIX=$prefix" >> "$GITHUB_ENV"
       - name: Compare idle and continuous reads over four private paths
