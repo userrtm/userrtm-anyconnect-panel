@@ -581,6 +581,7 @@ EVENT_LABELS = {
     "vpn_health_recovery": "Otomatik VPN kurtarma ayarı güncellendi",
     "migration_export": "Şifreli VPS taşıma paketi hazırlandı",
     "migration_restore": "VPS taşıma işlemi başlatıldı",
+    "ios_relay": "iPhone tünel düzeltmesi",
     "set_snapshot_retention": "Yazılım yedeklerini saklama ayarı güncellendi",
 }
 
@@ -592,6 +593,10 @@ def record_event(payload):
         return
     username = payload.get("username", "")
     detail = f"Kullanıcı: {username}" if username else ""
+    if op == "ios_relay":
+        if payload["action"] == "status":
+            return
+        detail = "Yedek alınıp geri alındı" if payload["action"] == "rollback" else "Yedek alınıp kuruldu"
     if op == "raise_capacity":
         detail = payload["confirm"].replace("-to-", " → ")
     if op == "vpn_health_telegram":
@@ -668,7 +673,7 @@ def helper(payload):
         capture_output=True, timeout=240 if payload.get("op") in {
             "restore_panel_backup", "save_dns_routing", "save_dns", "default_dns",
             "migration_export", "migration_preview", "migration_restore",
-        } else 45,
+        } else 90 if payload.get("op") == "ios_relay" else 45,
     )
     try:
         data = json.loads(p.stdout)
@@ -2236,6 +2241,46 @@ def api_update_status():
 @login_required
 def api_start_update():
     return api_operation({"op": "start_update"})
+
+
+@app.route("/api/update/ios-relay", methods=["GET", "POST"])
+@login_required
+def api_ios_relay():
+    origin = request.host_url.rstrip("/")
+    if (not request.is_secure or request.headers.get("Origin", "" if request.method == "POST" else origin) != origin
+            or request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
+        return jsonify(error="ios_relay_forbidden"), 403
+    if request.query_string or (request.method != "POST" and request.content_length):
+        return jsonify(error="ios_relay_invalid"), 400
+    action = "status"
+    if request.method == "POST":
+        def one_field(fields):
+            if len(fields) != 1:
+                raise ValueError
+            return dict(fields)
+
+        try:
+            body = agent_json(128, object_pairs_hook=one_field)
+        except ValueError:
+            return jsonify(error="ios_relay_invalid"), 400
+        if body not in ({"action": "install"}, {"action": "rollback"}):
+            return jsonify(error="ios_relay_invalid"), 400
+        action = body["action"]
+    try:
+        result = helper({"op": "ios_relay", "action": action})
+        if (type(result["active"]) is not bool or not isinstance(result["message"], str)
+                or not result["message"] or not re.fullmatch(r"(?:[0-9]{10,20})?", result["backup"])):
+            raise ValueError
+        data = {field: result[field] for field in ("active", "message", "backup")}
+        if action == "status":
+            if type(result["eligible"]) is not bool or not re.fullmatch(r"(?:[a-f0-9]{12})?", result["digest"]):
+                raise ValueError
+            data.update(eligible=result["eligible"], digest=result["digest"])
+        elif result["active"] != (action == "install") or not result["backup"]:
+            raise ValueError
+        return jsonify(data)
+    except (RuntimeError, ValueError, TypeError, KeyError, OSError, subprocess.TimeoutExpired):
+        return jsonify(error="ios_relay_unavailable"), 503
 
 
 @app.get("/api/v1/health")

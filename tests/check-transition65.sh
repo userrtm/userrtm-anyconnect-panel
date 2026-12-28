@@ -16,7 +16,7 @@ agent=/usr/local/sbin/ocserv-panel-helper
 hub=/usr/local/sbin/userrtm-tunnel-hub
 traffic=/usr/local/sbin/ocserv-panel-traffic
 wgfile=/etc/wireguard/userrtm-hub.conf
-[[ -x $old/sbin/ocserv && -x $new/sbin/ocserv && $(cat VERSION) == 1.8.81 ]]
+[[ -x $old/sbin/ocserv && -x $new/sbin/ocserv && $(cat VERSION) == 1.8.82 ]]
 [[ -x $new-mobile/sbin/ocserv && -x $new-mobile-recovery/sbin/ocserv ]]
 [[ -x $new-oneconnect/sbin/ocserv && -x $new-sleep/sbin/ocserv ]]
 [[ $(systemctl show -p LoadState --value ocserv.service) == not-found ]]
@@ -385,6 +385,10 @@ vpn --mobile-adaptive rollback
 four_active mobile-recovery
 [[ $(cat "$adaptive_dir/status") == restored ]]
 echo 'Four active names passed the adaptive iOS trial and return to mobile recovery.'
+# Keep a live HTTPS client and its worker across BOTH service-local binds.
+# The same PID must keep serving it. New clients must use the selected binary.
+python3 -I tests/check-relay82.py "$agent"
+
 vpn --mobile-recovery rollback
 four_active mobile
 [[ $(cat "$mobile_dir/status") == confirmed ]]

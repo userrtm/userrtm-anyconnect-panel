@@ -14,6 +14,7 @@ from test_yt_upgrade import install_candidate, prior_updater
     ('1.8.77', 'v1.8.77'),
     ('1.8.79', 'v1.8.79'),
     ('1.8.80', 'v1.8.80'),
+    ('1.8.81', 'v1.8.81'),
 ])
 def test_upgrade_and_return_with_active_vpn_and_profile_balancing(installation, previous, revision):
     env = installation
@@ -21,7 +22,7 @@ def test_upgrade_and_return_with_active_vpn_and_profile_balancing(installation, 
     env.active.update(['ocserv.service', 'ocserv-nat.service'])
     registered = {'a' * 24: dict(name='Node', host='entry.example.test', port=443, token_digest='b'*64)}
     registry = dict(nodes=registered, active='a' * 24, standby='local')
-    if previous in ('1.8.77', '1.8.79', '1.8.80'):
+    if previous in ('1.8.77', '1.8.79', '1.8.80', '1.8.81'):
         registry['profile_balance'] = True
     for name, data in [
         ('etc/ocserv-panel/nodes.json', json.dumps(registry).encode()),
