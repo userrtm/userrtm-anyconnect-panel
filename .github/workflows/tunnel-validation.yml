@@ -290,10 +290,11 @@ jobs:
           import runpy
           from pathlib import Path
           runpy.run_path('scripts/node-bundle.py')['stage']('mobile-adaptive', Path('/root/node-test/engines.tar.gz'))
-          runpy.run_path('scripts/node-agent.py')['engine_dependencies']()
           PY
           for program in ocserv ocserv-worker; do
-            ldd "/opt/userrtm-ocserv/1.6.1-mobile-adaptive/sbin/$program"
+            deps=$(ldd "/opt/userrtm-ocserv/1.6.1-mobile-adaptive/sbin/$program" 2>&1)
+            echo "$deps"
+            if grep -Eq 'not found|libtalloc|libprotobuf-c' <<<"$deps"; then exit 1; fi
           done
           sudo bash scripts/prepare-ocserv-161.sh --mobile-adaptive --verify
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tests/check-node-engine75.sh

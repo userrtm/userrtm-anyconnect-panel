@@ -629,7 +629,10 @@ if hashlib.sha256(updated).hexdigest() != '57369fd950bf37f8894e471f66d65e3df2bbb
 source.write_bytes(updated)
 ADAPTIVE73
 fi
-meson setup build --prefix="$1" --sysconfdir=/etc --localstatedir=/var --libexecdir=libexec \
+# Match the portable upstream build on a clean Ubuntu guest. A system
+# talloc development package may require a newer symbol version than the
+# runtime library on the node. Use both pinned source copies from ocserv.
+meson setup build -Dlocal-talloc=true -Dlocal-protobuf=true --prefix="$1" --sysconfdir=/etc --localstatedir=/var --libexecdir=libexec \
     --buildtype=release --wrap-mode=nodownload >&2
 meson compile -C build -j 2 >&2
 DESTDIR=/tmp/stage meson install --no-rebuild -C build >&2
