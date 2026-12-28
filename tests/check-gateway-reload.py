@@ -45,9 +45,12 @@ def gateway_client(directory, domain, cert):
     with log.open('wb') as stdout:
         client = subprocess.Popen(args, stdin=sys.stdin.buffer, stdout=stdout, stderr=subprocess.STDOUT)
         try:
-            for _ in range(100):
+            # Allow the same process one native DTLS retry, as in wait_for_dtls.
+            for _ in range(375):
                 assert client.poll() is None, 'Could not log in through the new gateway name.'
-                if b'Established DTLS connection' in log.read_bytes():
+                events = log.read_bytes()
+                if b'Established DTLS connection' in events:
+                    assert events.count(b'CSTP connected') == 1, 'Gateway client replaced its original TLS session.'
                     break
                 time.sleep(0.2)
             else:

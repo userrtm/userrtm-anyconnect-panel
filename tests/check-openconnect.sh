@@ -136,6 +136,10 @@ wait_for_dtls() {
     for _ in {1..375}; do
         if ! kill -0 "$client" 2>/dev/null; then break; fi
         if grep -qi 'Established DTLS connection' "$log" && ip "${ns[@]}" link show "$interface" >/dev/null 2>&1; then
+            if [[ "$(grep -ic 'CSTP connected' "$log")" != 1 ]]; then
+                echo "Expected a single TLS session for $interface." >&2
+                return 1
+            fi
             return 0
         fi
         sleep .2
@@ -144,10 +148,7 @@ wait_for_dtls() {
     echo "DTLS readiness failed for $interface, ${#active[@]} clients already started." >&2
     grep -Eio 'CSTP connected|Established DTLS connection|DTLS handshake failed|DTLS setup failed|authentication failed|login failed|connection timed out|connection refused|too many clients|address already in use|connection reset|no address available|no free IP|resource temporarily unavailable|cannot assign requested address|failed to bind|handshake was interrupted|DTLS connection failed|failed to connect|cannot open tun' "$log" 2>/dev/null | tail -10 >&2 || true
     if [[ -n "${3:-}" && "$interface" =~ ^load[0-9]+$ ]]; then
-        local port ns
-        # The capacity fixture assigns one fixed UDP port per test process.
-        # Read only per-port counters from this machine's private namespaces.
-        port=$((21000 + ${interface#load}))
+        local fixture_ns
         grep -Eio 'Attempt new DTLS connection|DTLS handshake timed out|DTLS handshake failed|DTLS setup failed|DTLS connection failed|Initiating DTLS|UDP send failed|UDP receive failed|Failed to bind|Established DTLS connection' "$log" | tail -15 || :
         python3 - "$tmp_dir/control" "$interface" <<'EVIDENCE' || :
 import json, os, runpy, subprocess, sys
@@ -167,12 +168,10 @@ with open(os.path.join(os.path.dirname(control), 'server.log'), errors='replace'
             keep += [m for m in markers if m in line]
 print('Worker stages', keep[-25:])
 EVIDENCE
-        for ns in "$load_ns" userrtm-test-hub; do
-            ip netns exec "$ns" nstat -asz 2>/dev/null | awk -v ns="$ns" '/^Udp(NoPorts|InErrors|RcvbufErrors|SndbufErrors|InCsumErrors)/{print ns,$1,$2}' || :
-            ip netns exec "$ns" ss -uanH |
-              awk -v ns="$ns" -v p="$port" '$0 ~ (":" p "([[:space:]]|$)") {print "UDP socket", ns, $1, "recvq",$2, "sendq",$3}' || :
-            ip netns exec "$ns" iptables -w -t mangle -nvxL |
-              awk -v ns="$ns" -v p="$port" '/^Chain /{direction=$2} $0 ~ ("[sd]pt:" p "([^0-9]|$)") {print "UDP trace", ns, direction, $1, "packets", $2, "bytes"}' || :
+        ip netns exec "$load_ns" ss -uanHp |
+          awk -v owner="pid=$client," 'index($0,owner) {print "UDP client", $1, "recvq",$2, "sendq",$3}' || :
+        for fixture_ns in "$load_ns" userrtm-test-hub; do
+            ip netns exec "$fixture_ns" nstat -asz 2>/dev/null | awk -v ns="$fixture_ns" '/^Udp(NoPorts|InErrors|RcvbufErrors|SndbufErrors|InCsumErrors)/{print ns,$1,$2}' || :
         done
     fi
     return 1
@@ -245,6 +244,10 @@ for pid in "${active[@]}"; do wait "$pid" || true; done
 active=()
 ip netns add "$load_ns"
 created_load_ns=1
+# Keep the capacity clients separate from the hub's earlier ephemeral ports.
+# Native DTLS retries must be free to create a fresh UDP socket on the same
+# CSTP session. Only change the new disposable client namespace.
+ip netns exec "$load_ns" sysctl -qw 'net.ipv4.ip_local_port_range=21000 30001'
 ip link add load-in type veth peer name load-out netns "$load_ns"
 ip addr add 203.0.113.9/30 dev load-in
 ip link set load-in up
@@ -267,28 +270,12 @@ if [[ "$reason" == connect || "$reason" == reconnect ]]; then
 fi
 SCRIPT
 chmod 700 "$tmp_dir/load.sh"
-# This network namespace sends all 100 clients through the same two NAT
-# steps as the earlier login tests. Use distinct UDP ports outside the
-# ephemeral range so the load stage cannot reuse earlier test tuples.
-# Non-terminating accounting only. Never change packet routing or filtering.
-# Both namespaces are disposable fixtures created and checked above.
-for ns in "$load_ns" userrtm-test-hub; do
-    ip netns exec "$ns" python3 - "$ns" <<'COUNTERS'
-import subprocess, sys
-incoming, outgoing = ('INPUT', 'OUTPUT') if sys.argv[1] == 'userrtm-test-hub' else ('OUTPUT', 'INPUT')
-rules = ['*mangle']
-for port in range(21001, 21101):
-    rules.extend([f'-A {incoming} -p udp --sport {port} --dport 443',
-                  f'-A {outgoing} -p udp --sport 443 --dport {port}'])
-subprocess.run(['iptables-restore', '-n'], input='\n'.join(rules + ['COMMIT', '']), text=True, check=True)
-COUNTERS
-done
 for index in {1..100}; do
     log="$tmp_dir/client-load-$index.log"
     install -m 600 /dev/null "$log"
     ip netns exec "$load_ns" openconnect -v --protocol=anyconnect --user="load$index" \
         --non-inter --passwd-on-stdin --servercert="pin-sha256:$pin" \
-        --script="$tmp_dir/load.sh" --interface="load$index" --dtls-local-port="$((21000 + index))" \
+        --script="$tmp_dir/load.sh" --interface="load$index" \
         --resolve=relay.example.test:192.0.2.2 https://relay.example.test \
         <<< "$password" > "$log" 2>&1 &
     client=$!
@@ -298,5 +285,8 @@ for index in {1..100}; do
     if (( index % 25 == 0 )); then echo "Established $index capacity test sessions."; fi
 done
 python3 tests/check-capacity.py
+for log in "$tmp_dir"/client-load-*.log; do
+    [[ "$(grep -ic 'CSTP connected' "$log")" == 1 ]] || { echo "Capacity client reconnected." >&2; exit 1; }
+done
 kill -0 "$server"
 for pid in "${active[@]}"; do kill -0 "$pid"; done
