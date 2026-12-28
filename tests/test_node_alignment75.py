@@ -171,3 +171,35 @@ def test_engine_selection_requires_pinned_release_and_digest(agent, tmp_path, ch
         with pytest.raises(ValueError):
             fetch()
         assert not dest.exists()
+
+
+@pytest.mark.parametrize('bad', ['none', 'present', 'unrelated', 'upgrade', 'pending', 'os'])
+def test_private_dependency_plan_never_changes_existing_packages(agent, monkeypatch, bad):
+    import platform
+    from types import SimpleNamespace
+    monkeypatch.setattr(platform, 'machine', lambda: 'x86_64')
+    monkeypatch.setattr(platform, 'freedesktop_os_release',
+                        lambda: {'ID': 'ubuntu', 'VERSION_ID': '22.04' if bad == 'os' else '24.04'})
+    def command(*args, **kwargs):
+        if 'dpkg-query' in args[0]:
+            if bad == 'pending':
+                return SimpleNamespace(returncode=0, stdout='half-configured')
+            if args[-1] == 'libtalloc2' and bad != 'present':
+                return SimpleNamespace(returncode=1, stdout='')
+            return SimpleNamespace(returncode=0, stdout='installed')
+        assert '--no-upgrade' in args and '--no-remove' in args and args[-1] == 'libtalloc2'
+        if '--simulate' in args:
+            plan = 'Inst libtalloc2 (2.4 Ubuntu [amd64])\nConf libtalloc2 (2.4 Ubuntu [amd64])'
+            if bad == 'upgrade':
+                plan = plan.replace('Inst libtalloc2 ', 'Inst libtalloc2 [2.3] ')
+            if bad == 'unrelated':
+                plan += '\nInst libc6 (2.39 Ubuntu [amd64])'
+            return SimpleNamespace(stdout=plan)
+    agent.command.side_effect = command
+    if bad in ('none', 'present'):
+        agent.engine_dependencies()
+    else:
+        with pytest.raises(ValueError):
+            agent.engine_dependencies()
+    installs = [c for c in agent.command.call_args_list if 'install' in c.args and '--simulate' not in c.args]
+    assert len(installs) == int(bad == 'none')

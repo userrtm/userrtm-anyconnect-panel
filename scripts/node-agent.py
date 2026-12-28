@@ -608,6 +608,35 @@ def download_engines(updater, version, revision, archive):
     atomic_write(archive, payload)
 
 
+def engine_dependencies():
+    """Only add missing runtime libraries on the target distribution, never upgrade packages."""
+    import platform
+    release = platform.freedesktop_os_release()
+    if release.get('ID') != 'ubuntu' or release.get('VERSION_ID') != '24.04' or platform.machine() != 'x86_64':
+        raise ValueError('Unsupported engine platform.')
+    # The distro daemon can use bundled libraries. The 1.6.1 release links
+    # talloc and protobuf-c dynamically. Do not fetch a compiler on a node.
+    missing = []
+    for package in ('libtalloc2', 'libprotobuf-c1'):
+        state = command('/usr/bin/dpkg-query', '-W', '-f=${db:Status-Status}', package, check=False)
+        if state.returncode == 1 or state.stdout.strip() in ('not-installed', 'config-files'):
+            missing.append(package)
+        elif state.returncode or state.stdout.strip() != 'installed':
+            raise ValueError('Inspect pending package configuration.')
+    if not missing:
+        return
+    env = ('/usr/bin/env', 'LC_ALL=C', 'DEBIAN_FRONTEND=noninteractive', 'NEEDRESTART_MODE=l',
+           '/usr/bin/apt-get', '-o', 'DPkg::Lock::Timeout=8', '--no-remove', '--no-upgrade',
+           '--no-install-recommends', '--assume-yes')
+    plan = command(*env, '--simulate', 'install', *missing, timeout=16).stdout
+    selected = re.findall(r'(?m)^Inst (\S+)', plan)
+    configured = re.findall(r'(?m)^Conf (\S+)', plan)
+    if (sorted(selected) != sorted(missing) or sorted(configured) != sorted(missing)
+            or re.search(r'(?m)^Remv |^Inst \S+ \[', plan)):
+        raise ValueError('Refusing unrelated package changes.')
+    command(*env, 'install', *missing, timeout=90)
+
+
 def prepare_and_align(build, directory, deadline):
     # Use the same immutable GitHub revision, published tag and completed
     # workflow checks as normal updates. Never execute a panel-supplied file.
@@ -623,6 +652,11 @@ def prepare_and_align(build, directory, deadline):
         archive = directory / 'engines.tar.gz'
         download_engines(updater, version, revision, archive)
         runpy.run_path(str(scripts / 'node-bundle.py'))['stage'](build, archive)
+    try:
+        switch['idle']()
+    except switch['Busy']:
+        return 'busy'
+    engine_dependencies()
     flags = [] if build == 'stock' else ['--' + build]
     command('/bin/bash', str(scripts / 'prepare-ocserv-161.sh'), *flags, '--verify', timeout=35)
     if not 0 < deadline - time.time() <= 180:
