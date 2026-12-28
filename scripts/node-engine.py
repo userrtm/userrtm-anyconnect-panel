@@ -71,7 +71,7 @@ def load_node():
         # The managed tools are symlinks into the current immutable release.
         trusted(path.parent.resolve(strict=True), directory=True)
         trusted(path.resolve(strict=True))
-    require(VERSION.read_text().strip() == '1.8.75' and b'engine-admission.lock' in AGENT.read_bytes())
+    require(VERSION.read_text().strip() == '1.8.76' and b'engine-admission.lock' in AGENT.read_bytes())
     node = json.loads(NODE.read_bytes())
     require(isinstance(node, dict) and node.get('admission') is True
             and not any(node.get(key) for key in ('staged', 'reenroll', 'next_host'))
@@ -245,7 +245,7 @@ def transition(stack, build):
     DROP.parent.mkdir(mode=0o755, exist_ok=True)
     trusted(DROP.parent, directory=True)
     directory = backup(original, prior, candidate)
-    # The 1.8.75 connect hook holds a shared lock while admitting a worker.
+    # The 1.8.76 connect hook holds a shared lock while admitting a worker.
     # Do not wait on logins. Hold this gate through verification and recovery.
     lock(stack, RUNTIME / 'engine-admission.lock')
     require(CONFIG.read_bytes() == original and current_drop() == prior

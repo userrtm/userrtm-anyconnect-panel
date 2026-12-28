@@ -2933,6 +2933,8 @@ def node_report(req):
         if isinstance(checks, dict) and type(checks.get(key)) is bool
     }
     if isinstance(checks, dict):
+        if checks.get('engine_platform') in ('ubuntu22', 'ubuntu24', 'unsupported'):
+            clean['engine_platform'] = checks['engine_platform']
         engine = checked_engine(checks.get('engine'))
         if engine:
             clean['engine'] = engine
@@ -3852,8 +3854,10 @@ def node_update_phase(job, now):
     return 'expired' if phase in NODE_UPDATE_PENDING and now >= job['deadline'] else phase
 
 
-ENGINE_PENDING = ('queued', 'running')
-ENGINE_PHASES = (*ENGINE_PENDING, 'installed', 'unchanged', 'failed', 'rolled_back', 'busy', 'expired')
+ENGINE_PENDING = ('queued', 'running', 'waiting')
+ENGINE_ERRORS = ('failed', 'rolled_back', 'busy', 'expired', 'platform', 'release', 'download', 'stage',
+                 'verify', 'launch')
+ENGINE_PHASES = (*ENGINE_PENDING, 'installed', 'unchanged', *ENGINE_ERRORS)
 
 
 def engine_phase(node, now):
@@ -3874,7 +3878,7 @@ def eligible_engine(main, node):
 
 
 def engine_node_ready(node, revision, now):
-    return (node.get('version') == '1.8.75' and node.get('admission') is True
+    return (node.get('version') == '1.8.76' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and (node.get('change') or {}).get('expires_at', 0) <= now
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -3886,6 +3890,12 @@ def queue_node_engine(registry, req, now):
     node = nodes.get(node_id) if isinstance(node_id, str) else None
     if not node:
         raise ValueError('node_changed')
+    if 'cancel' in req:
+        if engine_phase(node, now) != 'waiting' or node['engine_job']['id'] != req['cancel']:
+            raise ValueError('node_changed')
+        del node['engine_job']
+        save_nodes(registry)
+        return {'ok': True, 'phase': ''}
     if engine_phase(node, now) in ENGINE_PENDING:
         raise ValueError('node_setup_busy')
     revision = node_accounts(node_id, context=(load_meta()['users'], users_list(), nodes))[1]
@@ -3893,10 +3903,17 @@ def queue_node_engine(registry, req, now):
     remote = checked_engine((node.get('checks') or {}).get('engine'))
     if not engine_node_ready(node, revision, now) or not eligible_engine(main, remote):
         raise ValueError('node_setup_wait')
-    node['engine_job'] = {'id': secrets.token_hex(12), 'build': main['build'],
-                          'phase': 'queued', 'deadline': now + 240}
+    wait = req.get('wait') is True
+    if wait and (engine_phase(node, now) != 'busy' or node['engine_job']['build'] != main['build']):
+        raise ValueError('node_changed')
+    job = {'id': secrets.token_hex(12), 'build': main['build'], 'phase': 'waiting' if wait else 'queued',
+           'deadline': now + (86400 if wait else 240)}
+    if wait:
+        job['remote'] = remote
+        job['endpoint'] = [node['host'], node['port']]
+    node['engine_job'] = job
     save_nodes(registry)
-    return {'ok': True, 'phase': 'queued'}
+    return {'ok': True, 'phase': job['phase']}
 
 
 def report_node_engine(node, req, now, revision):
@@ -3906,10 +3923,28 @@ def report_node_engine(node, req, now, revision):
     job['phase'] = engine_phase(node, now)
     if job['phase'] not in ENGINE_PENDING:
         return None
+    if job['phase'] == 'waiting':
+        # No worker runs while waiting. Use this heartbeat only as a scheduling
+        # hint. The node independently fences logins and checks occtl again.
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.76'
+                or node.get('maintenance')):
+            job['phase'] = 'expired'
+            return None
+        sample = req.get('telemetry')
+        count = sample.get('sessions') if isinstance(sample, dict) else None
+        if type(count) is not int or count != 0 or not engine_node_ready(node, revision, now):
+            return None
+        actual = checked_engine(node['checks'].get('engine'))
+        if not actual:
+            return None
+        if actual != job['remote']:
+            job['phase'] = 'expired'
+            return None
+        job['phase'] = 'queued'
     status = req.get('engine_status')
-    if isinstance(status, dict) and status.get('id') == job['id']:
+    if job['phase'] == 'running' and isinstance(status, dict) and status.get('id') == job['id']:
         phase = status.get('phase')
-        if phase in ('busy', 'failed', 'rolled_back', 'expired'):
+        if phase in ENGINE_ERRORS:
             job['phase'] = phase
             return None
         if phase in ('installed', 'unchanged'):
@@ -4609,7 +4644,9 @@ def node_action(req):
          'update': {'phase': node_update_phase(node.get('update_job', {}), now),
                     'version': node.get('update_job', {}).get('version')},
          **node_metrics(node_id, node, now),
+         'engine_platform': (node.get('checks') or {}).get('engine_platform') if fresh_node_check(node, now) else None,
          'engine_sync': {'phase': engine_phase(node, now),
+                         **({'ticket': node['engine_job']['id']} if engine_phase(node, now) == 'waiting' else {}),
                          'available': engine_phase(node, now) not in ENGINE_PENDING
                                       and engine_node_ready(node, revisions[node_id], now)},
          '_engine': checked_engine((node.get('checks') or {}).get('engine')) if fresh_node_check(node, now) else None,
@@ -10967,7 +11004,9 @@ def locked_action(req):
     if req.get('op') == 'node_align_engine':
         # The target always comes from the actual service, never from JSON.
         # Avoid blocking customer admissions during process inspection.
-        req = {'op': 'node_align_engine', 'id': req.get('id'), '_local_engine': running_ocserv_engine()}
+        req = {'op': 'node_align_engine', 'id': req.get('id'),
+               **{k: req[k] for k in ('wait', 'cancel') if k in req},
+               '_local_engine': None if 'cancel' in req else running_ocserv_engine()}
     if req.get('op') == 'node_setup':
         req = {key: value for key, value in req.items() if key != '_verified_change'}
         if req.get('action') == 'apply':

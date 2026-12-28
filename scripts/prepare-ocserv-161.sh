@@ -21,7 +21,7 @@ sudo bash scripts/prepare-ocserv-161.sh --mobile-recovery [--source DOSYA | --ve
 sudo bash scripts/prepare-ocserv-161.sh --mobile-adaptive [--source DOSYA | --verify]
 bash scripts/prepare-ocserv-161.sh --dependencies
 
-Ubuntu 24.04 ve systemd gerekir. --dependencies paketleri listeler, kurmaz.
+Ubuntu 22.04 veya 24.04 ve systemd gerekir. --dependencies paketleri listeler, kurmaz.
 Kaynak özeti doğrulanır. Derleme ağ bağlantısı olmayan geçici kullanıcıyla
 yapılır. /opt/userrtm-ocserv/1.6.1 hazırlanır. Çalışan VPN değiştirilmez.
 --oneconnect ayrı /opt/userrtm-ocserv/1.6.1-oneconnect dizinini kullanır.
@@ -645,10 +645,16 @@ with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as archive:
 '
 BUILD
 )
-systemd-run --quiet --wait --collect --pipe --service-type=exec --expand-environment=no \
+# Jammy's systemd 249 has no option to disable environment expansion in
+# ExecStart. Keep the builder literal on both releases and leave stdin solely
+# for the verified source archive. The decoded script runs inside the sandbox.
+encoded=$(printf '%s' "$builder" | base64 -w0)
+systemd-run --quiet --wait --collect --pipe --service-type=exec \
     -p DynamicUser=yes -p PrivateTmp=yes -p PrivateNetwork=yes -p NoNewPrivileges=yes \
     -p ProtectSystem=strict -p ProtectHome=yes -p Nice=15 -p RuntimeMaxSec=900 \
-    /bin/bash -c "$builder" build "$prefix" <"$source_file" >"$work/programs.tar"
+    /usr/bin/python3 -I -c 'import base64, os, sys
+os.execv("/bin/bash", ["bash", "-c", base64.b64decode(sys.argv[1], validate=True), "build", sys.argv[2]])' \
+    "$encoded" "$prefix" <"$source_file" >"$work/programs.tar"
 bundle "$work/tree" "$work/programs.tar"
 verify "$work/tree"
 mv -T -- "$work/tree" "$prefix"

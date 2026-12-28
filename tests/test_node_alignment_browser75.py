@@ -7,6 +7,9 @@ NODE = 'a' * 24
 OTHER = 'b' * 24
 CARD = f'[data-node="{NODE}"]'
 BUTTON = CARD + ' [data-node-align]'
+WAIT = CARD + ' [data-node-align-wait]'
+CANCEL = CARD + ' [data-node-align-cancel]'
+TICKET = 'd' * 24
 STATUS = CARD + ' .node-engine-action [role=status]'
 
 
@@ -100,21 +103,134 @@ def test_alignment_is_explicit_and_never_targets_replaced_or_busy_nodes(panel):
 def test_alignment_status_localized_on_narrow_cards_and_stale_results(panel):
     page, calls = panel
     data, node = show(page)
-    states = ('queued', 'running', 'installed', 'unchanged', 'expired', 'busy', 'rolled_back', 'failed')
+    states = ('queued', 'waiting', 'running', 'installed', 'unchanged', 'expired', 'busy', 'rolled_back',
+              'failed', 'platform', 'release', 'download', 'stage', 'verify', 'launch')
     texts = {phase: set() for phase in states}
     for language in LABELS:
         page.evaluate('lang => {language=lang; applyLanguage()}', language)
+        messages = set()
         for phase in states:
             node['engine_sync'].update(phase=phase, available=phase in ('busy', 'failed', 'rolled_back'))
             render(page, data)
             pw.expect(page.locator(STATUS)).to_have_attribute('data-phase', phase)
-            texts[phase].add(page.inner_text(STATUS))
+            message = page.inner_text(STATUS)
+            texts[phase].add(message)
+            messages.add(message)
             pw.expect(page.locator(BUTTON)).to_have_count(int(node['engine_sync']['available']))
+            pw.expect(page.locator(WAIT)).to_have_count(int(phase == 'busy'))
+            pw.expect(page.locator(CANCEL)).to_have_count(0)
             fits(page)
             assert page.locator(CARD).evaluate('el => el.scrollWidth <= el.clientWidth')
+        assert len(messages) == len(states)
     assert all(len(messages) == 4 for messages in texts.values())
     node.update(status='offline', engine_sync=dict(phase='installed', available=True))
     render(page, data)
     pw.expect(page.locator(STATUS)).to_have_attribute('data-phase', 'unknown')
     pw.expect(page.locator(BUTTON)).to_have_count(0)
+    assert not [path for path, method, _ in calls if method != 'GET']
+
+
+def test_platform_labels_are_optional_and_unsupported_disables_install(panel):
+    page, _ = panel
+    data, node = show(page)
+    platform = page.locator(CARD + ' .node-engine-platform')
+    pw.expect(platform).to_have_count(0)
+    for code, label in [('ubuntu22', 'Ubuntu 22.04 amd64'), ('ubuntu24', 'Ubuntu 24.04 amd64')]:
+        node['engine_platform'] = code
+        render(page, data)
+        pw.expect(platform).to_have_text(label)
+        pw.expect(page.locator(BUTTON)).to_be_visible()
+    node['engine_platform'] = 'unknown'
+    render(page, data)
+    pw.expect(platform).to_have_count(0)
+    node.update(engine_platform='unsupported', engine_sync=dict(available=True, phase='busy'))
+    render(page, data)
+    labels = set()
+    for language in LABELS:
+        page.evaluate('lang => {language=lang; applyLanguage()}', language)
+        labels.add(platform.inner_text())
+        pw.expect(page.locator(BUTTON)).to_have_count(0)
+        pw.expect(page.locator(WAIT)).to_have_count(0)
+        fits(page)
+    assert len(labels) == 4
+
+
+def test_wait_and_cancel_are_separately_confirmed_for_the_busy_node(panel):
+    page, calls = panel
+    data, node = show(page)
+    node.update(engine_platform='ubuntu22', engine_sync=dict(phase='busy', available=True))
+    render(page, data)
+    requests = []
+
+    def align(route):
+        req = route.request
+        requests.append((req.url, req.method, req.post_data_json, req.headers['x-csrf-token']))
+        if req.post_data_json == {'wait': True}:
+            node['engine_sync'] = dict(phase='waiting', available=False, ticket=TICKET)
+        else:
+            node['engine_sync'] = dict(phase='', available=True)
+        route.fulfill(json={'ok': True})
+
+    page.route(BASE + '/api/nodes/*/align-engine', align)
+    pw.expect(page.locator(BUTTON)).to_be_visible()
+    pw.expect(page.locator(WAIT)).to_have_text('Boşalınca eşitle')
+    for action, count in [(WAIT, 0), (CANCEL, 1)]:
+        prompts = set()
+        for language in LABELS:
+            page.evaluate('lang => {language=lang; applyLanguage()}', language)
+            page.click(action)
+            dialog = page.locator('#action-dialog')
+            pw.expect(dialog).to_be_visible()
+            message = page.inner_text('#action-message')
+            assert node['host'] in message and 'Node 7' in message and TICKET not in message
+            if action == WAIT:
+                assert all(text in message for text in ('24', '1.6.1', 'mobile-adaptive'))
+            prompts.add(message)
+            assert dialog.evaluate('el => el.scrollWidth <= el.clientWidth')
+            page.click('#cancel-action')
+            pw.expect(dialog).to_be_hidden()
+        assert len(prompts) == 4 and len(requests) == count
+        page.click(action)
+        page.click('#submit-action')
+        if action == WAIT:
+            pw.expect(page.locator(STATUS)).to_have_attribute('data-phase', 'waiting')
+            pw.expect(page.locator(BUTTON)).to_have_count(0)
+            pw.expect(page.locator(WAIT)).to_have_count(0)
+            pw.expect(page.locator(CARD + ' [data-node-update]')).to_be_disabled()
+            pw.expect(page.locator(CANCEL)).to_be_visible()
+        else:
+            pw.expect(page.locator(BUTTON)).to_be_visible()
+            pw.expect(page.locator(CANCEL)).to_have_count(0)
+        fits(page)
+    url = BASE + f'/api/nodes/{NODE}/align-engine'
+    assert requests == [(url, 'POST', {'wait': True}, 'mock'), (url, 'POST', {'cancel': TICKET}, 'mock')]
+    assert not [path for path, method, _ in calls if method != 'GET']
+
+
+def test_wait_and_cancel_reject_invalid_tickets_and_changed_requests(panel):
+    page, calls = panel
+    data, node = show(page)
+    for ticket in (None, TICKET.upper(), TICKET[:-1], TICKET + '\n', [TICKET], '<script>'):
+        node['engine_sync'] = dict(phase='waiting', available=True, ticket=ticket)
+        render(page, data)
+        pw.expect(page.locator(CANCEL)).to_have_count(0)
+        pw.expect(page.locator(BUTTON)).to_have_count(0)
+    for action, change in [(WAIT, 'phase'), (WAIT, 'build'), (CANCEL, 'ticket'),
+                           (CANCEL, 'phase'), (CANCEL, 'host')]:
+        node['engine_sync'] = dict(phase='busy' if action == WAIT else 'waiting', available=True, ticket=TICKET)
+        render(page, data)
+        page.click(action)
+        if change == 'build':
+            data['local_engine']['build'] = 'mobile'
+        elif change == 'ticket':
+            node['engine_sync']['ticket'] = 'a' * 24
+        elif change == 'host':
+            node['host'] = 'replacement.example.test'
+        else:
+            node['engine_sync']['phase'] = 'failed' if action == WAIT else 'running'
+        render(page, data)
+        page.click('#submit-action')
+        pw.expect(page.locator('#action-dialog')).to_be_hidden()
+        pw.expect(page.locator('#toast')).to_contain_text('Kayıtlar değişti')
+        page.evaluate('async () => {if (nodeRequest) await nodeRequest}')
     assert not [path for path, method, _ in calls if method != 'GET']

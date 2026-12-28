@@ -261,10 +261,51 @@ jobs:
           path: ${{ runner.temp }}/engines.tar.gz
           if-no-files-found: error
           retention-days: 3
+  jammy-engines:
+    name: Build six native Ubuntu 22.04 node engines
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the same pinned ocserv source against Jammy libraries
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          sudo chown root:root /opt /usr/local /usr/local/bin /usr/local/sbin
+          sudo chmod go-w /opt /usr/local /usr/local/bin /usr/local/sbin
+          sudo apt-get -q update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            autoconf automake libtool libtool-bin \
+            $(bash scripts/prepare-ocserv-161.sh --dependencies)
+          /usr/bin/python3 -I -c 'import tarfile; assert callable(tarfile.data_filter)'
+          source="$RUNNER_TEMP/ocserv-1.6.1.tar.xz"
+          fetch() { curl --proto '=https' --proto-redir '=https' --retry 2 -fsSL "$1" -o "$source"; }
+          fetch "https://www.infradead.org/ocserv/download/ocserv-1.6.1.tar.xz" ||
+            fetch "https://archive.ubuntu.com/ubuntu/pool/universe/o/ocserv/ocserv_1.6.1.orig.tar.xz"
+          for variant in stock oneconnect sleep mobile mobile-recovery mobile-adaptive; do
+            flags=()
+            if [[ "$variant" != stock ]]; then flags=("--$variant"); fi
+            sudo bash scripts/prepare-ocserv-161.sh "${flags[@]}" --source "$source"
+          done
+          sudo python3 -I scripts/node-bundle.py --pack "$RUNNER_TEMP/engines.tar.gz" "$source"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: node-engines-22
+          path: ${{ runner.temp }}/engines.tar.gz
+          if-no-files-found: error
+          retention-days: 3
   node-engine:
-    name: Verify the release archive and the idle-only node transition
-    runs-on: ubuntu-24.04
-    needs: transition
+    name: Verify node archive and idle-only transition on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04, artifact: node-engines-22, build: mobile-recovery}
+          - {os: ubuntu-24.04, artifact: node-engines, build: mobile-adaptive}
+    runs-on: ${{ matrix.os }}
+    needs: [transition, jammy-engines]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -272,7 +313,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: node-engines
+          name: ${{ matrix.artifact }}
           path: ${{ runner.temp }}
       - name: Prove rollback, session protection and mobile build on a fresh VM
         run: |
@@ -286,21 +327,22 @@ jobs:
           sudo systemctl unmask ocserv.service ocserv.socket
           sudo install -d -m 700 /root/node-test
           sudo install -m 600 "$RUNNER_TEMP/engines.tar.gz" /root/node-test/engines.tar.gz
-          sudo python3 -I - <<'PY'
-          import runpy
+          build="${{ matrix.build }}"
+          sudo python3 -I - "$build" <<'PY'
+          import runpy, sys
           from pathlib import Path
-          runpy.run_path('scripts/node-bundle.py')['stage']('mobile-adaptive', Path('/root/node-test/engines.tar.gz'))
+          runpy.run_path('scripts/node-bundle.py')['stage'](sys.argv[1], Path('/root/node-test/engines.tar.gz'))
           PY
           for program in ocserv ocserv-worker; do
-            deps=$(ldd "/opt/userrtm-ocserv/1.6.1-mobile-adaptive/sbin/$program" 2>&1)
+            deps=$(ldd "/opt/userrtm-ocserv/1.6.1-$build/sbin/$program" 2>&1)
             echo "$deps"
             if grep -Eq 'not found|libtalloc|libprotobuf-c' <<<"$deps"; then exit 1; fi
           done
-          sudo bash scripts/prepare-ocserv-161.sh --mobile-adaptive --verify
-          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tests/check-node-engine75.sh
+          sudo bash scripts/prepare-ocserv-161.sh "--$build" --verify
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tests/check-node-engine75.sh "$build"
 
-  release-1875:
-    name: Publish v1.8.75 after main checks
+  release-1876:
+    name: Publish v1.8.76 after main checks
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'userrtm/userrtm-anyconnect-panel'
     needs: [ubuntu, multi-server, youtube-linux, capacity, five-tunnels, transition, node-engine]
     runs-on: ubuntu-24.04
@@ -313,6 +355,10 @@ jobs:
         with:
           name: node-engines
           path: ${{ runner.temp }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: node-engines-22
+          path: ${{ runner.temp }}/jammy
       - name: Publish the tested main commit once
         env:
           GH_TOKEN: ${{ github.token }}
@@ -320,12 +366,14 @@ jobs:
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
           value=$(gh api "$repo/contents/VERSION?ref=$GITHUB_SHA" --jq .content | base64 -d)
-          [[ "$value" == 1.8.75 ]] || exit 0
+          [[ "$value" == 1.8.76 ]] || exit 0
           [[ "$(gh api "$repo/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
-          if gh release view v1.8.75 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
-          gh api "$repo/contents/RELEASE-1.8.75.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
+          if gh release view v1.8.76 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh api "$repo/contents/RELEASE-1.8.76.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
           test -s "$RUNNER_TEMP/notes.md"
           asset="ocserv-1.6.1-ubuntu24-amd64-$GITHUB_SHA.tar.gz"
           mv "$RUNNER_TEMP/engines.tar.gz" "$RUNNER_TEMP/$asset"
-          gh release create v1.8.75 "$RUNNER_TEMP/$asset" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "UserrTM AnyConnect Panel v1.8.75 · Node VPN motoru ve mobil uyumluluk" --notes-file "$RUNNER_TEMP/notes.md"
+          jammy="ocserv-1.6.1-ubuntu22-amd64-$GITHUB_SHA.tar.gz"
+          mv "$RUNNER_TEMP/jammy/engines.tar.gz" "$RUNNER_TEMP/$jammy"
+          gh release create v1.8.76 "$RUNNER_TEMP/$asset" "$RUNNER_TEMP/$jammy" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "UserrTM AnyConnect Panel v1.8.76 · Ubuntu 22.04 ve 24.04 için Node motoru" --notes-file "$RUNNER_TEMP/notes.md"

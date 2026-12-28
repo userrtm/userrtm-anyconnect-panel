@@ -6,7 +6,11 @@ umask 077
 cd "$(dirname "$0")/.."
 [[ $EUID == 0 && ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
 [[ -d /run/systemd/system && -d /home/runner/work/_temp && -c /dev/net/tun ]]
-[[ $(cat VERSION) == 1.8.75 && -x /usr/sbin/ocserv && -x /opt/userrtm-ocserv/1.6.1-mobile-adaptive/sbin/ocserv ]]
+target=${1:-mobile-adaptive}
+[[ $target == mobile-adaptive || $target == mobile-recovery ]]
+[[ $(cat VERSION) == 1.8.76 && -x /usr/sbin/ocserv && -x /opt/userrtm-ocserv/1.6.1-$target/sbin/ocserv ]]
+/usr/sbin/ocserv --version
+openconnect --version
 release=/usr/local/lib/userrtm-node/current
 unit=/etc/systemd/system/ocserv.service
 config=/etc/ocserv/ocserv.conf
@@ -83,15 +87,15 @@ systemctl start ocserv.service
 for _ in {1..50}; do occtl --json show users >/dev/null 2>&1 && break; sleep .1; done
 occtl --json show users
 check() {
-    python3 -I - "$1" "$2" <<'PY'
+    python3 -I - "$1" "$2" "$target" <<'PY'
 import runpy, sys
 mod = runpy.run_path('scripts/node-engine.py')['activate'].__globals__
-expected, build = sys.argv[1:]
+expected, build, candidate = sys.argv[1:]
 if expected == 'rolled_back':
     real = mod['check_service']
     def unhealthy(node, agent, helper, target):
         result = real(node, agent, helper, target)
-        if target['build'] == 'mobile-adaptive':
+        if target['build'] == candidate:
             raise RuntimeError('simulated post-start failure')
         return result
     mod['check_service'] = unhealthy
@@ -104,7 +108,7 @@ def diagnostic(frame, event, args):
     return diagnostic
 
 sys.settrace(diagnostic)
-result = mod['activate']('mobile-adaptive')
+result = mod['activate'](candidate)
 sys.settrace(None)
 assert result == expected, (result, expected)
 engine = runpy.run_path('/usr/local/sbin/ocserv-node-connectivity')['running_ocserv_engine']()
@@ -141,8 +145,8 @@ for _ in {1..80}; do
     sleep .1
 done
 check rolled_back system
-check installed mobile-adaptive
-check unchanged mobile-adaptive
+check installed "$target"
+check unchanged "$target"
 connect
 kill -0 "$client"
 occtl --json show users | python3 -c 'import json,sys; rows=json.load(sys.stdin); assert any(r["Username"] == "fixture" and r["State"] == "connected" for r in rows)'
