@@ -20,10 +20,40 @@ cleanup_vpn() {
         ip route del local 198.18.54.0/24 dev lo || true
         ip netns del "$load_ns" || true
     fi
-    if (( rc )); then
-        # Do not log full connection credentials or cookies.
-        grep -Eiv 'cookie|passwd|password|token|secret|session[- ]?id|authorization|set-cookie|key material|session:|app-id|X-DTLS' "$tmp_dir"/server.log "$tmp_dir"/client*.log 2>/dev/null | tail -55 || true
+    # Report counters only. No raw server/debug text, addresses, client
+    # identities, certificates, session identifiers or credentials go to CI.
+    if [[ -f "$tmp_dir/server.log" ]]; then
+        python3 - "$tmp_dir" "$rc" <<'STATUS' || true
+from pathlib import Path
+import collections, sys
+
+base = Path(sys.argv[1])
+markers = {
+    'new DTLS session from': 'initial',
+    'Discarding DTLS packet': 'auth_pending',
+    'received UDP connection too soon': 'arrival_limit',
+    'passed UDP socket from': 'forwarded',
+    'error passing UDP socket': 'forward_error',
+    'bind UDP to': 'bind_error',
+    'setting up DTLS': 'setup',
+    'DTLS handshake completed': 'handshake',
+    'error in DTLS handshake': 'handshake_error',
+    'Established DTLS connection': 'established',
+    'DTLS handshake failed': 'timeout_or_error',
+    'CSTP connected': 'cstp',
+}
+for group, files in [('daemon', [base / 'server.log']), ('clients', sorted(base.glob('client*.log')))]:
+    counts = collections.Counter()
+    for path in files:
+        with path.open(errors='replace') as stream:
+            for line in stream:
+                for word, counter in markers.items():
+                    if word in line:
+                        counts[counter] += 1
+    print('Transport statistics', group, dict(counts))
+STATUS
     fi
+    return "$rc"
 }
 trap cleanup_vpn EXIT
 password="$(openssl rand -hex 18)"
@@ -67,7 +97,8 @@ PY
 chmod 600 "$tmp_dir"/{ocpasswd,privkey.pem}
 chmod 711 "$tmp_dir"
 ocserv -t -c "$tmp_dir/session.conf"
-ocserv -f -d 2 -c "$tmp_dir/session.conf" -p "$tmp_dir/session.pid" > "$tmp_dir/server.log" 2>&1 &
+install -m 600 /dev/null "$tmp_dir/server.log"
+ocserv -f -d 7 -c "$tmp_dir/session.conf" -p "$tmp_dir/session.pid" > "$tmp_dir/server.log" 2>&1 &
 server=$!
 for _ in {1..50}; do ss -H -ltn 'sport = :443' | grep -q . && break; sleep .1; done
 kill -0 "$server"
@@ -98,6 +129,15 @@ wait_for_dtls() {
     # Report the failing client, not the last log in alphabetical order.
     echo "DTLS readiness failed for $interface, ${#active[@]} clients already started." >&2
     grep -Eio 'CSTP connected|Established DTLS connection|DTLS handshake failed|DTLS setup failed|authentication failed|login failed|connection timed out|connection refused|too many clients|address already in use|connection reset|no address available|no free IP|resource temporarily unavailable|cannot assign requested address|failed to bind|handshake was interrupted|DTLS connection failed|failed to connect|cannot open tun' "$log" 2>/dev/null | tail -10 >&2 || true
+    if [[ -n "${3:-}" && "$interface" =~ ^load[0-9]+$ ]]; then
+        # The capacity fixture assigns one fixed UDP port per test process.
+        # Read only per-port counters from this machine's private namespaces.
+        port=$((21000 + ${interface#load}))
+        for ns in "$load_ns" userrtm-test-hub; do
+            ip netns exec "$ns" iptables -w -t mangle -nvxL |
+              awk -v ns="$ns" -v p="$port" '/^Chain /{direction=$2} $0 ~ ("[sd]pt:" p "([^0-9]|$)") {print "UDP trace", ns, direction, $1, "packets", $2, "bytes"}' || :
+        done
+    fi
     return 1
 }
 
@@ -193,6 +233,19 @@ chmod 700 "$tmp_dir/load.sh"
 # This network namespace sends all 100 clients through the same two NAT
 # steps as the earlier login tests. Use distinct UDP ports outside the
 # ephemeral range so the load stage cannot reuse earlier test tuples.
+# Non-terminating accounting only. Never change packet routing or filtering.
+# Both namespaces are disposable fixtures created and checked above.
+for ns in "$load_ns" userrtm-test-hub; do
+    ip netns exec "$ns" python3 - "$ns" <<'COUNTERS'
+import subprocess, sys
+incoming, outgoing = ('INPUT', 'OUTPUT') if sys.argv[1] == 'userrtm-test-hub' else ('OUTPUT', 'INPUT')
+rules = ['*mangle']
+for port in range(21001, 21101):
+    rules.extend([f'-A {incoming} -p udp --sport {port} --dport 443',
+                  f'-A {outgoing} -p udp --sport 443 --dport {port}'])
+subprocess.run(['iptables-restore', '-n'], input='\n'.join(rules + ['COMMIT', '']), text=True, check=True)
+COUNTERS
+done
 for index in {1..100}; do
     log="$tmp_dir/client-load-$index.log"
     ip netns exec "$load_ns" openconnect --protocol=anyconnect --user="load$index" \
