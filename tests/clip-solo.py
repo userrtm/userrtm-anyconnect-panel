@@ -52,6 +52,9 @@ for _ in range(40):
         for r in live:
             assert r['Device'].startswith('ocpr' if port=='4444' else 'vpns')
             assert str(r['ID']).isdecimal()
+            if port=='4444':
+                reported=' '.join(str(r.get(k) or '') for k in ('User-Agent','User Agent','Device Platform','Device Type')).lower()
+                print('SOLO_IOS',('apple-ios' in reported or 'iphone' in reported),file=sys.stderr)
         print(json.dumps(sorted((r['Username'],str(r['ID']),r['Device'],r['IPv4']) for r in live)))
         break
     time.sleep(.15)
@@ -128,6 +131,22 @@ for _ in {1..100}; do
     sleep .1
 done
 [[ -S $work/control-4444 && /proc/$solo_pid/exe -ef "$side/sbin/ocserv" ]]
+phase='listener readiness and TLS identity'
+inside "$hub" python3 -I - "$solo_pid" "$work" <<'SOLO_SSL'
+import subprocess,socket,ssl,sys,time,json
+pid,d=sys.argv[1:]
+for i in range(60):
+    lines=subprocess.check_output(['ss','-H','-l','-n','-p','-t','-u','sport = :4444'],text=True)
+    found={x.split()[0] for x in lines.splitlines() if ('pid='+pid+',') in x and '198.18.9.1:4444' in x}
+    if found=={'tcp','udp'}:break
+    time.sleep(.1)
+else:raise RuntimeError('Wrong TCP/UDP socket ownership')
+ctx=ssl.create_default_context(cafile=d+'/cert')
+with socket.create_connection(('198.18.9.1',4444),timeout=4) as raw:
+    with ctx.wrap_socket(raw,server_hostname='relay.example.test') as client:
+        assert client.getpeercert()
+print('SOLO_TLS both port owners and certificate verified')
+SOLO_SSL
 options=(--protocol=anyconnect --os=apple-ios --non-inter --passwd-on-stdin
          --servercert="pin-sha256:$pin" --interface=phonevpn --script="$work/connect.sh"
          --resolve=relay.example.test:198.18.9.1 https://relay.example.test:4444)
