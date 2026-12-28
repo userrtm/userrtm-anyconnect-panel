@@ -53,3 +53,72 @@ add rule inet {name} traffic oifname "ocpr*" counter drop
 add chain inet {name} egress {{ type nat hook postrouting priority 96; policy accept; }}
 add rule inet {name} egress oifname "{dev}" ip saddr {net} counter masquerade
 '''
+
+def fw_rules(t):
+    return rules(t['tag'],t['dev'],t['addr'],t['net'])
+def exceptions(t):
+    dev,addr,net=t['dev'],t['addr'],t['net']
+    rows=[]
+    for proto in ('tcp','udp'):
+        rows.append(['INPUT','-i',dev,'-d',addr+'/32','-p',proto,'--dport','4444','-m','conntrack','--ctstate','NEW,ESTABLISHED'])
+    rows.append(['FORWARD','-i','ocpr+','-o',dev,'-s',net,'-m','conntrack','--ctstate','NEW,ESTABLISHED,RELATED'])
+    rows.append(['FORWARD','-i',dev,'-o','ocpr+','-d',net,'-m','conntrack','--ctstate','ESTABLISHED,RELATED'])
+    return [a+['-m','comment','--comment',t['tag'],'-j','ACCEPT'] for a in rows if a[0] in t['chains']]
+def firewall_mode():
+    chains=[]
+    for chain in ('INPUT','FORWARD'):
+        policy=run('iptables','-w','2','-S',chain)
+        if ('-P '+chain+' DROP') in policy or 'ufw-' in policy:chains.append(chain)
+    return chains
+def add_fw(t):
+    run('nft','-f','-',data=fw_rules(t))
+    for row in exceptions(t):
+        run('iptables','-w','2','-I',row[0],'1',*row[1:])
+def table_exists(tag):
+    data=json.loads(run('nft','-j','list','tables'))
+    return any(x.get('table',{}).get('name')==tag and x['table'].get('family')=='inet' for x in data['nftables'])
+def clean_fw(t):
+    good=True
+    for row in reversed(exceptions(t)):
+        def exists():
+            rc=sp.run(['iptables','-w','2','-C',*row],timeout=4,capture_output=True,env=ENV).returncode
+            need(rc in (0,1),'Kural doğrulanamadı.')
+            return rc==0
+        try:
+            if exists():run('iptables','-w','2','-D',*row)
+            if exists():good=False
+        except Exception:good=False
+    try:
+        if table_exists(t['tag']):run('nft','delete','table','inet',t['tag'])
+        if table_exists(t['tag']):good=False
+    except Exception:good=False
+    return good
+
+if __name__=='__main__':
+    import sys,os,subprocess as sp,socket,time
+    from pathlib import Path
+    assert os.geteuid()==0
+    assert os.stat('/proc/self/ns/net').st_ino!=os.stat('/proc/1/ns/net').st_ino
+    p=Path('/run/test-lifecycle')
+    assert Path(__file__)==p/'lab.py'
+    tag='oclab4444'
+    t=dict(dev='backend',addr='198.18.9.1',net='10.20.30.128/25',tag=tag,chains=['INPUT','FORWARD'])
+    ENV=dict(PATH='/usr/sbin:/usr/bin:/sbin:/bin',LC_ALL='C')
+    def need(test,msg):
+        if not test:raise RuntimeError(msg)
+    def run(*cmd,data=None,secs=4):
+        return sp.check_output(cmd,input=data,text=True,timeout=secs).strip()
+    import json
+    if sys.argv[1]=='run':
+        assert not run('ss','-H','-a','-n','-t','-u','sport = :4444')
+        add_fw(t)
+        assert table_exists(tag)
+        for row in exceptions(t):run('iptables','-w','2','-C',*row)
+        assert clean_fw(t)
+        add_fw(t)
+        (p/'ready').touch()
+        time.sleep(20)
+        raise RuntimeError('No timeout')
+    assert sys.argv[1]=='teardown' and os.environ.get('SERVICE_RESULT')=='timeout'
+    assert clean_fw(t)
+    (p/'clean').touch()

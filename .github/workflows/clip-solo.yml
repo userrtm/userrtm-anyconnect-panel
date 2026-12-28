@@ -29,6 +29,20 @@ jobs:
             liblz4-dev libsystemd-dev libseccomp-dev libnl-route-3-dev libprotobuf-c-dev libtalloc-dev \
             protobuf-c-compiler gperf gnutls-bin libhttp-parser-dev nettle-dev libcrypt-dev \
             ipcalc-ng gawk iptables nftables wireguard-tools dnsmasq-base conntrack iperf3 iputils-ping openconnect
+      - name: Check hard runtime cap and scoped teardown under systemd in a private network
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_ACTIONS" == true ]]
+          sudo install -d -m700 /run/test-lifecycle
+          sudo install -m600 tests/clip-scope.py /run/test-lifecycle/lab.py
+          sudo systemd-run --quiet --collect --wait --service-type=exec --expand-environment=no \
+            -p RuntimeMaxSec=3 -p TimeoutStopSec=15 -p KillMode=control-group \
+            -p PrivateNetwork=yes -p PrivateTmp=yes -p MemoryMax=256M -p TasksMax=48 \
+            -p 'ExecStopPost=/usr/bin/python3 -I -B /run/test-lifecycle/lab.py teardown' \
+            /usr/bin/python3 -I -B /run/test-lifecycle/lab.py run || rc=$?
+          sudo test -f /run/test-lifecycle/ready
+          sudo test -f /run/test-lifecycle/clean
+          echo 'SOLO_TTL hard deadline fired and scoped cleanup passed'
       - name: Build the unchanged reference and independent experimental listener
         run: |
           set -euo pipefail
