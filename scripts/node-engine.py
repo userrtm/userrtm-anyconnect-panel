@@ -71,7 +71,7 @@ def load_node():
         # The managed tools are symlinks into the current immutable release.
         trusted(path.parent.resolve(strict=True), directory=True)
         trusted(path.resolve(strict=True))
-    require(VERSION.read_text().strip() == '1.8.76' and b'engine-admission.lock' in AGENT.read_bytes())
+    require(VERSION.read_text().strip() == '1.8.77' and b'engine-admission.lock' in AGENT.read_bytes())
     node = json.loads(NODE.read_bytes())
     require(isinstance(node, dict) and node.get('admission') is True
             and not any(node.get(key) for key in ('staged', 'reenroll', 'next_host'))
@@ -113,6 +113,8 @@ def verify(helper, build):
     require(manifest == ''.join(f'{value.hex()}  {name}\n' for name, value in hashes.items()).encode())
     main, child = hashes['sbin/ocserv'], hashes['sbin/ocserv-worker']
     require(helper['_engine_overlay'](build, manifest, main, child, worker))
+    if build == 'mobile-adaptive':
+        require(b'iOS adaptive video checks v77' in worker)
     return dict(build=build, version='1.6.1', digest=hashlib.sha256(main + child).hexdigest())
 
 
@@ -220,9 +222,29 @@ def restore(node, agent, helper, old, identity, prior, candidate, directory):
     else:
         # Even with admission locked, recheck before undoing a running trial.
         idle()
-        run('systemctl', 'restart', SERVICE, timeout=45)
+        try:
+            run('systemctl', 'restart', SERVICE, timeout=45)
+        except subprocess.CalledProcessError:
+            # A restart can stop the candidate and then hit systemd's start
+            # limit for the old binary. Recover that exact previous unit once.
+            # No retry of the candidate, no change to the manager's policy.
+            require(prop('ActiveState') == 'failed' and prop('Result') == 'start-limit-hit'
+                    and prop('MainPID') == '0' and current_drop() == prior
+                    and CONFIG.read_bytes() == (directory / 'ocserv.conf').read_bytes())
+            run('systemctl', 'reset-failed', SERVICE)
+            run('systemctl', 'start', SERVICE, timeout=45)
+            write(directory / 'limit-recovery', b'previous')
     check_service(node, agent, helper, old)
     write(directory / 'status', b'rolled_back')
+
+
+def video_pair(previous, adaptive):
+    """Pin a return to the exact prior mobile-recovery daemon and worker."""
+    require(previous['version'] == adaptive['version'] == '1.6.1'
+            and previous['build'] == 'mobile-recovery' and adaptive['build'] == 'mobile-adaptive')
+    digests = [previous['digest'], adaptive['digest']]
+    require(all(isinstance(s, str) and re.fullmatch('[a-f0-9]{64}', s) for s in digests))
+    return (' '.join(digests) + '\n').encode()
 
 
 def transition(stack, build):
@@ -236,7 +258,12 @@ def transition(stack, build):
     idle()
     expected = verify(helper, build)
     # Re-evaluate the upgrade policy locally. A queued job may outlive other maintenance.
-    require(helper['eligible_engine'](expected, old))
+    origin = BACKUPS / 'video-origin'
+    if old['build'] == 'mobile-adaptive' and build == 'mobile-recovery':
+        trusted(origin)
+        require(origin.read_bytes() == video_pair(expected, old))
+    else:
+        require(helper['eligible_engine'](expected, old))
     original = CONFIG.read_bytes()
     for executable in (binary(old['build']), binary(build)):
         run(executable, '-t', '-c', CONFIG, timeout=12)
@@ -245,7 +272,10 @@ def transition(stack, build):
     DROP.parent.mkdir(mode=0o755, exist_ok=True)
     trusted(DROP.parent, directory=True)
     directory = backup(original, prior, candidate)
-    # The 1.8.76 connect hook holds a shared lock while admitting a worker.
+    if old['build'] == 'mobile-recovery' and build == 'mobile-adaptive':
+        # A failed switch still uses restore() with this backup under the same gate.
+        write(origin, video_pair(old, expected))
+    # The 1.8.77 connect hook holds a shared lock while admitting a worker.
     # Do not wait on logins. Hold this gate through verification and recovery.
     lock(stack, RUNTIME / 'engine-admission.lock')
     require(CONFIG.read_bytes() == original and current_drop() == prior

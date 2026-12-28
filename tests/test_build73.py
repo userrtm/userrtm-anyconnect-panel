@@ -10,6 +10,7 @@ from test_build72 import MOBILE, PATCH as RECOVERY_PATCH, RECOVERY
 
 PATCH = BUILD.split("<<'ADAPTIVE73'\n", 1)[1].split('\nADAPTIVE73\n', 1)[0]
 ADAPTIVE = b'iOS adaptive DTLS size checks active'
+VIDEO = b'iOS adaptive video checks v77'
 
 
 def test_adaptive_isolated(tmp_path):
@@ -26,12 +27,12 @@ def test_adaptive_isolated(tmp_path):
     assert worker.read_bytes() == b'unknown'
 
 
-@pytest.mark.parametrize('missing', [AUTH, NEW, MOBILE, RECOVERY, ADAPTIVE, None])
+@pytest.mark.parametrize('missing', [AUTH, NEW, MOBILE, RECOVERY, ADAPTIVE, VIDEO, None])
 def test_adaptive_markers(tmp_path, missing):
     sbin = tmp_path / 'sbin'
     sbin.mkdir()
     (sbin/'ocserv-worker').write_bytes(b'\0'.join(
-        word for word in (AUTH, NEW, MOBILE, RECOVERY, ADAPTIVE) if word != missing))
+        word for word in (AUTH, NEW, MOBILE, RECOVERY, ADAPTIVE, VIDEO) if word != missing))
     server = sbin/'ocserv'
     server.write_text('#!/bin/sh\necho "OpenConnect VPN Server 1.6.1"\n')
     server.chmod(0o700)

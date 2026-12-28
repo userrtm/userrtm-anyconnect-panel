@@ -31,7 +31,11 @@ def payload(h, mode, tunnels=(), names=('alice',), preview=False):
 
 
 def access(h, *args, **kwargs):
-    return call(h, 'set_tunnel_access', **payload(h, *args, **kwargs))
+    body = payload(h, *args, **kwargs)
+    if not body['preview']:
+        review = call(h, 'set_tunnel_access', **dict(body, preview=True))
+        body['preview_token'] = review['preview_token']
+    return call(h, 'set_tunnel_access', **body)
 
 
 def post(client, body, path='/api/tunnel-access'):
@@ -72,7 +76,7 @@ def test_bulk_preview_is_read_only_skips_unchanged_and_never_exposes_secrets(fle
     assert not changes['alice']['before_all'] and not changes['alice']['after_all']
     assert changes['carol']['before'] == [] and changes['carol']['after'] == [TWO]
     assert (h.META.read_bytes(), h.PASSWD.read_bytes(), h.TUNNEL.read_bytes()) == before
-    result = post(admin, dict(request, preview=False))
+    result = post(admin, dict(request, preview=False, preview_token=preview.json['preview_token']))
     assert result.status_code == 200 and result.json['revision'] == policy(h)['revision']
     assert (card(h, ONE)['count'], card(h, TWO)['count']) == (1, 3)
     assert h.PASSWD.read_bytes() == before[1]
@@ -80,7 +84,7 @@ def test_bulk_preview_is_read_only_skips_unchanged_and_never_exposes_secrets(fle
         for key in ('profile_token', 'setup_token'):
             assert record[key] not in preview.text + result.text
     assert call(h, 'tunnel_key', gateway=ONE)['key'] not in preview.text + result.text
-    assert post(admin, dict(request, preview=False)).status_code == 409
+    assert post(admin, dict(request, preview=False, preview_token=preview.json['preview_token'])).status_code == 409
 
 
 def test_secondary_only_change_and_replaced_account_invalidate_entire_request(fleet, admin):
@@ -370,9 +374,10 @@ def test_preview_then_commit_disconnects_only_workers_excluded_by_change(fleet, 
     h.run = control
     before = h.META.read_bytes()
     request = payload(h, 'remove', [TWO], preview=True)
-    assert post(admin, request).json['disconnect_count'] == 1
+    preview = post(admin, request)
+    assert preview.json['disconnect_count'] == 1
     assert not commands and h.META.read_bytes() == before
-    result = post(admin, dict(request, preview=False))
+    result = post(admin, dict(request, preview=False, preview_token=preview.json['preview_token']))
     assert result.status_code == 200 and bool(result.json.get('sessions_pending')) == pending
     assert '_check_closed' not in result.json and len(commands) == 1
     assert connect(h, 'alice', ONE) and not connect(h, 'alice', TWO) and connect(h, 'bob', TWO)

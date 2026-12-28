@@ -63,12 +63,20 @@ def card(h, gateway):
 
 
 def assign(h, gateway, *names, default='', managed=True):
-    return call(h, 'set_tunnel_policy', gateway=gateway, managed=managed,
-                members=[ref(h, name) for name in names], default=default, revision=policy(h)['revision'])
+    body = dict(gateway=gateway, managed=managed, members=[ref(h, name) for name in names],
+                default=default, revision=policy(h)['revision'])
+    result = call(h, 'set_tunnel_policy', **body)
+    if result.get('review_required'):
+        return call(h, 'set_tunnel_policy', **body, preview_token=result['preview_token'])
+    return result
 
 
 def move(h, name, gateway):
-    return call(h, 'set_user_tunnel', **ref(h, name), tunnel=gateway, revision=policy(h)['revision'])
+    body = dict(ref(h, name), tunnel=gateway, revision=policy(h)['revision'])
+    result = call(h, 'set_user_tunnel', **body)
+    if result.get('review_required'):
+        return call(h, 'set_user_tunnel', **body, preview_token=result['preview_token'])
+    return result
 
 
 def connect(h, name, via, *, vhost=None):
@@ -510,12 +518,13 @@ def test_selected_account_all_workers_move_and_verified_after_unlock(hub):
         if args == ['occtl', '--json', 'show', 'users']:
             return SimpleNamespace(returncode=0, stdout=json.dumps(rows))
         commands.append(args)
-        assert args == ['occtl', 'disconnect', 'user', 'alice']
-        rows[:] = [row for row in rows if row['Username'] != 'alice']
+        assert args[:-1] == ['occtl', 'disconnect', 'id']
+        assert args[-1] in ('1', '3')
+        rows[:] = [row for row in rows if str(row['ID']) != args[-1]]
         return SimpleNamespace(returncode=0)
 
     h.run = control
     result = move(h, 'alice', TWO)
     assert not result.get('sessions_pending') and '_check_closed' not in result
-    assert len(commands) == 1
+    assert [command[-1] for command in commands] == ['1', '3']
     assert [row['Username'] for row in rows] == ['bob']

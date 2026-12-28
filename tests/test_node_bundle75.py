@@ -57,6 +57,8 @@ def bundle(tmp_path, private_files, request):
                 contents += b'\0'.join(list(b.MARKERS.values())[:i])
                 if i:
                     contents += b'DTLS timer fired'
+                if build == 'mobile-adaptive':
+                    contents += b'iOS adaptive video checks v77'
             if name == 'libexec/ocserv-fw':
                 contents = b'#!/bin/sh\nexit 1\n'
             path.write_bytes(contents)

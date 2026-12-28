@@ -50,7 +50,7 @@ def test_five_gateways_move_and_detach_twenty_then_retire_two_with_shared_access
         body = dict(payload(h, mode, routes, names), general_if_last=False)
         preview = post(admin, dict(body, preview=True))
         assert {row['username'] for row in preview.json['changes']} == set(names)
-        assert post(admin, body).status_code == 200
+        assert post(admin, dict(body, preview_token=preview.json['preview_token'])).status_code == 200
     assert [card(h, key)['count'] for key in (ONE, TWO)] == [1, 1]
     for domain in (ONE, TWO):
         key = call(h, 'tunnel_key', gateway=domain)['key']
@@ -91,7 +91,7 @@ def test_transfer_drains_offline_source_and_preserves_unrelated_grants(fleet, ad
     expected = {'alice': [THREE, TWO], 'bob': [TWO, THREE], 'carol': [TWO]}
     assert {row['username']: row['after'] for row in preview.json['changes']} == expected
     assert snapshot(h) == before
-    result = post(admin, dict(request, preview=False))
+    result = post(admin, dict(request, preview=False, preview_token=preview.json['preview_token']))
     assert result.status_code == 200 and result.json['default'] == ''
     assert snapshot(h)[1:] == before[1:]
     assert h.load_meta()['users']['untouched'] == records['untouched']
@@ -102,7 +102,7 @@ def test_transfer_drains_offline_source_and_preserves_unrelated_grants(fleet, ad
         for field in ('profile_token', 'setup_token'):
             assert h.load_meta()['users'][name][field] == records[name][field]
             assert records[name][field] not in preview.text + result.text
-    assert post(admin, dict(request, preview=False)).json['code'] == 'tunnel_changed'
+    assert post(admin, dict(request, preview=False, preview_token=preview.json['preview_token'])).json['code'] == 'tunnel_changed'
 
 
 def test_mixed_detach_requires_explicit_fallback_only_for_last_grant(fleet, admin):
@@ -121,7 +121,7 @@ def test_mixed_detach_requires_explicit_fallback_only_for_last_grant(fleet, admi
     assert [row['before_all'] for row in preview['changes']] == [False, True, False]
     assert not any(row['after_all'] for row in preview['changes'])
     assert snapshot(h) == before
-    assert post(admin, request).status_code == 200
+    assert post(admin, dict(request, preview_token=preview['preview_token'])).status_code == 200
     assert card(h, ONE)['count'] == 0 and policy(h)['default'] == ONE
     assert connect(h, 'alice', MAIN) and not connect(h, 'alice', ONE)
     assert 'alice' in h.users_list() and snapshot(h)[1:] == before[1:]
@@ -141,10 +141,11 @@ def test_dynamic_transfer_requires_managed_remaining_grants(fleet, admin, monkey
     assert snapshot(h) == before
     assign(h, THREE)
     request = request_for(h)
-    change, = post(admin, dict(request, preview=True)).json['changes']
+    preview = post(admin, dict(request, preview=True)).json
+    change, = preview['changes']
     assert change['before_all'] and not change['after_all']
     assert set(change['after']) == {TWO, THREE}
-    assert post(admin, request).status_code == 200
+    assert post(admin, dict(request, preview_token=preview['preview_token'])).status_code == 200
     assert not user(h)['tunnel_all'] and set(hosts(h)) == {TWO, THREE}
 
 
@@ -204,7 +205,9 @@ def test_missing_source_registration_and_disabled_account_can_still_be_moved(fle
     h.save_tunnels(registry)
     before = snapshot(h)
     assert not card(h, ONE)['eligible']
-    assert post(admin, request_for(h)).status_code == 200
+    request = request_for(h)
+    preview = post(admin, dict(request, preview=True)).json
+    assert post(admin, dict(request, preview_token=preview['preview_token'])).status_code == 200
     assert card(h, ONE)['count'] == 0 and card(h, TWO)['count'] == 2
     assert snapshot(h)[1:] == before[1:]
     assert h.load_meta()['users']['alice']['status'] == 'disabled'
@@ -238,9 +241,10 @@ def test_source_session_cleanup_leaves_existing_destination_alive(fleet, admin):
 
     h.run = control
     request = request_for(h)
-    assert post(admin, dict(request, preview=True)).json['disconnect_count'] == 1
+    preview = post(admin, dict(request, preview=True)).json
+    assert preview['disconnect_count'] == 1
     assert len(rows) == 3
-    assert post(admin, request).status_code == 200
+    assert post(admin, dict(request, preview_token=preview['preview_token'])).status_code == 200
     assert [r['ID'] for r in rows] == [42, 43]
 
 

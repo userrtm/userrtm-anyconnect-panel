@@ -18,6 +18,7 @@ export LAB_LONG_IDLE="${LAB_LONG_IDLE:-0}"
 [[ $LAB_SLEEP == 0 || ( $LAB_SLEEP == 1 && $LAB_ONECONNECT == 1 ) ]]
 [[ $LAB_MOBILE == 0 || ( $LAB_MOBILE == 1 && $LAB_SLEEP == 1 ) ]]
 [[ ${LAB_RECOVERY:-0} == 0 || ( ${LAB_RECOVERY:-0} == 1 && $LAB_MOBILE == 1 ) ]]
+[[ ${LAB_ADAPTIVE:-0} == 0 || ( ${LAB_ADAPTIVE:-0} == 1 && ${LAB_RECOVERY:-0} == 1 ) ]]
 [[ $LAB_LONG_IDLE == 0 || ( $LAB_LONG_IDLE == 1 && $LAB_SLEEP == 1 ) ]]
 version=$(ocserv --version 2>&1 || true)
 [[ $(awk '/^(OpenConnect VPN Server|ocserv) / {print $NF; exit}' <<< "$version") == "$LAB_VERSION" ]]
@@ -441,6 +442,20 @@ if phase == 'apple-ios dtls after reconnect' and os.environ['LAB_MOBILE'] == '1'
             print(f'relay{i}: dropped only downstream DTLS={drops}, uplink={upstream} frames, '
                   f'first TLS downlink={delay:.3f}s, delivered={received} frames', flush=True)
         verify_dtls_return()
+    if os.environ.get('LAB_ADAPTIVE') == '1':
+        runpy.run_path('tests/video77.py')['exercise'](prefix, before)
+        current = sessions()
+        for i in indexes:
+            assert before[i]['ID'] == current[i]['ID'] and before[i]['IPv4'] == current[i]['IPv4']
+        print('Selective loss, recovery and UDP handoff across five ongoing sessions verified.')
+
+if (phase in ('apple-ios dtls after reconnect', 'android dtls after reconnect')
+        and os.environ.get('LAB_ADAPTIVE') == '1' and os.environ.get('LAB_LONG_IDLE') == '1'):
+    print(f'Starting sustained segment transfer for {phase}', flush=True)
+    runpy.run_path('tests/mobile_video_loop77.py')['sustained'](prefix, before)
+    current = sessions()
+    for i in indexes:
+        assert before[i]['ID'] == current[i]['ID'] and before[i]['IPv4'] == current[i]['IPv4']
 
 if phase == 'android tcp':
     # Route only the control socket to the fixture. The panel chooses the

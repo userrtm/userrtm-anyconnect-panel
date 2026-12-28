@@ -79,5 +79,5 @@ def test_elapsed_paused_and_unlimited_terms_and_manual_replacement(panel):
     page.fill("#expiry-days", "23")
     with page.expect_response(BASE + "/api/users/member00/expiry") as response:
         page.click('#expiry-form [type="submit"]')
-    assert response.value.request.post_data_json == {"days": 23, "expected_profile": "0"*43}
+    assert response.value.request.post_data_json == {"days": 23, "expected_profile": "0"*43, "expected_expiry": None}
     pw.expect(dialog).to_be_hidden()

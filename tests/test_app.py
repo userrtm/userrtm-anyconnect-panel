@@ -76,8 +76,8 @@ class PanelRouteTests(unittest.TestCase):
         for path, op, data in (
             ("limit", "set_limit", {"max_same_clients": 2}),
             ("password", "reset_password", {"password": "test"}),
-            ("expiry", "set_expiry", {"days": 7}),
-            ("expiry", "set_expiry", {"expires_at": None}),
+            ("expiry", "set_expiry", {"days": 7, "expected_expiry": None}),
+            ("expiry", "set_expiry", {"expires_at": None, "expected_expiry": 123}),
             ("expiry", "set_expiry", {"renew_from": 123}),
             ("status", "enable_user", {"active": True}),
             ("status", "disable_user", {"active": False}),

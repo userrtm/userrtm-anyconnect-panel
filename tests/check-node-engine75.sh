@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 [[ -d /run/systemd/system && -d /home/runner/work/_temp && -c /dev/net/tun ]]
 target=${1:-mobile-adaptive}
 [[ $target == mobile-adaptive || $target == mobile-recovery ]]
-[[ $(cat VERSION) == 1.8.76 && -x /usr/sbin/ocserv && -x /opt/userrtm-ocserv/1.6.1-$target/sbin/ocserv ]]
+[[ $(cat VERSION) == 1.8.77 && -x /usr/sbin/ocserv && -x /opt/userrtm-ocserv/1.6.1-$target/sbin/ocserv ]]
 /usr/sbin/ocserv --version
 openconnect --version
 release=/usr/local/lib/userrtm-node/current
@@ -99,6 +99,11 @@ before=$(sha256sum "$config" /run/ocserv-node/ocpasswd "$testdir/node.json")
 # Use the actual distro executables with no socket activation or public binding.
 install -m 600 /dev/null "$testdir/server.log"
 cat > "$unit" <<'UNIT'
+[Unit]
+# Force a start-limit failure exactly while restoring the previous mobile
+# service after the second simulated failure. Only this disposable unit.
+StartLimitIntervalSec=180
+StartLimitBurst=5
 [Service]
 Type=exec
 ExecStartPre=/usr/local/sbin/any-node prepare
@@ -113,7 +118,7 @@ for _ in {1..50}; do occtl --json show users >/dev/null 2>&1 && break; sleep .1;
 occtl --json show users >/dev/null
 check() {
     python3 -I - "$1" "$2" "$target" <<'PY'
-import runpy, sys
+import runpy, sys, time
 mod = runpy.run_path('scripts/node-engine.py')['activate'].__globals__
 expected, build, candidate = sys.argv[1:]
 if expected == 'rolled_back':
@@ -124,6 +129,29 @@ if expected == 'rolled_back':
             raise RuntimeError('simulated post-start failure')
         return result
     mod['check_service'] = unhealthy
+    if build == 'mobile-recovery':
+        # Some systemd releases reset the count on daemon-reload. Saturate
+        # the disposable unit *after* restoring its prior drop-in. The real
+        # start-limit error must reach restore(), regardless of the initial
+        # count. No active client exists in this private loopback fixture.
+        original_run = mod['run']
+        def exhaust_test_unit(*args, **kwargs):
+            if (args != ('systemctl', 'restart', 'ocserv.service')
+                    or mod['current_drop']() != mod['override'](build)):
+                return original_run(*args, **kwargs)
+            for attempt in range(6):
+                original_run(*args, **kwargs)
+                end = time.monotonic() + 6
+                while True:
+                    try:
+                        mod['idle']()
+                        break
+                    except mod['Busy']:
+                        if time.monotonic() >= end:
+                            raise
+                        time.sleep(.1)
+            raise AssertionError('The real service did not reach its test start limit')
+        mod['run'] = exhaust_test_unit
 
 def diagnostic(frame, event, args):
     if event == 'exception' and frame.f_code.co_filename.endswith('node-engine.py'):
@@ -177,13 +205,49 @@ check busy system
 kill -0 "$client"
 [[ $(systemctl show -p MainPID --value ocserv.service) == "$pid" ]]
 disconnect_client
+target=mobile-recovery
 check rolled_back system
-check installed "$target"
-check unchanged "$target"
+check installed mobile-recovery
+check unchanged mobile-recovery
+target=mobile-adaptive
+start_client
+wait_for_dtls
+pid=$(systemctl show -p MainPID --value ocserv.service)
+check busy mobile-recovery
+kill -0 "$client"
+[[ $(systemctl show -p MainPID --value ocserv.service) == "$pid" ]]
+disconnect_client
+check rolled_back mobile-recovery
+[[ $(find /var/lib/userrtm-node-engine -mindepth 2 -name limit-recovery -type f | wc -l) == 1 ]]
+echo 'Recovered prior mobile service from start-limit-hit without changing rate limits'
+check installed mobile-adaptive
+check unchanged mobile-adaptive
+target=mobile-recovery
+check installed mobile-recovery
+target=mobile-adaptive
+check installed mobile-adaptive
+echo 'Verified mobile video upgrade, preservation on busy, recovery and return to previous binaries'
 start_client
 wait_for_dtls
 kill -0 "$client"
 occtl --json show users | python3 -c 'import json,sys; rows=json.load(sys.stdin); assert any(r["Username"] == "fixture" and r["State"] == "connected" for r in rows)'
+python3 -I - <<'PY'
+import runpy, time
+node = runpy.run_path('/usr/local/sbin/any-node')
+checks = {'engine': {'build':'mobile-adaptive'}}
+node['video_report'](checks, {'sessions':1})
+for _ in range(35):
+    time.sleep(.25)
+    if (node['RUNTIME'] / 'video/window').is_file():
+        node['video_report'](checks, {'sessions':1})
+    if checks.get('video'):
+        break
+node['video_report'](checks, {'sessions':0})
+assert checks.get('video', {}).get('links') == 1, 'No TUN sampler on adaptive worker'
+assert checks['video']['events'] == 0
+print('Verified bounded read-only TUN sampling during a live DTLS session')
+PY
+kill -0 "$client"
 disconnect_client
 
 # Withhold the first server flight and any subsequent datagrams until the

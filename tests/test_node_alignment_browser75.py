@@ -234,3 +234,45 @@ def test_wait_and_cancel_reject_invalid_tickets_and_changed_requests(panel):
         pw.expect(page.locator('#toast')).to_contain_text('Kayıtlar değişti')
         page.evaluate('async () => {if (nodeRequest) await nodeRequest}')
     assert not [path for path, method, _ in calls if method != 'GET']
+
+
+def test_mobile_video_action_separate_from_align(panel):
+    page, calls = panel
+    data, node = show(page)
+    requests = []
+    data['local_engine']['build'] = 'mobile-recovery'
+    node.update(engine_platform='ubuntu22', version='1.8.77',engine=dict(data['local_engine']),
+                engine_sync=dict(available=False, phase='',profile='video'),
+                video_window=dict(events=2,seconds=40,active=1,links=3))
+    def accept(route):
+        requests.append(route.request.post_data_json)
+        node["engine_sync"]["phase"] = "queued"
+        route.fulfill(json={'ok': True})
+    page.route(BASE + '/api/nodes/*/align-engine', accept)
+    render(page, data)
+    page.click(CARD + ' .node-tools summary')
+    pw.expect(page.locator(CARD)).to_contain_text('1/3')
+    for lang in LABELS:
+        page.evaluate("lang => {language = lang; applyLanguage()}", lang)
+        page.click(BUTTON)
+        message = page.inner_text('#action-message')
+        assert 'mobile-adaptive' in message and 'Node 7' in message and '{build}' not in message
+        page.click('#cancel-action')
+    page.click(BUTTON)
+    page.click('#submit-action')
+    pw.expect(page.locator(STATUS)).to_have_attribute('data-phase','queued')
+    assert requests == [{'profile':'video'}]
+    node['engine_sync']['phase'] = 'busy'
+    render(page,data)
+    page.click(WAIT)
+    page.click('#submit-action')
+    pw.expect(page.locator(STATUS)).to_have_attribute('data-phase','queued')
+    assert requests[-1] == dict(profile='video',wait=True)
+    node.update(engine_sync=dict(available=False, phase='installed', profile='restore'),
+                engine=dict(version='1.6.1',build='mobile-adaptive'))
+    render(page,data)
+    page.click(BUTTON)
+    assert 'mobile-recovery' in page.inner_text('#action-message')
+    page.click('#submit-action')
+    pw.expect(page.locator(STATUS)).to_have_attribute('data-phase','queued')
+    assert requests[-1] == dict(profile='restore')

@@ -77,7 +77,9 @@ def test_filtered_transfer_preserves_other_members_and_rechecks_after_edit(sourc
     for text in ('paid02', 'paid03', ONE, TWO):
         assert text in page.inner_text('#access-change-list')
     commit(page)
-    assert posts[-1][1] == dict(posts[-2][1], preview=False)
+    token = posts[-1][1]['preview_token']
+    assert len(token) == 72
+    assert posts[-1][1] == dict(posts[-2][1], preview=False, preview_token=token)
     assert [path for path, _ in posts] == ['/api/tunnel-access'] * 3
     assert (card(h, TWO)['count'], card(h, ONE)['count']) == (2, 15)
     after = h.load_meta()['users']

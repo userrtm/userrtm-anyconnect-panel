@@ -794,6 +794,13 @@
         <p id="gateway-empty" class="muted" role="status" data-i18n="cardEmpty" hidden></p>
         <p class="muted" data-i18n="tunnelAccessHint">Atananlar yalnızca seçtiğin tüneli kullanır. Ortak bağlantı yerine kişisel kurulum bağlantılarını paylaş.</p>
       </section>
+      <section class="setting-block profile-balancing">
+        <label class="access-check">
+          <input type="checkbox" id="profile-balance" aria-describedby="profile-balance-help" disabled>
+          <span data-i18n="profileBalance">Kişisel profillerde yük dağıtımı</span>
+        </label>
+        <p id="profile-balance-help" class="muted" data-i18n="profileBalanceHelp">Kişisel kurulum linki açıldığında, izinli ve sağlıklı tüneller ile node’lar arasından daha az oturumlu olanı öne çıkarır. Açık bağlantılara dokunmaz.</p>
+      </section>
       <form id="node-route-form" class="setting-block node-routing">
         <h3 data-i18n="generalRouteHeading">Genel VPN erişimi</h3>
         <p id="node-published-endpoint" class="node-published-endpoint" role="status" hidden>
@@ -1038,7 +1045,9 @@
         </div>
         <div id="access-group" hidden>
           <strong id="access-count" role="status"></strong>
-          <label><span data-i18n="searchCustomers">Müşteri ara</span><input id="access-search" type="search" autocomplete="off"></label>
+          <button type="button" class="button ghost" id="access-expand" hidden></button>
+          <label><span data-i18n="searchCustomers">Müşteri ara</span><input id="access-search" type="search" autocomplete="off" data-i18n-placeholder="customerQuery"></label>
+          <label><span data-i18n="customerFilter"></span><select id="access-status"></select></label>
           <label><span data-i18n="tunnelCurrent"></span><select id="access-filter"></select></label>
           <div class="node-actions">
             <button type="button" class="button ghost" id="access-select" data-i18n="tunnelSelectShown"></button>

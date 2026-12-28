@@ -64,6 +64,8 @@ for i, domain in enumerate(domains, start=2):
     'users': {'alice': {'tunnel': one}, 'bob': {'tunnel': two, 'profile_token': 'b'*43}, 'unassigned': {}},
     'tunnel_policy': {'managed': domains, 'default': two},
 }))
+import secrets
+(root/'preview-secret').write_text(secrets.token_hex(32))
 # No node registry. A standalone hub must enforce its gateway policy too.
 (root/'helper').write_text(Path('helper/ocserv-panel-helper').read_text() + f"""
 CONFIG = Path('{root}/ocserv.conf')
@@ -77,6 +79,7 @@ META = Path('{root}/users.json')
 TUNNEL = Path('{root}/tunnel.json')
 TRAFFIC = '{root}/hook'
 CONFIG_LOCK = Path('{root}/config.lock')
+SECRET_KEY = Path('{root}/preview-secret')
 real_run = run
 probe_calls = []
 def run(args, timeout=5):
@@ -331,7 +334,7 @@ request = dict(op='set_tunnel_access', mode='add', tunnels=['one.example.test'],
 preview = action(dict(request, preview=True))
 assert not preview['disconnect_count'] and h['load_meta']() == before
 assert preview['changes'][0]['after'] == ['two.example.test', 'one.example.test']
-view = action(dict(request, preview=False))
+view = action(dict(request, preview=False, preview_token=preview['preview_token']))
 assert [row['count'] for row in view['gateways']] == [2, 1]
 PYMULTI
 probe 11 bob one.example.test 192.0.2.2 10.78.0.2 True
@@ -377,8 +380,11 @@ view = h['locked_action']({'op':'tunnel_policy'})
 assert view['hook_ready']
 assert not h['incompatible_tunnel_sessions'](h['load_meta'](), h['load_tunnels']()['gateways']), [
     {k:v for k,v in row.items() if k in ('vhost','IP','Remote IP','Username')} for row in sessions.values()]
-new = h['locked_action']({'op':'set_user_tunnel', 'username':'bob', 'expected_profile':'b'*43,
-                          'tunnel':'one.example.test', 'revision':view['revision']})
+move = {'op':'set_user_tunnel', 'username':'bob', 'expected_profile':'b'*43,
+        'tunnel':'one.example.test', 'revision':view['revision']}
+review = h['locked_action'](move)
+assert review['review_required'] and review['disconnect_count'] == 1 and set(live()) == {'alice', 'bob'}
+new = h['locked_action'](dict(move, preview_token=review['preview_token']))
 assert [row['count'] for row in new['gateways']] == [2,0]
 print('Old sessions pending immediately after transfer:', bool(new.get('sessions_pending')))
 for _ in range(100):
