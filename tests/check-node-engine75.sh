@@ -118,7 +118,7 @@ for _ in {1..50}; do occtl --json show users >/dev/null 2>&1 && break; sleep .1;
 occtl --json show users >/dev/null
 check() {
     python3 -I - "$1" "$2" "$target" <<'PY'
-import runpy, sys
+import runpy, sys, time
 mod = runpy.run_path('scripts/node-engine.py')['activate'].__globals__
 expected, build, candidate = sys.argv[1:]
 if expected == 'rolled_back':
@@ -129,6 +129,29 @@ if expected == 'rolled_back':
             raise RuntimeError('simulated post-start failure')
         return result
     mod['check_service'] = unhealthy
+    if build == 'mobile-recovery':
+        # Some systemd releases reset the count on daemon-reload. Saturate
+        # the disposable unit *after* restoring its prior drop-in. The real
+        # start-limit error must reach restore(), regardless of the initial
+        # count. No active client exists in this private loopback fixture.
+        original_run = mod['run']
+        def exhaust_test_unit(*args, **kwargs):
+            if (args != ('systemctl', 'restart', 'ocserv.service')
+                    or mod['current_drop']() != mod['override'](build)):
+                return original_run(*args, **kwargs)
+            for attempt in range(6):
+                original_run(*args, **kwargs)
+                end = time.monotonic() + 6
+                while True:
+                    try:
+                        mod['idle']()
+                        break
+                    except mod['Busy']:
+                        if time.monotonic() >= end:
+                            raise
+                        time.sleep(.1)
+            raise AssertionError('The real service did not reach its test start limit')
+        mod['run'] = exhaust_test_unit
 
 def diagnostic(frame, event, args):
     if event == 'exception' and frame.f_code.co_filename.endswith('node-engine.py'):
