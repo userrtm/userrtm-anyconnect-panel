@@ -209,3 +209,38 @@ def test_manifest_covers_worker_and_cli_before_invocation(tmp_path):
     (root / 'bin/occtl').write_bytes(b'\x7fELFmodified')
     with pytest.raises(ValueError):
         m['verify'](vars(s.h), BUILD)
+
+
+@pytest.mark.parametrize('fault', ['limit', 'other', 'pid', 'config', 'again'])
+def test_recovery_start_limit_only_retries_stopped_known_service_once(lab, fault):
+    original = lab.m['run']
+    lab.agent['local_health'] = lambda n: {'vpn_ready': lab.restarts != 1}
+    def start_limit(*args, **kwargs):
+        if args[:2] == ('systemctl', 'restart') and lab.restarts == 1:
+            lab.state = 'failed'
+            if fault == 'config':
+                lab.m['CONFIG'].write_text('external change')
+            raise subprocess.CalledProcessError(1,args)
+        if args[:3] == ('systemctl', 'show', '-p'):
+            if args[3] == 'Result':
+                return 'exit-code' if fault == 'other' else 'start-limit-hit'
+            if args[3] == 'MainPID' and fault == 'pid':
+                return '9988'
+        if args[:2] == ('systemctl','start'):
+            if fault == 'again':
+                lab.events.append(args)
+                raise subprocess.CalledProcessError(1,args)
+            assert not lab.m['DROP'].exists()
+            lab.state = 'active'
+        return original(*args, **kwargs)
+    lab.m['run'] = start_limit
+    if fault == 'limit':
+        assert lab.activate(BUILD) == 'rolled_back'
+        assert lab.engine == BASE
+        assert len(list(lab.m['BACKUPS'].glob('*/limit-recovery'))) == 1
+    else:
+        with pytest.raises(lab.m['RestoreError']):
+            lab.activate(BUILD)
+    expected = int(fault in ('limit','again'))
+    for op in ('reset-failed','start'):
+        assert lab.events.count(('systemctl', op, 'ocserv.service')) == expected

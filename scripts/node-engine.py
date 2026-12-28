@@ -222,7 +222,18 @@ def restore(node, agent, helper, old, identity, prior, candidate, directory):
     else:
         # Even with admission locked, recheck before undoing a running trial.
         idle()
-        run('systemctl', 'restart', SERVICE, timeout=45)
+        try:
+            run('systemctl', 'restart', SERVICE, timeout=45)
+        except subprocess.CalledProcessError:
+            # A restart can stop the candidate and then hit systemd's start
+            # limit for the old binary. Recover that exact previous unit once.
+            # No retry of the candidate, no change to the manager's policy.
+            require(prop('ActiveState') == 'failed' and prop('Result') == 'start-limit-hit'
+                    and prop('MainPID') == '0' and current_drop() == prior
+                    and CONFIG.read_bytes() == (directory / 'ocserv.conf').read_bytes())
+            run('systemctl', 'reset-failed', SERVICE)
+            run('systemctl', 'start', SERVICE, timeout=45)
+            write(directory / 'limit-recovery', b'previous')
     check_service(node, agent, helper, old)
     write(directory / 'status', b'rolled_back')
 

@@ -99,6 +99,11 @@ before=$(sha256sum "$config" /run/ocserv-node/ocpasswd "$testdir/node.json")
 # Use the actual distro executables with no socket activation or public binding.
 install -m 600 /dev/null "$testdir/server.log"
 cat > "$unit" <<'UNIT'
+[Unit]
+# Force a start-limit failure exactly while restoring the previous mobile
+# service after the second simulated failure. Only this disposable unit.
+StartLimitIntervalSec=180
+StartLimitBurst=5
 [Service]
 Type=exec
 ExecStartPre=/usr/local/sbin/any-node prepare
@@ -190,6 +195,8 @@ kill -0 "$client"
 [[ $(systemctl show -p MainPID --value ocserv.service) == "$pid" ]]
 disconnect_client
 check rolled_back mobile-recovery
+[[ $(find /var/lib/userrtm-node-engine -mindepth 2 -name limit-recovery -type f | wc -l) == 1 ]]
+echo 'Recovered prior mobile service from start-limit-hit without changing rate limits'
 check installed mobile-adaptive
 check unchanged mobile-adaptive
 target=mobile-recovery
