@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python3 -m pip install Flask==3.1.3 cryptography pytest playwright
+      - run: python3 -m pip install -r requirements.txt cryptography pytest playwright
       - name: Check the updater against the published stable release
         if: github.event_name == 'pull_request' && github.repository == 'userrtm/userrtm-anyconnect-panel'
         env:
@@ -253,7 +253,8 @@ jobs:
           source=/tmp/ocserv-1.6.1.tar.xz
           fetch() { curl --proto '=https' --proto-redir '=https' --retry 2 -fsSL "$1" -o "$source"; }
           fetch "https://www.infradead.org/ocserv/download/ocserv-1.6.1.tar.xz" ||
-            fetch "https://archive.ubuntu.com/ubuntu/pool/universe/o/ocserv/ocserv_1.6.1.orig.tar.xz"
+            fetch "https://archive.ubuntu.com/ubuntu/pool/universe/o/ocserv/ocserv_1.6.1.orig.tar.xz" ||
+            fetch "https://distfiles.alpinelinux.org/distfiles/edge/ocserv-1.6.1.tar.xz"
           sudo python3 -I scripts/node-bundle.py --pack "$RUNNER_TEMP/engines.tar.gz" "$source"
       - uses: actions/upload-artifact@v4
         with:
@@ -283,7 +284,8 @@ jobs:
           source="$RUNNER_TEMP/ocserv-1.6.1.tar.xz"
           fetch() { curl --proto '=https' --proto-redir '=https' --retry 2 -fsSL "$1" -o "$source"; }
           fetch "https://www.infradead.org/ocserv/download/ocserv-1.6.1.tar.xz" ||
-            fetch "https://archive.ubuntu.com/ubuntu/pool/universe/o/ocserv/ocserv_1.6.1.orig.tar.xz"
+            fetch "https://archive.ubuntu.com/ubuntu/pool/universe/o/ocserv/ocserv_1.6.1.orig.tar.xz" ||
+            fetch "https://distfiles.alpinelinux.org/distfiles/edge/ocserv-1.6.1.tar.xz"
           for variant in stock oneconnect sleep mobile mobile-recovery mobile-adaptive; do
             flags=()
             if [[ "$variant" != stock ]]; then flags=("--$variant"); fi
@@ -343,8 +345,8 @@ jobs:
           sudo bash scripts/prepare-ocserv-161.sh "--$build" --verify
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tests/check-node-engine75.sh "$build"
 
-  release-1877:
-    name: Publish v1.8.77 after main checks
+  release-1879:
+    name: Publish v1.8.79 after main checks
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'userrtm/userrtm-anyconnect-panel'
     needs: [ubuntu, multi-server, youtube-linux, capacity, five-tunnels, transition, node-engine]
     runs-on: ubuntu-24.04
@@ -368,14 +370,14 @@ jobs:
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
           value=$(gh api "$repo/contents/VERSION?ref=$GITHUB_SHA" --jq .content | base64 -d)
-          [[ "$value" == 1.8.77 ]] || exit 0
+          [[ "$value" == 1.8.79 ]] || exit 0
           [[ "$(gh api "$repo/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
-          if gh release view v1.8.77 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
-          gh api "$repo/contents/RELEASE-1.8.77.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
+          if gh release view v1.8.79 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh api "$repo/contents/RELEASE-1.8.79.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
           test -s "$RUNNER_TEMP/notes.md"
           asset="ocserv-1.6.1-ubuntu24-amd64-$GITHUB_SHA.tar.gz"
           mv "$RUNNER_TEMP/engines.tar.gz" "$RUNNER_TEMP/$asset"
           jammy="ocserv-1.6.1-ubuntu22-amd64-$GITHUB_SHA.tar.gz"
           mv "$RUNNER_TEMP/jammy/engines.tar.gz" "$RUNNER_TEMP/$jammy"
-          gh release create v1.8.77 "$RUNNER_TEMP/$asset" "$RUNNER_TEMP/$jammy" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "UserrTM AnyConnect Panel v1.8.77 · Mobil video ve bağlantı koruması" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create v1.8.79 "$RUNNER_TEMP/$asset" "$RUNNER_TEMP/$jammy" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "UserrTM AnyConnect Panel v1.8.79 · Ubuntu uyumluluğu ve kurulum iyileştirmeleri" --notes-file "$RUNNER_TEMP/notes.md"

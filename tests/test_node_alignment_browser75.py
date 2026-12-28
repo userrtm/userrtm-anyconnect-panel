@@ -241,7 +241,7 @@ def test_mobile_video_action_separate_from_align(panel):
     data, node = show(page)
     requests = []
     data['local_engine']['build'] = 'mobile-recovery'
-    node.update(engine_platform='ubuntu22', version='1.8.77',engine=dict(data['local_engine']),
+    node.update(engine_platform='ubuntu22', version='1.8.79',engine=dict(data['local_engine']),
                 engine_sync=dict(available=False, phase='',profile='video'),
                 video_window=dict(events=2,seconds=40,active=1,links=3))
     def accept(route):

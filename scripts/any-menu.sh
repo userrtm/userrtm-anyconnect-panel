@@ -14,7 +14,7 @@ UNIT=/etc/systemd/system/ocserv-panel.service
 
 pause() { read -rp "Devam etmek için Enter..." _; }
 panel_port() {
-  sed -n 's/.*--bind 0\.0\.0\.0:\([0-9][0-9]*\).*/\1/p' "$UNIT" | head -n1
+  awk '/^ExecStart=/{for (i=1;i<NF;i++) if ($i=="--bind" && $(i+1) ~ /^0[.]0[.]0[.]0:[0-9]+$/) {split($(i+1),a,":"); print a[2]; exit}}' "$UNIT"
 }
 show_status() {
   echo "AnyConnect panel: $(systemctl is-active ocserv-panel.service 2>/dev/null || true)"
@@ -36,7 +36,7 @@ PY
   echo
 }
 admin_python() {
-  "$APP_DIR/.venv/bin/python" - "$DB_PATH" "$@" <<'PY'
+  "$APP_DIR/.venv/bin/python" /dev/fd/3 "$DB_PATH" "$@" 3<<'PY'
 import getpass, grp, os, re, secrets, sqlite3, sys
 from werkzeug.security import generate_password_hash
 from pathlib import Path
@@ -153,38 +153,7 @@ PY
   echo "$result" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("data",{}).get("message") or d.get("error"))'
 }
 change_panel_port() {
-  local old new
-  old="$(panel_port)"
-  read -rp "Yeni panel TCP portu (1024–65535): " new
-  [[ $new =~ ^[0-9]+$ ]] && (( new >= 1024 && new <= 65535 )) || { echo "Geçersiz port."; return 1; }
-  if [[ $new != "$old" ]] && ss -H -lnt "sport = :$new" 2>/dev/null | grep -q .; then
-    echo "Port $new kullanımda."; return 1
-  fi
-  sed -i "s/--bind 0.0.0.0:${old}/--bind 0.0.0.0:${new}/" "$UNIT"
-  if [[ -f $NETWORK ]]; then
-    python3 - "$NETWORK" "$old" "$new" <<'PY'
-import json, os, sys, tempfile
-from pathlib import Path
-p=Path(sys.argv[1]); data=json.loads(p.read_text(encoding='utf-8'))
-old,new=int(sys.argv[2]),int(sys.argv[3]); base=data.get('subscription_base_url','')
-if base:
-    from urllib.parse import urlsplit
-    from urllib.parse import urlunsplit
-    u=urlsplit(base)
-    if u.port == old:
-        host='['+u.hostname+']' if ':' in u.hostname else u.hostname
-        data['subscription_base_url']=urlunsplit((u.scheme,host+':'+str(new),u.path,u.query,u.fragment))
-fd,name=tempfile.mkstemp(prefix='.network.',dir=str(p.parent),text=True)
-with os.fdopen(fd,'w',encoding='utf-8') as f:
-    json.dump(data,f,ensure_ascii=False,indent=2); f.write('\n'); f.flush(); os.fsync(f.fileno())
-os.chmod(name,0o640); os.replace(name,p)
-PY
-  fi
-  if command -v ufw >/dev/null 2>&1 && ufw status | grep -q 'Status: active'; then ufw allow "$new/tcp"; fi
-  systemctl daemon-reload
-  systemctl restart ocserv-panel.service
-  echo "Panel portu $new olarak değiştirildi. Sağlayıcı güvenlik duvarında da TCP $new açılmalı."
-  echo "Panel: https://$(hostname -f 2>/dev/null || hostname):$new"
+  /usr/bin/python3 -I "$APP_DIR/update_panel.py" --panel-port
 }
 uninstall_panel() {
   local confirm
@@ -255,7 +224,7 @@ while true; do
     2) save_network || true; pause ;;
     3) admin_python username && systemctl restart ocserv-panel.service; pause ;;
     4) admin_python password && systemctl restart ocserv-panel.service; pause ;;
-    5) change_panel_port; pause ;;
+    5) change_panel_port || echo "Port işlemi tamamlanamadı. Durumu yeniden kontrol edin."; pause ;;
     6) show_api_token; pause ;;
     7) rotate_api_token; pause ;;
     8) uninstall_panel ;;

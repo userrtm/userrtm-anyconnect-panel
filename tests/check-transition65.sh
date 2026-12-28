@@ -16,7 +16,7 @@ agent=/usr/local/sbin/ocserv-panel-helper
 hub=/usr/local/sbin/userrtm-tunnel-hub
 traffic=/usr/local/sbin/ocserv-panel-traffic
 wgfile=/etc/wireguard/userrtm-hub.conf
-[[ -x $old/sbin/ocserv && -x $new/sbin/ocserv && $(cat VERSION) == 1.8.77 ]]
+[[ -x $old/sbin/ocserv && -x $new/sbin/ocserv && $(cat VERSION) == 1.8.79 ]]
 [[ -x $new-mobile/sbin/ocserv && -x $new-mobile-recovery/sbin/ocserv ]]
 [[ -x $new-oneconnect/sbin/ocserv && -x $new-sleep/sbin/ocserv ]]
 [[ $(systemctl show -p LoadState --value ocserv.service) == not-found ]]

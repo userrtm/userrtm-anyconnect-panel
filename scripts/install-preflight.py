@@ -2,13 +2,76 @@
 import argparse
 import ipaddress
 import json
+import os
 import re
 import runpy
 import socket
+import sqlite3
+import ssl
+import stat
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
+
+
+PANEL_STAGES = ('packages', 'certificate', 'configuration', 'application',
+                'units', 'admin', 'network', 'services')
+
+
+def check_hostname(host):
+    if len(host) > 253 or not all(
+        re.fullmatch(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?', label)
+        for label in host.split('.')
+    ):
+        raise ValueError('Enter a valid DNS hostname.')
+
+
+def check_panel_state(path, version):
+    """Only trust a private, regular checkpoint outside the service account's home."""
+    meta = path.lstat()
+    if (not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.geteuid()
+            or stat.S_IMODE(meta.st_mode) != 0o600 or meta.st_nlink != 1 or meta.st_size > 1024):
+        raise ValueError('Unsafe panel installation checkpoint. No files were changed.')
+    stage, release, domain, profile = path.read_text().splitlines()
+    if stage not in PANEL_STAGES or release != version:
+        raise ValueError('Unknown installation stage or different release. Retry with the original installer.')
+    check_hostname(domain)
+    check_hostname(profile)
+    return stage, domain, profile
+
+
+def admin_status(path):
+    """An interrupted bootstrap can have committed before the installer advanced."""
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError('Unsafe panel database path.')
+    if not path.exists():
+        return 'missing'
+    with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
+        rows = db.execute('SELECT username, password_hash FROM admins LIMIT 1').fetchone()
+        if rows is None:
+            return 'missing'
+        if not all(rows):
+            raise ValueError('Administrator record is incomplete. Check the panel database.')
+        return 'saved'
+
+
+def check_panel_tls(domain, profile, acme):
+    lineage = Path('/etc/letsencrypt/live') / domain
+    if not lineage.exists() and not lineage.is_symlink() and acme:
+        return
+    cert, key = lineage / 'fullchain.pem', lineage / 'privkey.pem'
+    if not cert.is_file() or not key.is_file():
+        raise ValueError(f'Incomplete certificate or key. Repair {lineage} before setup.')
+    # Fail before touching packages or requesting a replacement for a broken pair.
+    ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(cert, key, password='')
+    if acme:
+        result = subprocess.run(['openssl', 'x509', '-in', str(cert), '-noout', '-ext', 'subjectAltName'],
+                                check=True, capture_output=True, text=True)
+        names = set(re.findall(r'DNS:([^,\s]+)', result.stdout))
+        if not names or not names <= {domain, profile}:
+            raise ValueError('The existing certificate covers other names. Update its lineage manually.')
 
 
 def check_dns(host, *, optional=False, ipv4=False):
@@ -81,6 +144,10 @@ def check_gateway(args):
 def main():
     parser = argparse.ArgumentParser()
     roles = parser.add_subparsers(dest='role', required=True)
+    state = roles.add_parser('panel-state')
+    state.add_argument('path', type=Path)
+    state.add_argument('version')
+    roles.add_parser('panel-admin')
     roles.add_parser('node-acme')
     panel = roles.add_parser('panel')
     panel.add_argument('domain')
@@ -97,11 +164,17 @@ def main():
     exit_role.add_argument('host')
     exit_role.add_argument('--certificate', action='store_true')
     args = parser.parse_args()
-    if args.role == 'node-acme':
+    if args.role == 'panel-state':
+        print(*check_panel_state(args.path, args.version))
+    elif args.role == 'panel-admin':
+        print(admin_status(Path('/var/lib/ocserv-panel/panel.db')))
+    elif args.role == 'node-acme':
         check_node_acme(json.loads(Path('/etc/ocserv-node/node.json').read_bytes())['host'])
     elif args.role == 'panel':
         for host in dict.fromkeys((args.domain, args.profile)):
+            check_hostname(host)
             check_dns(host)
+        check_panel_tls(args.domain, args.profile, args.acme)
         check_vpn_ports(443, owner='ocserv')
         check_port(8443, 'tcp')
         if args.acme:
@@ -125,5 +198,5 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError) as error:
         sys.exit(f'Installation preflight: {error}')

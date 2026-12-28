@@ -928,7 +928,11 @@ def login():
     if session.get("admin"):
         return redirect(url_for("index"))
     error = "Giriş sayfası yenilendi. Lütfen tekrar giriş yapın." if request.args.get("retry") == "1" else None
-    return login_form(error)
+    response = login_form(error)
+    probe = request.headers.get("X-Check-Panel-Port")
+    if probe and probe.isdecimal() and probe == str(local_listener_port()):
+        response.headers["X-Panel-Listener"] = probe
+    return response
 
 
 def login_form(error, status=200):
@@ -2716,6 +2720,14 @@ def api_tunnel_admin(operation):
     return api_operation(payload)
 
 
+def local_listener_port():
+    # The Host header can name a different port, especially behind a proxy.
+    try:
+        return request.environ["gunicorn.socket"].getsockname()[1]
+    except (KeyError, AttributeError, IndexError, OSError, TypeError):
+        return None
+
+
 @app.post("/api/tunnel/sync")
 def api_tunnel_sync():
     match = re.fullmatch(r"Bearer ([A-Za-z0-9_-]{43})", request.headers.get("Authorization", ""))
@@ -2730,6 +2742,8 @@ def api_tunnel_sync():
             report["checks"] = body["checks"]
         if "speed_result" in body:
             report["speed_result"] = body["speed_result"]
+        if listener := local_listener_port():
+            report["_listener"] = listener
         result = helper({"op": "tunnel_sync", "key": match[1], **report})
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
         return jsonify(error="Gateway synchronization unavailable."), 503
@@ -2976,6 +2990,8 @@ def node_agent_operation(operation, max_size):
         fields = {name: body.get(name) for name in ("revision", "certificate_expires", "vpn_ready", "telemetry",
                                                      "checks", "version", "update_status")}
         payload = fields if operation == "sync_node" else {"usage": body}
+        if operation == "sync_node" and (listener := local_listener_port()):
+            payload["_listener"] = listener
         if operation == "sync_node" and "engine_status" in body:
             payload["engine_status"] = body["engine_status"]
         if operation == "sync_node" and "setup" in body:

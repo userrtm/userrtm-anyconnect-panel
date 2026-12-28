@@ -30,7 +30,7 @@ def lab(tmp_path):
                                 fsync=os.fsync, replace=os.replace),
              trusted=Mock(), verify=Mock(return_value=NEW))
     m['AGENT'].write_text('engine-admission.lock')
-    m['VERSION'].write_text('1.8.77')
+    m['VERSION'].write_text('1.8.79')
     m['HELPER'].touch()
     m['TRAFFIC'].touch()
     m['SYSTEM'].touch()
@@ -39,7 +39,9 @@ def lab(tmp_path):
     ctx = SimpleNamespace(m=m, activate=m['activate'], inventory='[]', engine=BASE, state='active',
                           health=True, restarts=0, events=[], after=lambda *args: None,
                           gate=runtime / 'engine-admission.lock')
-    ctx.agent = {'has_admission_hooks': lambda: True, 'local_health': lambda data: {'vpn_ready': ctx.health}}
+    ctx.agent = {'has_admission_hooks': lambda: True, 'engine_platform': lambda: 'ubuntu24',
+                 'CUSTOM_ENGINE_TARGETS': ('ubuntu22', 'ubuntu24'),
+                 'local_health': lambda data: {'vpn_ready': ctx.health}}
     policies = runpy.run_path(str(ROOT / 'helper/ocserv-panel-helper'))
     ctx.helper = {'running_ocserv_engine': lambda: ctx.engine, 'eligible_engine': policies['eligible_engine'],
                   '_engine_service': lambda: (str(ctx.restarts + 100), 'invocation')}
@@ -85,7 +87,7 @@ def test_reversible_systemd_selection_retains_config_and_private_backup(lab):
 
 
 @pytest.mark.parametrize('bad', [
-    'staged', 'next_host', 'reenroll', 'admission', 'version', 'gate', 'helper', 'hooks', 'panel',
+    'staged', 'next_host', 'reenroll', 'admission', 'version', 'gate', 'helper', 'hooks', 'panel', 'platform', 'ubuntu26',
     'legacy', 'unmanaged', 'vhost', 'config', 'unknown', 'override', 'backup', 'health', 'unsupported', 'newer',
 ])
 def test_refuse_before_service_reload(lab, bad):
@@ -102,6 +104,8 @@ def test_refuse_before_service_reload(lab, bad):
         m['HELPER'].unlink()
     elif bad == 'hooks':
         lab.agent['has_admission_hooks'] = lambda: False
+    elif bad in ('platform', 'ubuntu26'):
+        lab.agent['engine_platform'] = lambda: 'unsupported' if bad == 'platform' else 'ubuntu26'
     elif bad == 'panel':
         m['EXCLUDE'][0].touch()
     elif bad == 'newer':

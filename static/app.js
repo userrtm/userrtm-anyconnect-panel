@@ -4488,6 +4488,19 @@ const managedNodeWords = {
   engineUnchanged:['İstenen derleme zaten kurulu.','Requested build already installed.','Нужная сборка уже установлена.','Gerekli wersiýa eýýäm gurnalan.'],
   engineBusy:['Node meşgul. VPN motoru değişmedi.','Node busy. The VPN engine was not changed.','Узел занят. Версия VPN-сервера не изменилась.','Node işli. VPN hereketlendirijisi üýtgemedi.'],
   engineUnsupported:['Desteklenmeyen sistem','Unsupported system','Система не поддерживается','Goldanylmaýan ulgam'],
+  platformTitle:['Sistem uyumluluğu','System compatibility','Совместимость систем','Ulgam utgaşyklygy'],
+  platformPanel:['Ana panel','Main panel','Основная панель','Esasy panel'],
+  platformNode:['Node ajanı','Node agent','Агент узла','Node agenti'],
+  platformTunnel:['Tünel ajanı','Tunnel agent','Агент туннеля','Tunel agenti'],
+  platformEngine:['Özel VPN motoru','Custom VPN engine','Специальная сборка VPN','Ýörite VPN hereketlendirijisi'],
+  platformTarget:['Kurulum hedefi','Install target','Целевая система','Gurnama maksady'],
+  platformTrial:['Test aşamasında','In testing','Тестируется','Synagda'],
+  platformLabOnly:['Yalnızca laboratuvarda','Lab only','Только в лаборатории','Diňe barlaghanada'],
+  platformHint:[
+    'Yalnızca amd64 hedefleri listelenir. Kurulum hedefi, paketin yayımlandığını veya kurulumun tamamlandığını göstermez.',
+    'Only amd64 targets are listed. An install target does not confirm package publication or successful installation.',
+    'Показаны только системы amd64. Наличие целевой системы не подтверждает публикацию пакета или успешную установку.',
+    'Diňe amd64 ulgamlary görkezilýär. Maksatlaýyn ulgamyň sanawda bolmagy paketiň çykarylandygyny ýa-da gurnamanyň üstünlikli tamamlanandygyny aňlatmaýar.'],
   enginePlatformError:['Bu sistem için uygun VPN paketi yok.','No VPN package is available for this platform.','Для этой системы нет пакета VPN.','Bu ulgam üçin laýyk VPN paketi ýok.'],
   engineReleaseError:['Yayımlanan sürüm doğrulanamadı.','Could not verify the published release.','Не удалось подтвердить опубликованную версию.','Çykarylan wersiýa tassyklanmady.'],
   engineDownloadError:['VPN paketi indirilemedi veya dosya bütünlüğü doğrulanamadı.','Could not download the VPN package or verify its integrity.','Не удалось скачать пакет VPN или проверить его целостность.','VPN paketini göçürip almak ýa-da bitewüligini barlamak başartmady.'],
@@ -4499,6 +4512,8 @@ const managedNodeWords = {
   engineExpired:['Eşitleme isteğinin süresi doldu. Node’u kontrol et.','Request expired. Check the node.','Срок запроса истёк. Проверьте узел.','Deňleme talabynyň wagty gutardy. Nody barla.'],
   engineUnconfirmed:['Son motor durumu doğrulanamadı.','Current engine status unavailable.','Не удалось подтвердить состояние VPN-сервера.','VPN hereketlendirijisiniň häzirki ýagdaýy tassyklanmady.'],
   nodeTitle:['VPN node durumu','VPN node health','Состояние узла VPN','VPN nody ýagdaýy'],
+  nodeAccountSync:['Node müşteri eşitlemesi','Node account sync','Синхронизация клиентов узла','Nodda müşderileri deňleşdirmek'],
+  nodeSyncDelayed:['Güncel müşteri listesi henüz doğrulanmadı.','The node has not confirmed the latest customer list.','Узел ещё не подтвердил актуальный список клиентов.','Nod müşderileriň täze sanawyny entek tassyklamady.'],
   nodeSaved:['Node kaydedildi.','Node saved.','Узел сохранён.','Node ýatda saklandy.'],
   nodeAccessSaved:['Müşteri node izinleri güncellendi.','Node grants updated.','Доступ клиентов к узлам обновлён.','Müşderi node rugsatlary täzelendi.'],
   nodeTransferHint:['Kopmayı önlemek için önce hedefi ekle. Eşitlemeyi ve yeni bağlantıyı doğruladıktan sonra eski node’dan ayır.',
@@ -4705,9 +4720,9 @@ const toast = (message, error = false) => {
   el.hideTimer = setTimeout(() => el.classList.remove('show'), 3500);
 };
 
-async function api(path, method = 'GET', body, {customerRef} = {}) {
+async function api(path, method = 'GET', body, {customerRef, signal} = {}) {
   const response = await fetch(path, {
-    method, cache: 'no-store',
+    method, signal, cache: 'no-store',
     ...(customerRef ? {redirect:'error', mode:'same-origin'} : {}),
     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, ...(customerRef ? {'X-Customer-Ref':customerRef} : {}) },
     body: body === undefined ? undefined : JSON.stringify(body)
@@ -7503,6 +7518,7 @@ function renderTunnelCards() {
     const name = e(gatewayLabel(gateway));
     const edit = e(t('cardEdit'));
     const settings = e(t('tunnelOptions'));
+    const platform = hostLabel(gateway.host_platform);
     const canMoveOut = gateway.managed && gateway.count > 0;
     return `<article class="access-card" aria-label="${name}">
       <header>
@@ -7513,6 +7529,7 @@ function renderTunnelCards() {
             ${policy.default === gateway.id ? `<span class="gateway-default" title="${e(t('tunnelDefault'))}">${e(t('cardDefault'))}</span>` : ''}
           </div>
           ${gateway.alias ? `<small class="gateway-domain">${e(gateway.domain)}</small>` : ''}
+          ${platform ? `<small class="gateway-domain gateway-platform muted">${e(platform)}</small>` : ''}
           <div class="gateway-scope">
             <small>${e(t(gateway.managed ? 'tunnelRestricted' : 'tunnelReleased'))}</small>
             <span class="gateway-health" data-status="${health}" role="img" title="WireGuard · ${e(t(label))}" aria-label="WireGuard · ${e(t(label))}">WG ${signal(health)}</span>
@@ -7997,8 +8014,10 @@ const registeredNode = id => nodeRouting?.nodes?.find(item => item.id === id);
 const nodeTitle = node => node.id === 'local' ? t('tunnelLocal') :
   node.name === node.host ? node.host : [node.name, node.host].filter(Boolean).join(' · ');
 const aligningEngine = n => ['queued','waiting','running'].includes(n.engine_sync?.phase);
+// The panel clock decides when a pending address or VPS change expires.
+const activeNodeChange = n => Boolean(n.change && n.change.status !== 'expired');
 const nodeEligible = (n, latest) => n.status !== 'pending' && n.status !== 'offline' &&
-  !['queued','running','verifying'].includes(n.update?.phase) && !n.change && !aligningEngine(n) && isNodeUpdateAvailable(n.version, latest);
+  !['queued','running','verifying'].includes(n.update?.phase) && !activeNodeChange(n) && !aligningEngine(n) && isNodeUpdateAvailable(n.version, latest);
 
 function nodeError(dialog, message = '') {
   const box = dialog.querySelector('.modal-error');
@@ -8133,7 +8152,7 @@ $('#node-auto').onchange = async event => {
   check.checked = !enabled;
   const primary = registeredNode(nodeRouting.active), backup = registeredNode(nodeRouting.standby);
   if (enabled && (!primary || !backup || primary === backup ||
-      [primary,backup].some(n => n.status !== 'ready' || n.maintenance || n.private || n.route_blocked))) {
+      [primary,backup].some(n => n.status !== 'ready' || n.maintenance || n.private || n.route_blocked || activeNodeChange(n)))) {
     return toast(t('node_failover_required'),true);
   }
   if (!await askAction({title:'nodeAutomatic', message:enabled
@@ -8577,10 +8596,38 @@ const enginePhases = {
   unchanged:'engineUnchanged', failed:'engineFailed', rolled_back:'engineRollback', expired:'engineExpired'
 };
 
-function enginePlatform(value) {
-  if (value === 'ubuntu22') return 'Ubuntu 22.04 amd64';
-  if (value === 'ubuntu24') return 'Ubuntu 24.04 amd64';
-  return value === 'unsupported' ? t('engineUnsupported') : '';
+const ubuntuReleases = {ubuntu22:'22.04', ubuntu24:'24.04', ubuntu26:'26.04'};
+
+function hostLabel(host) {
+  if (!host) return '';
+  const arch = ['amd64','arm64'].includes(host.arch) ? host.arch : '';
+  const ubuntu = host.os === 'ubuntu' && /^[0-9]{2}\.[0-9]{2}$/.test(host.release);
+  const name = [ubuntu ? `Ubuntu ${host.release}` : '', arch].filter(Boolean).join(' ');
+  if (ubuntu && arch === 'amd64' && Object.values(ubuntuReleases).includes(host.release)) return name;
+  return [name, t('engineUnsupported')].filter(Boolean).join(' · ');
+}
+
+function renderSystemCompatibility(view) {
+  const box = $('#host-compatibility');
+  box.hidden = !Object.hasOwn(view, 'local_platform');
+  if (box.hidden) return;
+  $('#panel-platform').textContent = t('platformPanel') + ' · ' + (hostLabel(view.local_platform) || t('unknown'));
+  const roles = ['platformPanel','platformNode','platformTunnel','platformEngine'];
+  $('#platform-targets').innerHTML = Object.entries(ubuntuReleases).map(([code,release]) => {
+    const rows = roles.map(role => {
+      const state = code === 'ubuntu26' && role === 'platformEngine' ? 'platformLabOnly' :
+        role === 'platformPanel' || code === 'ubuntu26' ? 'platformTrial' : 'platformTarget';
+      return `<div><dt>${escapeHtml(t(role))}</dt><dd data-status="${state}">${escapeHtml(t(state))}</dd></div>`;
+    });
+    return `<section><h4>Ubuntu ${release} amd64</h4><dl>${rows.join('')}</dl></section>`;
+  }).join('');
+}
+
+function enginePlatform(value, host) {
+  const label = hostLabel(host) || (Object.hasOwn(ubuntuReleases, value) ? `Ubuntu ${ubuntuReleases[value]} amd64` : '');
+  if (value === 'ubuntu26') return label + ' · ' + t('platformEngine') + ' · ' + t('platformLabOnly');
+  if (value === 'unsupported' && !label) return t('engineUnsupported');
+  return label;
 }
 
 function engineWaitTicket(node) {
@@ -8599,7 +8646,10 @@ function engineVideoProfile(node) {
 }
 
 function engineTarget(node) {
-  if (!node || node.engine_platform === 'unsupported' || node.status !== 'ready' || node.change ||
+  if (!node || (node.engine_platform != null && !['ubuntu22','ubuntu24'].includes(node.engine_platform)) ||
+      (node.host_platform && (node.host_platform.os !== 'ubuntu' || node.host_platform.arch !== 'amd64' ||
+        node.host_platform.release !== ubuntuReleases[node.engine_platform])) ||
+      node.status !== 'ready' || activeNodeChange(node) ||
       aligningEngine(node) || ['queued','running','verifying'].includes(node.update?.phase)) return null;
   const profile = engineVideoProfile(node);
   if (profile === 'video') return engineLabel({version:'1.6.1',build:'mobile-adaptive'});
@@ -8608,7 +8658,7 @@ function engineTarget(node) {
 
 function nodeEngineCard(node, connected) {
   const info = engineDetails(connected ? node.engine : null, nodeRouting.local_engine, node.engine_comparison);
-  const platform = connected && enginePlatform(node.engine_platform);
+  const platform = connected && enginePlatform(node.engine_platform, node.host_platform);
   const phase = node.engine_sync?.phase;
   // The pending request belongs to the panel and can still be cancelled offline.
   const ticket = engineWaitTicket(node);
@@ -8633,6 +8683,7 @@ function nodeEngineCard(node, connected) {
 
 function renderNodes(reset = false) {
   if (!nodeRouting) return;
+  renderSystemCompatibility(nodeRouting);
   const form = $('#node-route-form');
   for (const [slot, placeholder] of [['active', 'nodeLocal'], ['standby', 'nodeNoStandby']]) {
     const select = form.elements[slot];
@@ -8732,7 +8783,7 @@ function renderNodes(reset = false) {
           ${!connected || available || !updateLabel || phase === 'installed' ? `<small class="muted">${e(connected ? releaseText : t('nodeOffline'))}</small>` : ''}
           ${updateLabel ? `<span class="node-update-status" data-phase="${e(phase)}" role="status">${label(updateLabel)} · v${e(node.update.version)}</span>` : ''}
         </div>
-        ${available ? `<button type="button" class="button ghost" data-node-update="${id}" ${queued || !connected || node.change || aligningEngine(node) ? 'disabled' : ''}>${label('nodeUpdate')}</button>` : ''}
+        ${available ? `<button type="button" class="button ghost" data-node-update="${id}" ${queued || !connected || activeNodeChange(node) || aligningEngine(node) ? 'disabled' : ''}>${label('nodeUpdate')}</button>` : ''}
       </div>` : connected ? `<p class="muted node-metrics-note">${label('nodeUpdateBootstrap')}</p>` : ''}
       ${pending ? '' : nodeEngineCard(node, connected)}
       <details class="node-tools" data-tools="${id}" ${opened.has(node.id) ? 'open' : ''}>
@@ -10142,19 +10193,26 @@ $('#restore-backup').onclick = async (event) => {
 };
 
 let cachedSnapshots = null;
+let rollbackPending = false;
+function lockRollback(busy) {
+  rollbackPending = busy;
+  for (const button of $$('#snapshot-list .rollback-button')) button.disabled = busy;
+}
 function renderSnapshots(snapshots) {
   const box = $('#snapshot-list');
   const expanded = Boolean(box.querySelector('.history-more[open]'));
   box.innerHTML = snapshots.length ? compactHistory(snapshots.map(item => `<div class="snapshot-row"><span><strong>v${escapeHtml(item.version)}</strong><small>${escapeHtml(item.name)}</small></span><button type="button" class="button ghost rollback-button" data-snapshot="${escapeHtml(item.id)}">${escapeHtml(t('rollbackButton'))}</button></div>`), expanded) : `<p class="muted">${escapeHtml(t('noSnapshots'))}</p>`;
+  lockRollback(rollbackPending);
   $$('#snapshot-list .rollback-button').forEach(button => button.onclick = async () => {
-      if (!window.confirm(t('confirmRollback'))) return;
+      if (rollbackPending || !window.confirm(t('confirmRollback'))) return;
+      lockRollback(true);
       setBusy(button, true);
       try {
-        await api('/api/versions/rollback', 'POST', { snapshot_id:button.dataset.snapshot });
+        const {started_at} = await api('/api/versions/rollback', 'POST', { snapshot_id:button.dataset.snapshot });
         toast(t('rollbackStarted'));
-        pollRollback();
+        await pollRollback(started_at);
       } catch (error) { toast(error.message, true); }
-      finally { setBusy(button, false); }
+      finally { setBusy(button, false); lockRollback(false); }
   });
 }
 let snapshotsRequest = null;
@@ -10178,19 +10236,27 @@ async function loadSnapshots() {
   return snapshotsRequest;
 }
 function $$(selector) { return [...document.querySelectorAll(selector)]; }
-let rollbackPoll = null;
-function pollRollback() {
-  clearInterval(rollbackPoll);
-  rollbackPoll = setInterval(async () => {
+async function pollRollback(startedAt) {
+  // Restarting the panel can drop requests. Only retry the status GET, and
+  // never overlap it with another poll or repeat the destructive POST.
+  const until = Date.now() + 300000;
+  let reconnecting = false;
+  for (let attempt = 0; attempt < 120 && Date.now() < until; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    const request = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 10000);
     try {
-      const { status } = await api('/api/update/status');
-      if (['rolled_back', 'failed'].includes(status.phase)) {
-        clearInterval(rollbackPoll);
-        if (status.phase === 'rolled_back') location.reload();
-        else toast(status.error || t('rollbackFailed'), true);
-      }
-    } catch { clearInterval(rollbackPoll); }
-  }, 2500);
+      const {status} = await api('/api/update/status', 'GET', undefined, {signal:request.signal});
+      if (!status || status.run_id || (startedAt && !(status.updated_at >= startedAt))) continue;
+      reconnecting = false;
+      if (status.phase === 'rolled_back') return location.reload();
+      if (['failed','interrupted'].includes(status.phase)) return toast(status.error || t('rollbackFailed'), true);
+    } catch {
+      if (!reconnecting) toast(t('updateReconnecting'));
+      reconnecting = true;
+    } finally { clearTimeout(timeout); }
+  }
+  toast(t('backupStatusUnknown'), true);
 }
 $('#refresh-snapshots').onclick = loadSnapshots;
 async function pollBackupJob(kind, id) {
@@ -10430,7 +10496,7 @@ async function refreshUpdate(manual = false, showResult = true) {
       updateInfo = result;
       if (document.body.dataset.view === 'nodes') renderNodes();
     }
-    if (!monitoringUpdate && !requestingUpdate && result.status) {
+    if (!monitoringUpdate && !requestingUpdate && !rollbackPending && result.status) {
       updateJob = result.status;
       if (updateJob.phase === 'running') void watchUpdate();
     }
@@ -10467,6 +10533,8 @@ async function watchUpdate(previous = null) {
           previous = null;
           requestingUpdate = false;
           updateJob = status;
+          // A page reopened during a rollback resumes through this watcher.
+          if (status.phase === 'rolled_back') return location.reload();
           if (status.phase === 'installed' || status.phase === 'current') {
             updateInfo = {...updateInfo, current, latest:current, available:false};
             renderUpdate();
@@ -10687,7 +10755,7 @@ let healthPageSize = 6;
 let healthLoadedAt = 0;
 let healthExpiry;
 
-const healthKinds = {node:'nodeTitle', devices:'monitorDevicesAlerts', unclosed:'monitorUnclosed', expiring:'monitorExpiring', gateway:'monitorGateway', latency:'monitorLatency', certificate:'monitorCertificate', speed:'monitorSpeedDrop',
+const healthKinds = {node:'nodeTitle', node_sync:'nodeAccountSync', devices:'monitorDevicesAlerts', unclosed:'monitorUnclosed', expiring:'monitorExpiring', gateway:'monitorGateway', latency:'monitorLatency', certificate:'monitorCertificate', speed:'monitorSpeedDrop',
   slowdown:'slowdownSuspect', panel_sync:'panelSync', panel_web:'panelWeb',
   cpu:'cpuUsage', ram:'memoryUsage', queue:'monitorQueue', sessions:'monitorCapacity', service:'monitorService'};
 const panelWebReasons = {ok:'testOk', timeout:'panelTimeout', refused:'panelRefused', http:'panelHTTP', tls:'panelTLS'};
@@ -10696,7 +10764,7 @@ const slowdownStates = {normal:'monitorLoadNormal', suspect:'slowdownSuspect', i
 const slowdownColumns = {online:'online', active:'slowdownActive', eligible:'slowdownEligible', slow:'slowdownSlow',
   mbps:'slowdownMedian', baseline:'slowdownBaseline'};
 const healthStates = {reminder:'monitorReminder', observed:'monitorObserved', open:'monitorOpen', resolved:'monitorResolved'};
-const healthReasons = {...probeLabels, node_offline:'nodeOffline', node_vpn:'nodeVpn', node_certificate:'nodeCertificate', public_timeout:'probeTimeoutBadge', stale:'monitorStale'};
+const healthReasons = {...probeLabels, node_offline:'nodeOffline', node_vpn:'nodeVpn', node_syncing:'nodeSyncDelayed', node_certificate:'nodeCertificate', public_timeout:'probeTimeoutBadge', stale:'monitorStale'};
 const healthDelivery = {pending:'monitorPending', ok:'monitorSent', failed:'monitorFailed'};
 const healthRecoveryLabels = {pending:'monitorRecoverPending', restarted:'monitorRestarted',
   failed:'monitorRecoverFailed', blocked:'monitorBlocked'};

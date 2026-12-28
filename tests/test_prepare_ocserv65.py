@@ -81,3 +81,51 @@ def test_bundle_verification(tmp_path, fault):
         (target / 'sbin').rename(tmp_path / 'sbin')
         (target / 'sbin').symlink_to(tmp_path / 'sbin')
     assert bundle(target).returncode != 0
+
+
+@pytest.mark.parametrize('system,release,arch,supported', [
+    ('ubuntu', '22.04', 'x86_64', True), ('ubuntu', '24.04', 'x86_64', True),
+    ('ubuntu', '26.04', 'x86_64', True), ('ubuntu', '26.04', 'aarch64', False),
+    ('ubuntu', '26.10', 'x86_64', False), ('debian', '26.04', 'x86_64', False),
+])
+def test_preparation_host_check_before_staging(system, release, arch, supported, monkeypatch):
+    import platform
+    monkeypatch.setattr(platform, 'freedesktop_os_release', lambda: {'ID': system, 'VERSION_ID': release})
+    monkeypatch.setattr(platform, 'machine', lambda: arch)
+    assert SOURCE.index("<<'PLATFORM'") < SOURCE.index('secure_dir /opt')
+    guard = SOURCE.split("<<'PLATFORM'\n", 1)[1].split('\nPLATFORM\n', 1)[0]
+    if supported:
+        exec(guard, {})
+    else:
+        with pytest.raises(SystemExit):
+            exec(guard, {})
+
+
+def test_all_mirrors_require_the_same_source_digest(tmp_path):
+    fragment = SOURCE[SOURCE.index('    fetch() {'):SOURCE.index('# Only stdin and stdout')]
+    launch = """set -eu
+version=1.6.1
+source_file=$1
+digest=$2
+die() { exit 71; }
+curl() {
+    [[ $* == *"https://distfiles.alpinelinux.org/"* ]] || return 1
+    printf fixture > "$source_file"
+}
+if false; then :; else
+"""
+    import hashlib
+    for digest, expected in ((hashlib.sha256(b'fixture').hexdigest(), 0), ('0' * 64, 71)):
+        result = subprocess.run(['bash', '-c', launch + fragment, 'test', tmp_path / 'source', digest],
+                                capture_output=True)
+        assert result.returncode == expected, result.stderr
+
+
+def test_old_jammy_python_refused_before_download_only_when_building():
+    # The GA Python 3.10.4 tarfile module lacks the backported filter.
+    token = "python3 -I -c 'import tarfile, sys; sys.exit("
+    assert SOURCE.index('verify "$prefix"') < SOURCE.index(token) < SOURCE.index('source_file=$work/')
+    snippet = SOURCE[SOURCE.index(token):].split("'", 2)[1]
+    for action, expected in (('lambda: None', 0), ('None', 1)):
+        script = f'import tarfile; tarfile.data_filter = {action}; {snippet}'
+        assert subprocess.run([sys.executable, '-I', '-c', script]).returncode == expected
