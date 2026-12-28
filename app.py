@@ -552,6 +552,7 @@ EVENT_LABELS = {
     "add_node": "VPN sunucusu kaydedildi",
     "remove_node": "VPN sunucusu kaldırıldı",
     "queue_node_update": "VPN sunucusu güncellemesi istendi",
+    "node_align_engine": "Node VPN motoru eşitlemesi istendi",
     "tunnel_domain": "Gateway adresi değişikliği istendi",
     "tunnel_replace": "Tünel giriş ayarları güncellendi",
     "tunnel_enroll": "VPN tünel girişi kaydedildi",
@@ -599,6 +600,8 @@ def record_event(payload):
         detail = "Açık" if payload["enabled"] else "Kapalı"
     if op == "set_limit":
         detail += f" · Sınır {payload['max_same_clients']} · Kapatılması istenen {len(payload.get('disconnect', []))}"
+    if op == "node_align_engine":
+        detail = f"Node {payload['id']}"
     if op == "queue_node_update":
         detail = f"VPN sunucusu {payload['id']} · v{payload['version']}"
     if op in ("tunnel_recover", "set_tunnel_display"):
@@ -2863,6 +2866,19 @@ def api_recover_node_key(node_id):
     return api_operation({"op": "recover_node_key", "id": node_id})
 
 
+@app.post("/api/nodes/<node_id>/align-engine")
+@login_required
+def api_align_node_engine(node_id):
+    if not request.is_secure:
+        return jsonify(error="Node administration requires HTTPS."), 403
+    try:
+        if node_admin_body(128) != {} or not re.fullmatch(r"[a-f0-9]{24}", node_id):
+            raise ValueError("node_invalid")
+    except ValueError as exc:
+        return operation_error(exc)
+    return api_operation({"op": "node_align_engine", "id": node_id})
+
+
 @app.post("/api/nodes/<node_id>/update")
 @login_required
 def api_queue_node_update(node_id):
@@ -2927,6 +2943,8 @@ def node_agent_operation(operation, max_size):
         fields = {name: body.get(name) for name in ("revision", "certificate_expires", "vpn_ready", "telemetry",
                                                      "checks", "version", "update_status")}
         payload = fields if operation == "sync_node" else {"usage": body}
+        if operation == "sync_node" and "engine_status" in body:
+            payload["engine_status"] = body["engine_status"]
         if operation == "sync_node" and "setup" in body:
             payload["setup"] = body["setup"]
         if operation == "node_enroll":

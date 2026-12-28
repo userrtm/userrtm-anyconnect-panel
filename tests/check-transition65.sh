@@ -16,7 +16,7 @@ agent=/usr/local/sbin/ocserv-panel-helper
 hub=/usr/local/sbin/userrtm-tunnel-hub
 traffic=/usr/local/sbin/ocserv-panel-traffic
 wgfile=/etc/wireguard/userrtm-hub.conf
-[[ -x $old/sbin/ocserv && -x $new/sbin/ocserv && $(cat VERSION) == 1.8.74 ]]
+[[ -x $old/sbin/ocserv && -x $new/sbin/ocserv && $(cat VERSION) == 1.8.75 ]]
 [[ -x $new-mobile/sbin/ocserv && -x $new-mobile-recovery/sbin/ocserv ]]
 [[ -x $new-oneconnect/sbin/ocserv && -x $new-sleep/sbin/ocserv ]]
 [[ $(systemctl show -p LoadState --value ocserv.service) == not-found ]]
@@ -135,6 +135,23 @@ systemctl start ocserv.service
 for _ in {1..50}; do occtl --json show users >/dev/null 2>&1 && break; sleep .1; done
 before=$(sha256sum "$config")
 vpn() { python3 -I "$app/ocserv-transition.py" "$@"; }
+# Check the detector inside a real systemd mount namespace. The CLI still
+# points to the stock build while the service can use a patched worker.
+assert_running_engine() {
+    python3 -I - "$agent" "$1" <<'PYENGINE'
+import hashlib, runpy, sys
+from pathlib import Path
+label = sys.argv[2]
+engine = runpy.run_path(sys.argv[1])['running_ocserv_engine']()
+root = Path('/usr/sbin') if label == 'system' else Path('/opt/userrtm-ocserv') / (
+    '1.6.1' if label == 'stock' else '1.6.1-' + label) / 'sbin'
+digest = hashlib.sha256(b''.join(hashlib.sha256((root / name).read_bytes()).digest()
+                                 for name in ('ocserv', 'ocserv-worker'))).hexdigest()
+assert engine and engine['build'] == label and engine['digest'] == digest, label
+assert engine['version'] == ('1.3.0' if label == 'system' else '1.6.1'), label
+PYENGINE
+}
+assert_running_engine system
 restored() {
     [[ $(cat "$dir/status") == restored && $(sha256sum "$config") == "$before" ]]
     [[ ! -e "$unit.d/95-userrtm-161.conf" && ! -L /usr/local/sbin/ocserv ]]
@@ -157,6 +174,7 @@ vpn --oneconnect trial
 chosen=$(cat "$alt/current")
 [[ $(cat "$alt/$chosen/status") == pending ]]
 [[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-oneconnect/sbin/ocserv" ]]
+assert_running_engine oneconnect
 vpn --oneconnect confirm
 vpn --oneconnect expire "$chosen"
 if vpn rollback; then echo 'Unexpected primary rollback'; exit 1; fi
@@ -170,6 +188,7 @@ vpn --sleep trial
 sleep_key=$(cat "$fixed/current")
 [[ $(cat "$fixed/$sleep_key/status") == pending && -s $fixed/$sleep_key/panel.zip ]]
 [[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-sleep/sbin/ocserv" ]]
+assert_running_engine sleep
 if vpn --oneconnect rollback; then echo 'Unexpected parent rollback'; exit 1; fi
 if vpn --mobile check; then echo 'Unexpected use of an unconfirmed parent'; exit 1; fi
 vpn --sleep confirm
@@ -184,6 +203,7 @@ vpn --mobile trial
 mobile_key=$(cat "$mobile/current")
 [[ $(cat "$mobile/$mobile_key/status") == pending && -s $mobile/$mobile_key/panel.zip ]]
 [[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-mobile/sbin/ocserv" ]]
+assert_running_engine mobile
 if vpn --sleep rollback; then echo 'Unexpected sleep rollback'; exit 1; fi
 if vpn --mobile-recovery check; then echo 'Unexpected use of an unconfirmed mobile build'; exit 1; fi
 vpn --mobile confirm
@@ -198,6 +218,7 @@ vpn --mobile-recovery trial
 recovery_key=$(cat "$recovery/current")
 [[ $(cat "$recovery/$recovery_key/status") == pending && -s $recovery/$recovery_key/panel.zip ]]
 [[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-mobile-recovery/sbin/ocserv" ]]
+assert_running_engine mobile-recovery
 if vpn --mobile rollback; then echo 'Unexpected mobile rollback'; exit 1; fi
 vpn --mobile-recovery confirm
 vpn --mobile-recovery expire "$recovery_key"
@@ -239,6 +260,7 @@ echo 'Sleep build confirmed and restored OneConnect on five names.'
 vpn --oneconnect rollback
 [[ $(sha256sum "$config" "$unit.d/95-userrtm-161.conf") == "$stock" ]]
 [[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new/sbin/ocserv" ]]
+assert_running_engine stock
 [[ $(cat "$dir/status") == confirmed && $(cat "$alt/$chosen/status") == restored ]]
 echo 'OneConnect confirmed and restored stock 1.6.1 on five names.'
 # The saved guard must restore the correct parent build without a terminal.
@@ -325,6 +347,7 @@ cmp "$state/fixture-before" "$config"
 four_active() {
     cmp "$state/fixture-after" "$config"
     [[ /proc/$(systemctl show -p MainPID --value ocserv.service)/exe -ef "$new-$1/sbin/ocserv" ]]
+    assert_running_engine "$1"
 }
 vpn --mobile trial
 four_active mobile
