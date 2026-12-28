@@ -1680,3 +1680,156 @@ body[data-theme="light"] .node-muted{color:#965600}
   .node-card .node-counts{gap:5px}
   .node-counts dd,.node-counts .gateway-online-link{font-size:16px}
 }
+
+/* Server capacity and update overview */
+#fleet81{margin:0 0 14px;padding:12px 14px;min-width:0}
+#fleet81 summary{cursor:pointer;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+#fleet81-count{display:inline-block;margin-left:10px;font-size:12px}
+.fleet-controls{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-top:12px}
+.fleet-controls label:first-child{flex:1 1 200px;min-width:0}
+.fleet-controls .access-check{min-height:40px;align-items:center}
+#fleet81 .button{margin:0;white-space:normal;overflow-wrap:anywhere}
+#fleet81-list{margin:14px 0 8px;padding:0;list-style:none;border-radius:10px;overflow:auto;max-height:58vh;overscroll-behavior:contain}
+.fleet-row{padding:14px;display:grid;grid-template-columns:1.1fr 1.15fr .85fr 1fr;gap:14px;background:var(--surface);font-size:13px;font-variant-numeric:tabular-nums}
+.fleet-row+.fleet-row{border-top:1px solid var(--border)}
+.fleet-row>div{min-width:0;overflow-wrap:anywhere}
+.fleet-row small,.fleet-row b{display:block;line-height:1.5}
+.fleet-row small{color:var(--muted);font-size:12px}
+.fleet-row [data-tone=warn]{color:var(--danger)}
+.fleet-row [data-tone=ok]{color:var(--good)}
+.fleet-row progress{display:block;width:100%;margin-top:5px;height:6px;accent-color:var(--accent)}
+#fleet81 p{margin:0;line-height:1.55}
+@media(max-width:740px){
+  .fleet-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:11px}
+  #fleet81-count{display:block;margin-left:0}
+  .fleet-controls{gap:7px}
+}
+
+/* Customer tools use a single scroll region with the current selection always visible. */
+#management81-open {
+  min-height:42px;
+  min-width:0;
+  align-self:end;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  color:var(--accent);
+}
+#management81-open[hidden], #management81 [hidden] {display:none}
+@media(max-width:760px) {
+  #customers .customer-toolbar:has(#customer-bulk-access[hidden]) #management81-open {grid-column:1/-1}
+}
+@media(min-width:761px) {
+  #customers .customer-toolbar:has(#management81-open:not([hidden])) {
+    grid-template-columns:minmax(0,1.3fr) repeat(2,minmax(0,1fr));
+  }
+  #customers .customer-toolbar:has(#tunnel-filter-field:not([hidden])):has(#management81-open:not([hidden])) {
+    grid-template-columns:minmax(0,1.3fr) repeat(3,minmax(0,1fr));
+  }
+  #customers .customer-toolbar:has(#customer-bulk-access:not([hidden])):has(#management81-open:not([hidden])) {
+    grid-template-columns:minmax(0,1.2fr) repeat(4,minmax(0,1fr));
+  }
+}
+#management81 {
+  width:min(740px,calc(100% - 32px));
+  font-size:14px;
+  line-height:1.45;
+  overflow:hidden;
+  overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums;
+}
+#management81[open] {
+  display:flex;
+  flex-direction:column;
+}
+#management81 :where(.m81-head, .m81-line, .m81-between, #m81-pager, #m81-actions, nav) {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+}
+#management81 :where(.m81-between,.m81-head) {justify-content:space-between}
+#management81 :where(h2,h3) {margin:0; font-size:16px; letter-spacing:-.02em}
+#management81 h2 {font-size:19px; flex:1}
+#management81 :where(.m81-head,nav,#m81-actions,#m81-alert) {padding:12px 20px; flex:none}
+#management81 nav {padding-top:0; gap:5px; border-bottom:1px solid var(--border)}
+#management81 nav button {flex:1 1 auto}
+#management81 button {min-width:0; min-height:40px; margin:0; padding:8px 12px; white-space:normal}
+#management81 button[data-m81="refresh"] {font-size:20px; line-height:1; min-width:40px}
+#management81 button:disabled {opacity:.48; cursor:default; transform:none}
+#management81 button[aria-pressed=true] {
+  color:var(--accent);
+  background:color-mix(in srgb,var(--accent) 10%,var(--surface));
+  border-color:var(--accent);
+}
+#management81 .primary {background:var(--accent-strong); color:white; border-color:transparent}
+body[data-theme="dark"] #management81 .primary {color:#171023; background:var(--accent)}
+#management81 :focus-visible:not(#m81-body) {outline:2px solid var(--accent);outline-offset:1px}
+#management81 :where(select,label,input,span,b) {min-width:0}
+#management81 small {display:block; font-size:12px; font-weight:400; color:var(--muted); line-height:1.5}
+#management81 .m81-fields {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start}
+#management81 .m81-fields :is(input:not([type=checkbox]),select) {height:45px}
+#management81 .m81-check {display:flex; align-items:center; gap:12px; cursor:pointer; padding:8px 3px; font-size:14px}
+#management81 .m81-check:has(:checked) {color:var(--accent)}
+#management81 .m81-check:hover {background:var(--surface-2)}
+#management81 .m81-check input {
+  width:19px; height:19px; margin:0; flex:none; accent-color:var(--accent);
+}
+#management81 #m81-param .m81-check {font-size:12px}
+#management81 #m81-body {
+  display:flex; flex-direction:column; gap:14px;
+  overflow:auto; overscroll-behavior:contain;
+  padding:16px 20px; outline:none;
+}
+#management81 #m81-body>* {flex:none; min-width:0}
+#management81 .m81-tools button {flex:1 1 auto}
+#management81 #m81-list>.m81-between {width:100%; text-align:start; padding:12px 4px; background:none}
+#management81 #m81-list>button.m81-between {padding:8px 12px; margin-bottom:6px}
+#management81 #m81-list>button.m81-between>b {color:var(--accent)}
+#management81 #m81-list>div+div,#management81 .m81-result+.m81-result,
+#management81 #m81-list>label+label,#management81 details+details {border-top:1px solid var(--border)}
+#management81 .m81-result {padding:10px 0}
+#management81 .m81-good {color:var(--good); font-weight:600; font-size:12px}
+#management81 summary {padding:12px 0; cursor:pointer; font-weight:600}
+#management81 details[open] {padding-bottom:10px}
+#management81 #m81-actions {
+  border-top:1px solid var(--border);
+  justify-content:flex-end;
+  padding-bottom:calc(12px + env(safe-area-inset-bottom));
+}
+#management81 #m81-actions:empty {display:none}
+#management81 #m81-pager {margin-right:auto; font-size:12px; color:var(--muted)}
+#management81 #m81-pager button {font-size:21px; padding:2px; min-width:40px}
+#management81 #m81-bill {
+  background:var(--surface-2); padding:12px 16px;
+  border:1px solid var(--border); border-radius:14px;
+}
+#management81 #m81-bill>div {padding:7px 0}
+#management81 #m81-bill>div:last-child {
+  font-size:16px; color:var(--accent); font-weight:600;
+  border-top:1px solid var(--border); margin-top:8px; padding-top:14px;
+}
+#management81 #m81-bill b {margin-left:auto}
+@media(max-width:650px) {
+  #management81 {width:100%;max-height:calc(100dvh - 8px)}
+  #management81 :where(.m81-head,nav,#m81-alert,#m81-actions,#m81-body) {padding-inline:13px}
+  #management81 nav {display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+  #management81 nav button {grid-column:span 2}
+  #management81 nav button:nth-last-child(-n+2) {grid-column:span 3}
+  #management81 .m81-head {padding-block:8px}
+  #management81 .m81-head button {flex:none}
+  #management81 button {font-size:12px; padding-inline:7px}
+  #management81 :where(select,input) {padding-inline:7px}
+  #management81 .m81-fields {gap:8px}
+  #management81 .m81-fields:has(#m81-value[list]) {grid-template-columns:minmax(0,1fr)}
+  #management81 #m81-body {gap:10px; padding-block:12px}
+  #management81 #m81-actions {gap:5px; padding-top:7px}
+  #management81 #m81-actions>div {width:100%}
+  #management81 #m81-pager {justify-content:space-between}
+  #management81 #m81-actions>button {flex:1}
+  #management81 #m81-list .m81-line {flex:1 0 100%}
+  #management81 #m81-list .m81-line button {flex:1}
+}
+@media(max-height:520px) {
+  #management81[open] {display:block;overflow:auto}
+  #management81 #m81-body {overflow:visible}
+}

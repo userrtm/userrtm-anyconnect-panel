@@ -115,7 +115,7 @@ CUSTOMER_OPERATIONS.update(TUNNEL_OPERATIONS)
 NODE_MANAGEMENT = {'node_align_engine', 'node_setup', 'node_enroll', 'node_intent', 'node_settings', 'node_failover',
                    'profile_balance'}
 CUSTOMER_OPERATIONS.update(NODE_MANAGEMENT | {'node_access', 'set_node_access'})
-CUSTOMER_OPERATIONS.update({'youtube_sync', 'set_customer_note', 'set_tunnel_display'})
+CUSTOMER_OPERATIONS.update({'youtube_sync', 'set_customer_note', 'set_tunnel_display', 'management81'})
 CUSTOMER_OPERATIONS.update({'tunnel_policy', 'set_tunnel_policy', 'set_user_tunnel', 'set_tunnel_access', 'profile', 'server_presence'})
 TUNNEL_POLICY_VERSION = 1
 MULTI_TUNNEL_ACCESS = 1
@@ -162,12 +162,17 @@ def load_meta():
     return data
 
 
-def save_meta(data):
+def save_meta(data, *, bulk=False):
     META.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix='.users.', dir=str(META.parent), text=True)
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+            if bulk and len(data['users']) >= 10000:
+                # The C encoder avoids millions of small token writes while
+                # admissions are waiting for this batch's exclusive lock.
+                f.write(json.dumps(data, separators=(',', ':')))
+            else:
+                json.dump(data, f, ensure_ascii=False, indent=2)
             f.write('\n')
             f.flush()
             os.fsync(f.fileno())
@@ -3089,6 +3094,8 @@ def add_engine_comparisons(view):
     view['local_engine'] = engine_label(local)
     view['local_platform'] = host_platform()
     now = int(time.time())
+    view['local_capacity'] = local_capacity81(now)
+    view['measured_at'] = now
     for item in records:
         raw = item.pop('_engine', None)
         engine = raw if fresh_node_check(item, now) else None
@@ -3126,6 +3133,9 @@ def node_report(req):
         if isinstance(checks, dict) and type(checks.get(key)) is bool
     }
     if isinstance(checks, dict):
+        slots = checks.get('session_limit')
+        if type(slots) is int and 1 <= slots <= 10**7:
+            clean['session_limit'] = slots
         if checks.get('video_return') is True:
             clean['video_return'] = True
         if 'engine_platform' in checks or 'host_platform' in checks:
@@ -3733,11 +3743,30 @@ def limit_digest(secret, value):
     return hmac.digest(secret, b'limit-preview-v1\0' + data, 'sha256').hex()
 
 
-def limit_inventory(username, registry, now, secret):
-    """Only return opaque choices for a complete and fresh per-customer inventory."""
+def limit_sources(registry):
+    # Request-local only. Apply always re-reads both local and remote samples.
     traffic = runpy.run_path(TRAFFIC)
     gates = load_tunnels()['gateways']
     state = admission_state(registry) or {}
+    try:
+        rows = traffic['live_sessions'](timeout=1)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        rows = None
+    if rows is None:
+        # A panel can intentionally have its own ocserv service stopped.
+        status = run(['systemctl', 'is-active', 'ocserv.service'], timeout=0.5)
+        if status.returncode != 3 or status.stdout.strip() != 'inactive':
+            raise ValueError('limit_unavailable')
+        rows = []
+    snapshots = [(source, accounts, revision,
+                  read_node_usage(source) if registry['nodes'][source].get('last_seen') else {})
+                 for source, (accounts, revision) in node_snapshots(registry['nodes'])]
+    return traffic, gates, state, rows, snapshots
+
+
+def limit_inventory(username, registry, now, secret, *, sources=None):
+    """Only return opaque choices for a complete and fresh per-customer inventory."""
+    traffic, gates, state, rows, snapshots = sources or limit_sources(registry)
     choices, samples = {}, {}
 
     def add(source, key, detail):
@@ -3758,16 +3787,6 @@ def limit_inventory(username, registry, now, secret):
         identity = limit_digest(secret, [username, source, key, slot.get('grant'), public['connected_at']])
         choices[identity] = (source, key, dict(public, id=identity))
 
-    try:
-        rows = traffic['live_sessions'](timeout=1)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        rows = None
-    if rows is None:
-        # A panel can intentionally have its own ocserv service stopped.
-        status = run(['systemctl', 'is-active', 'ocserv.service'], timeout=0.5)
-        if status.returncode != 3 or status.stdout.strip() != 'inactive':
-            raise ValueError('limit_unavailable')
-        rows = []
     workers = set()
     for row in rows:
         if not isinstance(row, dict) or not row.get('State'):
@@ -3781,13 +3800,12 @@ def limit_inventory(username, registry, now, secret):
         if row['Username'] == username:
             add('local', traffic['session_key'](row), traffic['session_detail'](row))
 
-    for source, (accounts, account_revision) in node_snapshots(registry['nodes']):
+    for source, accounts, account_revision, usage in snapshots:
         node = registry['nodes'][source]
         if username in pending_disconnects(node, now):
             raise ValueError('limit_pending')
         if not node.get('last_seen'):
             continue
-        usage = read_node_usage(source)
         sampled, received = usage.get('sampled_at', 0), usage.get('received_at', 0)
         if (not node.get('usage_scoped') or node.get('usage_pending') or node.get('usage_ticket')
                 or node.get('revision') != account_revision
@@ -4119,7 +4137,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.80' and node.get('admission') is True
+    return (node.get('version') == '1.8.81' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -4177,7 +4195,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.80'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.81'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -4642,6 +4660,90 @@ def measure_node_usage(usage, previous, now):
         period.update(down_bps=round(delta['download'] / elapsed, 2), up_bps=round(delta['upload'] / elapsed, 2))
 
 
+def session_capacity81(at, count, limit, peak, since, samples):
+    """Estimate spare session slots at the recent peak, never bandwidth or device count."""
+    if (any(type(x) is not int for x in (at, count, limit, peak, since, samples))
+            or not (0 < limit <= 10**7 and 0 <= count <= peak <= 10**7
+                    and 0 < since <= at and 1 <= samples <= 10000)):
+        return None
+    enough = samples >= 3 and at - since >= 120
+    return dict(at=at, since=since, used=count, limit=limit, peak=peak, samples=samples,
+                spare=max(0, limit - peak) if enough else None)
+
+
+def observe_node_capacity81(node, now, limit, count):
+    """Up to six one-minute buckets. Reset on a new endpoint, limit change or telemetry gap."""
+    def reset():
+        node.pop('slot_samples', None)
+    if (not node.get('vpn_ready') or type(limit) is not int or not 1 <= limit <= 10**7
+            or type(count) is not int or not 0 <= count <= 10**7):
+        return reset()
+    binding = [node.get('host'), node.get('port'), node.get('ip'), limit]
+    data = node.get('slot_samples')
+    if not isinstance(data, dict) or data.get('binding') != binding:
+        data = {}
+    rows = data.get('minutes')
+    if (not isinstance(rows, list) or not 1 <= len(rows) <= 6 or type(data.get('at')) is not int
+            or not 0 <= now - data['at'] <= NODE_HEARTBEAT_MAX_AGE
+            or any(not isinstance(row, list) or len(row) != 3 or
+                   any(type(v) is not int for v in row) for row in rows)):
+        rows = []
+    rows = [row for row in rows if now // 60 - 5 <= row[0] // 60 <= now // 60]
+    if rows and rows[-1][0] // 60 == now // 60:
+        rows[-1][1] = max(rows[-1][1], count)
+        if data['at'] != now:
+            rows[-1][2] += 1
+    else:
+        rows.append([now, count, 1])
+    node['slot_samples'] = dict(binding=binding, minutes=rows[-6:], at=now, used=count)
+
+
+def node_capacity81(node, now):
+    if (not fresh_node_check(node, now) or not node.get('vpn_ready') or node.get('maintenance')
+            or node.get('usage_pending') or node.get('change')):
+        return None
+    try:
+        data = node['slot_samples']
+        limit = (node.get('checks') or {}).get('session_limit')
+        if (data['at'] != node['last_seen']
+                or data['binding'] != [node['host'], node['port'], node.get('ip'), limit]):
+            return None
+        rows = data['minutes']
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 6:
+            return None
+        return session_capacity81(data['at'], data['used'], limit, max(r[1] for r in rows),
+                                  rows[0][0], sum(r[2] for r in rows))
+    except (KeyError, TypeError, IndexError, ValueError):
+        return None
+
+
+def local_capacity81(now):
+    """Use only the existing health timer. A missing database must not create one."""
+    try:
+        if not HEALTH_DB.is_file() or HEALTH_DB.is_symlink():
+            return None
+        with closing(sqlite3.connect(HEALTH_DB.as_uri() + '?mode=ro', uri=True, timeout=0.05)) as db:
+            db.execute('PRAGMA trusted_schema = OFF')
+            rows = db.execute('SELECT at, workers, slots, active FROM load_history '
+                              'WHERE at>? AND at<=? ORDER BY at DESC LIMIT 360',
+                              ((now // 60 - 5) * 60 - 1, now)).fetchall()
+        if not rows or now - rows[0][0] > HEALTH_GAP:
+            return None
+        at, used, limit, _ = rows[0]
+        window = []
+        previous = at
+        for stamp, count, slots, active in rows:
+            if active != 1 or slots != limit or type(count) is not int or previous - stamp > HEALTH_GAP:
+                break
+            window.append(count)
+            previous = stamp
+        if window:
+            return session_capacity81(at, used, limit, max(window), previous, len(window))
+    except (OSError, sqlite3.Error, TypeError, ValueError, OverflowError):
+        pass
+    return None
+
+
 def node_metrics(node_id, node, now):
     report = read_node_usage(node_id)
     measured = report.get('periods', {})
@@ -4766,6 +4868,7 @@ def node_action(req):
         reported = req.get('revision', '')
         cert = req.get('certificate_expires')
         telemetry, checks = node_report(req)
+        session_count = (telemetry or {}).get('sessions')
         epoch = node.get('usage_epoch', registry.get('usage_epoch', ''))
         resets = registry.get('usage_resets', {})
         if isinstance(req.get('checks'), dict) and req['checks'].get('admission') is True:
@@ -4798,6 +4901,7 @@ def node_action(req):
         node.update(last_seen=now, revision=reported if reported == revision else '',
                     certificate_expires=cert if type(cert) is int and now < cert < now + 10 * 365 * 86400 else 0,
                     vpn_ready=req.get('vpn_ready') is True, telemetry=telemetry, checks=checks)
+        observe_node_capacity81(node, now, checks.get('session_limit'), session_count)
         pending = node['pending_disconnects'] = pending_disconnects(node, now)
         commands = {}
         for name, job in list(pending.items()):
@@ -4912,6 +5016,7 @@ def node_action(req):
          'update': {'phase': node_update_phase(node.get('update_job', {}), now),
                     'version': node.get('update_job', {}).get('version')},
          **node_metrics(node_id, node, now),
+         'capacity': node_capacity81(node, now),
          'engine_platform': (node.get('checks') or {}).get('engine_platform') if fresh_node_check(node, now) else None,
          'host_platform': checked_host_platform((node.get('checks') or {}).get('host_platform')) if fresh_node_check(node, now) else None,
          'video_window': (node.get('checks') or {}).get('video') if fresh_node_check(node, now) else None,
@@ -5028,6 +5133,12 @@ def snapshot(meta, *, gateways=None):
     users = []
     changed = False
     names = set(active_entries) | set(meta['users'])
+    # An administrator may also recreate a login outside this panel. Retire
+    # matching deleted settings as soon as the new owner is first observed.
+    trash = meta.get('management81', {}).get('trash', [])
+    if any(item['username'] in names for item in trash):
+        trash[:] = [item for item in trash if item['username'] not in names]
+        changed = True
     for username in sorted(names, key=str.casefold):
         if username not in meta['users']:
             meta['users'][username] = {'status': 'active' if username in active_entries else 'disabled', 'created_at': int(time.time())}
@@ -5050,6 +5161,8 @@ def snapshot(meta, *, gateways=None):
             'status': 'disabled' if status == 'active' and username not in active_entries else status,
             'password_missing': username not in active_entries,
             'note': record.get('note', ''),
+            'group': record.get('group', ''),
+            'dealer': record.get('dealer', ''),
             'expires_at': record.get('expires_at'),
             'created_at': record.get('created_at'),
             'profile_token': record['profile_token'],
@@ -6341,6 +6454,7 @@ def validate_backup_data(names, read, *, missing_passwords=()):
     if not isinstance(meta, dict) or not isinstance(meta.get('users'), dict):
         raise ValueError('Invalid customer metadata structure in users.json.')
     records = meta['users']
+    validate_management81(meta.get('management81', {}))
     if (not isinstance(missing_passwords, (list, tuple))
             or any(not isinstance(name, str) or name not in records or name in accounts for name in missing_passwords)):
         raise ValueError('Invalid missing password list in backup.')
@@ -6355,6 +6469,9 @@ def validate_backup_data(names, read, *, missing_passwords=()):
         validate_connection_limit(record.get('max_same_clients', 1))
         if 'note' in record:
             admin_label(record['note'], 300, multiline=True)
+        for field in ('group', 'dealer'):
+            if field in record:
+                admin_label(record[field], 48)
         if status == 'active' and name not in accounts and name not in missing_passwords:
             raise ValueError(f'Active customer has no VPN password record: {name}')
         if status != 'active' and name in accounts and not accounts[name].startswith(('!', '*')):
@@ -11188,6 +11305,397 @@ def add_service_state(result):
     return result
 
 
+# Management data lives in users.json so the same lock, atomic save, and
+# encrypted backup cover the edit and its history. No credential is archived.
+MANAGEMENT_KINDS = ('extend', 'pause', 'resume', 'limit', 'group', 'dealer')
+MANAGEMENT_GRANTS = ('tunnel', 'tunnels', 'tunnel_all', 'nodes', 'node_all')
+MANAGEMENT_RESULTS = ('applied', 'changed', 'unchanged', 'expired', 'unlimited',
+                      'out_of_range', 'limit_busy', 'unavailable')
+
+
+def management_check(ok, reason='management_invalid'):
+    if not ok:
+        raise ValueError(reason)
+
+
+def management_id(value, size=32):
+    return isinstance(value, str) and len(value) == size and bool(re.fullmatch('[a-f0-9]+', value))
+
+
+def management_fields(record):
+    expiry = record.get('expires_at')
+    state = record.get('status', 'active')
+    management_check(state in ('active', 'disabled', 'expired'))
+    management_check(expiry is None or (type(expiry) is int and expiry >= 0))
+    return {'status': state, 'expires_at': expiry,
+            'max_same_clients': validate_connection_limit(record.get('max_same_clients', 1)),
+            'group': admin_label(record.get('group', ''), 48),
+            'dealer': admin_label(record.get('dealer', ''), 48)}
+
+
+def validate_management81(data):
+    """Validate persisted admin-only fields before accepting a backup or undo."""
+    management_check(isinstance(data, dict) and set(data) <= {'history', 'trash'})
+    ids = set()
+    deleted = set()
+    for key, limit in (('trash', 100), ('history', 20)):
+        items = data.get(key, [])
+        management_check(isinstance(items, list) and len(items) <= limit)
+        for item in items:
+            management_check(isinstance(item, dict) and management_id(item.get('id'))
+                             and item['id'] not in ids and type(item.get('at')) is int and item['at'] > 0)
+            ids.add(item['id'])
+            if key == 'trash':
+                validate_username(item.get('username'))
+                management_check(item['username'] not in deleted)
+                deleted.add(item['username'])
+                record = item.get('record')
+                management_check(set(item) == {'id', 'at', 'username', 'record'} and isinstance(record, dict))
+                expected = management_fields(record)
+                management_check(set(record) <= set(expected) | set(MANAGEMENT_GRANTS) | {'note'}
+                                 and set(expected) <= set(record)
+                                 and all(record[k] == v for k, v in expected.items()))
+                admin_label(record.get('note', ''), 300, multiline=True)
+                selected_nodes(record)
+                selected_tunnels(record)
+                continue
+            management_check(set(item) == {'id', 'at', 'kind', 'rows'} and item['kind'] in (*MANAGEMENT_KINDS, 'undo')
+                             and isinstance(item['rows'], list) and 1 <= len(item['rows']) <= 100)
+            names = set()
+            for row in item['rows']:
+                management_check(isinstance(row, dict) and row.get('result') in MANAGEMENT_RESULTS)
+                validate_username(row.get('username'))
+                management_check(row['username'] not in names)
+                names.add(row['username'])
+                applied = row['result'] == 'applied'
+                fields = {'username', 'before', 'after', 'result'}
+                management_check(set(row) == (fields | {'stamp'} if applied else fields))
+                if applied:
+                    management_check(management_id(row['stamp'], 64))
+                for field in ('before', 'after'):
+                    value = row[field]
+                    management_check((value is None and not applied) or
+                                     (isinstance(value, dict) and management_fields(value) == value))
+
+
+def remove_recycled81(meta, name):
+    trash = meta.get('management81', {}).get('trash', [])
+    trash[:] = [item for item in trash if item['username'] != name]
+
+
+def recycle_customer81(meta, name):
+    record = meta['users'][name]
+    saved = management_fields(record)
+    saved.update({k: record[k] for k in (*MANAGEMENT_GRANTS, 'note') if k in record})
+    item = {'id': secrets.token_hex(16), 'at': int(time.time()), 'username': name, 'record': saved}
+    validate_management81({'trash': [item]})
+    remove_recycled81(meta, name)
+    trash = meta.setdefault('management81', {}).setdefault('trash', [])
+    trash.insert(0, item)
+    del trash[100:]
+
+
+def restore_customer81(meta, item, password):
+    """Create a disabled account with fresh secrets. Never widen old grants."""
+    name, record = item['username'], item['record']
+    validate_username(name)
+    validate_password(password)
+    management_check('\0' not in password)
+    management_check(name not in meta['users'] and name not in users_list(), 'management_conflict')
+    if name in pending_revocations(meta) or lost_deletions({name}):
+        management_check(not revoke_local_sessions({name}), 'management_pending')
+    try:
+        # Validate explicit grants using the same rules as for new accounts.
+        # A missing or retired target must not fall through to general access.
+        access = creation_nodes(meta, record) if has_node_access(record) else {}
+        # An unassigned account must not inherit the new-account default.
+        if 'tunnel' in record:
+            options = {k: record[k] for k in ('tunnels', 'tunnel_all') if k in record}
+            if not options and 'tunnel' in record:
+                options['tunnel'] = record['tunnel']
+            access.update(creation_tunnel(meta, options))
+    except ValueError:
+        raise ValueError('management_changed') from None
+    private = setup_cipher().encrypt(password.encode()).decode()
+    registry = load_nodes()
+    reports = [node_usage_path(node_id) for node_id in registry['nodes']]
+    with customer_file_change(PASSWD, USER_CONFIG_DIR / name, META, NODES, *reports):
+        replace_locked_password(name, password)
+        set_connection_limit(name, record['max_same_clients'])
+        meta['users'][name] = {
+            **management_fields(record), 'status': 'disabled', 'created_at': time.time(),
+            **{k: access[k] for k in MANAGEMENT_GRANTS if k in access},
+            **({'note': record['note']} if 'note' in record else {}),
+            'profile_token': secrets.token_urlsafe(32), **setup_credentials(name, private),
+        }
+        meta['pending_revocations'] = sorted(pending_revocations(meta) - {name})
+        remove_recycled81(meta, name)
+        save_meta(meta)
+        reset_node_customer_usage(name, registry=registry)
+        reset_local_customer_usage(name)
+    return {'message': 'Customer restored disabled.'}
+
+
+def management_stamp(record, credential):
+    # Protect against username reuse, password replacement, or a later edit
+    # (including a later batch within the same second). Never send this value.
+    keys = ('profile_token', 'created_at', 'updated_at', 'batch81', *MANAGEMENT_GRANTS)
+    raw = json.dumps([[record.get(k) for k in keys], password_revision(credential or '')],
+                     sort_keys=True, separators=(',', ':')).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
+def management_public(job, users, passwords):
+    rows = []
+    eligible = False
+    now = int(time.time())
+    for row in job['rows']:
+        name = row['username']
+        current = users.get(name)
+        if (row['result'] == 'applied' and current and name in passwords
+                and row['stamp'] == management_stamp(current, passwords[name])
+                and management_fields(current) == row['after']
+                and management_proposal('undo', None, row, row['after'], now, now)[0] == 'ready'):
+            eligible = True
+        rows.append({k: row[k] for k in ('username', 'result', 'before', 'after')})
+    return {**job, 'rows': rows, 'undoable': eligible and job['kind'] != 'undo'}
+
+
+def management_selection(req, history):
+    common = {'action', 'op', 'kind'}
+    if req['action'] == 'apply':
+        common.add('ticket')
+        management_check(management_id(req.get('ticket'), 64))
+    kind = req.get('kind')
+    if kind == 'undo':
+        management_check(set(req) == common | {'id'} and management_id(req['id']))
+        job = next((job for job in history if job['id'] == req['id']), None)
+        management_check(job and job['kind'] != 'undo', 'management_changed')
+        return [r for r in job['rows'] if r['result'] == 'applied'], None
+    management_check(kind in MANAGEMENT_KINDS)
+    members = req.get('members')
+    management_check(isinstance(members, list) and 1 <= len(members) <= 100)
+    seen = set()
+    for ref in members:
+        management_check(isinstance(ref, dict) and set(ref) == {'username', 'profile_token'})
+        validate_username(ref['username'])
+        token = ref['profile_token']
+        management_check(isinstance(token, str) and len(token) <= 128 and PROFILE_TOKEN_RE.fullmatch(token)
+                         and ref['username'] not in seen)
+        seen.add(ref['username'])
+    fields = common | {'members'}
+    value = req.get('value')
+    if kind not in ('pause', 'resume'):
+        fields.add('value')
+    management_check(set(req) == fields)
+    if kind == 'extend':
+        management_check(type(value) is int and 1 <= value <= 3650)
+    elif kind == 'limit':
+        validate_connection_limit(value)
+    elif kind in ('group', 'dealer'):
+        value = admin_label(value, 48)
+    return members, value
+
+
+def management_proposal(kind, value, ref, before, issued, now):
+    after = before.copy()
+    expiry = before['expires_at']
+    if kind == 'undo':
+        after = ref['before'].copy()
+    elif kind == 'extend':
+        if not expiry:
+            return 'unlimited', before
+        # The exact instant displayed during preview must survive confirmation.
+        renewed = max(issued, expiry) + value * 86400
+        if renewed > now + MAX_EXPIRY:
+            return 'out_of_range', before
+        after['expires_at'] = renewed
+        if before['status'] == 'expired':
+            after['status'] = 'active'
+    elif kind in ('pause', 'resume'):
+        if kind == 'pause' and before['status'] != 'active':
+            return 'unchanged', before
+        after['status'] = 'disabled' if kind == 'pause' else 'active'
+    elif kind == 'limit':
+        after['max_same_clients'] = value
+    else:
+        after[kind] = value
+    if after == before:
+        return 'unchanged', before
+    if (kind in ('resume', 'pause', 'undo') and after['expires_at'] and after['expires_at'] <= now
+            and (after['status'] != before['status'] or expiry != after['expires_at'])):
+        return 'expired', before
+    return 'ready', after
+
+
+def management_limits(rows, now, secret):
+    reductions = [row for row in rows if row['result'] == 'ready'
+                  and row['after']['max_same_clients'] < row['before']['max_same_clients']]
+    if not reductions:
+        return
+    registry = load_nodes()
+    errors = (OSError, KeyError, TypeError, RuntimeError, ValueError, subprocess.SubprocessError)
+    try:
+        sources = limit_sources(registry)
+    except errors:
+        sources = None
+    for row in reductions:
+        try:
+            if sources is None:
+                raise ValueError('limit_unavailable')
+            _, choices, _ = limit_inventory(row['username'], registry, now, secret, sources=sources)
+            if len(choices) > row['after']['max_same_clients']:
+                row.update(result='limit_busy', after=row['before'])
+        except errors:
+            row.update(result='unavailable', after=row['before'])
+
+
+def management_locks(changes):
+    """Use ocpasswd on a private subset. Publish one verified file, preserving unrelated rows verbatim."""
+    with tempfile.TemporaryDirectory(dir=PASSWD.parent, prefix='.bulk-lock-') as folder:
+        staged = Path(folder) / 'ocpasswd'
+        original = PASSWD.read_bytes().splitlines(keepends=True)
+        slots = {}
+        for i, line in enumerate(original):
+            login = line.partition(b':')[0].decode('utf-8')
+            if login in changes:
+                management_check(login not in slots, 'management_changed')
+                slots[login] = i
+        management_check(set(slots) == set(changes), 'management_changed')
+        staged.write_bytes(b''.join(original[i].rstrip(b'\r\n') + b'\n' for i in slots.values()))
+        deadline = time.monotonic() + 1.5
+        for name, locked in changes.items():
+            remaining = deadline - time.monotonic()
+            management_check(remaining > 0, 'management_failed')
+            lock_password(name, locked, staged, timeout=min(remaining, 1))
+        verified = staged.read_bytes().splitlines()
+        management_check(len(verified) == len(slots), 'management_failed')
+        for line in verified:
+            login = line.partition(b':')[0].decode('utf-8')
+            management_check(login in slots, 'management_failed')
+            i = slots.pop(login)
+            prior = original[i].rstrip(b'\r\n')
+            prefix, _, digest = prior.rpartition(b':')
+            expected = b'!' + digest if changes[login] else digest.removeprefix(b'!')
+            management_check(not expected.removeprefix(b'!').startswith((b'!', b'*')) and
+                             line == prefix + b':' + expected, 'management_failed')
+            original[i] = line + original[i][len(prior):]
+        stat = PASSWD.stat()
+        write_config_file(PASSWD, b''.join(original), 0o600, owner=(stat.st_uid, stat.st_gid))
+
+
+def management_commit(meta, passwords, rows, kind, now):
+    changed = [r for r in rows if r['result'] == 'ready']
+    management_check(changed, 'management_changed')
+    job = {'id': secrets.token_hex(16), 'at': now, 'kind': kind, 'rows': rows}
+    locks, limits = {}, {}
+    for row in changed:
+        name, before, after = row['username'], row['before'], row['after']
+        if before['status'] != after['status']:
+            locks[name] = after['status'] != 'active'
+        if before['max_same_clients'] != after['max_same_clients'] or locks.get(name) is False:
+            limits[name] = after['max_same_clients']
+        record = meta['users'][name]
+        record.update(after, updated_at=now, batch81=job['id'])
+        if locks.get(name):
+            record.pop('web_login_codes', None)
+        row.update(result='applied', stamp=management_stamp(record, passwords[name]))
+    history = meta.setdefault('management81', {}).setdefault('history', [])
+    history.insert(0, job)
+    del history[20:]
+    files = [USER_CONFIG_DIR / name for name in limits]
+    if locks:
+        files.append(PASSWD)
+    # save_meta atomically replaces the final file. Until that succeeds, no
+    # disconnects are sent and all password/limit changes can be rolled back.
+    with customer_file_change(*files):
+        for name, limit in limits.items():
+            set_connection_limit(name, limit, preserve_settings=True)
+        if locks:
+            management_locks(locks)
+        save_meta(meta, bulk=True)
+    revoked = {name for name, locked in locks.items() if locked}
+    pending = revoke_local_sessions(revoked, invalidate=revoked) if revoked else set()
+    return {**management_public(job, meta['users'], passwords), 'sessions_pending': bool(pending)}
+
+
+def _management81(req):
+    action = req.get('action')
+    management_check(action in ('overview', 'preview', 'apply', 'restore', 'purge'))
+    meta = load_meta()
+    data = meta.get('management81', {})
+    validate_management81(data)
+    trash, history = data.get('trash', []), data.get('history', [])
+    if action in ('restore', 'purge'):
+        fields = {'op', 'action', 'id'}
+        management_check(set(req) == (fields | {'password'} if action == 'restore' else fields)
+                         and management_id(req.get('id')))
+        item = next((v for v in trash if v['id'] == req['id']), None)
+        management_check(item, 'management_changed')
+        if action == 'restore':
+            return restore_customer81(meta, item, req['password'])
+        trash.remove(item)
+        save_meta(meta)
+        return {'message': 'Customer settings removed.'}
+    passwords = users_list()
+    users = meta['users']
+    if action == 'overview':
+        management_check(set(req) == {'op', 'action'})
+        return {'history': [management_public(job, users, passwords) for job in history],
+                'trash': [{'id': item['id'], 'at': item['at'], 'username': item['username'],
+                           'blocked': item['username'] in users or item['username'] in passwords,
+                           'expires_at': item['record']['expires_at'],
+                           'max_same_clients': item['record']['max_same_clients']} for item in trash]}
+    members, value = management_selection(req, history)
+    kind = req['kind']
+    now = int(time.time())
+    issued = int(req['ticket'][:8], 16) if action == 'apply' else now
+    management_check(0 <= now - issued < 300, 'management_changed')
+    rows, stamps = [], []
+    for ref in members:
+        name = ref['username']
+        record = users.get(name)
+        credential = passwords.get(name)
+        stamp = management_stamp(record, credential) if record else None
+        stamps.append(stamp)
+        if not record or (kind == 'undo' and stamp != ref['stamp']) or (
+                kind != 'undo' and record.get('profile_token') != ref['profile_token']):
+            rows.append(dict(username=name, before=None, after=None, result='changed'))
+            continue
+        before = management_fields(record)
+        digest = credential.rsplit(':', 1)[-1] if credential else ''
+        if kind == 'undo' and before != ref['after']:
+            result, after = 'changed', before
+        elif (not digest.removeprefix('!') or digest.removeprefix('!').startswith(('!', '*'))
+              or digest.startswith('!') != (before['status'] != 'active')):
+            result, after = 'unavailable', before
+        else:
+            result, after = management_proposal(kind, value, ref, before, issued, now)
+        rows.append(dict(username=name, before=before, after=after, result=result))
+    secret = SECRET_KEY.read_bytes().strip()
+    management_check(secret, 'management_failed')
+    management_limits(rows, now, secret)
+    request = {k: v for k, v in req.items() if k not in ('action', 'ticket')}
+    digest = limit_digest(secret, ['management81', issued, request, stamps, rows])
+    ticket = f'{issued:08x}' + digest[:56]
+    if action == 'preview':
+        return {'rows': rows, 'ticket': ticket}
+    management_check(secrets.compare_digest(req['ticket'], ticket) and int(time.time()) - issued < 300,
+                     'management_changed')
+    return management_commit(meta, passwords, rows, kind, now)
+
+
+def management81(req):
+    try:
+        return _management81(req)
+    except ValueError as exc:
+        if str(exc).startswith('management_'):
+            raise
+        raise ValueError('management_invalid') from None
+    except (OSError, KeyError, TypeError, RuntimeError, sqlite3.Error, subprocess.SubprocessError):
+        raise RuntimeError('management_failed') from None
+
+
 def customer_edit_meta(req):
     # All callers hold CUSTOMER_LOCK through the write. Older automation uses
     # usernames, while panel forms pin the customer they were opened for.
@@ -11322,6 +11830,8 @@ def action(req, *, include_service=True):
         return server_presence()
     if op == 'set_tunnel_display':
         return set_tunnel_display(req)
+    if op == 'management81':
+        return management81(req)
     if op == 'set_customer_note':
         if set(req) != {'op', 'username', 'note', 'expected_profile'}:
             raise ValueError('Invalid customer note.')
@@ -11544,6 +12054,9 @@ def action(req, *, include_service=True):
         profile_token = secrets.token_urlsafe(32)
         with customer_file_change(PASSWD, USER_CONFIG_DIR / username):
             set_password(username, password)
+            # Even after a later deletion, a recycled record cannot be attached
+            # to this new owner. Discard its settings on first name reuse.
+            remove_recycled81(meta, username)
             set_connection_limit(username, max_same_clients)
             meta['users'][username] = {
                 'status': 'active',
@@ -11573,6 +12086,11 @@ def action(req, *, include_service=True):
             removed = remove_password(username)
             if not removed and username not in meta['users'] and not limit.is_file():
                 raise ValueError('Customer not found.')
+            if 'expected_profile' in req:
+                # The public token API retains permanent deletion semantics.
+                recycle_customer81(meta, username)
+            else:
+                remove_recycled81(meta, username)
             meta['users'].pop(username, None)
             limit.unlink(missing_ok=True)
             meta['pending_revocations'] = sorted(pending_revocations(meta) | {username})
@@ -11588,7 +12106,8 @@ def action(req, *, include_service=True):
                 # The deletion committed. Keep the saved revocation marker for
                 # the next expiry pass rather than reporting a failed delete.
                 print('Will retry clearing the session marker on expiry check.', file=sys.stderr)
-        return {'message': 'Customer permanently removed.', 'sessions_pending': pending}
+        return {'message': 'Customer removed.' if 'expected_profile' in req else 'Customer permanently removed.',
+                'sessions_pending': pending}
     if op == 'disconnect_user_sessions':
         if 'expected_profile' in req:
             validate_username(req.get('username', ''))

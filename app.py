@@ -683,7 +683,7 @@ def helper(payload):
             raise CustomerProfileNotFound(message)
         raise RuntimeError(message)
     result = data["data"]
-    if payload.get("op") != "state" and not (isinstance(result, dict) and result.get("review_required")):
+    if payload.get("op") not in {"state", "management81"} and not (isinstance(result, dict) and result.get("review_required")):
         try:
             record_event(payload)
         except sqlite3.Error:
@@ -799,12 +799,17 @@ def add_customer_profile_urls(state):
     if usernames:
         con = db()
         try:
-            placeholders = ",".join("?" for _ in usernames)
-            rows = con.execute(
-                f"SELECT username,model,platform,reported_at,setup_hash FROM setup_device_reports WHERE username IN ({placeholders}) AND reported_at>=?",
-                (*usernames, time.time() - 30 * 86400),
-            ).fetchall()
-            reports = {row["username"]: row for row in rows}
+            # Stay below the SQLite host parameter limit even on older builds.
+            cutoff = time.time() - 30 * 86400
+            for start in range(0, len(usernames), 900):
+                names = usernames[start:start + 900]
+                placeholders = ",".join("?" for _ in names)
+                rows = con.execute(
+                    "SELECT username,model,platform,reported_at,setup_hash FROM setup_device_reports "
+                    f"WHERE username IN ({placeholders}) AND reported_at>=?",
+                    (*names, cutoff),
+                )
+                reports.update((row["username"], row) for row in rows)
         finally:
             con.close()
     for user in state.get("users", []):
@@ -1474,6 +1479,78 @@ def api_state():
         return jsonify(error=str(exc)), 400
 
 
+def management_request(body):
+    """Keep the management endpoint independent from the generic helper dispatcher."""
+    action = body.get("action")
+    if action == "overview":
+        return set(body) == {"action"}
+    identifier = body.get("id")
+    valid_id = isinstance(identifier, str) and re.fullmatch(r"[a-f0-9]{32}", identifier)
+    if action == "purge":
+        return valid_id and set(body) == {"action", "id"}
+    if action == "restore":
+        password = body.get("password")
+        return (valid_id and set(body) == {"action", "id", "password"}
+                and isinstance(password, str) and 1 <= len(password) <= 128
+                and not any(c in password for c in "\r\n\0"))
+    if action not in ("preview", "apply"):
+        return False
+    fields = {"action", "kind"}
+    if action == "apply":
+        ticket = body.get("ticket")
+        if not isinstance(ticket, str) or not re.fullmatch(r"[0-9a-f]{64}", ticket):
+            return False
+        fields.add("ticket")
+    kind, value = body.get("kind"), body.get("value")
+    if kind == "undo":
+        return valid_id and set(body) == fields | {"id"}
+    if kind in ("extend", "limit"):
+        if type(value) is not int or not 1 <= value <= (3650 if kind == "extend" else 10):
+            return False
+        fields.add("value")
+    elif kind in ("group", "dealer"):
+        if not isinstance(value, str) or len(value) > 48 or any(ord(c) < 32 for c in value):
+            return False
+        fields.add("value")
+    elif kind not in ("pause", "resume"):
+        return False
+    members = body.get("members")
+    if set(body) != fields | {"members"} or not isinstance(members, list) or not 1 <= len(members) <= 100:
+        return False
+    names = set()
+    for member in members:
+        if not isinstance(member, dict) or set(member) != {"username", "profile_token"}:
+            return False
+        name, token = member["username"], member["profile_token"]
+        if not valid_tunnel_member(name, token) or len(token) > 128 or name in names:
+            return False
+        names.add(name)
+    return True
+
+
+@app.post("/api/management81")
+@login_required
+def api_management():
+    if not request.is_secure:
+        return jsonify(error="HTTPS required."), 403
+    try:
+        # Same bounded parser as node admin. Reject duplicate keys including nested fields.
+        body = node_admin_body(48 * 1024)
+        json.dumps(body, ensure_ascii=False).encode("utf-8")
+        if not management_request(body):
+            raise ValueError
+    except (ValueError, RecursionError):
+        return jsonify(error="management_invalid", code="management_invalid"), 400
+    try:
+        return jsonify(helper({**body, "op": "management81"}))
+    except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
+        # Do not reflect subprocess diagnostics or any part of a restore password.
+        code = str(exc)
+        if code not in ("management_invalid", "management_changed", "management_conflict", "management_pending"):
+            return jsonify(error="management_failed", code="management_failed"), 503
+        return jsonify(error=code, code=code), 400 if code == "management_invalid" else 409
+
+
 @app.get("/api/customers")
 @login_required
 def api_customers():
@@ -1488,6 +1565,12 @@ def api_customers():
             if base and token:
                 user["setup_url"] = setup_url(base, token)
         response = jsonify(result)
+        # Compare the complete authorized view, including setup identities and tunnel policy.
+        # A match saves the network transfer, without persisting any customer JSON in a cache.
+        tag = sha256(response.get_data()).hexdigest()
+        if request.headers.get("If-None-Match") == f'"{tag}"':
+            response = Response(status=304)
+        response.set_etag(tag)
         response.headers["Cache-Control"] = "no-store, private"
         return response
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired, sqlite3.Error) as exc:

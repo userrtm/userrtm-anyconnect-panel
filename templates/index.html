@@ -218,6 +218,7 @@
           <option value="expiry7" data-i18n="expirySeven">7 gün içinde bitecekler</option>
         </select></label>
         <label id="tunnel-filter-field" hidden><span data-i18n="customerTunnel">Müşteri tüneli</span><select id="tunnel-filter"></select></label>
+        <button id="management81-open" type="button" class="button ghost" aria-haspopup="dialog" hidden></button>
         <button id="customer-bulk-access" type="button" class="button ghost" data-i18n="accessBulk" aria-haspopup="dialog" hidden></button>
       </div>
         <p id="customer-inactive-hint" class="muted" data-i18n="customerInactiveHint" hidden></p>
@@ -734,6 +735,16 @@
           </svg>
         </button>
       </header>
+      <details class="setting-block fleet" id="fleet81">
+        <summary><strong data-i18n="fleetTitle"></strong><span class="muted" id="fleet81-count"></span></summary>
+        <div class="fleet-controls">
+          <label><span data-i18n="fleetFind"></span><input type="search" id="fleet81-find" maxlength="256" autocomplete="off"></label>
+          <label class="access-check"><input type="checkbox" id="fleet81-outdated"><span data-i18n="fleetPending"></span></label>
+          <button type="button" class="button ghost" id="fleet81-batch" data-i18n="fleetBatch" aria-haspopup="dialog" hidden></button>
+        </div>
+        <ul id="fleet81-list"></ul>
+        <p class="muted" data-i18n="fleetIntro"></p>
+      </details>
       <details class="setting-block tunnel-panel" id="tunnel-settings">
         <summary>
           <span class="tunnel-summary-icon" aria-hidden="true"></span>

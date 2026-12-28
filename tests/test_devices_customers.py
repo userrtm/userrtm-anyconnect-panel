@@ -6,6 +6,7 @@ import shutil
 import sqlite3
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -143,14 +144,16 @@ class ReportedDeviceTests(unittest.TestCase):
 
 class CustomerTests(unittest.TestCase):
     def setUp(self):
+        self.contexts = ExitStack()
+        self.addCleanup(self.contexts.close)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        self.enterContext(patch.multiple(panel, META=root / 'users.json', NODES=root / 'nodes.json',
+        self.contexts.enter_context(patch.multiple(panel, META=root / 'users.json', NODES=root / 'nodes.json',
                                          USER_CONFIG_DIR=root / 'limits', CUSTOMER_LOCK=root / 'lock',
                                          SECRET_KEY=root / 'secret', PASSWD=root / 'ocpasswd',
                                          TRAFFIC=str(ROOT / 'helper' / 'panel-traffic')))
-        self.enterContext(patch.multiple(traffic, DB=root / 'traffic.db'))
+        self.contexts.enter_context(patch.multiple(traffic, DB=root / 'traffic.db'))
         panel.SECRET_KEY.write_text('test-only')
         panel.PASSWD.touch(mode=0o600)
         self.commands = []
@@ -318,24 +321,26 @@ class CustomerTests(unittest.TestCase):
 
 class SharedDeviceLimitTests(unittest.TestCase):
     def setUp(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(patch.multiple(panel, META=root / 'users.json', NODES=root / 'nodes.json',
+        self.contexts = ExitStack()
+        self.addCleanup(self.contexts.close)
+        root = Path(self.contexts.enter_context(tempfile.TemporaryDirectory()))
+        self.contexts.enter_context(patch.multiple(panel, META=root / 'users.json', NODES=root / 'nodes.json',
                                          SECRET_KEY=root / 'key', PASSWD=root / 'ocpasswd',
                                          CUSTOMER_LOCK=root / 'lock'))
         panel.SECRET_KEY.write_text('fixture')
         panel.PASSWD.write_text('alice:*:$6$example$fixtureCredential\nbob:*:$6$other$fixtureCredential\n')
         panel.save_meta({'users': {'alice': {'status': 'active', 'max_same_clients': 2},
                                     'bob': {'status': 'active', 'max_same_clients': 10}}})
-        self.clock = self.enterContext(patch.object(panel.time, 'time', return_value=1800000000))
+        self.clock = self.contexts.enter_context(patch.object(panel.time, 'time', return_value=1800000000))
         self.now = self.clock.return_value
         self.revision = panel.node_accounts()[1]
         write = panel.write_config_file
-        self.enterContext(patch.object(panel, 'write_config_file',
+        self.contexts.enter_context(patch.object(panel, 'write_config_file',
                                        side_effect=lambda path, value, mode: write(path, value, mode, (os.getuid(), os.getgid()))))
         self.local = [{'ID': 51, 'Username': 'alice', 'State': 'connected', 'Connected at': '2027-01-15 07:56'},
                       {'ID': 52, 'Username': 'bob', 'State': 'connected', 'Connected at': '2027-01-15 07:57'}]
         self.closed = []
-        self.enterContext(patch.object(panel.runpy, 'run_path',
+        self.contexts.enter_context(patch.object(panel.runpy, 'run_path',
                                        return_value={'live_sessions': lambda: self.local,
                                                      'session_key': traffic.session_key,
                                                      'disconnect_sessions': self.closed.append}))
