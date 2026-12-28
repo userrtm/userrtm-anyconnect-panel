@@ -81,7 +81,8 @@ def test_failed_auto_retry_queue_restart_and_manual_worker_error(worker, capsys)
     h.now += 20
     h.queue_panel_backup()
     assert h.telegram_job()['phase'] == 'queued' and summary(h) == failure
-    def delivery():
+    def delivery(destination):
+        assert destination == h.telegram_settings()
         assert h.telegram_job()['phase'] == 'running' and summary(h) == failure
         return SENT
     h.send_panel_backup.side_effect = delivery
@@ -120,7 +121,7 @@ def test_legacy_job_upgrade_and_schedule_changes(worker):
     h.configure_telegram_backup('', '-78', '5')
     assert summary(h)['next_run_at'] == h.now + 18000  # a new chat uses its own schedule
     h.run_telegram_backup(force=True)
-    assert summary(h)['last_failure_at'] == START and summary(h)['error_code'] == 'delivery_failed'
+    assert summary(h) == dict(EMPTY, last_success_at=h.now, last_success_kind='manual', next_run_at=h.now+18000)
     assert TOKEN not in h.BACKUP_STATUS.read_text() and SECRET not in h.BACKUP_STATUS.read_text()
     assert h.runtime_backup_path('etc/ocserv-panel/backup-status.json')
     assert h.runtime_backup_path('etc/ocserv-panel/.backup-status.json-staging')

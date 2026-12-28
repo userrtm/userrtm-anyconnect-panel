@@ -4,6 +4,12 @@
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
+## Sürüm 1.8.80 · Şifreli panel yedeği ve VPS taşıma
+
+[Ayrıntılı taşıma ve geri dönüş adımları](RELEASE-1.8.80.md)
+
+Panelin yönettiği WireGuard hub kimliğini şifreli taşıma paketine ekleyin. Aynı sürümdeki boş hedefte paketi önce deneme amaçlı yükleyip veri sayılarını karşılaştırın. Ayarlarda disk uyarılarını, yazılım yedeklerinin saklama seçeneklerini ve her Telegram hedefine ait teslimat geçmişini görebilirsiniz.
+
 ## Sürüm 1.8.79 · Ubuntu uyumluluğu ve kurulum
 
 [Ubuntu uyumluluğu ve laboratuvar denemeleri](RELEASE-1.8.79.md)
@@ -591,10 +597,10 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 
 ## Tek komutla kurulum
 
-Bu komut için önce [v1.8.79 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.79) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
+Bu komut için önce [v1.8.80 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.80) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.79 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.79/install.sh)
+USERRTM_INSTALL_REF=v1.8.80 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.80/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.

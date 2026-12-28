@@ -3816,7 +3816,7 @@ const tunnelDiagnosticWords = {
   smartDnsDisabled: ['Akıllı DNS kapalı', 'Smart DNS disabled', 'Умный DNS выключен', 'Akylly DNS öçük'],
   smartDnsSaved: ['Platform bazlı DNS kuralları kaydedildi.', 'Platform DNS rules saved.', 'Правила DNS сохранены.', 'Platform DNS düzgünleri saklandy.'],
   dnsRulesInvalid: ['DNS kurallarının JSON biçimini kontrol et.', 'Check the DNS rules JSON.', 'Проверьте JSON правил DNS.', 'DNS düzgünleriniň JSON görnüşini barlaň.'],
-  telegramBackupTitle: ['Telegram yedekleme ve geri yükleme', 'Telegram backup and restore', 'Резервное копирование и восстановление Telegram', 'Telegram ätiýaçlyk nusgasy we dikeltmek'],
+  telegramBackupTitle: ['Yedekler ve VPS taşıma', 'Backups and VPS migration', 'Копии и перенос на VPS', 'Nusgalar we VPS-e göçürmek'],
   telegramBackupHint: ['Yedek müşteri parolaları ve VPN yapılandırması gibi hassas veriler içerir. Yalnızca güvendiğin özel sohbet veya gruba gönder.', 'Backups contain sensitive data, including customer passwords and VPN settings. Send them only to a trusted private chat or group.', 'Копия содержит пароли клиентов и настройки VPN. Отправляйте её только в доверенный личный чат или группу.', 'Ätiýaçlyk nusgada müşderi parollary we VPN sazlamalary ýaly gizlin maglumatlar bar. Diňe ynamdar şahsy çat ýa-da topara iberiň.'],
   telegramTokenLabel: ['Telegram Bot Token', 'Telegram bot token', 'Токен Telegram-бота', 'Telegram bot tokeni'],
   telegramChatLabel: ['Telegram Chat ID', 'Telegram Chat ID', 'Chat ID Telegram', 'Telegram Chat ID'],
@@ -3962,8 +3962,126 @@ const sessionWords = {
   limitQueued: ['Sunucu onayı bekleyenler', 'Awaiting server confirmation', 'Ждут подтверждения сервера', 'Serweriň tassyklamagyna garaşylýar'],
   limitUnconfirmed: ['Kapanışı doğrulanamayanlar', 'Disconnects not confirmed', 'Отключение не подтверждено', 'Ýapylmagy tassyklanmady'],
 };
+const migrationWords = {
+  migrationTitle:['Tam panel yedeği ve VPS taşıma','Full panel backup and VPS migration','Полная копия панели и перенос на VPS','Paneliň doly nusgasy we VPS-e göçürmek'],
+  migrationSource:['1 · Yedek al','1 · Back up','1 · Создать копию','1 · Nusga al'],
+  migrationTarget:['2 · Yeni VPS','2 · New VPS','2 · Новый VPS','2 · Täze VPS'],
+  migrationScope:[
+    'Müşterileri, panel ayarlarını ve varsa WireGuard yapılandırmasıyla merkez anahtarını tek şifreli dosyada indir. Telegram’a gönderilmez.',
+    'Download customers, panel settings and any WireGuard and hub keys in one encrypted file. This file stays out of Telegram.',
+    'Скачайте данные клиентов, настройки панели и имеющиеся ключи WireGuard и хаба в одном зашифрованном файле. В Telegram он не отправляется.',
+    'Müşderileri, panel sazlamalaryny we bar bolsa WireGuard sazlamalary bilen merkeziň açaryny bir şifrlenen faýla ýükläp al. Faýl Telegram-a iberilmeýär.'
+  ],
+  migrationNewKey:['Taşıma parolası','Migration passphrase','Пароль переноса','Göçürmek üçin parol'],
+  migrationRules:[
+    '12–256 karakter kullan. Başta ve sonda boşluk bırakma. Parolayı dosyadan ayrı sakla. Parola unutulursa yedek açılamaz.',
+    'Use 12–256 characters with no spaces at either end. Store the passphrase separately. You need it to open the backup.',
+    'Введите от 12 до 256 символов без пробелов по краям. Храните пароль отдельно. Без него копия не откроется.',
+    'Başynda we ahyrynda boşluk goýman 12–256 nyşan giriz. Paroly faýldan aýratyn sakla. Parol bolmasa nusga açylmaz.'
+  ],
+  migrationDownload:['Şifreli yedeği indir','Download encrypted backup','Скачать зашифрованную копию','Şifrlenen nusgany ýükläp al'],
+  migrationDownloaded:[
+    'İndirme başladı. Dosyayı sakla ve yeni panelde “2 · Yeni VPS” bölümünü aç.',
+    'Download started. Keep the file and open “2 · New VPS” on the new panel.',
+    'Скачивание началось. Сохраните файл и откройте «2 · Новый VPS» в новой панели.',
+    'Ýüklenip başlandy. Faýly sakla we täze panelde «2 · Täze VPS» bölümini aç.'
+  ],
+  migrationExportError:[
+    'Yedek hazırlanamadı. Disk alanını, tünel dosyalarını ve merkez anahtarını kontrol et.',
+    'Could not create the backup. Check free space, tunnel files and the hub key.',
+    'Не удалось создать копию. Проверьте место на диске, файлы туннелей и ключ хаба.',
+    'Nusga döredilmedi. Boş ýeri, tunel faýllaryny we merkeziň açaryny barla.'
+  ],
+  migrationTargetHint:[
+    'Yeni VPS’e aynı sürümde boş bir panel kur. Tünel merkezini henüz başlatma. Dosyayı burada da sınayabilirsin.',
+    'Install a clean panel of the same version on the new VPS. Leave the hub off. You can also test the file here.',
+    'Установите на новый VPS чистую панель той же версии. Пока не запускайте хаб. Файл можно проверить и здесь.',
+    'Täze VPS-e şol wersiýadaky boş paneli gur. Tunel merkezini entek işletme. Faýly şu ýerde hem barlap bilersiň.'
+  ],
+  migrationArchive:['Taşıma yedeği (.ugbackup)','Migration file (.ugbackup)','Файл переноса (.ugbackup)','Göçürme faýly (.ugbackup)'],
+  migrationCheck:['Deneme geri yüklemesi yap','Test restore','Проверить восстановление','Dikeltmegi synap gör'],
+  migrationCheckHint:[
+    'Yedek geçici bir alanda kontrol edilir. Mevcut veriler değişmez.',
+    'The backup is checked in temporary storage. Existing data stays in place.',
+    'Проверка идёт во временной папке. Текущие данные не меняются.',
+    'Nusga wagtlaýyn ýerde barlanýar. Häzirki maglumatlar üýtgemeýär.'
+  ],
+  migrationValid:['Yedek ve hedef hazır','Backup and destination ready','Копия и сервер готовы','Nusga we serwer taýýar'],
+  migrationBlocked:['Bu sunucuya geri yüklenemiyor','Restore blocked on this server','На этот сервер восстановить нельзя','Bu serwere dikeltmek mümkin däl'],
+  migrationInvalid:[
+    'Dosya doğrulanamadı. Tam taşıma yedeğini ve bu yedeğin parolasını kontrol et.',
+    'Could not verify the file. Check the full migration backup and its passphrase.',
+    'Файл не прошёл проверку. Проверьте полную копию для переноса и её пароль.',
+    'Faýl tassyklanmady. Doly göçürme nusgasyny we onuň parolyny barla.'
+  ],
+  migrationExpired:['Hedef veya dosya değişmiş olabilir. Denemeyi tekrarla.', 'Run the test again. The destination or file may have changed.', 'Повторите проверку. Сервер или файл могли измениться.', 'Gaýtadan barla. Serwer ýa-da faýl üýtgän bolmagy mümkin.'],
+  migrationUsers:['Müşteriler','Customers','Клиенты','Müşderiler'],
+  migrationTunnels:['Tüneller','Tunnels','Туннели','Tuneller'],
+  migrationNodes:['Node’lar','Nodes','Узлы','Nodlar'],
+  migrationLimits:['Hesap ayar dosyaları','Account settings files','Файлы настроек аккаунтов','Hasap sazlama faýllary'],
+  migrationTraffic:['Trafik kayıtları','Traffic records','Записи трафика','Trafik ýazgylary'],
+  migrationFiles:['Dosyalar','Files','Файлы','Faýllar'],
+  migrationSize:['Açılmış boyut','Unpacked size','После распаковки','Açylandan soňky ölçeg'],
+  migrationHub:['Merkez kimliği','Hub identity','Идентификатор хаба','Merkeziň açary'],
+  migrationIncluded:['Dahil','Included','Включён','Goşuldy'],
+  migrationAbsent:['Yok','Absent','Отсутствует','Ýok'],
+  migrationSessions:['Önce hedefteki aktif oturumların bitmesini bekle.', 'Wait for active sessions on this server to end.', 'Дождитесь завершения активных сеансов на этом сервере.', 'Bu serwerdäki işjeň sessiýalaryň tamamlanmagyna garaş.'],
+  migrationNotEmpty:['Yalnızca yeni kurulmuş boş bir panel kullan.', 'Use a fresh, empty panel.', 'Нужна новая пустая панель.', 'Täze gurlan boş paneli ulan.'],
+  migrationUnknownSessions:['Açık oturum sayısı doğrulanamadı. VPN hizmetini kontrol et.', 'Session count unavailable. Check the VPN service.', 'Не удалось проверить сеансы. Проверьте службу VPN.', 'Açyk sessiýalar tassyklanmady. VPN hyzmatyny barla.'],
+  migrationNoSpace:['Hedefte yeterli disk alanı yok.', 'Insufficient space on the destination.', 'На новом сервере мало места.', 'Täze serwerde ýeterlik ýer ýok.'],
+  migrationConflict:['Hedefte bir WireGuard kimliği veya yapılandırması var.', 'The destination already has a WireGuard identity or configuration.', 'На сервере уже есть ключи или настройки WireGuard.', 'Bu serwerde WireGuard açarlary ýa-da sazlamalary bar.'],
+  migrationVersion:['Kaynak ve hedef panel sürümleri aynı olmalı.', 'Both panels must run the same version.', 'Версии обеих панелей должны совпадать.', 'Iki paneliň wersiýalary deň bolmaly.'],
+  migrationNext:[
+    'Eski sunucudaki oturumların bitmesini bekle. Veriler değiştiyse yeni yedek alıp denemeyi tekrarla. Eski sunucuyu kapat. Geri yüklemeden sonra DNS’i yeni VPS’e yönlendir.',
+    'Wait for sessions to end. If the data changed, back up and test again. Take the old server offline. After restoring, point DNS to the new VPS.',
+    'Дождитесь окончания сеансов. Если данные изменились, создайте и проверьте новую копию. Выключите прежний сервер. После восстановления направьте DNS на новый VPS.',
+    'Sessiýalaryň gutarmagyna garaş. Maglumat üýtgän bolsa, täze nusga alyp gaýtadan barla. Öňki serweri öçür. Dikeldilenden soň DNS-i täze VPS-e gönükdir.'
+  ],
+  migrationHubNext:[
+    'Geri yüklemeden sonra --tunnel-hub kurulumunu ana adresle çalıştır. Aynı kimliği iki sunucuda açma.',
+    'After restoring, run --tunnel-hub with the main address. Keep the hub identity active on one server only.',
+    'После восстановления запустите --tunnel-hub с основным адресом. Не включайте один хаб на двух серверах.',
+    'Dikeldilenden soň esasy salgy bilen --tunnel-hub gurnamasyny işlet. Bir merkezi iki serwerde işletme.'
+  ],
+  migrationWindow:['Deneme sonucu 10 dakika geçerli.', 'Test results are valid for 10 minutes.', 'Проверка действительна 10 минут.', 'Barlag netijesi 10 minut güýjünde.'],
+  migrationRepeat:['Onay için yedek parolasını yeniden gir','Re-enter the backup passphrase','Ещё раз введите пароль копии','Nusganyň parolyny täzeden giriz'],
+  migrationOffline:['Eski sunucuyu kapattım. Bu panel yeni ve boş.', 'I took the old server offline. This panel is new and empty.', 'Я выключил прежний сервер. Эта панель новая и пустая.', 'Öňki serweri öçürdim. Bu panel täze we boş.'],
+  migrationApply:['Bu VPS’e geri yükle','Restore to this VPS','Восстановить на этом VPS','Şu VPS-e dikelt'],
+  migrationConfirm:[
+    'Bu paneldeki veriler ve yönetici hesabı yedekten değiştirilecek. Bu sunucunun HTTPS sertifikası ve Telegram ayarları korunacak. Eski panelin yönetici bilgileriyle yeniden giriş yapman gerekebilir.',
+    'The backup will replace panel data and the administrator account. This server keeps its HTTPS certificate and Telegram settings. You may need to sign in again using the old panel’s credentials.',
+    'Копия заменит данные панели и учётную запись администратора. Сертификат HTTPS и настройки Telegram этого сервера сохранятся. Может потребоваться вход с данными старой панели.',
+    'Panel maglumatlary we dolandyryjy hasaby nusgadakylar bilen çalşylar. Bu serweriň HTTPS şahadatnamasy we Telegram sazlamalary saklanar. Öňki paneliň maglumatlary bilen täzeden girmek gerek bolup biler.'
+  ],
+  storageTitle:['Disk ve sürüm yedekleri','Disk and software backups','Диск и копии версий','Disk we wersiýa nusgalary'],
+  storageSpace:['{free} boş · Toplam {total}', '{free} free of {total}', 'Свободно {free} из {total}', '{total} ýerden {free} boş'],
+  storageSummary:['{count} geri dönüş kopyası · {size}', 'Rollback copies · {count} · {size}', 'Копии для отката · {count} · {size}', 'Yza gaýdyş nusgalary · {count} · {size}'],
+  storageWarning:['Disk alanı azalıyor. Yedeklemeden veya güncellemeden önce yer aç.', 'Low disk space. Free up space before backing up or updating.', 'Мало места на диске. Освободите место перед копированием или обновлением.', 'Diskde ýer azalýar. Nusga almazdan ýa-da täzelemezden öň ýer boşat.'],
+  storageKeep:['Saklanacak son sürüm yedeği sayısı','Most recent software copies to keep','Сколько последних копий хранить','Saklanjak soňky wersiýa nusgalarynyň sany'],
+  storageOff:['Otomatik temizleme kapalı','Automatic cleanup off','Автоочистка отключена','Awtomatiki arassalamak öçük'],
+  storageHint:[
+    'Kaydettiğinde dosya silinmez. Temizlik sonraki başarılı güncellemelerde yalnızca eski yazılım kopyalarına uygulanır. Doğrulanmış geri dönüş kopyası ve müşteri yedekleri korunur.',
+    'Saving deletes nothing. Cleanup removes only older software copies after future successful updates. The verified rollback copy and customer backups are kept.',
+    'При сохранении файлы не удаляются. После следующих успешных обновлений очищаются только старые копии ПО. Проверенная копия для отката и копии данных клиентов сохраняются.',
+    'Saklanyňda faýl pozulmaz. Indiki üstünlikli täzelemelerden soň diňe köne programma nusgalary aýrylar. Barlanan yza gaýdyş nusgasy we müşderi nusgalary saklanar.'
+  ],
+  storageSaved:['Saklama ayarı kaydedildi.', 'Retention setting saved.', 'Настройки хранения сохранены.', 'Saklama sazlamasy ýazyldy.'],
+  storageFailed:['Disk ve saklama ayarları doğrulanamadı. Yenile.', 'Could not verify disk and retention settings. Refresh to retry.', 'Не удалось проверить диск и настройки хранения. Обновите данные.', 'Disk we saklama sazlamalary tassyklanmady. Täzele.']
+};
 const backupSummaryWords = {
-  backupSummaryTitle: ['Yedekleme durumu', 'Backup status', 'Статус копирования', 'Ätiýaçlyk nusgalary'],
+  backupSummaryTitle: ['Telegram yedekleri', 'Telegram backups', 'Копии в Telegram', 'Telegram nusgalary'],
+  backupDestination: [
+    'Teslimat geçmişi yalnızca kayıtlı bot ve sohbet içindir.',
+    'Delivery history covers only the saved bot and chat.',
+    'История доставки относится только к сохранённому боту и чату.',
+    'Eltme taryhy diňe ýazdyrylan bota we söhbetdeşlige degişlidir.'
+  ],
+  backupPendingDestination: [
+    'Hedef değişti. Geçmiş, formdaki yeni hedefe ait olmayabilir.',
+    'The destination has changed. This history may differ from the destination in the form.',
+    'Адресат изменился. История может не относиться к получателю, указанному в форме.',
+    'Salgy üýtgedi. Bu taryh şu wagt girizilen salga degişli bolman biler.'
+  ],
   backupLastSuccess: ['Son başarılı yedek', 'Last successful backup', 'Последняя успешная копия', 'Soňky üstünlikli nusga'],
   backupNextRun: ['Sonraki otomatik yedek', 'Next automatic backup', 'Следующая автокопия', 'Indiki awtomatik nusga'],
   backupLastFailure: ['Son hata', 'Last failure', 'Последняя ошибка', 'Soňky ýalňyşlyk'],
@@ -4648,6 +4766,7 @@ for (const [index, code] of ['tr', 'en', 'ru', 'tk'].entries()) {
   for (const [key, translations] of Object.entries(adguardWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(sessionWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(backupSummaryWords)) words[code][key] = translations[index];
+  for (const [key, translations] of Object.entries(migrationWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(tunnelDiagnosticWords)) words[code][key] = translations[index];
   for (const [key, translations] of Object.entries(monitorWords)) words[code][key] = translations[index];
 }
@@ -4701,6 +4820,8 @@ function applyLanguage() {
   $('#theme-toggle').querySelector('span').textContent = theme === 'dark' ? t('lightTheme') : t('darkTheme');
   if (cachedState) renderState(cachedState);
   if (cachedSnapshots) renderSnapshots(cachedSnapshots);
+  renderStorage();
+  renderMigrationReview();
   renderRefreshMenu();
   labelPresenceButtons();
   renderUpdate();
@@ -10001,6 +10122,14 @@ const backupErrors = new Map([
   ['delivery_failed', 'backupDeliveryFailed']
 ]);
 
+function markBackupDestination() {
+  const saved = cachedState?.settings?.telegram_backup?.chat_id ?? '';
+  $('#backup-destination-change').hidden = !backupSummary?.otherChat && !$('#telegram-token').value &&
+    $('#telegram-chat-id').value.trim() === saved;
+}
+$('#telegram-token').addEventListener('input',markBackupDestination);
+$('#telegram-chat-id').addEventListener('input',markBackupDestination);
+
 function readBackupSummary(backup) {
   // Keep only timestamps and display keys. Never show raw worker messages.
   const info = backup.summary || {};
@@ -10013,7 +10142,8 @@ function readBackupSummary(backup) {
     noFailure:info.last_failure_at === null && !info.error_code,
     error:backupErrors.get(info.error_code) || 'backupFailed',
     due:time(info.next_run_at), configured:backup.configured, ready:backup.encryption_ready,
-    interval:String(backup.interval_hours)
+    interval:String(backup.interval_hours),
+    otherChat:backup.chat_id != null && backup.chat_id !== cachedState?.settings?.telegram_backup?.chat_id
   };
 }
 function renderBackupSummary(backup) {
@@ -10024,6 +10154,7 @@ function renderBackupSummary(backup) {
   }
   const info = backupSummary;
   if (!info) return;
+  markBackupDestination();
   const date = epoch => dateText(epoch, {dateStyle:'medium', timeStyle:'short'});
   const row = (selector, value, note = '', tone = '') => {
     const el = $(selector);
@@ -10074,6 +10205,8 @@ setInterval(refreshBackupSummary, 60000);
 
 function clearBackupSecrets() {
   for (const id of [...backupFields, '#restore-passphrase']) $(id).value = '';
+  markBackupDestination();
+  clearMigration();
 }
 window.addEventListener('pagehide', clearBackupSecrets);
 function backupReady() {
@@ -10082,17 +10215,18 @@ function backupReady() {
 }
 function setBackupBusy(button, busy) {
   backupBusy = busy;
+  $('#migration-controls').disabled = busy;
   if (busy) backupRevision++; // Ignore a background request started before a change.
   setBusy(button, busy);
   for (const id of backupButtons) $(id).disabled = busy;
   $('#send-backup-now').disabled = busy || !backupReady();
 }
 function renderBackupSettings(backup, refresh) {
-  renderBackupSummary(refresh ? backup : null);
   if (refresh) {
     $('#telegram-chat-id').value = backup.chat_id || '';
     $('#backup-interval').value = backup.interval_hours || 'off';
   }
+  renderBackupSummary(refresh ? backup : null);
   $('#backup-migration').hidden = !backup.configured || backupReady() || !['5','10','24'].includes(String(backup.interval_hours));
   $('#backup-key-status').textContent = t(backupReady() ? 'backupKeyReady' : 'backupKeyNeeded');
   $('#backup-key-status').classList.toggle('warning', !backupReady());
@@ -10141,6 +10275,7 @@ $('#save-backup-settings').onclick = async (event) => {
 };
 $('#send-backup-now').onclick = async (event) => {
   if (backupBusy || !backupReady()) return;
+  if (backupSummary?.otherChat) return toast(t('backupRefreshFailed'),true);
   const saved = cachedState.settings.telegram_backup;
   if (backupFields.some(id => $(id).value) || $('#telegram-chat-id').value.trim() !== (saved.chat_id || '')
       || $('#backup-interval').value !== String(saved.interval_hours || 'off')) return toast(t('backupSaveFirst'), true);
@@ -10192,6 +10327,259 @@ $('#restore-backup').onclick = async (event) => {
   finally { setBackupBusy(button, false); }
 };
 
+// Full migration archives carry the hub identity. They never enter Telegram's
+// configuration, the legacy restore flow, local storage or a URL.
+const migrationReasons = new Map([
+  ['sessions','migrationSessions'], ['unknown_sessions','migrationUnknownSessions'],
+  ['not_empty','migrationNotEmpty'], ['disk','migrationNoSpace'],
+  ['hub_conflict','migrationConflict'], ['version','migrationVersion']
+]);
+const migrationCounters = {
+  users:'migrationUsers', tunnels:'migrationTunnels', nodes:'migrationNodes', limits:'migrationLimits',
+  usage_rows:'migrationTraffic', files:'migrationFiles', bytes:'migrationSize'
+};
+const migrationMax = 48 * 1024 * 1024 + 4096;
+const validMigrationKey = text => Array.from(text).length >= 12 && validBackupPassphrase(text);
+const nonnegativeCount = n => Number.isSafeInteger(n) && n >= 0;
+let migrationReview = null;
+let migrationTimer = null;
+let migrationRevision = 0;
+function migrationMessage(key, failed = false) {
+  const status = $('#migration-status');
+  status.dataset.tone = failed ? 'bad' : 'good';
+  status.textContent = key ? t(key) : '';
+  if (key && $('#migration').open) status.scrollIntoView({block:'nearest'});
+}
+function invalidateReview() {
+  migrationRevision++;
+  clearTimeout(migrationTimer);
+  migrationReview = null;
+  $('#migration-review').hidden = true;
+  $('#migration-offline').checked = false;
+  $('#migration-restore-key').value = '';
+  $('#migration-restore').disabled = true;
+  migrationMessage('');
+}
+function clearMigration() {
+  invalidateReview();
+  for (const el of $$('#migration input[type="password"], #migration-file')) el.value = '';
+}
+$('#migration').addEventListener('toggle', () => {
+  if (!$('#migration').open) clearMigration();
+});
+for (const tab of $$('.migration-endpoints button')) {
+  tab.onclick = () => {
+    if (backupBusy || tab.getAttribute('aria-pressed') === 'true') return;
+    clearMigration();
+    for (const item of $$('.migration-endpoints button')) {
+      item.setAttribute('aria-pressed', String(item === tab));
+      document.getElementById(item.getAttribute('aria-controls')).hidden = item !== tab;
+    }
+  };
+}
+$('#migration-file').onchange = () => {
+  $('#migration-key').value = '';
+  invalidateReview();
+};
+$('#migration-key').oninput = invalidateReview;
+$('#migration-offline').onchange = () => {
+  $('#migration-restore').disabled = !migrationReview?.ready || !$('#migration-offline').checked;
+};
+function renderMigrationReview() {
+  const report = migrationReview;
+  if (!report) return;
+  const heading = $('#migration-result');
+  heading.textContent = t(report.ready ? 'migrationValid' : 'migrationBlocked');
+  heading.dataset.tone = report.ready ? 'good' : 'bad';
+  const rows = [['panelVersion', 'v' + report.panel_version]];
+  for (const [field,key] of Object.entries(migrationCounters)) {
+    rows.push([key,field === 'bytes' ? trafficText(report.bytes) : customerFormats().integer.format(report[field])]);
+  }
+  rows.push(['migrationHub',t(report.hub ? 'migrationIncluded' : 'migrationAbsent')]);
+  $('#migration-stats').replaceChildren(...rows.map(([key,value]) => {
+    const row = document.createElement('div');
+    const label = document.createElement('dt');
+    const count = document.createElement('dd');
+    label.textContent = t(key);
+    count.textContent = value;
+    row.append(label,count);
+    return row;
+  }));
+  const list = $('#migration-blockers');
+  list.replaceChildren(...report.blockers.map(code => {
+    const li = document.createElement('li');
+    li.textContent = t(migrationReasons.get(code) || 'migrationInvalid');
+    return li;
+  }));
+  list.hidden = report.ready;
+  $('#migration-cutover').hidden = !report.ready;
+  $('#migration-hub-next').hidden = !report.hub;
+  $('#migration-review').hidden = false;
+}
+async function migrationPost(action, body) {
+  const headers = {'X-CSRF-Token':csrf};
+  if (action === 'export') headers['Content-Type'] = 'application/json';
+  const response = await fetch('/api/backups/migration/' + action, {
+    method:'POST', cache:'no-store', redirect:'error', mode:'same-origin', headers, body
+  });
+  if (response.status === 401) { location.href = '/login'; throw new Error(); }
+  if (!response.ok) {
+    const code = (await response.json().catch(() => null))?.code;
+    throw Object.assign(new Error(), {code});
+  }
+  if (action !== 'export') return response.json();
+  if (response.headers.get('Content-Type')?.split(';')[0] !== 'application/octet-stream') throw new Error();
+  const blob = await response.blob();
+  const name = response.headers.get('Content-Disposition')?.match(/filename="(userrtm-migration-\d{8}-\d{6}\.ugbackup)"/);
+  if (!blob.size || blob.size > migrationMax || !name) throw new Error();
+  return {blob, name:name[1]};
+}
+$('#migration-export').onclick = async event => {
+  if (backupBusy) return;
+  const passphrase = $('#migration-new-key').value;
+  if (!validMigrationKey(passphrase)) return migrationMessage('migrationRules',true);
+  if (passphrase !== $('#migration-repeat-key').value) return migrationMessage('backupKeyMismatch',true);
+  clearMigration();
+  const revision = migrationRevision;
+  const button = event.currentTarget;
+  setBackupBusy(button,true);
+  try {
+    const result = await migrationPost('export', JSON.stringify({passphrase}));
+    if (revision !== migrationRevision) return;
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(result.blob);
+    link.download = result.name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    migrationMessage('migrationDownloaded');
+  } catch {
+    if (revision === migrationRevision) migrationMessage('migrationExportError',true);
+  } finally { setBackupBusy(button,false); }
+};
+function migrationForm(file, key) {
+  const body = new FormData();
+  body.append('backup',file,file.name);
+  body.append('passphrase',key);
+  return body;
+}
+$('#migration-preview').onclick = async event => {
+  if (backupBusy) return;
+  invalidateReview();
+  const file = $('#migration-file').files?.[0];
+  if (!file?.size || file.size > migrationMax || !/\.ugbackup$/i.test(file.name)) return migrationMessage('migrationInvalid',true);
+  const key = $('#migration-key');
+  if (!validMigrationKey(key.value)) return migrationMessage('migrationRules',true);
+  const body = migrationForm(file,key.value);
+  key.value = '';
+  const revision = migrationRevision;
+  const button = event.currentTarget;
+  setBackupBusy(button,true);
+  try {
+    const data = await migrationPost('preview',body);
+    if (revision !== migrationRevision || file !== $('#migration-file').files[0]) return;
+    if (!Array.isArray(data.blockers) || data.ready !== !data.blockers.length ||
+        typeof data.hub !== 'boolean' || !/^\d+\.\d+\.\d+$/.test(data.panel_version) ||
+        !Object.keys(migrationCounters).every(field => nonnegativeCount(data[field])) ||
+        (data.ready && !/^[0-9a-f]{64}$/.test(data.token))) throw new Error();
+    // Keep only the proof and public counters. Do not retain a passphrase.
+    migrationReview = {file, ready:data.ready, blockers:data.blockers, token:data.token, hub:data.hub,
+      panel_version:data.panel_version};
+    for (const field of Object.keys(migrationCounters)) migrationReview[field] = data[field];
+    renderMigrationReview();
+    $('#migration-review').focus();
+    if (data.ready) migrationTimer = setTimeout(() => {
+      invalidateReview();
+      migrationMessage('migrationExpired',true);
+    }, 600000);
+  } catch {
+    if (revision === migrationRevision) migrationMessage('migrationInvalid',true);
+  } finally { setBackupBusy(button,false); }
+};
+$('#migration-restore').onclick = async event => {
+  const review = migrationReview;
+  const stillReady = () => review?.ready && review === migrationReview &&
+    review.file === $('#migration-file').files[0] && $('#migration-offline').checked && !backupBusy;
+  if (!stillReady()) return;
+  const key = $('#migration-restore-key');
+  if (!validMigrationKey(key.value)) return migrationMessage('migrationRules',true);
+  const button = event.currentTarget;
+  if (!await askAction({title:'migrationApply', message:t('migrationConfirm'), confirmLabel:'migrationApply', danger:true})
+      || !stillReady()) return;
+  const body = migrationForm(review.file,key.value);
+  body.append('token',review.token);
+  body.append('confirm','true');
+  clearMigration();
+  setBackupBusy(button,true);
+  try {
+    const result = await migrationPost('restore',body);
+    if (result.started !== true || !/^[0-9a-f]{16}$/.test(result.restore_id)) throw new Error();
+    migrationMessage('backupRestoreStarted');
+    await pollBackupJob('restore', result.restore_id, $('#migration-status'));
+  } catch (error) {
+    migrationMessage(error.code === 'migration_stale' ? 'migrationExpired' :
+      error.code === 'migration_invalid' ? 'migrationInvalid' : 'backupStatusUnknown',true);
+  } finally {
+    setBackupBusy(button,false);
+    button.disabled = true;
+  }
+};
+
+let storage = null;
+let storageBusy = false;
+function renderStorage() {
+  if (!storage) return;
+  $('#storage-space').textContent = fill('storageSpace',{free:trafficText(storage.free_bytes),total:trafficText(storage.total_bytes)});
+  $('#storage-summary').textContent = fill('storageSummary',{count:customerFormats().integer.format(storage.snapshot_count),
+    size:trafficText(storage.snapshot_bytes)});
+  const meter = $('#storage-meter');
+  meter.max = storage.total_bytes;
+  meter.value = storage.used_bytes;
+  $('#storage-usage').hidden = false;
+  $('#storage-alert').hidden = $('#storage-warning').hidden = !storage.warning;
+}
+async function loadStorage(save = false) {
+  if (storageBusy) return;
+  const select = $('#storage-keep');
+  const keep = Number(select.value);
+  const button = $(save ? '#storage-save' : '#storage-refresh');
+  if (save && (!storage || keep === storage.keep || !select.value)) return;
+  storageBusy = true;
+  select.disabled = $('#storage-save').disabled = $('#storage-refresh').disabled = true;
+  setBusy(button,true);
+  const status = $('#storage-status');
+  status.textContent = '';
+  try {
+    const result = await api('/api/versions/storage',save ? 'POST' : 'GET',save ? {keep} : undefined);
+    if (!['free_bytes','total_bytes','used_bytes','snapshot_count','snapshot_bytes'].every(k => nonnegativeCount(result[k])) ||
+        result.total_bytes < 1 || typeof result.warning !== 'boolean' ||
+        ![0,3,5,10,20,30].includes(result.keep) || (save && result.keep !== keep)) throw new Error();
+    storage = result;
+    select.value = String(storage.keep);
+    renderStorage();
+    if (save) {
+      status.dataset.tone = 'good';
+      status.textContent = t('storageSaved');
+    }
+  } catch {
+    storage = null;
+    $('#storage-usage').hidden = true;
+    status.dataset.tone = 'bad';
+    status.textContent = t('storageFailed');
+  } finally {
+    storageBusy = false;
+    setBusy(button,false);
+    select.disabled = !storage;
+    $('#storage-save').disabled = true;
+    $('#storage-refresh').disabled = false;
+  }
+}
+$('#storage-refresh').onclick = () => loadStorage();
+$('#storage-save').onclick = () => loadStorage(true);
+$('#storage-keep').onchange = event => {
+  $('#storage-save').disabled = !storage || storageBusy || Number(event.target.value) === storage.keep;
+  $('#storage-status').textContent = '';
+};
+
 let cachedSnapshots = null;
 let rollbackPending = false;
 function lockRollback(busy) {
@@ -10218,6 +10606,7 @@ function renderSnapshots(snapshots) {
 let snapshotsRequest = null;
 async function loadSnapshots() {
   if (snapshotsRequest) return snapshotsRequest;
+  void loadStorage();
   const button = $('#refresh-snapshots');
   setBusy(button, true);
   snapshotsRequest = (async () => {
@@ -10259,9 +10648,9 @@ async function pollRollback(startedAt) {
   toast(t('backupStatusUnknown'), true);
 }
 $('#refresh-snapshots').onclick = loadSnapshots;
-async function pollBackupJob(kind, id) {
+async function pollBackupJob(kind, id, resultElement) {
   const restore = kind === 'restore';
-  const display = $(restore ? '#restore-status' : '#backup-status');
+  const display = resultElement || $(restore ? '#restore-status' : '#backup-status');
   for (let attempt = 0; attempt < 120; attempt++) {
     await new Promise(resolve => setTimeout(resolve, 2500));
     try {
@@ -10270,6 +10659,7 @@ async function pollBackupJob(kind, id) {
       if (state.telegram_backup?.summary) renderBackupSummary(state.telegram_backup);
       if (status?.id !== id) continue;  // Ignore a different worker's result.
       if (status.phase === 'failed') {
+        display.dataset.tone = 'bad';
         const reason = { restore_rolled_back:'restoreRolledBack', rollback_failed:'restoreNeedsHelp',
           encryption_required:'backupKeyNeeded' }[status.error_code] || backupErrors.get(status.error_code);
         display.textContent = t(reason || (restore ? 'backupRestoreFailed' : 'backupFailed'));
@@ -10277,6 +10667,7 @@ async function pollBackupJob(kind, id) {
         return;
       }
       if (status.phase === (restore ? 'restored' : 'sent')) {
+        display.dataset.tone = 'good';
         display.textContent = t(restore ? 'backupRestored' : 'backupSentToast');
         toast(display.textContent);
         if (restore) setTimeout(() => location.reload(), 1500);
@@ -10284,6 +10675,7 @@ async function pollBackupJob(kind, id) {
       }
     } catch { /* The panel may be restarting. Wait for its own worker's result. */ }
   }
+  display.dataset.tone = 'bad';
   display.textContent = t('backupStatusUnknown');
   toast(display.textContent, true);
 }

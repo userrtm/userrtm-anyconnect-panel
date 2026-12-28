@@ -107,7 +107,7 @@ def test_expired_change_preserves_mobile_video_and_return_actions(panel):
     page, calls = panel
     data, node = show(page)
     data['local_engine']['build'] = 'mobile-recovery'
-    node.update(engine_platform='ubuntu22', version='1.8.79',
+    node.update(engine_platform='ubuntu22', version='1.8.80',
                 change=dict(id='a'*24, action='address', host='other.example.test', status='expired'))
     for profile, build in [('video','mobile-recovery'), ('restore','mobile-adaptive')]:
         node.update(engine=dict(data['local_engine'], build=build),

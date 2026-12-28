@@ -208,8 +208,9 @@ def test_damaged_local_key_and_telegram_error_are_fail_closed(ready, capsys):
         raise RuntimeError(f'unexpected transport error: {TOKEN} {SECRET}')
 
     h.telegram_send_document = fail
+    manual = h.queue_panel_backup()
     with pytest.raises(SystemExit):
-        h.run_telegram_backup(force=True, job_id='1' * 16)
+        h.run_telegram_backup(force=True, job_id=manual['backup_id'])
     error = h.BACKUP_STATUS.read_text() + capsys.readouterr().out
     assert TOKEN not in error and SECRET not in error
     assert 'last_sent_at' not in h.telegram_settings()

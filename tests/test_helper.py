@@ -400,7 +400,7 @@ class HelperTests(unittest.TestCase):
                 patch.object(helper, "send_panel_backup", return_value={"sent": True, "name": "test.zip"}) as send, \
                 patch.object(helper.sys, "argv", ["helper", "--telegram-backup", "--force"]):
             helper.main()
-        send.assert_called_once_with()
+        send.assert_called_once_with(dict(token='test', chat_id='1', interval_hours='off'))
         self.assertEqual(json.loads(status.read_text())["phase"], "sent")
         self.assertEqual(json.loads(settings.read_text())["interval_hours"], "off")
         self.assertIn("last_sent_at", json.loads(settings.read_text()))
@@ -549,7 +549,8 @@ class HelperTests(unittest.TestCase):
         settings = root / "telegram.json"
         status = root / "backup-status.json"
         settings.write_text(json.dumps({"token": "test", "chat_id": "1", "interval_hours": "5"}))
-        def send():
+        def send(destination):
+            self.assertEqual(destination["chat_id"], "1")
             settings.write_text(json.dumps({"token": "test", "chat_id": "1", "interval_hours": "off"}))
             return {"sent": True, "name": "test.zip"}
         def write(path, content, mode):

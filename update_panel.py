@@ -12,6 +12,8 @@ import runpy
 import secrets
 import shutil
 import ssl
+import stat
+import sys
 import subprocess
 import tarfile
 import tempfile
@@ -1364,6 +1366,85 @@ def apply_release(staged, *, report=ignore_progress, recovery_source=None, recov
     return {'version': version, 'safety_snapshot': safety.name}
 
 
+RETENTION_CHOICES = (0, 3, 5, 10, 20, 30)
+SOFTWARE_ARCHIVE = re.compile(r'userrtm-panel-update-backup-([0-9]{10,20})\.tar\.gz')
+
+
+def retention_file():
+    # This prefix is local-only, excluded from portable backups and restores.
+    return CONFIG.with_name('userrtm-panel-update-backup-retention.json')
+
+
+def snapshot_retention():
+    try:
+        path = retention_file()
+        info = path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
+                or info.st_size > 128 or info.st_mode & 0o077):
+            return 0
+        data = json.loads(path.read_bytes())
+        keep = data.get('keep') if isinstance(data, dict) else None
+        return keep if type(keep) is int and keep in RETENTION_CHOICES else 0
+    except (OSError, ValueError):
+        return 0
+
+
+def software_archives():
+    """Only private, regular, single-link software copies in the managed directory."""
+    for path in CONFIG.parent.glob('userrtm-panel-update-backup-*.tar.gz'):
+        match = SOFTWARE_ARCHIVE.fullmatch(path.name)
+        if match:
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                continue
+            if (stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == os.getuid()
+                    and not info.st_mode & 0o077):
+                yield int(match[1]), path, info
+
+
+def snapshot_storage():
+    copies = list(software_archives())
+    # /var may be a separate filesystem containing the customer data and staging area.
+    locations = (CONFIG.parent, Path('/var/lib/ocserv-panel'))
+    disks = [shutil.disk_usage(path) for path in locations if path.is_dir()]
+    def margin(disk):
+        return disk.free - max(512 * 1024**2, disk.total // 10)
+    disk = min(disks, key=margin)
+    return dict(total_bytes=disk.total, free_bytes=disk.free, used_bytes=disk.used,
+                warning=margin(disk) < 0, keep=snapshot_retention(),
+                snapshot_count=len(copies), snapshot_bytes=sum(info.st_size for _, _, info in copies))
+
+
+def prune_software_archives():
+    """Called under CONFIG_LOCK only after a healthy upgrade. Never prune customer data."""
+    keep = snapshot_retention()
+    if not keep:
+        return
+    marker = recovery_marker()
+    if marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 4096:
+        return
+    saved = json.loads(marker.read_bytes())
+    archives = sorted(software_archives(), reverse=True)
+    current = next((p for _, p, _ in archives if p.name == saved.get('file')), None)
+    if (not current or current.stat().st_size > 32 * 1024**2
+            or hashlib.sha256(current.read_bytes()).hexdigest() != saved.get('sha256')):
+        return
+    # Corrupt, incomplete or unrecognized old formats do not count as working fallback copies.
+    verified = 0
+    for _, path, original in archives:
+        try:
+            staged = read_snapshot(path)
+            if not all(staged.get(item) for item in (APP / 'VERSION', APP / 'app.py', APP / 'update_panel.py')):
+                continue
+            version_number(staged[APP / 'VERSION'][0].decode('ascii').strip())
+            verified += 1
+            if verified > keep and path != current and os.path.samestat(original, path.lstat()):
+                path.unlink()
+        except (OSError, ValueError, tarfile.TarError, EOFError, TypeError, KeyError):
+            continue
+
+
 def list_snapshots():
     result = []
     for path in sorted(CONFIG.parent.glob('userrtm-panel-update-backup-*.tar.gz'), reverse=True):
@@ -1513,6 +1594,8 @@ def main():
     source.add_argument("--node-local", type=Path)
     source.add_argument("--node-online", action="store_true")
     source.add_argument("--list-snapshots", action="store_true")
+    source.add_argument("--snapshot-storage", action="store_true")
+    source.add_argument("--snapshot-keep", type=int, choices=RETENTION_CHOICES)
     source.add_argument("--rollback", metavar="SNAPSHOT_ID")
     options = parser.parse_args()
     if options.check_crypto:
@@ -1541,6 +1624,13 @@ def main():
         return
     if options.list_snapshots:
         print(json.dumps({'snapshots': list_snapshots()}))
+        return
+    if options.snapshot_storage or options.snapshot_keep is not None:
+        if options.snapshot_keep is not None:
+            with CONFIG_LOCK.open('a') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                replace_file(retention_file(), json.dumps({'keep': options.snapshot_keep}).encode(), 0o600)
+        print(json.dumps(snapshot_storage()))
         return
     if options.rollback or options.recover:
         with CONFIG_LOCK.open('a') as lock:
@@ -1604,6 +1694,11 @@ def main():
                 data_backup(local / "helper/ocserv-panel-helper")
                 version = upgrade(local, report=report)
             update_status("installed", version, run_id=run_id)
+            try:
+                prune_software_archives()
+            except Exception:
+                # Housekeeping must never reclassify a successful installation as failed.
+                print("Software snapshot cleanup deferred.", file=sys.stderr)
         except (OSError, ValueError, RuntimeError, SyntaxError, subprocess.SubprocessError, tarfile.TarError, KeyboardInterrupt) as exc:
             update_status("failed", version, str(exc)[:400], run_id=run_id)
             raise

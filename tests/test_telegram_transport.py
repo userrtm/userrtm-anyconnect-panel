@@ -51,7 +51,7 @@ def test_private_https_receiver_to_replacement_host(installed, tmp_path):
             packets.append(parts['document'].get_payload(decode=True))
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(b'{"ok":true,"result":{"message_id":1}}')
+            self.wfile.write(b'{"ok":true,"result":{"message_id":1,"chat":{"id":-77}}}')
 
     with ThreadingHTTPServer(('127.0.0.1', 0), Receiver) as server:
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
