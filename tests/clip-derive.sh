@@ -18,7 +18,9 @@ def change(a,b):
     global src
     assert src.count(a)==1,a
     src=src.replace(a,b)
-change('base=/opt/userrtm-ocserv','base=/opt/oc-retcheck/build')
+assert src.count('/opt/userrtm-ocserv/1.6.1-mobile-recovery')==4
+src=src.replace('/opt/userrtm-ocserv','/opt/oc-retcheck/build')
+assert 'base=/opt/oc-retcheck/build' in src
 change('secure_dir /opt','secure_dir /opt/oc-retcheck\n[[ ! -e "$base" && ! -L "$base" ]] || exit 1')
 change('\nmeson setup build --prefix=',code+'\nmeson setup build --prefix=')
 change('meson compile -C build -j 2','meson compile -C build -j 1')
