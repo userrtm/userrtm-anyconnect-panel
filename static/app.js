@@ -4439,6 +4439,20 @@ const managedNodeWords = {
   engineStock:['Standart','Stock','Стандартная сборка','Standart'],
   engineAlign:['VPN motorunu eşitle','Match VPN engine','Синхронизировать VPN-сервер','VPN hereketlendirijisini deňle'],
   engineProceed:['Eşitle','Continue','Продолжить','Deňle'],
+  engineWait:['Boşalınca eşitle','Match when idle','Обновить после выхода всех','Boşanda deňle'],
+  engineWaitConfirm:[
+    'Node boşaldığında ocserv {build} kurulsun mu? Panel en fazla 24 saat bekler ve yalnızca bir kez dener. Açık oturumlar zorla kapatılmaz. Geçiş sırasında yeni girişler kısa süre durur.',
+    'Install ocserv {build} when the node is idle? The panel waits up to 24 hours and makes one attempt. Active sessions are never forced to close. New sign-ins pause briefly during the switch.',
+    'Установить ocserv {build}, когда узел освободится? Панель будет ждать до 24 часов и сделает одну попытку. Активные сеансы не будут прерваны. При обновлении новые входы ненадолго приостановятся.',
+    'Node boşanda ocserv {build} gurnalsynmy? Panel iň köp 24 sagat garaşar we diňe bir gezek synanyşar. Açyk sessiýalar mejbury ýapylmaz. Geçiş wagtynda täze girişler gysga wagtlyk saklanar.'],
+  engineWaiting:['Node’un boşalması bekleniyor.','Waiting for the node to become idle.','Ожидание завершения активных сеансов.','Nodyň boşamagyna garaşylýar.'],
+  engineCancelWait:['Beklemeyi iptal et','Cancel scheduled change','Отменить ожидание','Garaşmagy ýatyr'],
+  engineCancelConfirm:[
+    'Bu node için bekleyen motor eşitlemesi iptal edilsin mi? Açık oturumlar korunur.',
+    'Cancel the pending engine change for this node? Active sessions stay open.',
+    'Отменить ожидающее обновление на этом узле? Активные сеансы сохранятся.',
+    'Şu nodda garaşylýan deňleme ýatyrylsynmy? Açyk sessiýalar saklanar.'],
+  engineCancelled:['Bekleyen eşitleme iptal edildi.','Scheduled change cancelled.','Ожидающее обновление отменено.','Garaşylýan deňleme ýatyryldy.'],
   engineConfirm:[
     'Ana sunucudaki ocserv {build} derlemesi bu node’a kurulsun mu? Açık oturumlar kapatılmaz. Node meşgulse oturumlar bittikten sonra tekrar dene. Geçiş sırasında yeni girişler kısa süre durur. Sistem uyumsuzsa veya bir bileşen eksikse hazırlık başarısız olabilir.',
     'Install the main server’s ocserv {build} build on this node? Active sessions stay open. If the node is busy, retry after sessions end. New sign-ins pause briefly during the switch. Preparation may fail on an incompatible system or if components are missing.',
@@ -4448,7 +4462,14 @@ const managedNodeWords = {
   engineRunning:['VPN motoru eşitleniyor.','Updating the VPN engine.','Идёт синхронизация VPN-сервера.','VPN hereketlendirijisi deňlenýär.'],
   engineInstalled:['VPN motoru kuruldu.','VPN engine installed.','ПО VPN-сервера установлено.','VPN hereketlendirijisi gurnaldy.'],
   engineUnchanged:['İstenen derleme zaten kurulu.','Requested build already installed.','Нужная сборка уже установлена.','Gerekli wersiýa eýýäm gurnalan.'],
-  engineBusy:['Node meşgul. Oturumlar bittikten sonra tekrar dene.','Node busy. Retry when sessions end.','Узел занят. Повторите после завершения сеансов.','Node işli. Sessiýalar gutaranda gaýtadan synanyş.'],
+  engineBusy:['Node meşgul. VPN motoru değişmedi.','Node busy. The VPN engine was not changed.','Узел занят. Версия VPN-сервера не изменилась.','Node işli. VPN hereketlendirijisi üýtgemedi.'],
+  engineUnsupported:['Desteklenmeyen sistem','Unsupported system','Система не поддерживается','Goldanylmaýan ulgam'],
+  enginePlatformError:['Bu sistem için uygun VPN paketi yok.','No VPN package is available for this platform.','Для этой системы нет пакета VPN.','Bu ulgam üçin laýyk VPN paketi ýok.'],
+  engineReleaseError:['Yayımlanan sürüm doğrulanamadı.','Could not verify the published release.','Не удалось подтвердить опубликованную версию.','Çykarylan wersiýa tassyklanmady.'],
+  engineDownloadError:['VPN paketi indirilemedi veya dosya bütünlüğü doğrulanamadı.','Could not download the VPN package or verify its integrity.','Не удалось скачать пакет VPN или проверить его целостность.','VPN paketini göçürip almak ýa-da bitewüligini barlamak başartmady.'],
+  engineStageError:['VPN paketi kuruluma hazırlanamadı.','Could not prepare the VPN package for installation.','Не удалось подготовить пакет VPN к установке.','VPN paketini gurnamaga taýýarlamak başartmady.'],
+  engineVerifyError:['VPN motoru kurulum öncesi kontrolden geçemedi.','The VPN engine failed the pre-installation check.','Проверка VPN-сервера перед установкой не пройдена.','VPN hereketlendirijisi gurnamadan öňki barlagdan geçmedi.'],
+  engineLaunchError:['Node eşitleme işlemini başlatamadı.','The node could not start the engine change.','Узел не смог запустить обновление VPN-сервера.','Node deňleme amalyny başlap bilmedi.'],
   engineFailed:['VPN motoru eşitlenemedi. Node’u ve gerekli bileşenleri kontrol et.','VPN engine change failed. Check the node and its dependencies.','Сбой синхронизации. Проверьте узел и необходимые компоненты.','VPN hereketlendirijisi deňlenmedi. Nody we zerur bölekleri barla.'],
   engineRollback:['Önceki VPN motoruna dönüldü.','Previous VPN engine restored.','Восстановлена предыдущая версия VPN-сервера.','Öňki VPN hereketlendirijisi dikeldildi.'],
   engineExpired:['Eşitleme isteğinin süresi doldu. Node’u kontrol et.','Request expired. Check the node.','Срок запроса истёк. Проверьте узел.','Deňleme talabynyň wagty gutardy. Nody barla.'],
@@ -7819,7 +7840,7 @@ const nodeRequestPath = (id, operation) => `/api/nodes/${encodeURIComponent(id)}
 const registeredNode = id => nodeRouting?.nodes?.find(item => item.id === id);
 const nodeTitle = node => node.id === 'local' ? t('tunnelLocal') :
   node.name === node.host ? node.host : [node.name, node.host].filter(Boolean).join(' · ');
-const aligningEngine = n => ['queued','running'].includes(n.engine_sync?.phase);
+const aligningEngine = n => ['queued','waiting','running'].includes(n.engine_sync?.phase);
 const nodeEligible = (n, latest) => n.status !== 'pending' && n.status !== 'offline' &&
   !['queued','running','verifying'].includes(n.update?.phase) && !n.change && !aligningEngine(n) && isNodeUpdateAvailable(n.version, latest);
 
@@ -8381,23 +8402,40 @@ function engineDetails(engine, localEngine, comparison) {
 }
 
 const enginePhases = {
-  queued:'engineQueued', running:'engineRunning', installed:'engineInstalled', busy:'engineBusy',
+  queued:'engineQueued', waiting:'engineWaiting', running:'engineRunning', installed:'engineInstalled', busy:'engineBusy',
+  platform:'enginePlatformError', release:'engineReleaseError', download:'engineDownloadError',
+  stage:'engineStageError', verify:'engineVerifyError', launch:'engineLaunchError',
   unchanged:'engineUnchanged', failed:'engineFailed', rolled_back:'engineRollback', expired:'engineExpired'
 };
 
+function enginePlatform(value) {
+  if (value === 'ubuntu22') return 'Ubuntu 22.04 amd64';
+  if (value === 'ubuntu24') return 'Ubuntu 24.04 amd64';
+  return value === 'unsupported' ? t('engineUnsupported') : '';
+}
+
+function engineWaitTicket(node) {
+  const sync = node?.engine_sync;
+  return sync?.phase === 'waiting' && typeof sync.ticket === 'string' && /^[a-f0-9]{24}$/.test(sync.ticket)
+    ? sync.ticket : null;
+}
+
 function engineTarget(node) {
-  if (!node || node.engine_sync?.available !== true || node.status !== 'ready' || node.change ||
+  if (!node || node.engine_platform === 'unsupported' || node.engine_sync?.available !== true || node.status !== 'ready' || node.change ||
       aligningEngine(node) || ['queued','running','verifying'].includes(node.update?.phase)) return null;
   return engineLabel(nodeRouting.local_engine);
 }
 
 function nodeEngineCard(node, connected) {
   const info = engineDetails(connected ? node.engine : null, nodeRouting.local_engine, node.engine_comparison);
+  const platform = connected && enginePlatform(node.engine_platform);
   const phase = node.engine_sync?.phase;
-  const progress = phase && (connected && Object.hasOwn(enginePhases,phase) ? enginePhases[phase] : 'engineUnconfirmed');
+  // The pending request belongs to the panel and can still be cancelled offline.
+  const ticket = engineWaitTicket(node);
+  const progress = phase && ((connected || ticket) && Object.hasOwn(enginePhases,phase) ? enginePhases[phase] : 'engineUnconfirmed');
   const target = engineTarget(node);
   return `<dl class="node-engines">
-    <div><dt>${escapeHtml(t('vpnEngine'))}</dt><dd>${escapeHtml(info.running)}</dd></div>
+    <div><dt>${escapeHtml(t('vpnEngine'))}</dt><dd>${escapeHtml(info.running)}${platform ? `<br><small class="node-engine-platform muted">${escapeHtml(platform)}</small>` : ''}</dd></div>
     <div><dt>${escapeHtml(t('mainEngine'))}</dt><dd>${escapeHtml(info.main)}</dd></div>
     <div class="node-compare" data-comparison="${info.state}">
       <dt>${escapeHtml(t('engineFiles'))}</dt><dd>${escapeHtml(t(info.state))}</dd>
@@ -8406,6 +8444,8 @@ function nodeEngineCard(node, connected) {
   ${progress || target ? `<div class="node-engine-action">
     ${progress ? `<span role="status" class="node-update-status" data-phase="${progress === 'engineUnconfirmed' ? 'unknown' : escapeHtml(phase)}">${escapeHtml(t(progress))}</span>` : ''}
     ${target ? `<button class="button ghost" type="button" data-node-align="${escapeHtml(node.id)}">${escapeHtml(t('engineAlign'))}</button>` : ''}
+    ${target && phase === 'busy' ? `<button class="button ghost" type="button" data-node-align-wait="${escapeHtml(node.id)}">${escapeHtml(t('engineWait'))}</button>` : ''}
+    ${ticket ? `<button class="button ghost" type="button" data-node-align-cancel="${escapeHtml(node.id)}">${escapeHtml(t('engineCancelWait'))}</button>` : ''}
   </div>` : ''}`;
 }
 
@@ -9221,18 +9261,27 @@ $('#node-list').onclick = async (event) => {
   if (buttonTarget.hasAttribute('data-node-options')) return openNodeSettings(item);
   if (buttonTarget.hasAttribute('data-node-setup')) return openNodeSetup(item);
   if (buttonTarget.dataset.nodeScope) return openNodeAccess({id:item.id,start:buttonTarget.dataset.nodeScope});
-  if (buttonTarget.hasAttribute('data-node-align')) {
-    const build = engineTarget(item);
-    if (!build || buttonTarget.dataset.nodeAlign !== item.id) return;
-    const message = nodeTitle(item) + ' · ' + fill('engineConfirm',{build});
-    if (!await askAction({title:'engineAlign',message,confirmLabel:'engineProceed'})) return;
+  if (buttonTarget.matches('[data-node-align],[data-node-align-wait],[data-node-align-cancel]')) {
+    const wait = buttonTarget.hasAttribute('data-node-align-wait');
+    const cancel = buttonTarget.hasAttribute('data-node-align-cancel');
+    const key = cancel ? 'nodeAlignCancel' : wait ? 'nodeAlignWait' : 'nodeAlign';
+    const build = engineTarget(item), ticket = engineWaitTicket(item);
+    if (buttonTarget.dataset[key] !== item.id || (cancel ? !ticket : !build) ||
+        (wait && item.engine_sync.phase !== 'busy')) return;
+    const title = cancel ? 'engineCancelWait' : wait ? 'engineWait' : 'engineAlign';
+    const prompt = cancel ? t('engineCancelConfirm') : fill(wait ? 'engineWaitConfirm' : 'engineConfirm',{build});
+    const message = nodeTitle(item) + ' · ' + prompt;
+    if (!await askAction({title,message,confirmLabel:cancel || wait ? title : 'engineProceed'})) return;
     await updateNodes(buttonTarget, async () => {
       // The node list can refresh while the confirmation is open.
       const current = registeredNode(item.id);
-      if (engineTarget(current) !== build || current.host !== item.host || current.port !== item.port ||
-          current.name !== item.name || current.version !== item.version) return toast(t('node_changed'),true);
-      await api(nodeRequestPath(item.id,'align-engine'),'POST',{});
-      toast(t('engineQueued'));
+      if (!current || current.host !== item.host || current.port !== item.port ||
+          current.name !== item.name || current.version !== item.version ||
+          (cancel ? engineWaitTicket(current) !== ticket : engineTarget(current) !== build) ||
+          (wait && current.engine_sync?.phase !== 'busy')) return toast(t('node_changed'),true);
+      const body = cancel ? {cancel:ticket} : wait ? {wait:true} : {};
+      await api(nodeRequestPath(item.id,'align-engine'),'POST',body);
+      toast(t(cancel ? 'engineCancelled' : wait ? 'engineWaiting' : 'engineQueued'));
     });
     return;
   }

@@ -43,13 +43,14 @@ NOTICE = b"""ocserv 1.6.1, OpenConnect VPN Server, https://ocserv.openconnect-vp
 Copyright belongs to the respective upstream contributors and patch authors.
 See the included upstream source for attribution, individual file licenses and
 notices. The VPN server is distributed under the GNU GPL, version 2 or later,
-without warranty. See COPYING. This bundle targets Ubuntu 24.04 amd64.
+without warranty. See COPYING. This bundle targets Ubuntu @SERIES@ amd64.
 
 The unmodified upstream tarball and complete UserrTM build and patch script
 are included in source/. The stock build is unmodified. Later builds apply
 cumulative changes for login forms, sleep, mobile sessions, DTLS recovery and
-adaptive packet handling. The script contains the source edits for each build.
-To reproduce on a clean Ubuntu 24.04 amd64 system with systemd, change to
+adaptive packet handling. The non-stock builds also schedule GnuTLS handshake retransmission timers.
+The script contains the source edits for each build.
+To reproduce on a clean Ubuntu @SERIES@ amd64 system with systemd, change to
 source/, install the packages listed by bash prepare-ocserv-161.sh --dependencies,
 then run sudo bash prepare-ocserv-161.sh [variant] --source ocserv-1.6.1.tar.xz
 with no variant for stock, or one of --oneconnect, --sleep, --mobile,
@@ -62,10 +63,16 @@ def require(condition):
         raise ValueError('Unexpected node bundle, platform or staging path.')
 
 
-def check_host():
+def ubuntu_series():
     release = platform.freedesktop_os_release()
     require(os.geteuid() == OWNER and platform.machine() == 'x86_64' and
-            release.get('ID') == 'ubuntu' and release.get('VERSION_ID') == '24.04')
+            release.get('ID') == 'ubuntu' and release.get('VERSION_ID') in ('22.04', '24.04'))
+    return release['VERSION_ID']
+
+
+def notice():
+    # The first canonical archive entry binds each build to the host ABI.
+    return NOTICE.replace(b'@SERIES@', ubuntu_series().encode('ascii'))
 
 
 def trusted_directory(path):
@@ -116,7 +123,7 @@ def entry(build, name, mode, size):
 
 def validate(build, name, data, hashes):
     if name == 'NOTICE':
-        require(data == NOTICE)
+        require(data == notice())
     elif name == 'COPYING':
         require(b'GNU GENERAL PUBLIC LICENSE' in data and b'Version 2, June 1991' in data)
     elif name == SOURCE:
@@ -132,6 +139,7 @@ def validate(build, name, data, hashes):
                 (name == 'libexec/ocserv-fw' and data.startswith(b'#!')))
         if name == 'sbin/ocserv-worker':
             count = BUILDS.index(build)
+            require((b'DTLS timer fired' in data) == (build != 'stock'))
             require(all((marker in data) == (i < count) for i, marker in enumerate(MARKERS.values())))
             require(count < 2 or b'X-CSTP-TCP-Keepalive: true' not in data)
         hashes[name] = hashlib.sha256(data).hexdigest()
@@ -139,7 +147,7 @@ def validate(build, name, data, hashes):
 
 def pack(output, source):
     """Run on a disposable CI runner after all six builds and their tests."""
-    check_host()
+    ubuntu_series()
     trusted_directory(BASE)
     for build in BUILDS:
         variant = [] if build == 'stock' else ['--' + build]
@@ -152,7 +160,7 @@ def pack(output, source):
                     tarfile.open(fileobj=stream, mode='w|', format=tarfile.USTAR_FORMAT) as tar:
                 for build, name, mode, limit in layout():
                     if name == 'NOTICE':
-                        data = NOTICE
+                        data = notice()
                     else:
                         path = BASE / prefix(build) / name if build else inputs[name]
                         with open_regular(path, limit, trusted=bool(build)) as src:
@@ -195,7 +203,7 @@ def unpack(stream, target, root):
 
 def stage(build, archive_path):
     """Publish exactly one previously absent tree, without activation."""
-    check_host()
+    ubuntu_series()
     target = BASE / prefix(build)
     trusted_directory(BASE.parent)
     with open_regular(archive_path, MAX_ARCHIVE) as raw:

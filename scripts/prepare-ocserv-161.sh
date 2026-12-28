@@ -21,7 +21,7 @@ sudo bash scripts/prepare-ocserv-161.sh --mobile-recovery [--source DOSYA | --ve
 sudo bash scripts/prepare-ocserv-161.sh --mobile-adaptive [--source DOSYA | --verify]
 bash scripts/prepare-ocserv-161.sh --dependencies
 
-Ubuntu 24.04 ve systemd gerekir. --dependencies paketleri listeler, kurmaz.
+Ubuntu 22.04 veya 24.04 ve systemd gerekir. --dependencies paketleri listeler, kurmaz.
 Kaynak özeti doğrulanır. Derleme ağ bağlantısı olmayan geçici kullanıcıyla
 yapılır. /opt/userrtm-ocserv/1.6.1 hazırlanır. Çalışan VPN değiştirilmez.
 --oneconnect ayrı /opt/userrtm-ocserv/1.6.1-oneconnect dizinini kullanır.
@@ -207,16 +207,33 @@ cd "$HOME"
 # executable or relaxing its syscall restrictions on newer Ubuntu versions.
 python3 -I -c '
 import sys, tarfile
+from pathlib import Path
 
+licenses = []
 def source_filter(member, destination):
     root = "ocserv-1.6.1"
     if (member.name != root and not member.name.startswith(root + "/")) or (
             member.name == root and not member.isdir()) or ".." in member.name.split("/"):
         raise SystemExit("Beklenmeyen ocserv kaynak dizini.")
+    # Python 3.10 on Jammy interprets the upstream CCAN relative
+    # license links from the wrong base. Never extract a link. Materialize
+    # these license texts from the regular files in the verified source.
+    parts = member.name.split("/")
+    if (member.issym() and len(parts) == 5 and parts[1:3] == ["src", "ccan"]
+            and parts[3].isidentifier() and parts[4] == "LICENSE"
+            and member.linkname in ("../licenses/CC0", "../licenses/LGPL-2.1", "../licenses/BSD-MIT")):
+        licenses.append((parts[3], member.linkname.rsplit("/", 1)[1]))
+        return None
+    if not (member.isdir() or member.isreg()):
+        raise SystemExit("Beklenmeyen ocserv kaynak dosyası.")
     return tarfile.data_filter(member, destination)
 
 with tarfile.open(fileobj=sys.stdin.buffer, mode="r|xz") as archive:
     archive.extractall("src", filter=source_filter)
+ccan = Path("src/ocserv-1.6.1/src/ccan")
+for component, license_name in licenses:
+    with (ccan / component / "LICENSE").open("xb") as out:
+        out.write((ccan / "licenses" / license_name).read_bytes())
 '
 cd src/ocserv-1.6.1
 test -f meson.build
@@ -629,6 +646,93 @@ if hashlib.sha256(updated).hexdigest() != '57369fd950bf37f8894e471f66d65e3df2bbb
 source.write_bytes(updated)
 ADAPTIVE73
 fi
+if [[ $1 != /opt/userrtm-ocserv/1.6.1 ]]; then
+    # In a non-blocking handshake, incoming packets alone cannot reliably
+    # drive retransmission. Service the timeout reported by the DTLS library
+    # in the existing worker loop, only while establishing a new UDP path.
+    python3 -I - <<'RETRY76'
+import hashlib
+from pathlib import Path
+
+source = Path("src/worker-vpn.c")
+data = source.read_bytes()
+expected = {
+    '82d671b4e914824c572a158a0df7eddc89f602cfb386addd0171e3038a9903a3':
+        '1dc8106ec9b17980a7b3f7980cb81d4aae3171373ad5fd395c272fc06a16179d',
+    'b78ca07cf0cefed8354902e489a70c9f7e2771e442808a8ef675609d1db08d2e':
+        '408dec26192bfc7bcb0bdf9f12733ad4d4b1d065d108e2e3ee38bb13b646be8a',
+    '3416f4c794f7b76a1183b918d96a6ef887b91403ddf856dc078b3c24806eacb8':
+        '1d8c9af6ca9d645ece531a399c219f970563798df3b3ab732e4c56d3a173f5be',
+    '75ef2ed76a410aab18cb8b22d01bee4f7f67e1fe73efe1c15c6cd9569ceed5b2':
+        '9b454e1dbd5795add8ab69ea2c898646a2143db8a77ab25a239d81f8a6062684',
+    '57369fd950bf37f8894e471f66d65e3df2bbb60f5426b526e097b729a9e369d1':
+        'bee0fe760c0784eeb76e7ead57d5e29561545a730a7a70e0d814131a3fa0ddb5',
+}
+digest = hashlib.sha256(data).hexdigest()
+if digest not in expected:
+    raise SystemExit("Beklenmeyen DTLS zamanlayıcı tabanı.")
+code = data.decode()
+
+def replace(old, new):
+    global code
+    if code.count(old) != 1:
+        raise SystemExit("DTLS zamanlayıcısının konumu doğrulanamadı.")
+    code = code.replace(old, new)
+
+replace("ev_timer period_check_watcher;",
+        "ev_timer period_check_watcher;\nstatic ev_timer dtls_retry_watcher;")
+handler = r"""
+/* Each worker owns a single candidate UDP slot. Never advance an already
+ * established channel or retain a pointer to a previous GnuTLS session. */
+static void dtls_retry_cb(EV_P_ ev_timer *w, int revents)
+{
+	struct worker_st *ws = ev_userdata(loop);
+	struct dtls_st *next = DTLS_INACTIVE(ws);
+	struct timespec now;
+	if (next->udp_state != UP_HANDSHAKE || !next->dtls_session)
+		return;
+	gettime(&now);
+	oclog(ws, LOG_DEBUG, "DTLS timer fired");
+	dtls_mainloop(ws, next, &now);
+}
+
+static void dtls_schedule_retry(struct worker_st *ws, struct dtls_st *next)
+{
+	unsigned ms;
+	if (next != DTLS_INACTIVE(ws))
+		return;
+	ev_timer_stop(worker_loop, &dtls_retry_watcher);
+	if (next->udp_state != UP_HANDSHAKE || !next->dtls_session)
+		return;
+	ms = gnutls_dtls_get_timeout(next->dtls_session);
+	/* A due timer should not cause a tight loop. Never change the
+	 * library's own retransmission intervals or total timeout. */
+	if (ms < 50)
+		ms = 50;
+	if (ms > 2000)
+		ms = 2000;
+	ev_timer_set(&dtls_retry_watcher, ms / 1000.0, 0.);
+	ev_timer_start(worker_loop, &dtls_retry_watcher);
+}
+
+"""
+anchor = "/* Returns 1 if a DTLS record was read"
+replace(anchor, handler + anchor)
+anchor = "ret = gnutls_handshake(dtls->dtls_session);"
+replace(anchor, anchor + r"""
+		if (dtls == DTLS_INACTIVE(ws)) {
+			ev_timer_stop(worker_loop, &dtls_retry_watcher);
+			if (ret == GNUTLS_E_AGAIN || ret == GNUTLS_E_INTERRUPTED)
+				dtls_schedule_retry(ws, dtls);
+		}""")
+anchor = "ev_init(&period_check_watcher, periodic_check_watcher_cb);"
+replace(anchor, "ev_timer_init(&dtls_retry_watcher, dtls_retry_cb, 0., 0.);\n\t" + anchor)
+result = code.encode()
+if hashlib.sha256(result).hexdigest() != expected[digest]:
+    raise SystemExit("DTLS zamanlayıcısı doğrulanamadı.")
+source.write_bytes(result)
+RETRY76
+fi
 # Match the portable upstream build on a clean Ubuntu guest. A system
 # talloc development package may require a newer symbol version than the
 # runtime library on the node. Use both pinned source copies from ocserv.
@@ -645,10 +749,16 @@ with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as archive:
 '
 BUILD
 )
-systemd-run --quiet --wait --collect --pipe --service-type=exec --expand-environment=no \
+# Jammy's systemd 249 has no option to disable environment expansion in
+# ExecStart. Keep the builder literal on both releases and leave stdin solely
+# for the verified source archive. The decoded script runs inside the sandbox.
+encoded=$(printf '%s' "$builder" | base64 -w0)
+systemd-run --quiet --wait --collect --pipe --service-type=exec \
     -p DynamicUser=yes -p PrivateTmp=yes -p PrivateNetwork=yes -p NoNewPrivileges=yes \
     -p ProtectSystem=strict -p ProtectHome=yes -p Nice=15 -p RuntimeMaxSec=900 \
-    /bin/bash -c "$builder" build "$prefix" <"$source_file" >"$work/programs.tar"
+    /usr/bin/python3 -I -c 'import base64, os, sys
+os.execv("/bin/bash", ["bash", "-c", base64.b64decode(sys.argv[1], validate=True), "build", sys.argv[2]])' \
+    "$encoded" "$prefix" <"$source_file" >"$work/programs.tar"
 bundle "$work/tree" "$work/programs.tar"
 verify "$work/tree"
 mv -T -- "$work/tree" "$prefix"

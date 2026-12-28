@@ -23,7 +23,7 @@ def fixture(h):
 def heartbeat(h, node, engine=OTHER, status=None):
     before = h.load_nodes()['nodes'][node['id']]
     return call(h, 'sync_node', key=node['key'], revision=before['revision'],
-                checks={'admission': True, 'engine': engine}, version='1.8.75', vpn_ready=True,
+                checks={'admission': True, 'engine': engine}, version='1.8.76', vpn_ready=True,
                 certificate_expires=int(time.time()) + 5000, engine_status=status)
 
 
@@ -40,7 +40,7 @@ def test_one_node_alignment_requires_fresh_runtime_evidence(hub):
     with pytest.raises(ValueError, match='busy'):
         call(h, 'node_align_engine', id=key)
     with pytest.raises(ValueError, match='busy'):
-        call(h, 'queue_node_update', id=key, version='1.8.76')
+        call(h, 'queue_node_update', id=key, version='1.8.77')
     job = heartbeat(h, node)['engine_job']
     assert set(job) == {'id', 'build', 'deadline'} and job['build'] == BASE['build']
     assert not heartbeat(h, node).get('engine_job')
@@ -85,7 +85,7 @@ def test_unavailable_never_queued(hub, bad):
     assert not heartbeat(h, item).get('engine_job')
 
 
-@pytest.mark.parametrize('phase', ['busy', 'expired', 'failed', 'rolled_back'])
+@pytest.mark.parametrize('phase', ['busy', 'expired', 'failed', 'rolled_back', 'launch', 'download', 'release', 'stage', 'platform', 'verify'])
 def test_failed_job_not_silently_retried(hub, phase):
     h = hub
     node = fixture(h)
@@ -103,7 +103,7 @@ def agent(tmp_path):
     a.SNAPSHOT = tmp_path / 'snapshot.json'
     a.ENGINE_LOCK = tmp_path / 'install.lock'
     a.NODE_VERSION = tmp_path / 'VERSION'
-    a.NODE_VERSION.write_text('1.8.75')
+    a.NODE_VERSION.write_text('1.8.76')
     a.command = Mock()
     a.has_admission_hooks = lambda: True
     return a
@@ -141,14 +141,15 @@ def test_cannot_send_arbitrary_commands_or_replay(agent):
 
 
 @pytest.mark.parametrize('change', ['digest', 'size', 'origin', 'sha', 'content', 'none'])
-def test_engine_selection_requires_pinned_release_and_digest(agent, tmp_path, change):
+@pytest.mark.parametrize('target', ['ubuntu22', 'ubuntu24'])
+def test_engine_selection_requires_pinned_release_and_digest(agent, tmp_path, change, target):
     revision = 'a' * 40
-    name = f'ocserv-1.6.1-ubuntu24-amd64-{revision}.tar.gz'
+    name = f'ocserv-1.6.1-{target}-amd64-{revision}.tar.gz'
     data = b'fixture'
-    url = f'https://github.com/x/y/releases/download/v1.8.75/{name}'
+    url = f'https://github.com/x/y/releases/download/v1.8.76/{name}'
     metadata = dict(name=name, digest='sha256:' + hashlib.sha256(data).hexdigest(),
                     browser_download_url=url, size=len(data), state='uploaded')
-    release = dict(tag_name='v1.8.75', target_commitish=revision, assets=[metadata], prerelease=False, draft=False)
+    release = dict(tag_name='v1.8.76', target_commitish=revision, assets=[metadata], prerelease=False, draft=False)
     if change == 'digest':
         metadata.pop('digest')
     if change == 'size':
@@ -163,7 +164,7 @@ def test_engine_selection_requires_pinned_release_and_digest(agent, tmp_path, ch
     opener.return_value.open.return_value = io.BytesIO(data)
     dest = tmp_path / 'dest'
     def fetch():
-        agent.download_engines({'REPO': 'x/y', 'api_json': lambda path: release}, '1.8.75', revision, dest)
+        agent.download_engines({'REPO': 'x/y', 'api_json': lambda path: release}, '1.8.76', revision, dest, target)
     if change == 'none':
         fetch()
         assert dest.read_bytes() == data
@@ -179,3 +180,94 @@ def test_release_build_uses_bundled_libraries_on_clean_node():
     build = (root / 'scripts/prepare-ocserv-161.sh').read_text()
     assert 'meson setup build -Dlocal-talloc=true -Dlocal-protobuf=true' in build
     assert 'apt-get' not in (root / 'scripts/node-agent.py').read_text()
+
+
+def wait_for_idle(h, node):
+    call(h, 'node_align_engine', id=node['id'])
+    first = heartbeat(h, node)['engine_job']
+    heartbeat(h, node, status={'id': first['id'], 'phase': 'busy'})
+    assert call(h, 'node_align_engine', id=node['id'], wait=True)['phase'] == 'waiting'
+    sync = call(h, 'nodes')['nodes'][0]['engine_sync']
+    assert sync['phase'] == 'waiting' and not sync['available'] and sync['ticket'] != first['id']
+    return sync['ticket']
+
+
+def idle_report(h, node, sessions=0, engine=OTHER):
+    return call(h, 'sync_node', key=node['key'], revision=h.load_nodes()['nodes'][node['id']]['revision'],
+                checks={'admission': True, 'engine': engine, 'engine_platform': 'ubuntu22'},
+                version='1.8.76', vpn_ready=True, telemetry={'sessions': sessions},
+                certificate_expires=int(time.time()) + 5000)
+
+
+def test_one_dispatch_after_verified_zero(hub):
+    h = hub
+    node = fixture(h)
+    with pytest.raises(ValueError):
+        call(h, 'node_align_engine', id=node['id'], wait=True)
+    ticket = wait_for_idle(h, node)
+    for count in (1, 200, None, False, '0', -1):
+        assert not idle_report(h, node, count).get('engine_job')
+    job = idle_report(h, node)['engine_job']
+    assert job['id'] == ticket and job['build'] == BASE['build']
+    assert not idle_report(h, node).get('engine_job')
+    with pytest.raises(ValueError):
+        call(h, 'node_align_engine', id=node['id'], cancel=ticket)
+    assert call(h, 'nodes')['nodes'][0]['engine_platform'] == 'ubuntu22'
+
+
+@pytest.mark.parametrize('stop', ['cancel', 'timeout', 'changed'])
+def test_stop_waiting_without_dispatch(hub, stop):
+    h = hub
+    node = fixture(h)
+    ticket = wait_for_idle(h, node)
+    with pytest.raises(ValueError):
+        call(h, 'node_align_engine', id=node['id'], cancel='bad')
+    if stop == 'cancel':
+        call(h, 'node_align_engine', id=node['id'], cancel=ticket)
+    if stop == 'timeout':
+        data = h.load_nodes()
+        data['nodes'][node['id']]['engine_job']['deadline'] = int(time.time()) - 1
+        h.save_nodes(data)
+    if stop == 'changed':
+        assert not idle_report(h, node, engine=BASE).get('engine_job')
+    assert not idle_report(h, node).get('engine_job')
+    sync = call(h, 'nodes')['nodes'][0]['engine_sync']
+    assert 'ticket' not in sync and sync['phase'] == ('' if stop == 'cancel' else 'expired')
+
+
+@pytest.mark.parametrize(('system', 'series', 'machine', 'expected'), [
+    ('ubuntu', '22.04', 'x86_64', 'ubuntu22'), ('ubuntu', '24.04', 'x86_64', 'ubuntu24'),
+    ('ubuntu', '22.04', 'aarch64', 'unsupported'), ('debian', '22.04', 'x86_64', 'unsupported'),
+    ('ubuntu', '26.04', 'x86_64', 'unsupported')])
+def test_local_platform_only(agent, system, series, machine, expected):
+    agent.platform = Mock()
+    agent.platform.freedesktop_os_release.return_value = {'ID': system, 'VERSION_ID': series}
+    agent.platform.machine.return_value = machine
+    assert agent.engine_platform() == expected
+
+
+@pytest.mark.parametrize('step', ['platform', 'release', 'download', 'stage', 'verify', 'busy', 'installed'])
+def test_staging_barriers_and_jammy_selection(agent, tmp_path, step):
+    class Busy(Exception):
+        pass
+    agent.engine_platform = lambda: 'unsupported' if step == 'platform' else 'ubuntu22'
+    def check(name, value=None):
+        def fn(*args, **kw):
+            if step == name:
+                raise ValueError('test')
+            return value
+        return fn
+    active = Mock(return_value='installed')
+    switch = dict(prefix=lambda b: tmp_path / 'absent', Busy=Busy,
+                  idle=Mock(side_effect=Busy if step == 'busy' else None), activate=active)
+    release = dict(update_candidate=check('release', ('1.8.76','0'*40)), fetch_release=Mock())
+    agent.runpy = Mock()
+    agent.runpy.run_path.side_effect = [release, switch, dict(stage=check('stage'))]
+    agent.download_engines = Mock(side_effect=check('download'))
+    agent.command = Mock(side_effect=check('verify'))
+    assert agent.prepare_and_align('mobile-recovery', tmp_path, time.time()+120) == step
+    assert active.called == (step == 'installed')
+    if step not in ('release', 'platform'):
+        assert agent.download_engines.call_args.args[-1] == 'ubuntu22'
+    if step == 'busy':
+        assert '--verify' in agent.command.call_args.args

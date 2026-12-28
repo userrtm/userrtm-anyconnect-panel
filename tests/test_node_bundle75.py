@@ -6,6 +6,7 @@ import importlib.util
 import os
 from pathlib import Path
 import stat
+import subprocess
 import tarfile
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -28,13 +29,13 @@ def private_files():
 
 
 @pytest.fixture
-def bundle(tmp_path, private_files):
+def bundle(tmp_path, private_files, request):
     spec = importlib.util.spec_from_file_location('node_bundle', ROOT / 'scripts/node-bundle.py')
     b = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(b)
     b.OWNER = os.geteuid()
     b.platform = SimpleNamespace(machine=lambda: 'x86_64',
-                                 freedesktop_os_release=lambda: {'ID': 'ubuntu', 'VERSION_ID': '24.04'})
+                                 freedesktop_os_release=lambda: {'ID': 'ubuntu', 'VERSION_ID': getattr(request, 'param', '24.04')})
     b.subprocess = SimpleNamespace(run=Mock())
     prep = b.PREPARE.read_text()
     assert 'digest=' + b.SOURCE_HASH in prep.splitlines()
@@ -54,6 +55,8 @@ def bundle(tmp_path, private_files):
             contents = b'\x7fELF\x02\x01' + bytes(12) + b'\x3e\x00' + (build + name).encode()
             if name == 'sbin/ocserv-worker':
                 contents += b'\0'.join(list(b.MARKERS.values())[:i])
+                if i:
+                    contents += b'DTLS timer fired'
             if name == 'libexec/ocserv-fw':
                 contents = b'#!/bin/sh\nexit 1\n'
             path.write_bytes(contents)
@@ -70,6 +73,7 @@ def bundle(tmp_path, private_files):
     return b
 
 
+@pytest.mark.parametrize('bundle', ['22.04', '24.04'], indirect=True)
 @pytest.mark.parametrize('build', BUILDS)
 def test_complete_source_and_stage_only_requested_build(bundle, build):
     b = bundle
@@ -77,7 +81,8 @@ def test_complete_source_and_stage_only_requested_build(bundle, build):
         assert len(tar.getmembers()) == 4 + 6 * len(BUILDS)
         assert tar.extractfile(b.SOURCE).read() == b.source.read_bytes()
         assert tar.extractfile(b.SCRIPT).read() == b.PREPARE.read_bytes()
-        assert b'GPL' in tar.extractfile('NOTICE').read()
+        notice = tar.extractfile('NOTICE').read()
+        assert b'GPL' in notice and f'Ubuntu {b.ubuntu_series()} amd64'.encode() in notice
         assert b'GNU GENERAL PUBLIC LICENSE' in tar.extractfile('COPYING').read()
     selected = b.stage(build, b.archive)
     assert list(b.BASE.iterdir()) == [selected] and selected.name == b.prefix(build)
@@ -174,7 +179,7 @@ def test_untrusted_or_incompatible_destination(bundle, bad):
     b.BASE.mkdir()
     lock = None
     if bad == 'os':
-        b.platform.freedesktop_os_release = lambda: {'ID': 'ubuntu', 'VERSION_ID': '22.04'}
+        b.platform.freedesktop_os_release = lambda: {'ID': 'ubuntu', 'VERSION_ID': '20.04'}
     elif bad == 'cpu':
         b.platform.machine = lambda: 'aarch64'
     elif bad == 'build':
@@ -202,3 +207,66 @@ def test_untrusted_or_incompatible_destination(bundle, bad):
         if lock is not None:
             os.close(lock)
     assert before == set(b.BASE.rglob('*'))
+
+
+@pytest.mark.parametrize('bundle', ['22.04', '24.04'], indirect=True)
+def test_cross_release_bundle_rejected_before_publication(bundle):
+    b = bundle
+    other = '22.04' if b.ubuntu_series() == '24.04' else '24.04'
+    b.platform.freedesktop_os_release = lambda: {'ID': 'ubuntu', 'VERSION_ID': other}
+    with pytest.raises(ValueError):
+        b.stage('mobile-adaptive', b.archive)
+    assert not list(b.BASE.iterdir())
+
+
+def test_jammy_builder_preserves_script_and_stdin(tmp_path):
+    # Simulate the transport across systemd 249, never start a system unit.
+    script = (ROOT / 'scripts/prepare-ocserv-161.sh').read_text()
+    launch = script[script.index('encoded=$('):script.index('\nbundle "$work/tree"')]
+    assert '--expand-environment' not in launch
+    assert 'DynamicUser=yes' in launch and 'PrivateNetwork=yes' in launch
+    assert 'tarfile.data_filter' in script
+    source = tmp_path / 'fixture'
+    source.write_bytes(b'upstream input\0')
+    prefix = '/opt/userrtm-ocserv/1.6.1-mobile-adaptive'
+    shim = r'''
+set -euo pipefail
+work=$1
+source_file=$2
+prefix=$3
+builder='value=literal; printf "%s|" "$value" "$0" "$1"; cat'
+systemd-run() {
+    [[ $* != *'$'* ]]
+    while [[ $1 != /usr/bin/python3 ]]; do shift; done
+    "$@"
+}
+'''
+    subprocess.run(['bash', '-c', shim + launch, 'test', tmp_path, source, prefix], check=True)
+    assert (tmp_path / 'programs.tar').read_bytes() == b'literal|build|' + prefix.encode() + b'|' + source.read_bytes()
+
+
+def test_jammy_license_links_materialized_without_symlinks(tmp_path):
+    import io
+    import sys
+    script = (ROOT / 'scripts/prepare-ocserv-161.sh').read_text()
+    code = script.split("python3 -I -c '\nimport sys, tarfile", 1)[1].split("\n'\ncd src/", 1)[0]
+    code = 'import sys, tarfile' + code
+    root = 'ocserv-1.6.1/src/ccan/'
+    for i, link in enumerate(('../licenses/CC0', '../../outside')):
+        target = tmp_path / str(i)
+        target.mkdir()
+        stream = io.BytesIO()
+        with tarfile.open(fileobj=stream, mode='w:xz') as ar:
+            for name in ('example/test', 'licenses/CC0'):
+                entry = tarfile.TarInfo(root + name)
+                entry.size = 4
+                ar.addfile(entry, io.BytesIO(b'text'))
+            entry = tarfile.TarInfo(root + 'example/LICENSE')
+            entry.type, entry.linkname = tarfile.SYMTYPE, link
+            ar.addfile(entry)
+        run = subprocess.run([sys.executable, '-I', '-c', code], cwd=target, input=stream.getvalue())
+        assert (run.returncode == 0) == (i == 0)
+        license_file = target / 'src' / root / 'example/LICENSE'
+        assert not license_file.is_symlink()
+        if not i:
+            assert license_file.read_bytes() == b'text'

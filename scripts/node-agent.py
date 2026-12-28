@@ -7,6 +7,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import platform
 import re
 import runpy
 import socket
@@ -561,7 +562,7 @@ def accept_engine(job, config):
             or job['build'] not in ENGINE_BUILDS or type(job['deadline']) is not int
             or not 0 < job['deadline'] - time.time() <= 180 or config.get('admission') is not True
             or config.get('next_host') or config.get('staged') or not has_admission_hooks()
-            or NODE_VERSION.read_text().strip() != '1.8.75'):
+            or NODE_VERSION.read_text().strip() != '1.8.76'):
         return
     run_id = job['id']
     if engine_state().get('engine_status', {}).get('id') == run_id:
@@ -575,7 +576,7 @@ def accept_engine(job, config):
                 '/usr/bin/python3', '-I', '/usr/local/sbin/any-node',
                 'align-engine', run_id, job['build'], str(job['deadline']), timeout=6)
     except (OSError, subprocess.SubprocessError):
-        engine_progress(run_id, 'failed')
+        engine_progress(run_id, 'launch')
         raise
 
 
@@ -587,9 +588,22 @@ class ReleaseRedirect(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def download_engines(updater, version, revision, archive):
+def engine_platform():
+    # Report only the bounded build target, never the contents of os-release.
+    try:
+        release = platform.freedesktop_os_release()
+        if release.get('ID') == 'ubuntu' and platform.machine() == 'x86_64':
+            return {'22.04': 'ubuntu22', '24.04': 'ubuntu24'}.get(release.get('VERSION_ID'), 'unsupported')
+    except (OSError, ValueError, AttributeError):
+        pass
+    return 'unsupported'
+
+
+def download_engines(updater, version, revision, archive, target):
+    if target not in ('ubuntu22', 'ubuntu24'):
+        raise ValueError('Unsupported node platform.')
     release = updater['api_json']('releases/latest')
-    name = f'ocserv-1.6.1-ubuntu24-amd64-{revision}.tar.gz'
+    name = f'ocserv-1.6.1-{target}-amd64-{revision}.tar.gz'
     base = f"https://github.com/{updater['REPO']}/releases/download/v{version}/"
     url = base + name
     asset, = [a for a in release['assets'] if a.get('name') == name]
@@ -611,24 +625,37 @@ def download_engines(updater, version, revision, archive):
 def prepare_and_align(build, directory, deadline):
     # Use the same immutable GitHub revision, published tag and completed
     # workflow checks as normal updates. Never execute a panel-supplied file.
-    updater = runpy.run_path(str(NODE_VERSION.with_name('update_panel.py')))
-    version, revision = updater['update_candidate']()
-    if version != '1.8.75' or NODE_VERSION.read_text().strip() != version:
-        raise ValueError('Node release changed.')
-    updater['fetch_release'](version, revision, directory, files=ENGINE_FILES)
-    scripts = directory / 'scripts'
-    switch = runpy.run_path(str(scripts / 'node-engine.py'))
-    prefix = switch['prefix'](build)
-    if not os.path.lexists(prefix):
-        archive = directory / 'engines.tar.gz'
-        download_engines(updater, version, revision, archive)
-        runpy.run_path(str(scripts / 'node-bundle.py'))['stage'](build, archive)
+    target = engine_platform()
+    if target == 'unsupported':
+        return 'platform'
+    step = 'release'
+    try:
+        updater = runpy.run_path(str(NODE_VERSION.with_name('update_panel.py')))
+        version, revision = updater['update_candidate']()
+        if version != '1.8.76' or NODE_VERSION.read_text().strip() != version:
+            raise ValueError('Node release changed.')
+        updater['fetch_release'](version, revision, directory, files=ENGINE_FILES)
+        scripts = directory / 'scripts'
+        switch = runpy.run_path(str(scripts / 'node-engine.py'))
+        prefix = switch['prefix'](build)
+        if not os.path.lexists(prefix):
+            archive = directory / 'engines.tar.gz'
+            step = 'download'
+            download_engines(updater, version, revision, archive, target)
+            step = 'stage'
+            runpy.run_path(str(scripts / 'node-bundle.py'))['stage'](build, archive)
+        step = 'verify'
+        # Verify the on-disk executable and dependencies even on a busy node.
+        # This command never selects a binary for the live service.
+        flags = [] if build == 'stock' else ['--' + build]
+        command('/bin/bash', str(scripts / 'prepare-ocserv-161.sh'), *flags, '--verify', timeout=35)
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        print(f'Engine preparation failed at {step} ({type(error).__name__})', file=sys.stderr)
+        return step
     try:
         switch['idle']()
     except switch['Busy']:
         return 'busy'
-    flags = [] if build == 'stock' else ['--' + build]
-    command('/bin/bash', str(scripts / 'prepare-ocserv-161.sh'), *flags, '--verify', timeout=35)
     if not 0 < deadline - time.time() <= 180:
         return 'expired'
     return switch['activate'](build)
@@ -677,6 +704,7 @@ def synchronize():
         update = report_update()
         report = {'revision': snapshot.get('revision', ''), **health, **update, **engine_state(), 'telemetry': sample.get('summary'),
                   'checks': {**report_checks(config, health), **collect_connectivity(),
+                             'engine_platform': engine_platform(),
                              'admission': has_admission_hooks()}}
         if report['checks']['admission'] and not config.get('admission'):
             # Seed sessions already active when upgrading before enabling new

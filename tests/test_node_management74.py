@@ -19,6 +19,8 @@ ACCESS = dict(revision='a' * 64, mode='add', nodes=[FIRST], members=['test'], pr
 @pytest.mark.parametrize('path,operation,payload', [
     (FIRST + '/settings', 'node_settings', {'name': 'West', 'pinned': True}),
     (FIRST + '/align-engine', 'node_align_engine', {}),
+    (FIRST + '/align-engine', 'node_align_engine', {'wait': True}),
+    (FIRST + '/align-engine', 'node_align_engine', {'cancel': 'a' * 24}),
     ('failover', 'node_failover', {'enabled': True}),
     ('access', 'set_node_access', ACCESS),
     ('access', 'set_node_access', dict(ACCESS, preview=False, preview_token='a' * 72)),

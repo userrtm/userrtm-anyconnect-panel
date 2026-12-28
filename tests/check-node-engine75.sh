@@ -6,7 +6,11 @@ umask 077
 cd "$(dirname "$0")/.."
 [[ $EUID == 0 && ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
 [[ -d /run/systemd/system && -d /home/runner/work/_temp && -c /dev/net/tun ]]
-[[ $(cat VERSION) == 1.8.75 && -x /usr/sbin/ocserv && -x /opt/userrtm-ocserv/1.6.1-mobile-adaptive/sbin/ocserv ]]
+target=${1:-mobile-adaptive}
+[[ $target == mobile-adaptive || $target == mobile-recovery ]]
+[[ $(cat VERSION) == 1.8.76 && -x /usr/sbin/ocserv && -x /opt/userrtm-ocserv/1.6.1-$target/sbin/ocserv ]]
+/usr/sbin/ocserv --version
+openconnect --version
 release=/usr/local/lib/userrtm-node/current
 unit=/etc/systemd/system/ocserv.service
 config=/etc/ocserv/ocserv.conf
@@ -20,16 +24,38 @@ for name in ocserv.service ocserv.socket; do
 done
 forward=$(cat /proc/sys/net/ipv4/ip_forward)
 client=
+# Only traffic from the two local endpoints of this disposable test can enter
+# this chain. Admit the first ClientHello and isolate the worker from retries.
+# Drop only on INPUT so the sender sees packet loss instead of a send error.
+chain="node76-$$"
+scope=(-i lo -s 127.0.0.1 -d 127.0.0.1 -p udp -m multiport --ports 29483 -j "$chain")
+created=0
+attached=0
+restore_udp() {
+    if (( attached )); then
+        iptables -w 3 -D INPUT "${scope[@]}"
+        attached=0
+    fi
+    if (( created )); then
+        iptables -w 3 -F "$chain"
+        iptables -w 3 -X "$chain"
+        created=0
+    fi
+}
+timer_count() {
+    grep -acF 'DTLS timer fired' "$testdir/server.log" || [[ $? == 1 ]]
+}
 cleanup() {
     local rc=$?
     set +e
+    restore_udp
     if (( rc )); then
         systemctl show -p ActiveState -p SubState -p Result ocserv.service
-        journalctl -u ocserv.service --no-pager -n 25
-        if [[ -f $testdir/client.log ]]; then tail -20 "$testdir/client.log"; fi
+        if [[ -f $testdir/server.log ]]; then echo "Worker timers observed: $(timer_count)"; fi
     fi
     if [[ -n $client ]]; then kill "$client" 2>/dev/null; wait "$client" 2>/dev/null; fi
     systemctl stop ocserv.service
+    rm -f "$testdir"/{client,server}.log
     sysctl -qw "net.ipv4.ip_forward=$forward"
     exit "$rc"
 }
@@ -71,27 +97,30 @@ password=$(openssl rand -hex 18)
 printf '%s\n%s\n' "$password" "$password" | ocpasswd -c /run/ocserv-node/ocpasswd -- fixture
 before=$(sha256sum "$config" /run/ocserv-node/ocpasswd "$testdir/node.json")
 # Use the actual distro executables with no socket activation or public binding.
+install -m 600 /dev/null "$testdir/server.log"
 cat > "$unit" <<'UNIT'
 [Service]
 Type=exec
 ExecStartPre=/usr/local/sbin/any-node prepare
-ExecStart=/usr/sbin/ocserv --foreground --pid-file /run/ocserv.pid --config /etc/ocserv/ocserv.conf
+StandardOutput=append:/etc/ocserv-node/server.log
+StandardError=inherit
+ExecStart=/usr/sbin/ocserv --foreground -d 7 --pid-file /run/ocserv.pid --config /etc/ocserv/ocserv.conf
 UNIT
 chmod 644 "$unit"
 systemctl daemon-reload
 systemctl start ocserv.service
 for _ in {1..50}; do occtl --json show users >/dev/null 2>&1 && break; sleep .1; done
-occtl --json show users
+occtl --json show users >/dev/null
 check() {
-    python3 -I - "$1" "$2" <<'PY'
+    python3 -I - "$1" "$2" "$target" <<'PY'
 import runpy, sys
 mod = runpy.run_path('scripts/node-engine.py')['activate'].__globals__
-expected, build = sys.argv[1:]
+expected, build, candidate = sys.argv[1:]
 if expected == 'rolled_back':
     real = mod['check_service']
     def unhealthy(node, agent, helper, target):
         result = real(node, agent, helper, target)
-        if target['build'] == 'mobile-adaptive':
+        if target['build'] == candidate:
             raise RuntimeError('simulated post-start failure')
         return result
     mod['check_service'] = unhealthy
@@ -104,7 +133,7 @@ def diagnostic(frame, event, args):
     return diagnostic
 
 sys.settrace(diagnostic)
-result = mod['activate']('mobile-adaptive')
+result = mod['activate'](candidate)
 sys.settrace(None)
 assert result == expected, (result, expected)
 engine = runpy.run_path('/usr/local/sbin/ocserv-node-connectivity')['running_ocserv_engine']()
@@ -113,12 +142,15 @@ print('Verified', result, build)
 PY
 }
 pin=$(openssl x509 -in "$SSL_CERT_FILE" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)
-connect() {
+start_client() {
+    : > "$testdir/client.log"
     openconnect --protocol=anyconnect --user=fixture --non-inter --passwd-on-stdin \
         --servercert="pin-sha256:$pin" --script=/bin/true --interface=labclient \
         --resolve=node.example.test:127.0.0.1 https://node.example.test:29483 \
         <<< "$password" > "$testdir/client.log" 2>&1 &
     client=$!
+}
+wait_for_dtls() {
     for _ in {1..150}; do
         kill -0 "$client"
         if grep -q 'Established DTLS connection' "$testdir/client.log"; then return; fi
@@ -126,25 +158,57 @@ connect() {
     done
     return 1
 }
-connect
+disconnect_client() {
+    kill -INT "$client"
+    for _ in {1..100}; do if ! kill -0 "$client" 2>/dev/null; then break; fi; sleep .1; done
+    if kill -0 "$client" 2>/dev/null; then exit 1; fi
+    wait "$client" || :
+    client=
+    for _ in {1..80}; do
+        if occtl --json show users | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin) != [])'; then break; fi
+        sleep .1
+    done
+    occtl --json show users | python3 -c 'import json,sys; assert json.load(sys.stdin) == []'
+}
+start_client
+wait_for_dtls
 pid=$(systemctl show -p MainPID --value ocserv.service)
 check busy system
 kill -0 "$client"
 [[ $(systemctl show -p MainPID --value ocserv.service) == "$pid" ]]
-kill -INT "$client"
-for _ in {1..100}; do if ! kill -0 "$client" 2>/dev/null; then break; fi; sleep .1; done
-if kill -0 "$client" 2>/dev/null; then exit 1; fi
-wait "$client" || :
-client=
-for _ in {1..80}; do
-    if occtl --json show users | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin) != [])'; then break; fi
-    sleep .1
-done
+disconnect_client
 check rolled_back system
-check installed mobile-adaptive
-check unchanged mobile-adaptive
-connect
+check installed "$target"
+check unchanged "$target"
+start_client
+wait_for_dtls
 kill -0 "$client"
 occtl --json show users | python3 -c 'import json,sys; rows=json.load(sys.stdin); assert any(r["Username"] == "fixture" and r["State"] == "connected" for r in rows)'
+disconnect_client
+
+# Withhold the first server flight and any subsequent datagrams until the
+# worker timer runs without new client input. Release immediately on evidence
+# of both a dropped reply and a fresh timer. Never restart this client.
+baseline=$(timer_count)
+iptables -w 3 -N "$chain"
+created=1
+iptables -w 3 -A "$chain" -p udp --dport 29483 -m limit --limit 1/min --limit-burst 1 -j RETURN
+iptables -w 3 -A "$chain" -p udp --sport 29483 -j DROP
+iptables -w 3 -A "$chain" -j DROP
+iptables -w 3 -I INPUT 1 "${scope[@]}"
+attached=1
+start_client
+for _ in {1..100}; do
+    kill -0 "$client"
+    if (( $(timer_count) > baseline )); then break; fi
+    sleep .05
+done
+timers=$(( $(timer_count) - baseline ))
+dropped=$(iptables -w 3 -nvxL "$chain" --line-numbers | awk '$1 == 2 {print $2}')
+restore_udp
+echo "Isolated handshake timers=$timers omitted_replies=$dropped"
+(( timers > 0 && dropped > 0 ))
+wait_for_dtls
+kill -0 "$client"
 [[ $(sha256sum "$config" /run/ocserv-node/ocpasswd "$testdir/node.json") == "$before" ]]
 echo 'Verified idle-only node activation, backup rollback, DTLS clients and retained node state'

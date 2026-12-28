@@ -601,7 +601,8 @@ def record_event(payload):
     if op == "set_limit":
         detail += f" · Sınır {payload['max_same_clients']} · Kapatılması istenen {len(payload.get('disconnect', []))}"
     if op == "node_align_engine":
-        detail = f"Node {payload['id']}"
+        mode = "Bekleme iptal edildi" if "cancel" in payload else "Boşalınca" if payload.get("wait") else "Şimdi"
+        detail = f"Node {payload['id']} · {mode}"
     if op == "queue_node_update":
         detail = f"VPN sunucusu {payload['id']} · v{payload['version']}"
     if op in ("tunnel_recover", "set_tunnel_display"):
@@ -2872,11 +2873,15 @@ def api_align_node_engine(node_id):
     if not request.is_secure:
         return jsonify(error="Node administration requires HTTPS."), 403
     try:
-        if node_admin_body(128) != {} or not re.fullmatch(r"[a-f0-9]{24}", node_id):
+        body = node_admin_body(128)
+        if not re.fullmatch(r"[a-f0-9]{24}", node_id) or not (
+                body == {} or (set(body) == {"wait"} and body["wait"] is True)
+                or (set(body) == {"cancel"} and isinstance(body["cancel"], str)
+                    and re.fullmatch(r"[a-f0-9]{24}", body["cancel"]))):
             raise ValueError("node_invalid")
     except ValueError as exc:
         return operation_error(exc)
-    return api_operation({"op": "node_align_engine", "id": node_id})
+    return api_operation({"op": "node_align_engine", "id": node_id, **body})
 
 
 @app.post("/api/nodes/<node_id>/update")
