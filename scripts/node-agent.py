@@ -640,6 +640,10 @@ def accept_update(job, report):
 
 
 ENGINE_BUILDS = ('stock', 'oneconnect', 'sleep', 'mobile', 'mobile-recovery', 'mobile-adaptive')
+UBUNTU_TARGETS = {'22.04': 'ubuntu22', '24.04': 'ubuntu24', '26.04': 'ubuntu26'}
+# Ubuntu 26.04 packages are validated in the lab only. Do not fetch or
+# activate them on a managed node, even if a local build already exists.
+CUSTOM_ENGINE_TARGETS = ('ubuntu22', 'ubuntu24')
 ENGINE_LOCK = Path('/run/userrtm-node-install.lock')
 ENGINE_FILES = {'VERSION', 'scripts/node-engine.py', 'scripts/node-bundle.py', 'scripts/prepare-ocserv-161.sh'}
 
@@ -664,10 +668,13 @@ def accept_engine(job, config):
             or job['build'] not in ENGINE_BUILDS or type(job['deadline']) is not int
             or not 0 < job['deadline'] - time.time() <= 180 or config.get('admission') is not True
             or config.get('next_host') or config.get('staged') or not has_admission_hooks()
-            or NODE_VERSION.read_text().strip() != '1.8.77'):
+            or NODE_VERSION.read_text().strip() != '1.8.79'):
         return
     run_id = job['id']
     if engine_state().get('engine_status', {}).get('id') == run_id:
+        return
+    if engine_platform() not in CUSTOM_ENGINE_TARGETS:
+        engine_progress(run_id, 'platform')
         return
     engine_progress(run_id, 'running')
     try:
@@ -690,19 +697,28 @@ class ReleaseRedirect(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def engine_platform():
-    # Report only the bounded build target, never the contents of os-release.
+def host_platform():
+    # Keep arbitrary os-release contents and device identifiers out of heartbeats.
     try:
         release = platform.freedesktop_os_release()
-        if release.get('ID') == 'ubuntu' and platform.machine() == 'x86_64':
-            return {'22.04': 'ubuntu22', '24.04': 'ubuntu24'}.get(release.get('VERSION_ID'), 'unsupported')
     except (OSError, ValueError, AttributeError):
-        pass
+        release = {}
+    series = release.get('VERSION_ID', '')
+    return {'os': 'ubuntu' if release.get('ID') == 'ubuntu' else 'other',
+            'release': series if isinstance(series, str) and re.fullmatch(r'[0-9]{2}\.[0-9]{2}', series) else '',
+            'arch': {'x86_64': 'amd64', 'aarch64': 'arm64'}.get(platform.machine(), 'other')}
+
+
+def engine_platform(host=None):
+    if host is None:
+        host = host_platform()
+    if host['os'] == 'ubuntu' and host['arch'] == 'amd64':
+        return UBUNTU_TARGETS.get(host['release'], 'unsupported')
     return 'unsupported'
 
 
 def download_engines(updater, version, revision, archive, target):
-    if target not in ('ubuntu22', 'ubuntu24'):
+    if target not in CUSTOM_ENGINE_TARGETS:
         raise ValueError('Unsupported node platform.')
     release = updater['api_json']('releases/latest')
     name = f'ocserv-1.6.1-{target}-amd64-{revision}.tar.gz'
@@ -728,13 +744,13 @@ def prepare_and_align(build, directory, deadline):
     # Use the same immutable GitHub revision, published tag and completed
     # workflow checks as normal updates. Never execute a panel-supplied file.
     target = engine_platform()
-    if target == 'unsupported':
+    if target not in CUSTOM_ENGINE_TARGETS:
         return 'platform'
     step = 'release'
     try:
         updater = runpy.run_path(str(NODE_VERSION.with_name('update_panel.py')))
         version, revision = updater['update_candidate']()
-        if version != '1.8.77' or NODE_VERSION.read_text().strip() != version:
+        if version != '1.8.79' or NODE_VERSION.read_text().strip() != version:
             raise ValueError('Node release changed.')
         updater['fetch_release'](version, revision, directory, files=ENGINE_FILES)
         scripts = directory / 'scripts'
@@ -804,9 +820,10 @@ def synchronize():
             health = {'certificate_expires': 0, 'vpn_ready': False}
         sample = collect_node_report()
         update = report_update()
+        host = host_platform()
         report = {'revision': snapshot.get('revision', ''), **health, **update, **engine_state(), 'telemetry': sample.get('summary'),
                   'checks': {**report_checks(config, health), **collect_connectivity(),
-                             'engine_platform': engine_platform(),
+                             'host_platform': host, 'engine_platform': engine_platform(host),
                              'admission': has_admission_hooks()}}
         video_report(report['checks'], report['telemetry'])
         if report['checks']['admission'] and not config.get('admission'):

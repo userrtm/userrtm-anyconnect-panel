@@ -21,7 +21,8 @@ sudo bash scripts/prepare-ocserv-161.sh --mobile-recovery [--source DOSYA | --ve
 sudo bash scripts/prepare-ocserv-161.sh --mobile-adaptive [--source DOSYA | --verify]
 bash scripts/prepare-ocserv-161.sh --dependencies
 
-Ubuntu 22.04 veya 24.04 ve systemd gerekir. --dependencies paketleri listeler, kurmaz.
+Ubuntu 22.04, 24.04 veya 26.04 (amd64) ve systemd gerekir. --dependencies paketleri listeler, kurmaz.
+Derleme için güvenlik güncellemeleri uygulanmış Python 3 (tarfile.data_filter) gerekir.
 Kaynak özeti doğrulanır. Derleme ağ bağlantısı olmayan geçici kullanıcıyla
 yapılır. /opt/userrtm-ocserv/1.6.1 hazırlanır. Çalışan VPN değiştirilmez.
 --oneconnect ayrı /opt/userrtm-ocserv/1.6.1-oneconnect dizinini kullanır.
@@ -63,6 +64,14 @@ PACKAGES
     *) usage >&2; exit 2 ;;
 esac
 [[ $EUID == 0 ]] || die 'sudo ile çalıştırın.'
+python3 -I - <<'PLATFORM'
+import platform
+
+release = platform.freedesktop_os_release()
+if (release.get('ID') != 'ubuntu' or release.get('VERSION_ID') not in ('22.04', '24.04', '26.04')
+        or platform.machine() != 'x86_64'):
+    raise SystemExit('Ubuntu 22.04, 24.04 veya 26.04 (amd64) gerekir.')
+PLATFORM
 secure_dir() {
     [[ -d $1 && ! -L $1 && $(stat -c %u "$1") == 0 ]] &&
         (( (8#$(stat -c %a "$1") & 0022) == 0 )) || die "Güvensiz veya eksik dizin $1"
@@ -176,6 +185,10 @@ fi
 for tool in systemd-run meson ninja pkg-config gcc make python3 sha256sum; do
     command -v "$tool" >/dev/null || die "$tool eksik. --dependencies listesini kontrol edin."
 done
+# Jammy's original Python lacks the safe extraction filter. Prebuilt bundle
+# verification never extracts source, so only gate a new source build.
+python3 -I -c 'import tarfile, sys; sys.exit(not callable(getattr(tarfile, "data_filter", None)))' ||
+    die 'Güvenli kaynak açma desteği eksik. Ubuntu güvenlik güncellemelerini ve Python 3 güncellemelerini kurun.'
 [[ -d /run/systemd/system ]] || die 'Çalışan bir systemd gerekli.'
 pkg-config --exists libsystemd libseccomp && [[ -f /usr/include/security/pam_appl.h ]] ||
     die 'libsystemd-dev, libseccomp-dev ve libpam0g-dev gereklidir.'
@@ -190,7 +203,8 @@ else
             -fsSL "$1" -o "$source_file"
     }
     fetch "https://www.infradead.org/ocserv/download/ocserv-$version.tar.xz" ||
-        fetch "https://archive.ubuntu.com/ubuntu/pool/universe/o/ocserv/ocserv_${version}.orig.tar.xz"
+        fetch "https://archive.ubuntu.com/ubuntu/pool/universe/o/ocserv/ocserv_${version}.orig.tar.xz" ||
+        fetch "https://distfiles.alpinelinux.org/distfiles/edge/ocserv-$version.tar.xz"
 fi
 printf '%s  %s\n' "$digest" "$source_file" | sha256sum --strict -c - || die 'Kaynak özeti uyuşmuyor.'
 
@@ -840,7 +854,7 @@ with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as archive:
 BUILD
 )
 # Jammy's systemd 249 has no option to disable environment expansion in
-# ExecStart. Keep the builder literal on both releases and leave stdin solely
+# ExecStart. Keep the builder literal on all releases and leave stdin solely
 # for the verified source archive. The decoded script runs inside the sandbox.
 encoded=$(printf '%s' "$builder" | base64 -w0)
 systemd-run --quiet --wait --collect --pipe --service-type=exec \

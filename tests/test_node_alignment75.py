@@ -23,7 +23,7 @@ def fixture(h):
 def heartbeat(h, node, engine=OTHER, status=None):
     before = h.load_nodes()['nodes'][node['id']]
     return call(h, 'sync_node', key=node['key'], revision=before['revision'],
-                checks={'admission': True, 'engine': engine}, version='1.8.77', vpn_ready=True,
+                checks={'admission': True, 'engine': engine}, version='1.8.79', vpn_ready=True,
                 certificate_expires=int(time.time()) + 5000, engine_status=status)
 
 
@@ -40,7 +40,7 @@ def test_one_node_alignment_requires_fresh_runtime_evidence(hub):
     with pytest.raises(ValueError, match='busy'):
         call(h, 'node_align_engine', id=key)
     with pytest.raises(ValueError, match='busy'):
-        call(h, 'queue_node_update', id=key, version='1.8.78')
+        call(h, 'queue_node_update', id=key, version='1.8.79')
     job = heartbeat(h, node)['engine_job']
     assert set(job) == {'id', 'build', 'deadline'} and job['build'] == BASE['build']
     assert not heartbeat(h, node).get('engine_job')
@@ -103,7 +103,7 @@ def agent(tmp_path):
     a.SNAPSHOT = tmp_path / 'snapshot.json'
     a.ENGINE_LOCK = tmp_path / 'install.lock'
     a.NODE_VERSION = tmp_path / 'VERSION'
-    a.NODE_VERSION.write_text('1.8.77')
+    a.NODE_VERSION.write_text('1.8.79')
     a.command = Mock()
     a.has_admission_hooks = lambda: True
     return a
@@ -122,6 +122,7 @@ def test_gate_rejects_new_logins_only_while_exclusively_locked(agent):
 
 def test_cannot_send_arbitrary_commands_or_replay(agent):
     a = agent
+    a.engine_platform = lambda: 'ubuntu24'
     job = {'id': 'a'*24, 'build': BASE['build'], 'deadline': int(time.time()) + 120}
     for change in ({'id': 'bad'}, {'url': 'https://example.test'}, {'build': '--help'}, {'build': []},
                    {'deadline': 4}, {'deadline': True}):
@@ -140,16 +141,32 @@ def test_cannot_send_arbitrary_commands_or_replay(agent):
     a.prepare_and_align.assert_called_once()
 
 
+@pytest.mark.parametrize('target', ['ubuntu26', 'unsupported'])
+def test_unavailable_platform_never_launches_downloads_or_activates(agent, tmp_path, target):
+    agent.engine_platform = lambda: target
+    job = {'id': 'b'*24, 'build': BASE['build'], 'deadline': int(time.time()) + 120}
+    agent.accept_engine(job, {'admission': True})
+    assert agent.engine_state()['engine_status'] == {'id': job['id'], 'phase': 'platform'}
+    agent.command.assert_not_called()
+    agent.runpy = Mock()
+    assert agent.prepare_and_align(job['build'], tmp_path, job['deadline']) == 'platform'
+    agent.runpy.run_path.assert_not_called()
+    fetch = Mock()
+    with pytest.raises(ValueError):
+        agent.download_engines({'api_json': fetch}, '1.8.79', 'a' * 40, tmp_path / 'dest', target)
+    fetch.assert_not_called()
+
+
 @pytest.mark.parametrize('change', ['digest', 'size', 'origin', 'sha', 'content', 'none'])
 @pytest.mark.parametrize('target', ['ubuntu22', 'ubuntu24'])
 def test_engine_selection_requires_pinned_release_and_digest(agent, tmp_path, change, target):
     revision = 'a' * 40
     name = f'ocserv-1.6.1-{target}-amd64-{revision}.tar.gz'
     data = b'fixture'
-    url = f'https://github.com/x/y/releases/download/v1.8.77/{name}'
+    url = f'https://github.com/x/y/releases/download/v1.8.79/{name}'
     metadata = dict(name=name, digest='sha256:' + hashlib.sha256(data).hexdigest(),
                     browser_download_url=url, size=len(data), state='uploaded')
-    release = dict(tag_name='v1.8.77', target_commitish=revision, assets=[metadata], prerelease=False, draft=False)
+    release = dict(tag_name='v1.8.79', target_commitish=revision, assets=[metadata], prerelease=False, draft=False)
     if change == 'digest':
         metadata.pop('digest')
     if change == 'size':
@@ -164,7 +181,7 @@ def test_engine_selection_requires_pinned_release_and_digest(agent, tmp_path, ch
     opener.return_value.open.return_value = io.BytesIO(data)
     dest = tmp_path / 'dest'
     def fetch():
-        agent.download_engines({'REPO': 'x/y', 'api_json': lambda path: release}, '1.8.77', revision, dest, target)
+        agent.download_engines({'REPO': 'x/y', 'api_json': lambda path: release}, '1.8.79', revision, dest, target)
     if change == 'none':
         fetch()
         assert dest.read_bytes() == data
@@ -195,7 +212,7 @@ def wait_for_idle(h, node):
 def idle_report(h, node, sessions=0, engine=OTHER):
     return call(h, 'sync_node', key=node['key'], revision=h.load_nodes()['nodes'][node['id']]['revision'],
                 checks={'admission': True, 'engine': engine, 'engine_platform': 'ubuntu22'},
-                version='1.8.77', vpn_ready=True, telemetry={'sessions': sessions},
+                version='1.8.79', vpn_ready=True, telemetry={'sessions': sessions},
                 certificate_expires=int(time.time()) + 5000)
 
 
@@ -238,19 +255,33 @@ def test_stop_waiting_without_dispatch(hub, stop):
 @pytest.mark.parametrize(('system', 'series', 'machine', 'expected'), [
     ('ubuntu', '22.04', 'x86_64', 'ubuntu22'), ('ubuntu', '24.04', 'x86_64', 'ubuntu24'),
     ('ubuntu', '22.04', 'aarch64', 'unsupported'), ('debian', '22.04', 'x86_64', 'unsupported'),
-    ('ubuntu', '26.04', 'x86_64', 'unsupported')])
+    ('ubuntu', '26.04', 'x86_64', 'ubuntu26'), ('ubuntu', '26.04', 'aarch64', 'unsupported'),
+    ('ubuntu', '26.10', 'x86_64', 'unsupported'), ('ubuntu', '26.04', 'other', 'unsupported')])
 def test_local_platform_only(agent, system, series, machine, expected):
     agent.platform = Mock()
     agent.platform.freedesktop_os_release.return_value = {'ID': system, 'VERSION_ID': series}
     agent.platform.machine.return_value = machine
-    assert agent.engine_platform() == expected
+    host = agent.host_platform()
+    assert host == {'os': 'ubuntu' if system == 'ubuntu' else 'other', 'release': series,
+                    'arch': {'x86_64': 'amd64', 'aarch64': 'arm64'}.get(machine, 'other')}
+    assert agent.engine_platform() == expected == agent.engine_platform(host)
+
+
+def test_platform_diagnostics_exclude_unsanitized_release_and_machine(agent):
+    agent.platform = Mock()
+    agent.platform.freedesktop_os_release.return_value = {'ID': 'private-os', 'VERSION_ID': '26.04-private'}
+    agent.platform.machine.return_value = 'private-machine'
+    assert agent.host_platform() == {'os': 'other', 'release': '', 'arch': 'other'}
+    agent.platform.freedesktop_os_release.side_effect = OSError()
+    assert agent.engine_platform() == 'unsupported'
 
 
 @pytest.mark.parametrize('step', ['platform', 'release', 'download', 'stage', 'verify', 'busy', 'installed'])
-def test_staging_barriers_and_jammy_selection(agent, tmp_path, step):
+@pytest.mark.parametrize('target', ['ubuntu22', 'ubuntu24'])
+def test_staging_barriers_and_platform_selection(agent, tmp_path, step, target):
     class Busy(Exception):
         pass
-    agent.engine_platform = lambda: 'unsupported' if step == 'platform' else 'ubuntu22'
+    agent.engine_platform = lambda: 'unsupported' if step == 'platform' else target
     def check(name, value=None):
         def fn(*args, **kw):
             if step == name:
@@ -260,7 +291,7 @@ def test_staging_barriers_and_jammy_selection(agent, tmp_path, step):
     active = Mock(return_value='installed')
     switch = dict(prefix=lambda b: tmp_path / 'absent', Busy=Busy,
                   idle=Mock(side_effect=Busy if step == 'busy' else None), activate=active)
-    release = dict(update_candidate=check('release', ('1.8.77','0'*40)), fetch_release=Mock())
+    release = dict(update_candidate=check('release', ('1.8.79','0'*40)), fetch_release=Mock())
     agent.runpy = Mock()
     agent.runpy.run_path.side_effect = [release, switch, dict(stage=check('stage'))]
     agent.download_engines = Mock(side_effect=check('download'))
@@ -268,6 +299,6 @@ def test_staging_barriers_and_jammy_selection(agent, tmp_path, step):
     assert agent.prepare_and_align('mobile-recovery', tmp_path, time.time()+120) == step
     assert active.called == (step == 'installed')
     if step not in ('release', 'platform'):
-        assert agent.download_engines.call_args.args[-1] == 'ubuntu22'
+        assert agent.download_engines.call_args.args[-1] == target
     if step == 'busy':
         assert '--verify' in agent.command.call_args.args

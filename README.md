@@ -1,8 +1,32 @@
 # UserrTM AnyConnect Panel
 
-**[Kararlı sürüm v1.8.74](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.74)**
+**[Son kararlı sürüm](https://github.com/userrtm/userrtm-anyconnect-panel/releases/latest)**
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
+
+## Sürüm 1.8.79 · Ubuntu uyumluluğu ve kurulum
+
+[Ubuntu uyumluluğu ve laboratuvar denemeleri](RELEASE-1.8.79.md)
+
+Ubuntu 22.04, 24.04 ve 26.04 amd64 üzerinde ana panel kurulumu ve yükseltme sınandı. 22.04’teki eski 1.1.3-1 paketi için temiz kurulum artık doğrulanmış ocserv 1.6.1 kullanır. Mevcut VPN motoru güncelleme sırasında korunur. Ubuntu 26.04’te dağıtımın motoru kullanılır ve özel motora otomatik geçiş kapalıdır.
+
+v1.8.78 için hazırlanan aşağıdaki değişiklikler v1.8.79 ile birlikte dağıtılır.
+
+## Sürüm 1.8.78
+
+[Kuruluma devam etme, SSH menüsü ve güvenli panel portu geçişi](RELEASE-1.8.78.md)
+
+## Sürüm 1.8.77
+
+[Mobil video ve bağlantı koruması](RELEASE-1.8.77.md)
+
+## Sürüm 1.8.76
+
+[Ubuntu 22.04 ve 24.04 için Node motoru](RELEASE-1.8.76.md)
+
+## Sürüm 1.8.75
+
+[Node motor yönetimi](RELEASE-1.8.75.md)
 
 ## Sürüm 1.8.74
 
@@ -567,10 +591,10 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 
 ## Tek komutla kurulum
 
-Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te şu komutu çalıştırın.
+Bu komut için önce [v1.8.79 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.79) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.74 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.74/install.sh)
+USERRTM_INSTALL_REF=v1.8.79 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.79/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.

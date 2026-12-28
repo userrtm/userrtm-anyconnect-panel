@@ -2,6 +2,8 @@
 
 The caller authenticates the *entire* asset against the release digest before
 calling stage(). A manifest inside an archive is not an authenticity check.
+Source builds need security-patched Python (tarfile.data_filter). Staging
+uses the fixed archive reader below and does not extract the upstream source.
 Only the CI packer executes the repository's preparation script. Staging never
 executes downloaded binaries or scripts and never touches a running service.
 """
@@ -66,7 +68,7 @@ def require(condition):
 def ubuntu_series():
     release = platform.freedesktop_os_release()
     require(os.geteuid() == OWNER and platform.machine() == 'x86_64' and
-            release.get('ID') == 'ubuntu' and release.get('VERSION_ID') in ('22.04', '24.04'))
+            release.get('ID') == 'ubuntu' and release.get('VERSION_ID') in ('22.04', '24.04', '26.04'))
     return release['VERSION_ID']
 
 
@@ -202,22 +204,24 @@ def unpack(stream, target, root):
     require(stream.read(end + 1) == bytes(end))
 
 
-def stage(build, archive_path):
+def stage(build, archive_path, *, base=None):
     """Publish exactly one previously absent tree, without activation."""
     ubuntu_series()
-    target = BASE / prefix(build)
-    trusted_directory(BASE.parent)
+    if base is None:
+        base = BASE
+    target = base / prefix(build)
+    trusted_directory(base.parent)
     with open_regular(archive_path, MAX_ARCHIVE) as raw:
-        if not os.path.lexists(BASE):
-            BASE.mkdir(mode=0o755)
-            BASE.chmod(0o755)
-        trusted_directory(BASE)
-        fd = os.open(BASE, os.O_DIRECTORY | os.O_NOFOLLOW)
+        if not os.path.lexists(base):
+            base.mkdir(mode=0o755)
+            base.chmod(0o755)
+        trusted_directory(base)
+        fd = os.open(base, os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             # Interoperate with the preparation script's advisory build lock.
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             require(not os.path.lexists(target))
-            with tempfile.TemporaryDirectory(prefix='.bundle-', dir=BASE) as tmp:
+            with tempfile.TemporaryDirectory(prefix='.bundle-', dir=base) as tmp:
                 tree = Path(tmp) / 'tree'
                 tree.mkdir(mode=0o700)
                 for name in ('bin', 'sbin', 'libexec'):

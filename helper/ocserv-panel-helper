@@ -934,7 +934,7 @@ def profile_details(meta=None, record=None, *, prefer_stable_ios=False):
     return {'endpoints': endpoints, 'network': network}
 
 
-def verify_subscription_origin(base):
+def verify_subscription_origin(base, *, require_probe=False):
     endpoint = urlsplit(base)
     host, port = endpoint.hostname, endpoint.port or 443
     try:
@@ -942,7 +942,7 @@ def verify_subscription_origin(base):
     except ValueError:
         literal = None
 
-    if PANEL_CERTIFICATE.is_file():
+    if not require_probe and PANEL_CERTIFICATE.is_file():
         name_check = '-checkip' if literal else '-checkhost'
         check = run(['openssl', 'x509', '-in', str(PANEL_CERTIFICATE), '-noout', name_check, host], timeout=3)
         if check.returncode == 0:
@@ -1203,7 +1203,7 @@ def tunnel_policy_view(meta, gateways):
             continue
         applied = gateway.get('applied') or {}
         host = applied.get('domain') or key
-        connected, _, wireguard, _ = gateway_health(gateway, now)
+        connected, _, wireguard, checks = gateway_health(gateway, now)
         eligible = verified_ingress(gateways, key)
         current = bool(eligible and gateway.get('desired') == applied
                        and connected and wireguard is not False)
@@ -1224,6 +1224,8 @@ def tunnel_policy_view(meta, gateways):
         rows.append({'id': key, 'domain': host, 'managed': key in members, 'ready': ready, **display,
                      'registered_at': registered if type(registered) is int and registered > 0 else None,
                      'eligible': eligible, 'count': len(members.get(key, ())) + (all_count if eligible else 0), **issue})
+        if host_info := checked_host_platform(checks.get('host_platform')):
+            rows[-1]['host_platform'] = host_info
         identities.append((key, host, eligible, display, gateway.get('key_hash'), gateway.get('hub_address'),
                            gateway.get('hub_key'), (gateway.get('desired') or {}).get('id')))
     # Heartbeats and byte counters must not invalidate an open editing dialog.
@@ -1734,6 +1736,28 @@ def diagnostic_number(value):
     return type(value) in (int, float) and 0 <= value <= 10**18 and math.isfinite(value)
 
 
+def host_platform():
+    """Report only fixed labels, never arbitrary os-release data."""
+    try:
+        release = platform.freedesktop_os_release()
+    except (OSError, ValueError, AttributeError):
+        release = {}
+    series = release.get('VERSION_ID', '')
+    return {'os': 'ubuntu' if release.get('ID') == 'ubuntu' else 'other',
+            'release': series if isinstance(series, str) and re.fullmatch(r'[0-9]{2}\.[0-9]{2}', series) else '',
+            'arch': {'x86_64': 'amd64', 'aarch64': 'arm64'}.get(platform.machine(), 'other')}
+
+
+def checked_host_platform(value):
+    """Only keep bounded OS, release and architecture labels from registered agents."""
+    if (type(value) is not dict or set(value) != {'os', 'release', 'arch'}
+            or value['os'] not in ('ubuntu', 'other') or value['arch'] not in ('amd64', 'arm64', 'other')
+            or not isinstance(value['release'], str)
+            or (value['release'] and not re.fullmatch(r'[0-9]{2}\.[0-9]{2}', value['release']))):
+        return None
+    return value
+
+
 def gateway_checks(report):
     checks = {key: report[key] for key in
               ('forwarding', 'wg_handshake', 'relay_rules', 'public_route', 'speed_ready', 'legacy_route_conflict')
@@ -1746,6 +1770,8 @@ def gateway_checks(report):
     mtu = report.get('wg_mtu')
     if type(mtu) is int and 68 <= mtu <= 65535:
         checks['wg_mtu'] = mtu
+    if host_info := checked_host_platform(report.get('host_platform')):
+        checks['host_platform'] = host_info
     return checks
 
 
@@ -2261,6 +2287,7 @@ def claim_replacement(registry, req, now):
         raise ValueError('tunnel_invalid')
     state.update({field: pending[field] for field in ('key', 'key_hash', 'public_ip')})
     state.pop('replacement')
+    state['panel_listener'] = req.get('_listener')
     refresh_gateway_route(state, now, same_peer=False)
     # Ignore any unsolicited diagnostics/ready flag on the bootstrap request.
     result = hub_gateway_sync(state, {'wireguard_key': peer}, now)
@@ -2348,6 +2375,7 @@ def tunnel_action(req):
         if domain is None:
             return claim_replacement(registry, req, now)
         state = gateways[domain]
+        state['panel_listener'] = req.get('_listener')
         checks = req.get('checks')
         if isinstance(checks, dict):
             samples = gateway_checks(checks)
@@ -3059,6 +3087,7 @@ def add_engine_comparisons(view):
     records = view['nodes']
     local = checked_engine(running_ocserv_engine()) if any(n.get('_engine') for n in records) else None
     view['local_engine'] = engine_label(local)
+    view['local_platform'] = host_platform()
     now = int(time.time())
     for item in records:
         raw = item.pop('_engine', None)
@@ -3071,6 +3100,10 @@ def add_engine_comparisons(view):
             sync['profile'] = profile
         sync['available'] = bool(sync['available'] and eligible_engine(local, engine))
     return view
+
+
+UBUNTU_TARGETS = {'22.04': 'ubuntu22', '24.04': 'ubuntu24', '26.04': 'ubuntu26'}
+CUSTOM_ENGINE_TARGETS = ('ubuntu22', 'ubuntu24')
 
 
 def node_report(req):
@@ -3095,8 +3128,18 @@ def node_report(req):
     if isinstance(checks, dict):
         if checks.get('video_return') is True:
             clean['video_return'] = True
-        if checks.get('engine_platform') in ('ubuntu22', 'ubuntu24', 'unsupported'):
-            clean['engine_platform'] = checks['engine_platform']
+        if 'engine_platform' in checks or 'host_platform' in checks:
+            target = checks.get('engine_platform')
+            if target not in UBUNTU_TARGETS.values():
+                target = 'unsupported'
+            if 'host_platform' in checks:
+                host = checked_host_platform(checks['host_platform'])
+                if host:
+                    clean['host_platform'] = host
+                if (not host or host['os'] != 'ubuntu' or host['arch'] != 'amd64'
+                        or UBUNTU_TARGETS.get(host['release']) != target):
+                    target = 'unsupported'
+            clean['engine_platform'] = target
         engine = checked_engine(checks.get('engine'))
         if engine:
             clean['engine'] = engine
@@ -4056,17 +4099,29 @@ def eligible_engine(main, node):
 
 def node_video_profile(main, remote, platform):
     """Only allow an explicit same-version change on an already managed mobile node."""
-    if (platform not in ('ubuntu22', 'ubuntu24') or not main or not remote
+    if (platform not in CUSTOM_ENGINE_TARGETS or not main or not remote
             or not main['digest'] or not remote['digest'] or main['build'] != 'mobile-recovery'
             or main['version'] != remote['version'] or remote['version'] != '1.6.1'):
         return None
     return {'mobile-recovery': 'video', 'mobile-adaptive': 'restore'}.get(remote['build'])
 
 
+def node_change_active(node, now):
+    # Keep expired requests visible for review and cancellation, but do not
+    # reserve the node after the server-side deadline.
+    change = node.get('change')
+    return bool(change) and (type(change.get('expires_at')) is not int or change['expires_at'] > now)
+
+
 def engine_node_ready(node, revision, now):
-    return (node.get('version') == '1.8.77' and node.get('admission') is True
+    # Older agents omitted the field. A detected platform is not evidence
+    # that a native custom engine exists for it.
+    target = (node.get('checks') or {}).get('engine_platform')
+    if target is not None and target not in CUSTOM_ENGINE_TARGETS:
+        return False
+    return (node.get('version') == '1.8.79' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
-            and (node.get('change') or {}).get('expires_at', 0) <= now
+            and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
 
 
@@ -4122,7 +4177,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.77'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.79'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -4376,7 +4431,7 @@ def node_setup(registry, req, now):
         return {'applied': True}
     if action not in ('install', 'address', 'replace') or (action == 'install') == node_registered(node):
         raise ValueError('node_setup_invalid')
-    if change and change['expires_at'] > now and (action != 'install' or change.get('exchanged_at')):
+    if node_change_active(node, now) and (action != 'install' or change.get('exchanged_at')):
         raise ValueError('node_setup_busy')
     if (node_update_phase(node.get('update_job', {}), now) in NODE_UPDATE_PENDING
             or engine_phase(node, now) in ENGINE_PENDING):
@@ -4497,7 +4552,7 @@ def failover_eligible(registry, now, *, switching=False):
     nodes = registry['nodes']
     if not a or not b or a == b or a not in nodes or b not in nodes:
         return False
-    if any(nodes[k].get('maintenance') or nodes[k].get('private') or nodes[k].get('change')
+    if any(nodes[k].get('maintenance') or nodes[k].get('private') or node_change_active(nodes[k], now)
            or node_update_phase(nodes[k].get('update_job', {}), now) in NODE_UPDATE_PENDING for k in (a, b)):
         return False
     if switching and not (nodes[a].get('last_seen') and now - nodes[a]['last_seen'] > NODE_HEARTBEAT_MAX_AGE):
@@ -4680,7 +4735,7 @@ def node_action(req):
         node = nodes.get(node_id) if isinstance(node_id, str) else None
         if not node:
             raise ValueError('Node not found.')
-        if engine_phase(node, now) in ENGINE_PENDING or node.get('change', {}).get('expires_at', 0) > now:
+        if engine_phase(node, now) in ENGINE_PENDING or node_change_active(node, now):
             raise ValueError('node_setup_busy')
         if now - node.get('last_seen', 0) > NODE_HEARTBEAT_MAX_AGE:
             raise ValueError('Wait for the node to connect to the panel.')
@@ -4739,6 +4794,7 @@ def node_action(req):
             # The sync heartbeat is sampled before the node learns of a reset.
             # Only display totals from already accepted per-customer reports.
             customer_telemetry(telemetry, read_node_usage(node_id), now)
+        node['panel_listener'] = req.get('_listener')
         node.update(last_seen=now, revision=reported if reported == revision else '',
                     certificate_expires=cert if type(cert) is int and now < cert < now + 10 * 365 * 86400 else 0,
                     vpn_ready=req.get('vpn_ready') is True, telemetry=telemetry, checks=checks)
@@ -4857,6 +4913,7 @@ def node_action(req):
                     'version': node.get('update_job', {}).get('version')},
          **node_metrics(node_id, node, now),
          'engine_platform': (node.get('checks') or {}).get('engine_platform') if fresh_node_check(node, now) else None,
+         'host_platform': checked_host_platform((node.get('checks') or {}).get('host_platform')) if fresh_node_check(node, now) else None,
          'video_window': (node.get('checks') or {}).get('video') if fresh_node_check(node, now) else None,
          '_video_return': (node.get('checks') or {}).get('video_return') is True,
          'engine_sync': {'phase': engine_phase(node, now),
@@ -6841,7 +6898,8 @@ def _health_message(events):
         return None
     if events == [{'kind': 'test'}]:
         return 'UserrTM · VPN sağlık takibi · Test bildirimi. Bu bir arıza uyarısı değildir.'
-    labels = {'node': 'VPN node durumu', 'gateway': 'VPN girişi', 'latency': 'TLS gecikmesi', 'certificate': 'Sertifika süresi',
+    labels = {'node': 'VPN node durumu', 'node_sync': 'Node müşteri eşitlemesi',
+              'gateway': 'VPN girişi', 'latency': 'TLS gecikmesi', 'certificate': 'Sertifika süresi',
               'cpu': 'İşlemci yükü', 'ram': 'Bellek kullanımı', 'queue': 'TCP kuyruğu',
               'sessions': 'Oturum sınırı', 'service': 'Ana VPN servisi',
               'speed': 'Tünel trafiğinde belirgin hız düşüşü',
@@ -6852,6 +6910,7 @@ def _health_message(events):
               'unclosed': 'Kapanmayan veya eşleşmeyen açık oturumlar',
               'expiring': '24 saat içinde süresi dolacak hesaplar'}
     reasons = {'node_offline': 'Node raporu gecikti', 'node_vpn': 'VPN hazır değil',
+               'node_syncing': 'Güncel müşteri listesi henüz doğrulanmadı',
                'node_certificate': 'Geçerli sertifika bildirilmedi',
                'dns': 'DNS hatası', 'public_tcp': 'TCP hatası', 'public_timeout': 'TLS zaman aşımı',
                'public_handshake': 'TLS bağlantı hatası', 'public_name': 'Sertifika adı uyuşmuyor',
@@ -9175,6 +9234,9 @@ def health_performance(db, state, now, domain):
     return summary
 
 
+NODE_HEALTH_KINDS = ('node', 'node_sync')
+
+
 def health_transition(db, state, now, kind, problem, *, sample=None, confirm=2):
     if problem is None:
         return
@@ -9182,7 +9244,7 @@ def health_transition(db, state, now, kind, problem, *, sample=None, confirm=2):
     domain = sample.get('domain')
     key = kind + ':' + (domain or '')
     track = state.setdefault('tracks', {}).setdefault(key, {'kind': kind, 'domain': domain})
-    window = 660 if kind == 'node' else HEALTH_GAP
+    window = 660 if kind in NODE_HEALTH_KINDS else HEALTH_GAP
     if now - track.get('at', 0) > window or track.get('at', 0) > now:
         track['count'] = 0
     track['at'] = now
@@ -9667,18 +9729,32 @@ def health_dispatch(db, state, now):
         state.update(delivery='failed', retry_at=now + 300)
 
 
-def node_health_targets():
+def node_health_targets(*, check_sync=False):
     # Pending registrations and intentional maintenance are not incidents.
-    return {node['host']: node for node in load_nodes()['nodes'].values()
-            if node.get('last_seen') and node.get('host') and not node.get('maintenance')}
+    nodes = {key: node for key, node in load_nodes()['nodes'].items()
+             if node.get('last_seen') and node.get('host') and not node.get('maintenance')}
+    # Calculate expected grants once per monitoring pass, never per page view.
+    # If account storage is unavailable, still monitor reachability and VPN.
+    try:
+        revisions = node_revisions(nodes) if check_sync else {}
+    except (OSError, RuntimeError, ValueError):
+        revisions = {}
+    return {node['host']: (node, revisions.get(key)) for key, node in nodes.items()}
 
 
 def record_node_health(db, state, now, targets):
-    for domain, node in targets.items():
-        status = node_status(node, node.get('revision'), now)
+    for domain, (node, revision) in targets.items():
+        status = node_status(node, revision, now)
         issue = status in ('offline', 'vpn', 'certificate')
         health_transition(db, state, now, 'node', issue,
                           sample={'domain': domain, 'error': 'node_' + status if issue else None})
+        # A sync incident must neither mask an outage nor resolve while offline.
+        if issue or revision is None:
+            state['tracks'].get('node_sync:' + domain, {})['count'] = 0
+            continue
+        delayed = status == 'syncing'
+        health_transition(db, state, now, 'node_sync', delayed,
+                          sample={'domain': domain, 'error': 'node_syncing' if delayed else None})
 
 
 def record_standalone_node_health():
@@ -9686,7 +9762,7 @@ def record_standalone_node_health():
     # expiry timer after the customer lock is released. Never send on enrollment.
     if not NODES.exists() or read_tunnel_hub():
         return
-    targets = node_health_targets()
+    targets = node_health_targets(check_sync=True)
     now = int(time.time())
     with health_database() as (db, state):
         if state.get('destination') and state['destination'] != health_destination():
@@ -9694,7 +9770,7 @@ def record_standalone_node_health():
         state.setdefault('metrics', {})
         health_prune(db, state, now, set(targets))
         state['tracks'] = {key: t for key, t in state.get('tracks', {}).items()
-                           if t['kind'] != 'node' or t['domain'] in targets}
+                           if t['kind'] not in NODE_HEALTH_KINDS or t['domain'] in targets}
         record_node_health(db, state, now, targets)
     if state.get('destination') and now >= state.get('retry_at', 0):
         with health_database() as (db, state):
@@ -9710,15 +9786,15 @@ def record_vpn_health(samples):
     peers = metrics.pop('_peers', {})
     accounts = metrics.pop('_accounts', None)
     activity = activity_observation(getattr(snapshot, 'inventory', None), now)
+    targets = node_health_targets(check_sync=True)
     with health_database() as (db, state):
         if state.get('destination') and state['destination'] != health_destination():
             health_reset_delivery(db, state, None)
         # Never resolve a removed ingress by manufacturing a good measurement.
         domains = set(registered.values())
-        targets = node_health_targets()
         health_prune(db, state, now, domains | set(targets))
         state['tracks'] = {key: t for key, t in state.get('tracks', {}).items()
-                           if (not t['domain'] or t['domain'] in (targets if t['kind'] == 'node' else domains))
+                           if (not t['domain'] or t['domain'] in (targets if t['kind'] in NODE_HEALTH_KINDS else domains))
                            and t['at'] <= now}
         cpu, ram, counters = health_host_usage(state.get('counters'))
         metrics.update(cpu=cpu, ram=ram)
@@ -9806,7 +9882,7 @@ def health_report(db, state, now, destination, registered, paths=None):
     node_targets = node_health_targets()
     alerts = [{k: row[k] for k in ('kind', 'domain', 'since')} for row in state.get('tracks', {}).values()
               if row.get('since') and (not row['domain'] or row['domain'] in
-                  (node_targets if row['kind'] == 'node' else registered.values()))]
+                  (node_targets if row['kind'] in NODE_HEALTH_KINDS else registered.values()))]
     events = [json.loads(row[0]) for row in db.execute(
         'SELECT data FROM events WHERE at>? AND at<=? ORDER BY at DESC,id DESC LIMIT 100', (after, now))]
     insights = health_insights(db, state, now, summaries, events)
@@ -10995,11 +11071,12 @@ def action(req, *, include_service=True):
         snapshot_id = req.get('snapshot_id', '')
         if not isinstance(snapshot_id, str) or not re.fullmatch(r'\d{10,20}', snapshot_id):
             raise ValueError('Select a valid saved panel version.')
+        started_at = int(time.time())
         result = run(['systemd-run', '--unit', f'userrtm-panel-rollback-{snapshot_id}',
                       '/usr/bin/python3', '-I', '/opt/ocserv-panel/update_panel.py', '--rollback', snapshot_id], timeout=10)
         if result.returncode:
             raise RuntimeError((result.stderr or 'Could not start panel rollback.').strip()[:300])
-        return {'started': True}
+        return {'started': True, 'started_at': started_at}
     if op == 'start_update':
         if not UPDATER_UNIT.is_file():
             raise RuntimeError('Panel updater is not installed.')

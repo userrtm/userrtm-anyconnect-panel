@@ -647,7 +647,7 @@ def ocserv_configuration(text):
     return result
 
 
-def wait_for_panel(version):
+def wait_for_panel(version, *, listener=None):
     unit = PANEL_UNIT.read_text()
     bind = re.search(r"--bind(?:=|\s+)(?:0\.0\.0\.0|127\.0\.0\.1):(\d+)\b", unit)
     cert = re.search(r'--certfile(?:=|\s+)"?([^"\s]+)', unit)
@@ -662,7 +662,7 @@ def wait_for_panel(version):
     deadline = time.monotonic() + 25
     while time.monotonic() < deadline:
         # The loopback health check uses the existing domain certificate.
-        connection = http.client.HTTPSConnection("127.0.0.1", int(bind[1]), timeout=2,
+        connection = http.client.HTTPSConnection("127.0.0.1", listener or int(bind[1]), timeout=2,
                                                  context=ssl._create_unverified_context())
         try:
             connection.connect()
@@ -679,6 +679,214 @@ def wait_for_panel(version):
             connection.close()
         time.sleep(1)
     raise RuntimeError("The panel did not start with the new version.")
+
+
+# Keep the pending state in the unit itself. A reboot or SSH disconnect
+# must never leave the old bind and the transition record out of step.
+PORT_MARK = re.compile(r'^# UserrTM staged panel port (\d+) (\d+) (\d+)\n', re.M)
+PANEL_DATA = Path('/var/lib/ocserv-panel/network.json')
+PANEL_SETTINGS = Path('/etc/ocserv-panel')
+AGENT_FILES = {
+    'node': (NODE_STATE / 'node.json', NODE_SYNC_LOCK),
+    'gateway': (Path('/etc/userrtm-tunnel/gateway.json'), Path('/run/userrtm-tunnel/sync.lock')),
+}
+
+
+def rewrite_existing(path, original, data):
+    if path.is_symlink() or path.read_bytes() != original:
+        raise RuntimeError(f'{path.name} değişti. İşlemi yeniden kontrol edin.')
+    info = path.stat()
+    replace_file(path, data, info.st_mode & 0o777, (info.st_uid, info.st_gid))
+
+
+def agent_panel_cert(host, address, port):
+    # No agent credentials, redirects or proxies during the probe. Respect
+    # the gateway's pinned address while verifying TLS against its DNS name.
+    import socket
+    context = ssl.create_default_context()
+    with socket.create_connection((address or host, port), timeout=6) as stream:
+        with context.wrap_socket(stream, server_hostname=host) as tls:
+            cert = tls.getpeercert(binary_form=True)
+            client = http.client.HTTPSConnection(host, port, timeout=6, context=context)
+            client.sock = tls
+            try:
+                client.request('GET', '/login', headers={'X-Check-Panel-Port': str(port)})
+                with client.getresponse() as response:
+                    if response.status != 200 or response.getheader('X-Panel-Listener') != str(port):
+                        raise RuntimeError(f'TCP {port} üzerinde panel doğrulanamadı.')
+            finally:
+                client.close()
+            return cert
+
+
+def move_agent_port(role, old, new):
+    from urllib.parse import urlsplit
+    path, lockfile = AGENT_FILES[role]
+    if not (1024 <= old <= 65535 and 1024 <= new <= 65535 and old != new):
+        raise ValueError('Portlar 1024–65535 arasında ve farklı olmalıdır.')
+    with ExitStack() as locks:
+        paths = [lockfile, path.with_suffix('.lock')] if role == 'node' else [lockfile]
+        for item in paths:
+            lock = locks.enter_context(item.open('a'))
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        original = path.read_bytes()
+        config = json.loads(original)
+        url = urlsplit(config['panel'])
+        if (url.scheme != 'https' or not url.hostname or url.username is not None
+                or url.path not in ('', '/') or url.query or url.fragment or url.port != old):
+            raise ValueError('Kayıtlı panel adresi eşleşmiyor.')
+        # The previous verified destination remains usable even if a provider
+        # subsequently stops forwarding the new port. Never store an agent key.
+        receipt = path.with_suffix('.previous-port')
+        cert = agent_panel_cert(url.hostname, config.get('panel_ip'), new)
+        fingerprint = hashlib.sha256(cert).hexdigest()
+        reverse = [url.hostname, config.get('panel_ip'), new, old, fingerprint]
+        if not receipt.exists() or json.loads(receipt.read_bytes()) != reverse:
+            if not cert or cert != agent_panel_cert(url.hostname, config.get('panel_ip'), old):
+                raise RuntimeError('İki panelin TLS sertifikası aynı değil.')
+            reverse[2:4] = old, new
+            replace_file(receipt, json.dumps(reverse).encode(), 0o600, (os.getuid(), os.getgid()))
+        config['panel'] = url._replace(netloc=url.netloc.rsplit(':', 1)[0] + f':{new}').geturl().rstrip('/')
+        rewrite_existing(path, original, json.dumps(config).encode())
+    print('Ajan adresi değiştirildi. Sonraki eşitlemeyi panelde 5. seçenekten kontrol edin.')
+
+
+def pending_port_agents(port, since):
+    now = int(time.time())
+    pending = []
+    for filename, field in [('nodes.json', 'nodes'), ('tunnel.json', 'gateways')]:
+        path = PANEL_SETTINGS / filename
+        if not path.exists():
+            continue
+        data = json.loads(path.read_bytes())
+        if field == 'gateways' and field not in data:
+            # First-generation single-gateway registrations.
+            name = data.get('domain') or (data.get('applied') or {}).get('domain')
+            data = {field: {name: data} if name else {}}
+        for name, state in data[field].items():
+            seen = state.get('last_seen') or 0
+            active_change = any((state.get(k) or {}).get('expires_at', 0) > now
+                                for k in ('change', 'replacement'))
+            if active_change or state.get('panel_listener') != port or not (since < seen <= now and now - seen <= 65):
+                pending.append(f'{field}/{name}')
+    return pending
+
+
+def check_listeners(ports):
+    version = (APP / 'VERSION').read_text().strip()
+    for port in ports:
+        wait_for_panel(version, listener=port)
+
+
+def reload_listeners(ports):
+    command('systemctl', 'daemon-reload')
+    command('systemctl', 'restart', 'ocserv-panel.service')
+    check_listeners(ports)
+
+
+def verify_port_subscription(network):
+    helper = runpy.run_path(str(FILES["helper/ocserv-panel-helper"]))
+    url = helper['validate_subscription_url'](json.loads(network[1]).get('subscription_base_url') or '')
+    if url:
+        helper['verify_subscription_origin'](url, require_probe=True)
+
+
+def switch_listeners(before, after, unit, edited, *, since=None, network=None):
+    import signal
+    with CONFIG_LOCK.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if since and pending_port_agents(after[0], since):
+            raise RuntimeError('Ajan durumu değişti. İki port da korunuyor.')
+        check_listeners(after if since else before)
+        # Defer terminal disconnect and cancellation until commit or recovery.
+        signals = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGHUP, signal.SIGTERM, signal.SIGINT})
+        try:
+            rewrite_existing(PANEL_UNIT, unit, edited)
+            reload_listeners(after)
+            if network:
+                verify_port_subscription(network)
+            if since:
+                # Do not keep the customer lock across a restart. A new
+                # registration or a late old-port sync must abort cutover.
+                with (PANEL_SETTINGS / 'users.lock').open('a') as users:
+                    fcntl.flock(users, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    if pending_port_agents(after[0], since):
+                        raise RuntimeError('Ajan durumu değişti.')
+                    if network:
+                        if PANEL_DATA.read_bytes() != network[0]:
+                            raise RuntimeError('Abonelik ayarı değişti. Geçiş durduruldu.')
+                        if network[0] != network[1]:
+                            rewrite_existing(PANEL_DATA, *network)
+        except BaseException:
+            if PANEL_UNIT.read_bytes() == edited:
+                rewrite_existing(PANEL_UNIT, edited, unit)
+                reload_listeners(before)
+                print('Önceki panel portları geri yüklendi.')
+            raise
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, signals)
+
+
+def change_panel_port():
+    from urllib.parse import urlsplit
+    unit = PANEL_UNIT.read_bytes()
+    text = unit.decode()
+    match = PORT_MARK.search(text)
+    binds = re.findall(r'--bind 0\.0\.0\.0:(\d+)\b', text)
+    if (len(binds) != (2 if match else 1) or text.count('--bind') != len(binds)
+            or '--certfile' not in text):
+        raise ValueError('Özel servis yapılandırması korundu. Portlar otomatik değiştirilemedi.')
+    old = int(binds[0])
+    single = f'--bind 0.0.0.0:{old}'
+    if not match:
+        new = int(input('Yeni panel TCP portu (1024–65535): '))
+        if not (1024 <= old <= 65535 and 1024 <= new <= 65535 and old != new):
+            raise ValueError('Portlar 1024–65535 arasında ve farklı olmalıdır.')
+        if command('ss', '-H', '-lnt', f'sport = :{new}').stdout.strip():
+            raise ValueError(f'TCP {new} kullanımda.')
+        print(f'UFW ve sağlayıcı tarafında TCP {new} erişimini kontrol edin. Güvenlik duvarı değiştirilmeyecek.')
+        print(f'Panel kısa süre yeniden başlayacak. TCP {old} açık kalacak.')
+        if input('Başlatmak için BASLAT yazın: ') != 'BASLAT':
+            return
+        dual = f'{single} --bind 0.0.0.0:{new}'
+        staged = f'# UserrTM staged panel port {old} {new} {int(time.time())}\n' + text.replace(single, dual, 1)
+        switch_listeners([old], [old, new], unit, staged.encode())
+        print(f'TCP {old} ve {new} açık. Önce yeni porttan giriş yapıp ajanları taşıyın. Ardından 5. seçeneği açın.')
+        return
+
+    start, new, since = map(int, match.groups())
+    dual = f'{single} --bind 0.0.0.0:{new}'
+    if old != start or str(new) != binds[1] or dual not in text:
+        raise ValueError('Geçiş sırasında servis ayarları değişmiş.')
+    print(f'Geçiş sürüyor. TCP {old} ve {new} açık.')
+    print('Ajan VPS’inde panelden alınan update_panel.py ile hedef portu ayarlayın.')
+    for role in AGENT_FILES:
+        print(f'sudo python3 -I update_panel.py --agent-port {role} {old} {new}')
+    print('Geri dönmek için ajanlarda portların sırasını ters çevirin.')
+    action = input('Yeni adrese giriş yaptıysanız BITIR, eski porta dönmek için GERI, beklemek için Enter: ')
+    if action not in ('BITIR', 'GERI'):
+        return
+    target = new if action == 'BITIR' else old
+    pending = pending_port_agents(target, since)
+    if pending:
+        raise RuntimeError('İki port da korunuyor. Eşitleme veya kurulum bekleniyor: ' + ', '.join(pending))
+    network = None
+    if target == new and PANEL_DATA.exists():
+        original = PANEL_DATA.read_bytes()
+        data = json.loads(original)
+        url = urlsplit(data.get('subscription_base_url') or '')
+        network = original, original
+        if url.port == old:
+            print(f'Abonelik adresi {url.hostname} da TCP {old} kullanıyor. Önce yeni bağlantıyı deneyin.')
+            answer = input('Aboneliği taşımak için TASI, bağımsız bir adresi korumak için KORU, vazgeçmek için Enter: ')
+            if answer not in ('TASI', 'KORU'):
+                return
+            if answer == 'TASI':
+                data['subscription_base_url'] = url._replace(netloc=url.netloc.rsplit(':', 1)[0] + f':{new}').geturl()
+                network = original, (json.dumps(data, ensure_ascii=False, indent=2) + '\n').encode()
+    final = PORT_MARK.sub('', text, count=1).replace(dual, f'--bind 0.0.0.0:{target}', 1)
+    switch_listeners([old, new], [target], unit, final.encode(), since=since, network=network)
+    print(f'Panel TCP {target} üzerinden çalışıyor. Eski bağlantıları ve kullanılmayan güvenlik duvarı kuralını kontrol edin.')
 
 
 def check_crypto():
@@ -1289,6 +1497,8 @@ def update_node_online():
 def main():
     parser = argparse.ArgumentParser()
     source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--panel-port", action="store_true")
+    source.add_argument("--agent-port", nargs=3, metavar=("ROLE", "OLD", "NEW"))
     source.add_argument("--online", action="store_true")
     source.add_argument("--check-crypto", action="store_true")
     source.add_argument("--recover", action="store_true", help="Restore the last verified pre-update software snapshot")
@@ -1310,6 +1520,17 @@ def main():
         return
     if os.geteuid() != 0:
         parser.error("Run as root.")
+    if options.panel_port or options.agent_port:
+        try:
+            if options.panel_port:
+                change_panel_port()
+            else:
+                role, old, new = options.agent_port
+                move_agent_port(role, int(old), int(new))
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError, EOFError,
+                subprocess.SubprocessError, http.client.HTTPException) as exc:
+            raise SystemExit(f"Port işlemi durdu. {exc}") from None
+        return
     if options.node_local or options.node_online:
         if not (NODE_STATE / "node.json").is_file() or (APP / "VERSION").exists():
             parser.error("This VPS is not a managed VPN node.")

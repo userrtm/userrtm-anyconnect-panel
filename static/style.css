@@ -386,6 +386,19 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 .node-fields :is(input,select) { min-width:0; width:100%; }
 .node-actions { display:flex; flex-wrap:wrap; gap:8px; }
 .node-routing .button { margin-top:0; }
+.host-compatibility { margin:12px 0; padding:0; overflow-wrap:anywhere; }
+.host-compatibility summary { cursor:pointer; padding:13px 15px; font-weight:700; }
+.host-compatibility summary:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; border-radius:11px; }
+#panel-platform { display:inline-block; font-weight:500; margin-inline-start:6px; }
+.host-compatibility p { margin:0 15px 10px; font-size:13px; line-height:1.45; }
+#platform-targets { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr)); gap:8px; padding:0 12px 12px; }
+#platform-targets section { background:var(--surface); padding:12px; border-radius:9px; }
+#platform-targets h4 { margin:0 0 6px; font-size:14px; }
+#platform-targets dl { margin:0; font-size:13px; }
+#platform-targets dl div { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:5px 0; border-top:1px solid var(--border); }
+#platform-targets dd { margin:0; text-align:end; font-weight:600; color:var(--accent); }
+#platform-targets dd[data-status="platformTrial"] { color:var(--account-paused); }
+#platform-targets dd[data-status="platformLabOnly"] { color:var(--muted); }
 .profile-balancing { margin:12px 0; padding-block:8px 14px; }
 .profile-balancing p { margin:0; line-height:1.45; }
 .node-published-endpoint { display:grid; gap:4px; margin:0 0 14px; padding:12px; border:1px solid var(--border); border-radius:10px; }

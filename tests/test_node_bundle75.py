@@ -14,6 +14,7 @@ from unittest.mock import Mock
 import pytest
 
 
+SERIES = ('22.04', '24.04', '26.04')
 ROOT = Path(__file__).resolve().parents[1]
 BUILDS = ('stock', 'oneconnect', 'sleep', 'mobile', 'mobile-recovery', 'mobile-adaptive')
 
@@ -75,7 +76,7 @@ def bundle(tmp_path, private_files, request):
     return b
 
 
-@pytest.mark.parametrize('bundle', ['22.04', '24.04'], indirect=True)
+@pytest.mark.parametrize('bundle', SERIES, indirect=True)
 @pytest.mark.parametrize('build', BUILDS)
 def test_complete_source_and_stage_only_requested_build(bundle, build):
     b = bundle
@@ -211,10 +212,9 @@ def test_untrusted_or_incompatible_destination(bundle, bad):
     assert before == set(b.BASE.rglob('*'))
 
 
-@pytest.mark.parametrize('bundle', ['22.04', '24.04'], indirect=True)
-def test_cross_release_bundle_rejected_before_publication(bundle):
+@pytest.mark.parametrize('bundle,other', [(a, b) for a in SERIES for b in SERIES if a != b], indirect=['bundle'])
+def test_cross_release_bundle_rejected_before_publication(bundle, other):
     b = bundle
-    other = '22.04' if b.ubuntu_series() == '24.04' else '24.04'
     b.platform.freedesktop_os_release = lambda: {'ID': 'ubuntu', 'VERSION_ID': other}
     with pytest.raises(ValueError):
         b.stage('mobile-adaptive', b.archive)

@@ -7,6 +7,7 @@ import http.client
 import ipaddress
 import json
 import os
+import platform
 import re
 import shutil
 import socket
@@ -294,6 +295,18 @@ def memory_usage():
     return round(100 * (1 - int(fields['MemAvailable']) / int(fields['MemTotal'])), 1)
 
 
+def host_platform():
+    """Report only fixed labels, never arbitrary os-release data."""
+    try:
+        release = platform.freedesktop_os_release()
+    except (OSError, ValueError, AttributeError):
+        release = {}
+    series = release.get('VERSION_ID', '')
+    return {'os': 'ubuntu' if release.get('ID') == 'ubuntu' else 'other',
+            'release': series if isinstance(series, str) and re.fullmatch(r'[0-9]{2}\.[0-9]{2}', series) else '',
+            'arch': {'x86_64': 'amd64', 'aarch64': 'arm64'}.get(platform.machine(), 'other')}
+
+
 def gateway_checks():
     checks = {}
     def probe(key, fn):
@@ -303,6 +316,7 @@ def gateway_checks():
                 checks[key] = value
         except (OSError, ValueError, KeyError, subprocess.SubprocessError):
             pass
+    probe('host_platform', host_platform)
     probe('forwarding', lambda: Path('/proc/sys/net/ipv4/ip_forward').read_text().strip() == '1')
     probe('wg_mtu', lambda: int(Path('/sys/class/net/' + WG + '/mtu').read_text()))
     hub = read_json(ROUTE).get('hub', {})
@@ -364,9 +378,14 @@ def request_panel(config, path, payload, headers):
 
 
 def fetch(config, report):
+    checks = gateway_checks()
+    body = {**report, 'peer_config': True, 'checks': checks}
+    payload = json.dumps(body, separators=(',', ':')).encode()
+    # Keep older panels' 4 KiB limit even with large speed test reports.
+    if len(payload) > 4096 and checks.pop('host_platform', None):
+        payload = json.dumps(body, separators=(',', ':')).encode()
     try:
-        data = request_panel(config, '/api/tunnel/sync',
-                             json.dumps({**report, 'peer_config': True, 'checks': gateway_checks()}).encode(),
+        data = request_panel(config, '/api/tunnel/sync', payload,
                              {'Authorization': f"Bearer {config['key']}", 'Content-Type': 'application/json'})
     except HTTPError as error:
         with error:

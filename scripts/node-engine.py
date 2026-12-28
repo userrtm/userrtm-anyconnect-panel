@@ -71,13 +71,14 @@ def load_node():
         # The managed tools are symlinks into the current immutable release.
         trusted(path.parent.resolve(strict=True), directory=True)
         trusted(path.resolve(strict=True))
-    require(VERSION.read_text().strip() == '1.8.77' and b'engine-admission.lock' in AGENT.read_bytes())
+    require(VERSION.read_text().strip() == '1.8.79' and b'engine-admission.lock' in AGENT.read_bytes())
     node = json.loads(NODE.read_bytes())
     require(isinstance(node, dict) and node.get('admission') is True
             and not any(node.get(key) for key in ('staged', 'reenroll', 'next_host'))
             and type(node.get('port')) is int and 0 < node['port'] <= 65535
             and isinstance(node.get('host'), str) and node['host'])
     agent = runpy.run_path(str(AGENT))
+    require(agent['engine_platform']() in agent['CUSTOM_ENGINE_TARGETS'])
     text = CONFIG.read_text()
     require(agent['has_admission_hooks']() and not re.search(r'(?m)^\s*(?:\[|include\s*=)', text)
             and re.findall(r'(?m)^[ \t]*auth[ \t]*=[ \t]*([^#\n]+)', text)
