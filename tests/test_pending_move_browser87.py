@@ -37,9 +37,10 @@ def test_single_picker_submits_only_this_account_and_waits_for_confirmation(pane
     pw.expect(page.locator('#access-group')).to_be_hidden()
     pw.expect(page.locator('#access-title')).to_contain_text('member00')
     assert page.locator('#access-mode option').evaluate_all(
-        'opts=>opts.filter(o=>!o.hidden).map(o=>o.value)') == ['move-node','move-tunnel','move-permitted']
-    page.select_option('#access-mode','move-node')
-    page.select_option('#move-target',node['id'])
+        'opts=>opts.filter(o=>!o.hidden).map(o=>o.value)') == ['move-server','move-permitted']
+    pw.expect(page.locator('#access-mode')).to_have_value('move-server')
+    pw.expect(page.locator('#move-target option').last).to_contain_text('East · east.example.test')
+    page.select_option('#move-target','@node:' + node['id'])
     page.click('#access-submit')
     pw.expect(page.locator('#access-impact')).to_contain_text('Bekleyecek 1')
     pw.expect(page.locator('#access-change-list .move-pending')).to_contain_text('East')
@@ -49,7 +50,7 @@ def test_single_picker_submits_only_this_account_and_waits_for_confirmation(pane
                           nodes=[node['id']],tunnels=[],revision=policy['revision'],node_revision='node-rev',
                           preview=True)]
     page.click('#cancel-action')
-    pw.expect(page.locator('#move-target')).to_have_value(node['id'])
+    pw.expect(page.locator('#move-target')).to_have_value('@node:' + node['id'])
     page.click('#access-submit')
     page.click('#submit-action')
     pw.expect(page.locator('#access-error')).to_have_text(page.evaluate("t('move_pending')"))

@@ -3233,13 +3233,17 @@ def move_identity(row, grant, registry, gateways, sources):
     return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
+def server_display_name(node, fallback):
+    return ' · '.join(dict.fromkeys(filter(None, (node.get('name'), node.get('host'))))) or fallback
+
+
 def queue_server_move(row, grant, now, registry, gateways, *, sources):
     if 'pending_move' in row:
         raise ValueError('move_pending')
     if not sources or not row.get('profile_token'):
         raise ValueError('move_changed')
     sources = sorted(set(sources))
-    node_names = ['local' if key == 'local' else registry['nodes'][key]['name']
+    node_names = ['local' if key == 'local' else server_display_name(registry['nodes'][key], key)
                   for key in selected_nodes(grant)]
     tunnel_names = [(gateways[key].get('applied') or {}).get('domain') or key
                     for key in selected_tunnels(grant)]
@@ -4781,7 +4785,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.87' and node.get('admission') is True
+    return (node.get('version') == '1.8.88' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -4839,7 +4843,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.87'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.88'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -5874,7 +5878,7 @@ def snapshot(meta, *, gateways=None):
             'tunnels': all_ids if record.get('tunnel_all') else selected_tunnels(record),
             'tunnel_all': bool(record.get('tunnel_all')),
             'nodes': grants, 'node_all': bool(record.get('node_all')), 'general': general_access(record),
-            'node_names': ['local' if key == 'local' else nodes.get(key, {}).get('name', key) for key in grants],
+            'node_names': ['local' if key == 'local' else server_display_name(nodes.get(key, {}), key) for key in grants],
             'tunnel_domain': (gateways.get(record.get('tunnel'), {}).get('applied') or {}).get('domain', ''),
             'max_same_clients': record.setdefault('max_same_clients', 1),
         })
@@ -8987,7 +8991,7 @@ _RELAY_DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 _RELAY_HISTORY = Path('/var/lib/userrtm-ocserv-transition')
 _RELAY_HUB_LOCK = Path('/run/userrtm-hub.lock')
 _RELAY_MARK = b'iOS relay bounded DPD retry active'
-_RELAY_VERSION = '1.8.87'
+_RELAY_VERSION = '1.8.88'
 
 
 def _relay_require(condition, message='Ana sunucunun mevcut motoru bu geçişe uygun değil.'):

@@ -3642,11 +3642,13 @@ const tunnelDiagnosticWords = {
   tunnelAccessHint: ['Kişisel kurulum bağlantısını paylaş. Yedek bağlantı için yalnızca müşterinin erişebildiği sunucular kullanılır.','Share the personal setup link. Only servers the customer can access are used for fallback.','Отправьте личную ссылку для настройки. Для резерва используются только разрешённые клиенту серверы.','Şahsy gurnama salgysyny paýlaşyň. Ätiýaçlyk birikme üçin diňe müşderä rugsat berlen serwerler ulanylýar.'],
   tunnelMoveHint: ['Mevcut üyelerin erişimi korunur. Burada seçtiğin yeni üyeler yalnızca bu tünele taşınır. Ek erişim için toplu tünel erişimini kullan.','Existing members keep their access. Customers added here move exclusively to this tunnel. To grant extra access, use bulk tunnel access.','Участники сохранят доступ. Новые клиенты будут переведены только на этот туннель. Дополнительный доступ выдаётся через групповую настройку.','Häzirki agzalaryň rugsatlary saklanar. Täze saýlanan müşderiler diňe şu tunele geçiriler. Goşmaça rugsat üçin köpçülikleýin sazlamany ulanyň.'],
   accessBulk: ['Toplu erişim','Bulk access','Групповой доступ','Toparlaýyn rugsat'],
+  serverAdd88: ['Sunucu ekle','Add server','Добавить сервер','Serwer goş'],
+  serverKind88: ['Sunucu türü','Server type','Тип сервера','Serwer görnüşi'],
   tunnels86: ['Tüneller','Tunnels','Туннели','Tuneller'],
   noTunnels86: ['Henüz tünel eklenmedi.','No tunnels yet.','Туннелей пока нет.','Entek tunel ýok.'],
   moveTarget86: ['Hedef sunucu','Destination server','Целевой сервер','Maksat serwer'],
-  moveNode86: ['Node’a taşı · yalnızca bu node','Move to one node only','Перенести только на этот узел','Diňe şu noda geçir'],
-  moveTunnel86: ['Yalnızca seçtiğim tünel','One tunnel only','Только выбранный туннель','Diňe saýlan tunelim'],
+  moveOne88: ['Tek sunucuya taşı','Move to one server','Перенести на один сервер','Bir serwere geçir'],
+  moveEmpty88: ['Kullanılabilir sunucu yok','No servers available','Нет доступных серверов','Elýeterli serwer ýok'],
   moveAny86: ['Seçtiğim tünellerden herhangi biri','Any of the selected tunnels','Любой из выбранных туннелей','Saýlan tunellerimiň islendigi'],
   moveHere86: ['Yalnız bu sunucuya taşı','Move to this server only','Перенести только сюда','Diňe şu serwere geçir'],
   moveHelp86: ['Seçilen sunucular önceki izinlerin yerini alır. Açık oturumlar korunur. Durumu doğrulanamayan hesaplar atlanır.',
@@ -4816,6 +4818,12 @@ const managedNodeWords = {
     'Queue the v{version} agent update for {count} nodes? VPN engines stay unchanged.',
     'Поставить обновление агентов до v{version} в очередь для узлов ({count})? Версии VPN-серверов сохранятся.',
     '{count} nodyň dolandyryş agentini v{version} wersiýasyna täzelemek üçin nobata goşmalymy? VPN hereketlendirijileri üýtgemez.'],
+  newTunnelType88:['Tünel','Tunnel','Туннель','Tunel'],
+  newNodeType88:['Node','Node','Узел','Nod'],
+  newServer88:['Müşteri sunucusu','Customer server','Сервер клиента','Müşderiniň serweri'],
+  newSeveral88:['Birden fazla sunucu','Multiple servers','Несколько серверов','Birnäçe serwer'],
+  newNodesAll88:['Ana sunucu hariç mevcut ve yeni node’ları kapsar.','Includes current and future nodes except the main server.','Все текущие и будущие узлы, кроме основного сервера.','Esasy serwerden başga häzirki we täze nodlary öz içine alýar.'],
+  newNodesError88:['Node listesi alınamadı. Formu yeniden aç.','Could not load nodes. Reopen the form.','Не удалось загрузить узлы. Откройте форму заново.','Nodlaryň sanawy alynmady. Formany täzeden aç.'],
   nodeSelectAll:['Tümünü seç','Select all','Выбрать все','Ählisini saýla'],
   nodeMore:['Durum ve araçlar','Status and tools','Состояние и инструменты','Ýagdaý we gurallar'],
   nodeAccess:['Node erişimi','Node access','Доступ к узлам','Node rugsady'],
@@ -6443,7 +6451,8 @@ $('#show-add').onclick = () => {
   clearCredentialReceipt();
   $('#add-form-wrap').classList.toggle('hidden');
   if (!$('#add-form-wrap').classList.contains('hidden')) {
-    resetNewNode();
+    $('#add-form [name=max_same_clients]').value = '1';
+    void loadNewServerNodes();
     renderNewTunnel(true);
     $('#customers').scrollIntoView({block:'start',behavior:'auto'});
     $('#add-form input[name="username"]').focus();
@@ -7532,20 +7541,36 @@ function tunnelFilterOptions(select, groups) {
     ...groups.map(g => new Option(gatewayLabel(g), g.id)));
   if ([...select.options].some(option => option.value === prior)) select.value = prior;
 }
+function serverTargetLabel88(kind, name, count) {
+  return [t(kind), name, Number.isInteger(count) ? fill('tunnelCount',{count}) : ''].filter(Boolean).join(' · ');
+}
 function tunnelTargetOptions(select, policy, selected, general, creating = false) {
-  const nodeChoice = creating && Boolean($('#new-node-mode').value);
-  const choices = general || nodeChoice ? [new Option(t(nodeChoice ? 'nodeNoTunnel' : 'tunnelReleased'), creating ? '*' : '')] : [];
-  if (managedTunnels(policy).length > 1 || selected === '@multi') choices.push(new Option(t('accessSeveral'), '@multi'));
+  const choices = general ? [new Option(t('tunnelReleased'), creating ? '*' : '')] : [];
+  const nodes = creating ? newServerNodes : [];
+  if (managedTunnels(policy).length + nodes.length > 1 || selected === '@multi') {
+    choices.push(new Option(t(creating ? 'newSeveral88' : 'accessSeveral'), '@multi'));
+  }
   if (policy.gateways.some(g => g.eligible) || selected === '@all') choices.push(new Option(t('accessAll'), '@all'));
+  if (nodes.length) {
+    const option = new Option(t('nodeAll'), '@nodes');
+    option.disabled = !nodes.some(n => n.ready);
+    choices.push(option);
+  }
   for (const gateway of creating ? policy.gateways : managedTunnels(policy)) {
     const ready = gateway.managed && gateway.ready && policy.hook_ready;
-    const count = gateway.managed ? fill('tunnelCount', {count:gateway.count}) : t('tunnelNotManaged');
     const status = policy.hook_ready && gateway.probe_retry ? 'probeRetry' : 'tunnel_unavailable';
-    const label = gatewayLabel(gateway) + ' · ' + count + (gateway.managed && !ready ? ' · ' + t(status) : '');
-    const option = new Option(label, gateway.id);
+    const label = creating ? serverTargetLabel88('newTunnelType88', gatewayLabel(gateway), gateway.count)
+      : gatewayLabel(gateway) + ' · ' + fill('tunnelCount', {count:gateway.count});
+    const option = new Option(label + (ready ? '' : ' · ' + t(gateway.managed ? status : 'tunnelNotManaged')), gateway.id);
     // During creation, a previously verified gateway can be selected to run a
     // fresh check. The form remains invalid until the server confirms readiness.
     option.disabled = !ready && !(creating && gateway.managed && gateway.recheck && policy.hook_ready);
+    choices.push(option);
+  }
+  for (const node of nodes) {
+    const label = serverTargetLabel88('newNodeType88', nodeTitle(node), node.count) + (node.ready ? '' : ' · ' + t('unavailable'));
+    const option = new Option(label, '@node:' + node.id);
+    option.disabled = !node.ready;
     choices.push(option);
   }
   if (!choices.some(option => option.value === selected)) {
@@ -7558,17 +7583,59 @@ function tunnelTargetOptions(select, policy, selected, general, creating = false
 }
 // Keep the routing decision tied to the policy that was shown when the form opened.
 let newTunnelPolicy;
+let newServerNodes = [];
+let newNodeRequest = 0;
+async function loadNewServerNodes() {
+  const request = ++newNodeRequest;
+  newServerNodes = [];
+  const note = $('#new-node-note');
+  note.hidden = false;
+  note.dataset.i18n = 'loading';
+  note.textContent = t('loading');
+  try {
+    const data = await api('/api/nodes/access');
+    if (request !== newNodeRequest || $('#add-form-wrap').classList.contains('hidden')) return;
+    if (!Array.isArray(data.nodes)) throw new Error(t('newNodesError88'));
+    newServerNodes = data.nodes.filter(node => node.id !== 'local');
+    note.hidden = true;
+  } catch {
+    if (request !== newNodeRequest) return;
+    note.dataset.i18n = 'newNodesError88';
+    note.textContent = t('newNodesError88');
+  }
+  renderNewTunnel();
+}
+function newServerChecks(box, select, policy, checked) {
+  const options = [...select.options].filter(option => option.value && !['*','@multi'].includes(option.value)
+    && !policy.gateways.some(g => g.id === option.value && !g.managed));
+  box.replaceChildren(...options.map(option => {
+    const row = document.createElement('label');
+    row.className = 'access-check';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = option.value;
+    input.checked = checked.includes(option.value);
+    // Rechecking a gateway is only available in single-server mode.
+    input.disabled = !input.checked && (option.disabled || policy.gateways.some(g => g.id === option.value && !g.ready));
+    const label = document.createElement('span');
+    label.textContent = option.text;
+    row.append(input, label);
+    return row;
+  }));
+}
 function renderNewTunnel(reset = false) {
   const select = $('#new-tunnel');
   const open = !$('#add-form-wrap').classList.contains('hidden');
   const latest = cachedState?.tunnel_policy;
   if (!open || reset || (latest?.revision && latest.revision === newTunnelPolicy?.revision)) newTunnelPolicy = latest;
-  const policy = newTunnelPolicy;
-  const enabled = Boolean(policy?.gateways?.length);
+  const policy = newTunnelPolicy?.gateways ? newTunnelPolicy : {gateways:[]};
+  const enabled = Boolean(policy.gateways.length || (open && newServerNodes.length));
   const box = $('#new-tunnel-list');
   if (!open || reset || !enabled) box.replaceChildren();
-  $('#new-tunnel-field').hidden = select.disabled = !enabled;
+  $('#new-tunnel-field').hidden = !enabled && (!open || $('#new-node-note').hidden);
+  select.hidden = select.disabled = !enabled;
   if (!enabled) {
+    for (const el of [box, $('#new-tunnel-hint'), $('#new-tunnel-issue'), $('#new-tunnel-recheck')]) el.hidden = true;
     select.setCustomValidity('');
     return select.replaceChildren();
   }
@@ -7576,8 +7643,8 @@ function renderNewTunnel(reset = false) {
   const selected = open && !reset && select.options.length ? select.value : initial;
   select.required = true;
   tunnelTargetOptions(select, policy, selected, !policy.default, true);
-  const checked = box.childElementCount ? checkedGates(box) : [initial];
-  tunnelChecks(box, managedTunnels(policy), checked);
+  const checked = box.childElementCount ? checkedGates(box) : [selected];
+  newServerChecks(box, select, policy, checked);
   renderNewTunnelIssue();
 }
 const localProbeLabels = {
@@ -7589,22 +7656,31 @@ function timeoutDiagnosis(report) {
   if (typeof report.tls_local !== 'string' || !Object.hasOwn(localProbeLabels, report.tls_local)) return '';
   return t('probeExternalTimeout') + ' ' + t(localProbeLabels[report.tls_local]);
 }
+// A direct node grant must never inherit the default tunnel. Only the
+// multiple-server option may send both types of grant in one request.
+function newServerSelection() {
+  const select = $('#new-tunnel');
+  const multi = select.value === '@multi';
+  const values = multi ? checkedGates($('#new-tunnel-list')) : select.value ? [select.value] : [];
+  const nodes = values.filter(v => v.startsWith('@node:')).map(v => v.slice(6));
+  const tunnels = values.filter(v => v !== '*' && !v.startsWith('@'));
+  return {multi, nodes, tunnels, allNodes:values.includes('@nodes'), all:values.includes('@all')};
+}
 function renderNewTunnelIssue() {
   const select = $('#new-tunnel');
   const policy = newTunnelPolicy;
   const gateway = policy?.gateways?.find(row => row.id === select.value);
   const stale = policy?.revision !== cachedState?.tunnel_policy?.revision;
-  const multi = select.value === '@multi';
-  const all = select.value === '@all';
+  const {multi, nodes, tunnels, allNodes, all} = newServerSelection();
   const box = $('#new-tunnel-list');
   const hint = $('#new-tunnel-hint');
   box.hidden = !multi;
-  hint.hidden = !multi && !all;
-  hint.textContent = t(all ? 'accessAllHint' : 'tunnelAccessHint');
-  const ids = multi ? checkedGates(box) : [];
-  const reason = stale ? 'tunnel_changed' : (gateway || multi || all) && !policy.hook_ready ? 'tunnel_hook'
-    : multi && !ids.length ? 'accessPick'
-    : multi && ids.some(id => !policy.gateways.some(g => g.id === id && g.managed && g.ready)) ? 'tunnel_unavailable'
+  hint.hidden = !multi && !all && !allNodes;
+  hint.textContent = [all && t('accessAllHint'), allNodes && t('newNodesAll88')].filter(Boolean).join(' ') || t('tunnelAccessHint');
+  const reason = stale ? 'tunnel_changed' : (gateway || multi || all || allNodes || nodes.length) && policy?.hook_ready === false ? 'tunnel_hook'
+    : multi && !tunnels.length && !nodes.length && !all && !allNodes ? 'nodeChoose'
+    : (allNodes && !newServerNodes.some(n => n.ready)) || nodes.some(id => !newServerNodes.some(n => n.id === id && n.ready)) ? 'node_unavailable'
+    : multi && tunnels.some(id => !policy?.gateways?.some(g => g.id === id && g.managed && g.ready)) ? 'tunnel_unavailable'
     : gateway && (!gateway.ready || !gateway.managed) ? probeLabels[gateway.error] || tunnelErrors[gateway.error] || 'tunnel_unavailable' : '';
   const issue = $('#new-tunnel-issue');
   const retry = reason === 'probeTimeout' && gateway.probe_retry === true;
@@ -7615,8 +7691,26 @@ function renderNewTunnelIssue() {
   select.setCustomValidity(issue.textContent);
   $('#new-tunnel-recheck').hidden = stale || !policy?.hook_ready || !gateway?.managed || gateway.ready || !gateway.recheck;
 }
-$('#new-tunnel').onchange = renderNewTunnelIssue;
-$('#new-tunnel-list').onchange = renderNewTunnelIssue;
+$('#new-tunnel').onchange = event => {
+  const value = event.currentTarget.value;
+  if (value !== '@multi') {
+    for (const input of $('#new-tunnel-list').querySelectorAll('input')) input.checked = input.value === value;
+  }
+  renderNewTunnelIssue();
+};
+$('#new-tunnel-list').onchange = event => {
+  const choice = event.target;
+  // “All” includes future servers. Keep each family independent and make
+  // the latest explicit click replace any conflicting selection.
+  if (choice.checked) {
+    const family = value => value.startsWith('@node') ? '@nodes' : '@all';
+    const all = family(choice.value);
+    for (const input of event.currentTarget.querySelectorAll('input:checked')) {
+      if (input !== choice && family(input.value) === all && (input.value === all || choice.value === all)) input.checked = false;
+    }
+  }
+  renderNewTunnelIssue();
+};
 $('#new-tunnel-recheck').onclick = event => {
   const button = event.currentTarget;
   if (!button.disabled && !button.hidden) return recheckTunnel($('#new-tunnel').value, newTunnelPolicy?.revision);
@@ -7740,7 +7834,7 @@ $('#manage-tunnels').onclick = event => {
   event.preventDefault();
   $('#add-form-wrap').classList.add('hidden');
   showView('nodes');
-  $('#tunnel-access').scrollIntoView({block:'start'});
+  $('.server-nav').scrollIntoView({block:'start'});
 };
 function renderTunnelAccess() {
   const policy = cachedState?.tunnel_policy;
@@ -7923,6 +8017,7 @@ function renderTunnelCards() {
   const list = $('#tunnel-access-list');
   $('#tunnel-access').hidden = !policy?.gateways?.length;
   $('#server-tunnel-count').textContent = String(policy?.gateways?.length || 0);
+  renderServerTabs();
   $('#server-no-tunnels').hidden = Boolean(policy?.gateways?.length);
   $('#access-unavailable').hidden = Boolean(policy?.hook_ready);
   const bytes = value => Number.isFinite(value) ? trafficText(value) : '—';
@@ -8101,7 +8196,8 @@ $('#tunnel-access-list').onclick = event => {
   if (button) openTunnelAccess(button.dataset.accessId);
 };
 $('#access-cancel').onclick = () => closeModal($('#access-dialog'));
-$('#gateway-bulk-access').onclick = $('#customer-bulk-access').onclick = () => openTunnelAccess();
+$('#customer-bulk-access').onclick = () => openTunnelAccess();
+$('#gateway-bulk-access').onclick = () => openTunnelAccess(undefined, undefined, undefined, {addTunnels:true});
 
 function permissionImpact(result) {
   const wait = result.pending?.length || 0;
@@ -8156,8 +8252,8 @@ async function reviewServerMove(payload, view, policy, signal) {
   if (!Array.isArray(preview.changes) || !Array.isArray(preview.blocked) ||
       !/^[0-9a-f]{72}$/.test(preview.preview_token) || !Number.isInteger(preview.expires_at) ||
       preview.disconnect_count !== 0) throw new Error(t('node_changed'));
-  const nodes = new Map(view.nodes.map(n => [n.id,nodeTitle(n)]));
-  const gateways = new Map(policy.gateways.map(g => [g.id,gatewayLabel(g)]));
+  const nodes = new Map(view.nodes.map(n => [n.id,serverTargetLabel88('newNodeType88',nodeTitle(n))]));
+  const gateways = new Map(policy.gateways.map(g => [g.id,serverTargetLabel88('newTunnelType88',gatewayLabel(g))]));
   function label(row, side) {
     if (row[side + '_general']) return t('generalRouteHeading');
     const nodeNames = row[side+'_node_all'] ? [t('nodeAll')] :
@@ -8248,13 +8344,17 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
       }).catch(failure => { readingNodes = null; throw failure; });
     return readingNodes;
   }
-  function showNodeTargets(view) {
-    if (lifetime.signal.aborted || !isMove() || mode.value !== 'move-node') return;
+  function showServerTargets(view) {
+    if (lifetime.signal.aborted || !isMove() || mode.value !== 'move-server') return;
     const nodes = view.nodes.filter(n => n.id !== 'local' && n.ready);
-    moveTarget.replaceChildren(new Option(t(nodes.length ? 'nodeChoose' : 'moveNoNode86'), ''),
-      ...nodes.map(node => new Option(nodeTitle(node), node.id)));
-    if (nodes.some(n => n.id === preset.node)) moveTarget.value = preset.node;
-    moveTarget.disabled = !nodes.length;
+    const tunnels = managedTunnels(policy).filter(g => g.ready);
+    const available = nodes.length + tunnels.length;
+    moveTarget.replaceChildren(new Option(t(available ? 'nodeChoose' : 'moveEmpty88'), ''),
+      ...tunnels.map(g => new Option(serverTargetLabel88('newTunnelType88',gatewayLabel(g),g.count), g.id)),
+      ...nodes.map(n => new Option(serverTargetLabel88('newNodeType88',nodeTitle(n),n.count), '@node:' + n.id)));
+    if (nodes.some(n => n.id === preset.node)) moveTarget.value = '@node:' + preset.node;
+    if (tunnels.some(g => g.id === preset.tunnel)) moveTarget.value = preset.tunnel;
+    moveTarget.disabled = !available;
   }
   function resetMove() {
     moveField.hidden = moveTarget.disabled = true;
@@ -8467,12 +8567,10 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
     for (const option of mode.options) {
       option.hidden = Boolean(singleMove && !option.value.startsWith('move-'));
       option.disabled = option.hidden || (option.value === 'all' ? !eligible
-        : ['move-tunnel','move-permitted'].includes(option.value) ? !managed.some(g => g.ready)
+        : option.value === 'move-permitted' ? !managed.some(g => g.ready)
         : ['add','selected'].includes(option.value) && !managed.length);
     }
-    mode.value = preset.tunnel || (singleMove && managed.some(g => g.ready)) ? 'move-tunnel'
-      : preset.node || singleMove ? 'move-node'
-      : managed.length ? 'add' : eligible ? 'all' : 'move-node';
+    mode.value = preset.addTunnels && managed.length ? 'add' : 'move-server';
     if (user) {
       $('#access-title').textContent = user.username;
       tunnelTargetOptions(target, policy, user.tunnel_all ? '@all' : multi ? '@multi' : user.tunnel || '', true);
@@ -8489,21 +8587,15 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
         hint.textContent = t('moveHelp86') + ' ' + t('moveQueue87');
         gates.hidden = value !== 'move-permitted';
         moveField.hidden = !gates.hidden;
-        if (value === 'move-node') {
+        if (value === 'move-server') {
           moveTarget.replaceChildren(new Option(t('loading'), ''));
-          if (nodeView) showNodeTargets(nodeView);
-          else getNodeView().then(showNodeTargets).catch(() => {
-            if (lifetime.signal.aborted || mode.value !== 'move-node') return;
+          if (nodeView) showServerTargets(nodeView);
+          else getNodeView().then(showServerTargets).catch(() => {
+            if (lifetime.signal.aborted || mode.value !== 'move-server') return;
             moveTarget.replaceChildren(new Option(t('node_changed'), ''));
             error.textContent = t('node_changed');
             error.hidden = false;
           });
-        } else if (value === 'move-tunnel') {
-          const choices = managed.filter(g => g.ready);
-          moveTarget.replaceChildren(new Option(t('sourceChoose'), ''),
-            ...choices.map(g => new Option(gatewayLabel(g),g.id)));
-          if (choices.some(g => g.id === preset.tunnel)) moveTarget.value = preset.tunnel;
-          moveTarget.disabled = false;
         } else tunnelChecks(gates, managed, preset.tunnel ? [preset.tunnel] : []);
         return;
       }
@@ -8538,17 +8630,22 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
       if (isMove()) {
         const members = Array.from(additions, memberRef);
         if (!members.length) throw new Error(t('accessPickMember'));
-        const node = mode.value === 'move-node';
-        const ids = mode.value === 'move-permitted' ? checkedGates(gates) : [moveTarget.value].filter(Boolean);
-        if (!ids.length) throw new Error(t(node ? 'nodeChoose' : 'accessPick'));
+        const one = mode.value === 'move-server';
+        const choice = moveTarget.value;
+        const node = one && choice.startsWith('@node:');
+        const ids = one ? [node ? choice.slice(6) : choice].filter(Boolean) : checkedGates(gates);
+        if (!ids.length) throw new Error(t(one ? 'nodeChoose' : 'accessPick'));
         const view = await getNodeView();
         if (lifetime.signal.aborted || !dialog.open) return;
+        const ready = node ? view.nodes.filter(n => n.id !== 'local') : managedTunnels(policy);
+        if (!ids.every(id => ready.some(item => item.id === id && item.ready))) throw new Error(t('node_changed'));
         const result = await reviewServerMove({members, mode:node ? 'node' : 'tunnels',
           nodes:node ? ids : [], tunnels:node ? [] : ids, revision, node_revision:view.revision},
           view, policy, lifetime.signal);
         if (!result) return;
+        const names = ids.map(id => ready.find(item => item.id === id)).map(node ? nodeTitle : gatewayLabel);
         if (!lifetime.signal.aborted) await closeModal(dialog);
-        toast(fill('moved86',{count:result.applied, wait:result.queued || 0}));
+        toast(names.join(', ') + ' · ' + fill('moved86',{count:result.applied, wait:result.queued || 0}));
         await load();
         if (nodesVisible()) void loadNodes();
         return;
@@ -8630,7 +8727,7 @@ const nodeStatusText = key => t(Object.hasOwn(nodeLabels, key) ? nodeLabels[key]
 const nodeRequestPath = (id, operation) => `/api/nodes/${encodeURIComponent(id)}/${operation}`;
 const registeredNode = id => nodeRouting?.nodes?.find(item => item.id === id);
 const nodeTitle = node => node.id === 'local' ? t('tunnelLocal') :
-  node.name === node.host ? node.host : [node.name, node.host].filter(Boolean).join(' · ');
+  [...new Set([node.name, node.host].filter(Boolean))].join(' · ') || node.id;
 const aligningEngine = n => ['queued','waiting','running'].includes(n.engine_sync?.phase);
 // The panel clock decides when a pending address or VPS change expires.
 const activeNodeChange = n => Boolean(n.change && n.change.status !== 'expired');
@@ -8654,9 +8751,6 @@ for (const dialog of document.querySelectorAll('.node-modal')) {
   dialog.querySelector('[data-close]').onclick = () => closeModal(dialog);
 }
 
-// New accounts remain on the existing tunnel policy unless the operator
-// explicitly opts in. Do not fetch a grants snapshot for every form opening.
-let newNodeRequest = 0;
 function nodeChecks(box, nodes, selected = []) {
   box.replaceChildren(...nodes.map(node => {
     const row = document.createElement('label');
@@ -8677,43 +8771,6 @@ function selectedNodeLabels(user) {
   return (user.nodes || []).map((id,i) => id === 'local' ? t('tunnelLocal') :
     user.node_names?.[i] || registeredNode(id)?.name || id).join(' · ');
 }
-function resetNewNode() {
-  newNodeRequest++;
-  $('#new-node-mode').value = '';
-  $('#new-node-note').hidden = $('#new-node-list').hidden = true;
-  $('#new-node-list').replaceChildren();
-}
-$('#new-node-mode').onchange = async event => {
-  const request = ++newNodeRequest;
-  const mode = event.currentTarget.value;
-  const note = $('#new-node-note');
-  const box = $('#new-node-list');
-  const tunnelField = $('#new-tunnel');
-  box.hidden = true;
-  box.replaceChildren();
-  note.hidden = !mode;
-  note.textContent = t(mode === 'all' ? 'nodeAllHint' : 'loading');
-  if (!tunnelField.disabled) {
-    // When the operator selects an explicit node they may omit a tunnel,
-    // including on installations with a default tunnel.
-    const empty = !tunnelField.value || tunnelField.value === '*';
-    renderNewTunnel();
-    if (mode && empty) tunnelField.value = '*';
-    renderNewTunnelIssue();
-  }
-  if (mode !== 'selected') return;
-  try {
-    const data = await api('/api/nodes/access');
-    if (request !== newNodeRequest) return;
-    if (!data.nodes?.length) throw new Error(t('node_unavailable'));
-    nodeChecks(box,data.nodes);
-    box.hidden = false;
-    note.textContent = t('nodeSelectHint');
-  } catch (error) {
-    if (request === newNodeRequest) note.textContent = error.message;
-  }
-};
-
 // A poll started before a write can paint an older card. Queue a new read
 // after that poll regardless of which request returned first.
 async function reloadAfterNodeWrite() {
@@ -9466,11 +9523,32 @@ $('#fleet81').ontoggle = renderFleet81;
 $('#fleet81-find').oninput = $('#fleet81-outdated').onchange = renderFleet81;
 $('#fleet81-batch').onclick = () => $('#node-batch-open').click();
 
-for (const button of document.querySelectorAll('[data-servers]')) {
-  button.onclick = () => {
-    const group = document.getElementById(button.dataset.servers);
-    group.focus({preventScroll:true});
-    group.scrollIntoView({block:'start'});
+const serverTabs = [...document.querySelectorAll('[data-servers]')];
+let chosenServerGroup = '';
+function renderServerTabs() {
+  // Default to the populated list. Refreshes never override an operator's choice.
+  const selected = chosenServerGroup || (nodeRouting?.nodes.length && !cachedState?.tunnel_policy?.gateways?.length
+    ? 'server-nodes' : 'server-tunnels');
+  for (const tab of serverTabs) {
+    const active = tab.dataset.servers === selected;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    document.getElementById(tab.dataset.servers).hidden = !active;
+  }
+}
+function selectServerGroup(id) {
+  chosenServerGroup = id;
+  renderServerTabs();
+}
+for (const [index, tab] of serverTabs.entries()) {
+  tab.onclick = () => selectServerGroup(tab.dataset.servers);
+  tab.onkeydown = event => {
+    const next = {ArrowLeft:index - 1, ArrowRight:index + 1, Home:0, End:serverTabs.length - 1}[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    const target = serverTabs[(next + serverTabs.length) % serverTabs.length];
+    selectServerGroup(target.dataset.servers);
+    target.focus();
   };
 }
 function renderNodes(reset = false) {
@@ -9479,6 +9557,7 @@ function renderNodes(reset = false) {
   renderFleet81();
   const form = $('#node-route-form');
   $('#server-node-count').textContent = String(nodeRouting.nodes.length);
+  renderServerTabs();
   for (const [slot, placeholder] of [['active', 'nodeLocal'], ['standby', 'nodeNoStandby']]) {
     const select = form.elements[slot];
     const selected = reset || !select.options.length ? nodeRouting[slot] : select.value;
@@ -9489,7 +9568,7 @@ function renderNodes(reset = false) {
     }
     for (const node of nodeRouting.nodes) {
       if (node.route_blocked || node.private) continue;
-      const option = new Option(node.name === node.host ? node.name : `${node.name} · ${node.host}`, node.id);
+      const option = new Option(nodeTitle(node), node.id);
       option.disabled = (node.status !== 'ready' || node.maintenance) && nodeRouting[slot] !== node.id;
       options.push(option);
     }
@@ -9775,7 +9854,7 @@ function renderTunnel() {
   renderTunnelFeedback();
   const busy = tunnelSaving || keyBusy;
   renderGatewayReplacement(busy);
-  $('#add-tunnel').disabled = busy;
+  lockServerSetup(busy || nodeMutation);
   $('#cancel-tunnel-enroll').disabled = busy;
   for (const button of document.querySelectorAll('[data-tunnel-id]')) button.disabled = busy;
   $('#tunnel-summary-title').textContent = t(tunnelGateway === '' && $('#tunnel-settings').open ? 'tunnelAdd' : 'tunnelOptions');
@@ -9822,7 +9901,7 @@ function renderTunnel() {
   form.dataset.gateway = tunnel.domain;
   const selected = initial ? tunnel.desired?.target || '' : target.value;
   const options = [['', t('tunnelDirect')], ['local', t('tunnelLocal')]];
-  for (const node of nodeRouting?.nodes || []) options.push([node.id, node.name]);
+  for (const node of nodeRouting?.nodes || []) options.push([node.id, nodeTitle(node)]);
   const signature = JSON.stringify(options);
   if (target.dataset.options !== signature) {
     target.replaceChildren(...options.map(([value, name]) => new Option(name, value)));
@@ -9943,6 +10022,7 @@ async function selectTunnel(gateway, trigger = null) {
   const slot = trigger?.closest('.tunnel-card-slot');
   if (slot?.contains(settings) && settings.open) return closeInlineTunnel();
   const origin = trigger?.getBoundingClientRect().top;
+  setServerSetup(gateway === '' ? 'tunnel' : '');
   closeInlineTunnel(false);
   cancelTunnelRead();
   if (slot) {
@@ -9969,22 +10049,54 @@ async function selectTunnel(gateway, trigger = null) {
   if (slot) {
     window.scrollBy({top:trigger.getBoundingClientRect().top - origin,behavior:'instant'});
     settings.querySelector('summary').scrollIntoView({block:'nearest',behavior:'instant'});
-  } else settings.scrollIntoView({block:'start'});
+  } else if (gateway !== '') settings.scrollIntoView({block:'start'});
   await loadTunnel(!tunnel);
 }
 
-$('#add-tunnel').onclick = () => selectTunnel('');
-$('#cancel-tunnel-enroll').onclick = () => {
-  if (tunnelSaving || keyBusy) return;
-  $('#tunnel-enroll').reset();
-  $('#tunnel-settings').open = false;
-  tunnelGateway = previousGateway;
-  previousGateway = null;
-  tunnel = null;
-  tunnelError = '';
-  renderTunnel();
+function lockServerSetup(busy) {
+  for (const button of document.querySelectorAll('#add-server,#add-node,#add-tunnel,#cancel-node-add')) button.disabled = busy;
+}
+function setServerSetup(mode = '') {
+  $('#server-setup').hidden = !mode;
+  $('#add-server').setAttribute('aria-expanded', String(Boolean(mode)));
+  $('#add-node').setAttribute('aria-pressed', String(mode === 'node'));
+  $('#add-tunnel').setAttribute('aria-pressed', String(mode === 'tunnel'));
+  $('#node-add-form').hidden = mode !== 'node';
+  $('#tunnel-settings').hidden = mode === 'node';
+  if (mode === 'node' || mode === 'tunnel') selectServerGroup(mode === 'node' ? 'server-nodes' : 'server-tunnels');
+}
+function finishServerSetup() {
+  setServerSetup();
+  $('#node-add-form').reset();
+  if (tunnelGateway === '') {
+    cancelTunnelRead();
+    $('#tunnel-enroll').reset();
+    $('#tunnel-settings').open = false;
+    tunnelGateway = previousGateway;
+    previousGateway = null;
+    tunnel = null;
+    tunnelError = '';
+    renderTunnel();
+  }
+}
+function cancelServerSetup() {
+  if (tunnelSaving || keyBusy || nodeMutation) return;
+  finishServerSetup();
+  $('#add-server').focus();
+}
+$('#add-server').onclick = () => {
+  if (!$('#server-setup').hidden) return cancelServerSetup();
+  setServerSetup('choose');
   $('#add-tunnel').focus();
 };
+$('#add-node').onclick = () => {
+  closeInlineTunnel(false);
+  if (tunnelGateway === '') cancelTunnelRead();
+  $('#tunnel-settings').open = false;
+  setServerSetup('node');
+};
+$('#add-tunnel').onclick = () => selectTunnel('');
+$('#cancel-node-add').onclick = $('#cancel-tunnel-enroll').onclick = cancelServerSetup;
 $('#tunnel-settings').addEventListener('toggle', () => {
   if (!$('#tunnel-settings').open) closeInlineTunnel();
   renderTunnel();
@@ -10038,6 +10150,8 @@ $('#tunnel-enroll').onsubmit = async (event) => {
     cardSearch.value = '';
     tunnelGateway = result.domain;
     previousGateway = null;
+    finishServerSetup();
+    selectServerGroup('server-tunnels');
     tunnel = null;
     form.reset();
     toast(t('tunnelRegistered'));
@@ -10283,12 +10397,13 @@ function pollNodeView() {
 async function updateNodes(button, action) {
   if (nodeMutation) return;
   nodeMutation = true;
+  lockServerSetup(true);
   setBusy(button, true);
   try {
     if (nodeRequest) await nodeRequest.catch(() => {});
     await action();
   } catch (error) { toast(error.message, true); }
-  finally { nodeMutation = false; setBusy(button, false); }
+  finally { nodeMutation = false; lockServerSetup(tunnelSaving || keyBusy); setBusy(button, false); }
   await loadNodes();
 }
 
@@ -10331,8 +10446,8 @@ $('#node-add-form').onsubmit = async (event) => {
   await updateNodes(event.submitter, async () => {
     const payload = {...Object.fromEntries(new FormData(form)), private:form.elements.private.checked};
     const created = await api('/api/nodes', 'POST', payload);
-    form.reset();
-    form.closest('details').open = false;
+    finishServerSetup();
+    selectServerGroup('server-nodes');
     toast(t('nodeSaved'));
     if (created.id) openNodeSetup({...payload,id:created.id,status:'pending'});
   });
@@ -10389,7 +10504,7 @@ $('#node-list').onclick = async (event) => {
     const node = nodeRouting?.nodes.find(item => item.id === update.dataset.nodeUpdate);
     const version = updateInfo?.latest;
     if (!node || !isNodeUpdateAvailable(node.version, version)) return;
-    if (!await askAction({ title:'nodeUpdate', message:fill('nodeUpdateConfirm', { name:node.name, version }), confirmLabel:'nodeUpdate' })) return;
+    if (!await askAction({ title:'nodeUpdate', message:fill('nodeUpdateConfirm', { name:nodeTitle(node), version }), confirmLabel:'nodeUpdate' })) return;
     await updateNodes(update, async () => {
       const job = await api(`/api/nodes/${encodeURIComponent(node.id)}/update`, 'POST', { version });
       toast(t(job.phase === 'running' ? 'nodeUpdateRunning' : 'nodeUpdateQueued'));
@@ -10448,19 +10563,22 @@ $('#add-form').onsubmit = async (event) => {
     if ((policy?.gateways?.length || latest?.gateways?.length) && policy?.revision !== latest?.revision) {
       throw new Error(t('tunnel_changed'));
     }
-    const target = formData.get('tunnel');
-    if (!$('#new-tunnel').disabled && $('#new-tunnel').validity.customError) throw new Error($('#new-tunnel').validationMessage);
-    if ((managedTunnels(policy).length || policy?.default) && !target) throw new Error(t('tunnel_required'));
-    const assignment = target === null ? {} : {
-      tunnel_revision:policy.revision,
-      ...(target === '@multi' ? {tunnels:checkedGates($('#new-tunnel-list'))}
-        : target === '@all' ? {tunnel_all:true} : {tunnel:target === '*' ? '' : target})
-    };
-    const nodeMode = $('#new-node-mode').value;
-    if (nodeMode === 'selected') {
-      assignment.nodes = checkedGates($('#new-node-list'));
-      if (!assignment.nodes.length) throw new Error(t('nodeChoose'));
-    } else if (nodeMode === 'all') assignment.node_all = true;
+    const target = formData.get('server');
+    const select = $('#new-tunnel');
+    if (!select.disabled && !select.checkValidity()) throw new Error(select.validationMessage);
+    if ((!select.disabled || managedTunnels(policy).length || policy?.default) && !target) throw new Error(t('tunnel_required'));
+    const assignment = {};
+    if (target) {
+      const {multi, nodes, tunnels, allNodes, all} = newServerSelection();
+      if (allNodes) assignment.node_all = true;
+      else if (nodes.length) assignment.nodes = nodes;
+      if (all) assignment.tunnel_all = true;
+      else if (tunnels.length) {
+        if (multi) assignment.tunnels = tunnels;
+        else assignment.tunnel = tunnels[0];
+      } else if (target === '*') assignment.tunnel = '';
+      if (policy?.revision && (all || tunnels.length || target === '*')) assignment.tunnel_revision = policy.revision;
+    }
     const result = await api('/api/users', 'POST', { username, password, ...expiry, max_same_clients, ...assignment });
     form.reset();
     syncCopyPreference();

@@ -22,21 +22,30 @@ def test_exclusive_node_target_and_queue_in_use(nodes, width):
     page, h, east, west = nodes
     page.set_viewport_size(dict(width=width, height=800))
     page.click('[data-servers="server-nodes"]')
-    pw.expect(page.locator('#server-nodes')).to_be_focused()
+    pw.expect(page.locator('#tab-nodes')).to_be_focused()
+    pw.expect(page.locator('#server-nodes')).to_be_visible()
+    pw.expect(page.locator('#server-tunnels')).to_be_hidden()
     pw.expect(page.locator('#server-node-count')).to_have_text('2')
     pw.expect(page.locator('#server-tunnel-count')).to_have_text('1')
     box = lambda item: page.locator('#' + item).bounding_box()
-    t, n = box('server-tunnels'), box('server-nodes')
-    assert (t['x'] + t['width'] <= n['x'] if width >= 940 else t['y'] + t['height'] <= n['y'])
-    assert box('general-access')['y'] >= max(n['y'] + n['height'], t['y'] + t['height']) - 1
+    t, n = box('tab-tunnels'), box('tab-nodes')
+    assert abs(t['y'] - n['y']) <= 1 and t['x'] + t['width'] <= n['x']
+    panel = box('server-nodes')
+    assert box('general-access')['y'] >= panel['y'] + panel['height'] - 1
     assert page.inner_text('#general-summary').strip()
     fits(page)
     page.click(f'[data-move-node="{east["id"]}"]')
-    pw.expect(page.locator('#access-mode')).to_have_value('move-node')
-    pw.expect(page.locator('#move-target')).to_have_value(east['id'])
+    pw.expect(page.locator('#access-mode')).to_have_value('move-server')
+    pw.expect(page.locator('#move-target')).to_have_value('@node:' + east['id'])
     pw.expect(page.locator('#move-target-field span')).to_have_text('Hedef sunucu')
     pw.expect(page.locator('#move-target option').first).to_have_text('Sunucu seç')
-    assert page.locator('#move-target option').evaluate_all('xs => xs.map(x=>x.value).sort()') == sorted(['', east['id'], west['id']])
+    assert page.locator('#move-target option').evaluate_all('xs => xs.map(x=>x.value).sort()') == sorted(['', ONE, '@node:' + east['id'], '@node:' + west['id']])
+    for server, label in ((east, 'east'), (west, 'west')):
+        option = page.locator(f'#move-target option[value="@node:{server["id"]}"]')
+        pw.expect(option).to_contain_text('Node · ' + label + ' · ' + label + '.example.test')
+    pw.expect(page.locator(f'#move-target option[value="{ONE}"]')).to_contain_text('Tünel · ')
+    page.select_option('#move-target', ONE)
+    page.select_option('#move-target', '@node:' + east['id'])
     choose(page, 'alice', 'paid02')
     before = h.load_meta()['users']
     # A missing report from the remote node must block the move.
@@ -113,7 +122,7 @@ def test_tunnel_card_and_bulk_entry_multiple_destinations(dashboard15):
         with_inventory(h)
         page.click('#refresh-nodes')
         page.click(f'[data-move-tunnel="{TWO}"]')
-        pw.expect(page.locator('#access-mode')).to_have_value('move-tunnel')
+        pw.expect(page.locator('#access-mode')).to_have_value('move-server')
         pw.expect(page.locator('#move-target')).to_have_value(TWO)
         choose(page, 'paid02')
         page.click('#access-submit')

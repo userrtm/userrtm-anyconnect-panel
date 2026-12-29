@@ -435,7 +435,7 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 #new-tunnel-recheck { margin:0; min-height:42px; white-space:normal; }
 @media(min-width:851px) {
   .add-form:has(#new-tunnel-field:not([hidden])) { grid-template-columns:repeat(3,minmax(0,1fr)); }
-  #new-tunnel-field:has(#new-tunnel-issue:not([hidden])) ~ label { align-self:start; }
+  #new-tunnel-field:has(:is(#new-tunnel-issue,#new-tunnel-list):not([hidden])) ~ label { align-self:start; }
 }
 .node-list { display:grid; gap:10px; margin:16px 0; }
 .node-card {
@@ -473,8 +473,6 @@ body[data-view="nodes"] :is(#overview,#customers,#settings,#logs,.dashboard-metr
 .node-card-foot .node-actions { flex-shrink:0; }
 .node-card .node-eye { display:grid; place-items:center; min-width:44px; }
 .node-empty { margin:0; padding:10px 0; }
-.node-add summary { font-weight:700; cursor:pointer; }
-.node-add form { padding-top:12px; }
 .tunnel-panel { margin-top:12px; overflow:hidden; }
 .tunnel-panel > summary { display:flex; align-items:center; gap:10px; cursor:pointer; font-weight:750; list-style:none; }
 .tunnel-panel > summary::-webkit-details-marker { display:none; }
@@ -943,13 +941,13 @@ body[data-theme="light"] .button.primary{color:#fff}
 #access-change-list span{display:block;color:var(--muted);margin-top:4px}
 #access-impact{font-size:14px;line-height:1.5}
 #access-members .access-check small{display:block;color:var(--muted)}
-#new-tunnel-hint,#access-hint,#new-tunnel-list{overflow-wrap:anywhere;line-height:1.45}
+#new-tunnel-hint,#new-node-note,#access-hint,#new-tunnel-list{overflow-wrap:anywhere;line-height:1.45}
 .customer-facts .tunnel-permissions{grid-column:1/-1}
 
 /* Gateway dashboard */
 #nodes .node-heading{justify-content:space-between;align-items:stretch;gap:12px;margin:0 0 14px}
-#add-tunnel{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;margin:0;line-height:1.2}
-#add-tunnel svg{flex:none}
+#add-server{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;margin:0;line-height:1.2}
+#add-server svg{flex:none}
 #nodes .node-heading .node-refresh-icon{margin:0;min-height:44px;min-width:44px}
 #tunnel-settings,#tunnel-access{scroll-margin-top:12px}
 #tunnel-settings{margin:0 0 18px}
@@ -1058,7 +1056,7 @@ body[data-theme="light"] .gateway-capacity[data-level="busy"]{color:#855000}
 #node-route-form label{display:grid;gap:6px}
 #node-route-form .muted{line-height:1.45;font-size:13px}
 @media(max-width:520px){
-  #add-tunnel{flex:1}
+  #add-server{flex:1}
   #tunnel-settings,#node-route-form{padding:12px}
   .access-card{padding:8px 9px}
   .gateway-stats dt{font-size:11.5px}
@@ -1624,9 +1622,9 @@ body.setup-page:not(.portal) .setup-connect{background:linear-gradient(110deg,#1
 .node-panel-head,.node-visibility{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .node-panel-head{margin:18px 0 0}
 .node-panel-head h3{margin:0 auto 0 0;font-size:16px}
-#node-list,.node-card,.node-modal form,#new-node-field{grid-template-columns:minmax(0,1fr)}
+#node-list,.node-card,.node-modal form{grid-template-columns:minmax(0,1fr)}
 #node-list{align-items:start}
-#node-list [hidden],.node-panel-head [hidden],.node-modal [hidden],#node-route-form #node-failover[hidden],#new-node-field [hidden]{display:none!important}
+#node-list [hidden],.node-panel-head [hidden],.node-modal [hidden],#node-route-form #node-failover[hidden]{display:none!important}
 #node-route-form #node-failover{display:flex;margin-top:8px}
 .node-card{gap:9px;min-width:0;overflow-wrap:anywhere}
 .node-card .node-card-head{gap:8px}
@@ -1662,9 +1660,7 @@ body.setup-page:not(.portal) .setup-connect{background:linear-gradient(110deg,#1
 .node-engine-action [data-phase="unknown"]{color:var(--muted)}
 .node-engine-action :is([data-phase="busy"],[data-phase="rolled_back"]){color:var(--warning,var(--accent))}
 .node-step{border-left:3px solid var(--accent);padding:8px 12px;color:var(--text);background:var(--bg);border-radius:4px 10px 10px 4px;margin:0;font-size:13px;overflow-wrap:anywhere}
-#new-node-field,.node-modal .node-fields{display:grid;gap:8px;min-width:0}
-#new-node-field label,.node-modal .node-fields{grid-template-columns:minmax(0,1fr)}
-#new-node-field select{min-width:0;text-overflow:ellipsis}
+.node-modal .node-fields{display:grid;gap:8px;min-width:0;grid-template-columns:minmax(0,1fr)}
 .node-modal :is(label,.modal-head,section),.node-modal .node-fields>*{min-width:0;overflow-wrap:anywhere}
 .node-modal .modal-actions{flex-wrap:wrap}
 .node-modal form{gap:12px}
@@ -1699,7 +1695,6 @@ body[data-theme="light"] .node-muted{color:#965600}
 #node-changes small{margin-top:3px}
 #node-access-name{white-space:normal}
 @media(min-width:651px){
-  .add-form:has(#new-node-field){grid-template-columns:repeat(3,minmax(0,1fr))}
   .node-modal#node-access{width:min(580px,calc(100% - 32px))}
 }
 @media(min-width:1080px){
@@ -1876,13 +1871,19 @@ body[data-theme="dark"] #management81 .primary {color:#171023; background:var(--
   #management81 #m81-body {overflow:visible}
 }
 
-/* Server management keeps the two inventories adjacent. On a phone the two
-   shortcuts jump to the same cards without hiding an open editor. */
-.server-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
-.server-nav .button{display:flex;align-items:center;justify-content:center;gap:8px;line-height:1.25;min-width:0;min-height:44px;padding:8px;white-space:normal;overflow-wrap:anywhere}
-.server-nav strong{background:var(--surface-2);color:var(--accent);border-radius:8px;min-width:24px;padding:4px}
-#server-groups{display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1fr)}
-#server-groups>div{min-width:0;scroll-margin-top:12px}
+/* Keep both server types in the same workspace on desktop and mobile. */
+.server-nav,.server-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0;scroll-margin-top:12px}
+.server-nav .button,.server-choices .button{display:flex;align-items:center;justify-content:center;gap:8px;line-height:1.25;min-width:0;min-height:44px;padding:8px;white-space:normal;overflow-wrap:anywhere}
+.server-nav .button[aria-selected="true"],.server-choices .button[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 -3px var(--accent);color:var(--accent);background:var(--surface-2)}
+.server-nav strong{background:var(--bg);color:var(--accent);border-radius:8px;min-width:24px;padding:4px}
+.server-nav .button:focus-visible,#server-setup .button:focus-visible,#server-groups>[role=tabpanel]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#server-setup{margin:0 0 12px}
+#server-setup .server-choices{margin:10px 0 0}
+#server-setup .button{margin:0;min-height:44px;white-space:normal;overflow-wrap:anywhere}
+#server-setup .node-actions .button{flex:1 1 auto}
+#node-add-form:not([hidden]){display:grid;gap:12px;margin-top:12px;grid-template-columns:minmax(0,1fr)}
+#server-setup[hidden],#node-add-form[hidden],#server-groups>[hidden]{display:none}
+#server-groups>div{min-width:0}
 #server-groups #tunnel-access{margin:0}
 #server-groups .node-panel-head{margin-top:0}
 #server-groups .move-here{grid-column:1/-1;width:100%;margin-top:7px;min-height:40px;color:var(--accent);font-size:13px;font-weight:650;white-space:normal;overflow-wrap:anywhere}
@@ -1894,13 +1895,6 @@ body[data-theme="dark"] #management81 .primary {color:#171023; background:var(--
 #general-summary{display:block;font-size:13px;margin:6px 0 0;white-space:pre-line}
 #general-access[open] #general-summary{display:none}
 #general-access #node-route-form{padding-top:12px;border-top:1px solid var(--border)}
-@media(min-width:940px){
-  #server-groups{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #server-groups #node-list,#server-groups #tunnel-access-list{grid-template-columns:minmax(0,1fr)}
-  #server-groups #node-list .node-card:only-child .node-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #server-groups .node-add-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #server-groups .node-add-fields label:nth-child(2){grid-column:1/-1;grid-row:1}
-}
 
 /* Only queued customers get a second line. Keep long destinations out of
    the identity and traffic columns, with the full name in customer details. */
