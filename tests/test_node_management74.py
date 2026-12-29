@@ -23,6 +23,8 @@ ACCESS = dict(revision='a' * 64, mode='add', nodes=[FIRST], members=['test'], pr
     (FIRST + '/align-engine', 'node_align_engine', {'profile': 'video'}),
     (FIRST + '/align-engine', 'node_align_engine', {'profile': 'video', 'wait': True}),
     (FIRST + '/align-engine', 'node_align_engine', {'profile': 'restore'}),
+    (FIRST + '/align-engine', 'node_align_engine', {'profile': 'login'}),
+    (FIRST + '/align-engine', 'node_align_engine', {'profile': 'login', 'wait': True}),
     (FIRST + '/align-engine', 'node_align_engine', {'cancel': 'a' * 24}),
     ('failover', 'node_failover', {'enabled': True}),
     ('access', 'set_node_access', ACCESS),

@@ -47,7 +47,7 @@ def test_three_choices_and_independent_clients(oneconnect_web, path):
     assert choice.status_code == 200 and not profiles(choice)
     assert data['password'] not in choice.text
     if path == URL:
-        assert web.helper.call_args.args[0]['skip_web_login'] is True
+        web.helper.assert_called_once_with(dict(op='customer_status', token=TOKEN, landing=True))
     for target in ('cisco', 'openconnect', 'oneconnect'):
         assert path + '?client=' + target in links(choice)
     page = client.get(path + '?client=oneconnect', base_url=BASE)

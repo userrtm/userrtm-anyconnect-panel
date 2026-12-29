@@ -4719,6 +4719,17 @@ const managedNodeWords = {
   engineSystem:['Sistem paketi','System package','Системный пакет','Ulgam paketi'],
   engineStock:['Standart','Stock','Стандартная сборка','Standart'],
   engineAlign:['VPN motorunu eşitle','Match VPN engine','Синхронизировать VPN-сервер','VPN hereketlendirijisini deňle'],
+  engineLogin:['Tek giriş formunu etkinleştir','Enable a single sign-in form','Включить единую форму входа','Bir giriş görnüşini işjeňleşdir'],
+  engineLoginHint:[
+    'Bu sürüm kullanıcı adı ve parolayı ayrı sorabilir. Yeni sürüm destekleyen uygulamalara iki alanı birlikte gönderir. OneConnect ayrı sormaya devam eder.',
+    'This version may ask for the username and password separately. The new build sends both fields together to supported apps. OneConnect keeps separate prompts.',
+    'Эта версия может запрашивать имя и пароль отдельно. Новая сборка отправляет оба поля вместе в совместимые приложения. В OneConnect останутся два запроса.',
+    'Bu wersiýa ulanyjy adyny we paroly aýratyn sorap biler. Täze wersiýa goldaýan programmalara iki meýdany bilelikde iberýär. OneConnect olary aýratyn soraýar.'],
+  engineLoginConfirm:[
+    'Tek giriş formu için yalnız bu node’a ocserv {build} kurulsun mu? OneConnect ayrı sormaya devam eder. Geçiş yalnızca açık oturum yokken yapılır. Yeni girişler kısa süre bekleyebilir.',
+    'Install ocserv {build} on this node only for a single sign-in form? OneConnect keeps separate prompts. Switching requires an idle node. New logins may pause briefly.',
+    'Установить ocserv {build} только на этот узел для единой формы входа? В OneConnect останутся два запроса. Переход возможен только без активных сеансов. Новые входы могут ненадолго задержаться.',
+    'Bir giriş görnüşi üçin diňe şu noda ocserv {build} gurnalsynmy? OneConnect aýratyn soramagy dowam eder. Diňe işjeň sessiýa ýok wagty geçiler. Täze girişler biraz garaşyp biler.'],
   engineVideo:['Mobil videoyu iyileştir','Improve mobile video','Улучшить мобильное видео','Mobil wideony gowulandyr'],
   nodeVideoGaps:['Olası akış duraklamaları','Possible stream pauses','Возможные паузы потока','Mümkin bolan akym bökdençlikleri'],
   nodeVideoSummary:[
@@ -5050,12 +5061,13 @@ const toast = (message, error = false) => {
   el.hideTimer = setTimeout(() => el.classList.remove('show'), 3500);
 };
 
-async function api(path, method = 'GET', body, {customerRef, signal, snapshot} = {}) {
+async function api(path, method = 'GET', body, {customerRef, signal, snapshot, deferService} = {}) {
   const response = await fetch(path, {
     method, signal, cache: 'no-store',
     ...(customerRef ? {redirect:'error', mode:'same-origin'} : {}),
     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, ...(customerRef ? {'X-Customer-Ref':customerRef} : {}),
-      ...(snapshot?.tag ? {'If-None-Match':snapshot.tag} : {}) },
+      ...(snapshot?.tag ? {'If-None-Match':snapshot.tag} : {}),
+      ...(deferService ? {'X-Panel-View':'customers'} : {}) },
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   if (snapshot && response.status === 304 && snapshot.tag) return null;
@@ -6198,6 +6210,45 @@ function compactServiceLogs(logs) {
   }
   return groups.map(({line,count}) => count > 1 ? line + ' (' + fill('repeatedLog',{count}) + ')' : line).join('\n');
 }
+function renderServiceSummary(data) {
+  const pending = data.service_deferred;
+  const active = data.service?.active;
+  $('#service-status').textContent = pending ? t('loading') : active === 'active' ? t('active') : active || t('unknown');
+  $('#service-dot').classList.toggle('online', active === 'active');
+  $('#service-since').textContent = pending ? t('checkingService') : data.service?.since || t('serviceStartUnknown');
+  $('#logs-output').textContent = pending ? t('loading') : compactServiceLogs(data.logs) || t('noLogs');
+  const summary = data.log_summary;
+  $('#log-summary').hidden = !summary?.udp_warnings;
+  $('#log-summary').textContent = summary?.udp_warnings ? fill('qualityLogs',{window:summary.window,count:summary.udp_warnings}) : '';
+}
+
+let pendingServiceState = null;
+async function loadVisibleService() {
+  const state = cachedState;
+  if (!state?.service_deferred || pendingServiceState === state ||
+      !['overview','logs'].includes(document.body.dataset.view)) return;
+  pendingServiceState = state;
+  renderServiceSummary(state);
+  try {
+    const summary = await api('/api/state/service');
+    if (state !== cachedState) return;
+    if (!summary?.service?.active) throw new Error();
+    // Never replay an earlier customer list or replace in-progress settings.
+    state.service = summary.service;
+    state.logs = summary.logs;
+    state.log_summary = summary.log_summary;
+    delete state.service_deferred;
+    renderServiceSummary(state);
+  } catch {
+    if (state === cachedState) {
+      $('#service-status').textContent = $('#logs-output').textContent = t('unknown');
+      $('#service-since').textContent = t('serviceStartUnknown');
+    }
+  } finally {
+    if (pendingServiceState === state) pendingServiceState = null;
+  }
+}
+
 function renderState(data) {
   const fresh = data !== cachedState;
   if (fresh) resetChangedAccounts(data.users || []);
@@ -6209,9 +6260,8 @@ function renderState(data) {
   renderUsers(data.users || []);
   renderActivityTypes(data.events || []);
   renderEvents(data.events || []);
-  $('#service-status').textContent = data.service.active === 'active' ? t('active') : data.service.active;
-  $('#service-dot').classList.toggle('online', data.service.active === 'active');
-  $('#service-since').textContent = data.service.since || t('serviceStartUnknown');
+  renderServiceSummary(data);
+  void loadVisibleService();
   $('#domain-warning').classList.toggle('hidden', Boolean(settings.domain));
   const authMissing = !settings.auth_file_exists;
   $('#auth-warning').classList.toggle('hidden', !authMissing);
@@ -6247,10 +6297,6 @@ function renderState(data) {
     if (address.textContent !== value) address.textContent = value;
   }
   $('#node-published-endpoint').hidden = !endpoint;
-  $('#logs-output').textContent = compactServiceLogs(data.logs) || t('noLogs');
-  const summary = data.log_summary;
-  $('#log-summary').hidden = !summary?.udp_warnings;
-  $('#log-summary').textContent = summary?.udp_warnings ? fill('qualityLogs',{window:summary.window,count:summary.udp_warnings}) : '';
 }
 
 async function load({ waitForTelemetry = false } = {}) {
@@ -6258,8 +6304,9 @@ async function load({ waitForTelemetry = false } = {}) {
   refreshButton?.classList.add('is-loading');
   const version = tunnelRecheckVersion;
   try {
-    const data = await api('/api/state');
-    if (version !== tunnelRecheckVersion) return false;
+    const deferService = !cachedState && document.body.dataset.view === 'customers';
+    const data = await api('/api/state', 'GET', undefined, {deferService});
+    if (version !== tunnelRecheckVersion || (deferService && cachedState)) return false;
     renderState(data);
     if (document.body.dataset.view === 'settings') void loadSnapshots();
     const request = refreshTelemetry();
@@ -6308,6 +6355,7 @@ async function syncCustomers({ force = false, reportError = false } = {}) {
       if (result === null && snapshot.tag) return true;
       const users = result.users || [];
       if (result.tunnel_editors) cachedState.tunnel_editors = result.tunnel_editors;
+      if (Array.isArray(result.node_directory)) cachedState.node_directory = result.node_directory;
       if (!sameCustomerRecords(cachedState.users || [], users)
           || JSON.stringify(cachedState.tunnel_policy) !== JSON.stringify(result.tunnel_policy)) {
         const replaced = resetChangedAccounts(users);
@@ -6489,6 +6537,7 @@ function showView(name, updateHash = true) {
   }
 
   document.body.dataset.view = name;
+  void loadVisibleService();
   $('#view-title').textContent = t(viewTitles[name]);
   document.querySelectorAll('.nav-link').forEach((link) => link.classList.toggle('active', link.hash === `#${name}`));
   if (['customers','overview'].includes(name) && cachedState) {
@@ -9717,15 +9766,16 @@ async function openNodeAccess({id, username, start, accountId} = {}) {
 }
 $('#node-access-bulk').onclick = () => openNodeAccess();
 
-function engineLabel(engine) {
+function engineLabel(engine, local = false) {
   if (typeof engine?.version !== 'string' || !/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(engine.version)) return null;
   const build = engine.build;
+  if (local && build === 'mobile-relay' && engine.version === '1.6.1') return '1.6.1 · mobile-relay';
   if (!['system','stock','oneconnect','sleep','mobile','mobile-recovery','mobile-adaptive'].includes(build)) return null;
   return engine.version + ' · ' + (build === 'system' ? t('engineSystem') : build === 'stock' ? t('engineStock') : build);
 }
 
 function engineDetails(engine, localEngine, comparison) {
-  const running = engineLabel(engine), main = engineLabel(localEngine);
+  const running = engineLabel(engine), main = engineLabel(localEngine, true);
   // Only the server can compare the daemon and worker files. Equal version
   // numbers alone cannot distinguish patched builds or incomplete reports.
   let state = 'engineUnknown';
@@ -9783,13 +9833,21 @@ function engineWaitTicket(node) {
     ? sync.ticket : null;
 }
 
-function engineVideoProfile(node) {
+function nodeEngineProfile(node) {
   const profile = node?.engine_sync?.profile;
+  if (profile === 'login' && node.legacy_prompt === true && node.engine?.build === 'system' &&
+      !node.maintenance && ['ubuntu22','ubuntu24'].includes(node.engine_platform) &&
+      nodeRouting?.local_engine?.build === 'mobile-relay' && nodeRouting.local_engine.version === '1.6.1') return profile;
   if (!['ubuntu22','ubuntu24'].includes(node?.engine_platform) || node?.engine?.version !== '1.6.1' ||
       nodeRouting?.local_engine?.build !== 'mobile-recovery' || nodeRouting.local_engine.version !== '1.6.1') return null;
   if (node.engine.build === 'mobile-recovery' && profile === 'video') return profile;
   if (node.engine.build === 'mobile-adaptive' && profile === 'restore') return profile;
   return null;
+}
+
+function engineAction(profile) {
+  if (profile === 'login') return 'engineLogin';
+  return profile === 'video' ? 'engineVideo' : profile === 'restore' ? 'engineVideoRestore' : 'engineAlign';
 }
 
 function engineTarget(node) {
@@ -9798,7 +9856,8 @@ function engineTarget(node) {
         node.host_platform.release !== ubuntuReleases[node.engine_platform])) ||
       node.status !== 'ready' || activeNodeChange(node) ||
       aligningEngine(node) || ['queued','running','verifying'].includes(node.update?.phase)) return null;
-  const profile = engineVideoProfile(node);
+  const profile = nodeEngineProfile(node);
+  if (profile === 'login') return engineLabel({version:'1.6.1',build:'mobile-recovery'});
   if (profile === 'video') return engineLabel({version:'1.6.1',build:'mobile-adaptive'});
   return profile === 'restore' || node.engine_sync?.available === true ? engineLabel(nodeRouting.local_engine) : null;
 }
@@ -9812,8 +9871,10 @@ function nodeEngineCard(node, connected) {
   const historical = phase === 'expired' && node.status === 'ready';
   const progress = historical ? 'nodePastSync' : phase && ((connected || ticket) && Object.hasOwn(enginePhases,phase) ? enginePhases[phase] : 'engineUnconfirmed');
   const target = engineTarget(node);
-  const profile = engineVideoProfile(node);
-  const action = profile === 'video' ? 'engineVideo' : profile === 'restore' ? 'engineVideoRestore' : 'engineAlign';
+  const profile = nodeEngineProfile(node);
+  const action = engineAction(profile);
+  const loginHint = target && node.legacy_prompt === true && node.engine?.build === 'system' &&
+    (profile === 'login' || ['oneconnect','sleep','mobile','mobile-recovery','mobile-adaptive'].includes(nodeRouting.local_engine?.build));
   return `<dl class="node-engines">
     <div><dt>${escapeHtml(t('vpnEngine'))}</dt><dd>${escapeHtml(info.running)}${platform ? `<br><small class="node-engine-platform muted">${escapeHtml(platform)}</small>` : ''}</dd></div>
     <div><dt>${escapeHtml(t('mainEngine'))}</dt><dd>${escapeHtml(info.main)}</dd></div>
@@ -9822,6 +9883,7 @@ function nodeEngineCard(node, connected) {
     </div>
   </dl>
   ${progress || target ? `<div class="node-engine-action">
+    ${loginHint ? `<small class="node-login-hint muted">${escapeHtml(t('engineLoginHint'))}</small>` : ''}
     ${progress ? `<span role="status" class="node-update-status" ${historical ? "data-historical " : ""}data-phase="${progress === 'engineUnconfirmed' ? 'unknown' : escapeHtml(phase)}">${escapeHtml(t(progress))}</span>` : ''}
     ${target ? `<button class="button ghost" type="button" data-node-align="${escapeHtml(node.id)}">${escapeHtml(t(action))}</button>` : ''}
     ${target && phase === 'busy' ? `<button class="button ghost" type="button" data-node-align-wait="${escapeHtml(node.id)}">${escapeHtml(t('engineWait'))}</button>` : ''}
@@ -10829,10 +10891,10 @@ $('#tunnel-access-list').addEventListener('click', async event => {
     const build = engineTarget(item), ticket = engineWaitTicket(item);
     if (buttonTarget.dataset[key] !== item.id || (cancel ? !ticket : !build) ||
         (wait && item.engine_sync.phase !== 'busy')) return;
-    const profile = engineVideoProfile(item);
-    const action = profile === 'video' ? 'engineVideo' : profile === 'restore' ? 'engineVideoRestore' : 'engineAlign';
+    const profile = nodeEngineProfile(item);
+    const action = engineAction(profile);
     const title = cancel ? 'engineCancelWait' : wait ? 'engineWait' : action;
-    const confirm = profile === 'video' ? 'engineVideoConfirm' : profile === 'restore' ? 'engineVideoRestoreConfirm' : 'engineConfirm';
+    const confirm = profile ? action + 'Confirm' : 'engineConfirm';
     const prompt = cancel ? t('engineCancelConfirm') : fill(wait ? 'engineWaitConfirm' : confirm,{build});
     const message = nodeTitle(item) + ' · ' + prompt;
     if (!await askAction({title,message,confirmLabel:cancel || wait || profile ? title : 'engineProceed'})) return;
@@ -10841,7 +10903,8 @@ $('#tunnel-access-list').addEventListener('click', async event => {
       const current = registeredNode(item.id);
       if (!current || current.host !== item.host || current.port !== item.port ||
           current.name !== item.name || current.version !== item.version ||
-          (cancel ? engineWaitTicket(current) !== ticket : engineTarget(current) !== build || engineVideoProfile(current) !== profile) ||
+          (cancel ? engineWaitTicket(current) !== ticket : engineTarget(current) !== build || nodeEngineProfile(current) !== profile) ||
+          (!cancel && profile === 'login' && (current.engine?.version !== item.engine?.version || current.engine_platform !== item.engine_platform)) ||
           (wait && current.engine_sync?.phase !== 'busy')) return toast(t('node_changed'),true);
       const body = cancel ? {cancel:ticket} : wait ? {wait:true} : {};
       if (!cancel && profile) body.profile = profile;
@@ -11058,7 +11121,7 @@ $('#expiry-form').onsubmit = async (event) => {
   }
 };
 
-// Access uses one full snapshot, one preview and one commit for both server types.
+// Display the local directory immediately. Only a verified read can unlock editing.
 // Keep the original customer identity outside the DOM throughout the edit.
 const customerAccess90 = new WeakMap();
 
@@ -11101,24 +11164,12 @@ async function editCustomerAccess90(row, button) {
   button.after(box);
   button.setAttribute('aria-expanded','true');
   position();
-  let view, customer;
-  try {
-    if (!expected || !validPin(favorite) || !revision) throw new Error(t('deleteRefresh'));
-    if (!policy.hook_ready) throw new Error(t('tunnel_hook'));
-    if (account.pending_move) throw new Error(t('move_pending'));
-    const snapshot = await api('/api/nodes/access','GET',undefined,{signal});
-    if (signal.aborted) return;
-    customer = snapshot.customers?.find(item => item.username === username);
-    // Keep only this customer's draft and the server directory in the open editor.
-    view = {revision:snapshot.revision, nodes:snapshot.nodes};
-    if (!isCurrent() || !view.revision || !Array.isArray(view.nodes) || customer?.favorite_id !== favorite ||
-        !Array.isArray(customer.nodes) || !Array.isArray(customer.tunnels)) throw new Error(t('node_changed'));
-  } catch (error) {
-    if (!signal.aborted) {
-      box.textContent = error.message;
-      box.setAttribute('role','alert');
-      position();
-    }
+  const unavailable = !expected || !validPin(favorite) || !revision ? 'deleteRefresh' :
+    !policy.hook_ready ? 'tunnel_hook' : account.pending_move ? 'move_pending' : null;
+  if (unavailable) {
+    box.textContent = t(unavailable);
+    box.setAttribute('role','alert');
+    position();
     return;
   }
   const label = key => escapeHtml(t(key));
@@ -11147,29 +11198,39 @@ async function editCustomerAccess90(row, button) {
   const hint = box.querySelector('.customer-access-hint');
   const general = box.querySelector('[name=general]');
   const all = {node:box.querySelector('[name=node_all]'), tunnel:box.querySelector('[name=tunnel_all]')};
-  all.node.checked = customer.node_all;
-  all.tunnel.checked = customer.tunnel_all;
-  general.checked = customer.general;
-  const local = customer.nodes.includes('local');
-  const selected = {
-    node:new Set(customer.node_all ? [] : customer.nodes.filter(id => id !== 'local')),
-    tunnel:new Set(customer.tunnel_all ? [] : customer.tunnels)
-  };
-  const servers = [
-    ...view.nodes.filter(node => node.id !== 'local').map(node => ({
-      ...node, kind:'node', title:node.name || node.host, domain:node.host, eligible:node.eligible ?? node.ready
-    })),
-    ...policy.gateways.map(gate => ({
-      ...gate, kind:'tunnel', title:gate.alias || gate.domain, ready:gate.managed && gate.ready
-    }))
-  ];
-  all.node.disabled = !customer.node_all && !servers.some(item => item.kind === 'node' && item.ready);
-  all.tunnel.disabled = !customer.tunnel_all && !policy.gateways.some(gate => gate.eligible && gate.ready);
-  const entries = servers.map(server => {
+  let view, customer, local, selected, entries;
+  function showDirectory(nodes) {
+    box.setAttribute('aria-busy',String(!view));
+    general.disabled = !view;
+    all.node.checked = customer.node_all;
+    all.tunnel.checked = customer.tunnel_all;
+    general.checked = customer.general;
+    local = customer.nodes.includes('local');
+    selected = {
+      node:new Set(customer.node_all ? [] : customer.nodes.filter(id => id !== 'local')),
+      tunnel:new Set(customer.tunnel_all ? [] : customer.tunnels)
+    };
+    const servers = [
+      ...nodes.filter(node => node.id !== 'local').map(node => ({
+        ...node, kind:'node', title:node.name || node.host, domain:node.host, eligible:node.eligible ?? node.ready
+      })),
+      ...policy.gateways.map(gate => ({
+        ...gate, kind:'tunnel', title:gate.alias || gate.domain, ready:gate.managed && gate.ready
+      }))
+    ];
+    all.node.disabled = !view || (!customer.node_all && !servers.some(item => item.kind === 'node' && item.ready));
+    all.tunnel.disabled = !view || (!customer.tunnel_all && !policy.gateways.some(gate => gate.eligible && gate.ready));
+    entries = servers.map(makeEntry);
+    const top = list.scrollTop;
+    update();
+    filter();
+    list.scrollTop = top;
+  }
+  function makeEntry(server) {
     const {id,kind,title,domain,ready} = server;
     const element = document.createElement('label');
     const badge = kind === 'node' ? 'newNodeType88' : 'newTunnelType88';
-    const extra = [domain !== title && domain, !ready && t(server.managed === false ? 'tunnelNotManaged' : 'unavailable')].filter(Boolean).join(' · ');
+    const extra = [domain !== title && domain, ready === false && t(server.managed === false ? 'tunnelNotManaged' : 'unavailable')].filter(Boolean).join(' · ');
     element.innerHTML = `<input type="checkbox" data-kind="${kind}">
       <span><strong>${escapeHtml(title)}</strong>${extra ? '<small>' + escapeHtml(extra) + '</small>' : ''}</span>
       <b class="access-type-${kind}">${label(badge)}</b>`;
@@ -11181,14 +11242,14 @@ async function editCustomerAccess90(row, button) {
       update();
     };
     return {server,element,input,query:foldServer90([title,domain,t(badge)].join(' '))};
-  });
+  }
   function filter() {
     const query = foldServer90(search.value.trim());
     const visible = entries.filter(entry => entry.query.includes(query));
     visible.sort(({server:a},{server:b}) => sort.value === 'latest' ? byNewestServer90(a,b) :
       a.title.localeCompare(b.title,locale(),{numeric:true}));
     list.replaceChildren(...visible.map(entry => entry.element));
-    if (!visible.length) list.textContent = t('accessNone90');
+    if (!visible.length && view) list.textContent = t('accessNone90');
     list.scrollTop = 0;
     position();
   }
@@ -11201,15 +11262,15 @@ async function editCustomerAccess90(row, button) {
     for (const {server,input} of entries) {
       const covered = all[server.kind].checked;
       input.checked = covered ? server.eligible : selected[server.kind].has(server.id);
-      input.disabled = covered || (!server.ready && !input.checked);
+      input.disabled = !view || covered || (!server.ready && !input.checked);
       if (input.checked) ++count;
     }
     const keepLocal = local && !all.node.checked && !general.checked;
-    hint.textContent = [all.node.checked && t('newNodesAll88'), all.tunnel.checked && t('accessAllHint'),
+    hint.textContent = [!view && t('loading'), all.node.checked && t('newNodesAll88'), all.tunnel.checked && t('accessAllHint'),
       keepLocal && t('accessLocal90')].filter(Boolean).join(' ');
-    countLabel.textContent = general.checked ? '' : fill('accessCount90',{count:count + Number(keepLocal)});
+    if (view) countLabel.textContent = general.checked ? '' : fill('accessCount90',{count:count + Number(keepLocal)});
     // Removing the final selection must never silently open general access.
-    submit.disabled = !explicit && !general.checked;
+    submit.disabled = !view || (!explicit && !general.checked);
     position();
   }
   search.oninput = sort.onchange = filter;
@@ -11219,7 +11280,7 @@ async function editCustomerAccess90(row, button) {
     button.focus({preventScroll:true});
   };
   submit.onclick = async () => {
-    if (submit.disabled) return;
+    if (!view || submit.disabled) return;
     if (!isCurrent()) {
       error.textContent = t('node_changed');
       return;
@@ -11259,10 +11320,30 @@ async function editCustomerAccess90(row, button) {
       }
     }
   };
-  update();
-  filter();
+  // Search and sorting stay usable while the server checks the original
+  // account. Never let a delayed response overwrite a draft or reopen a row.
+  customer = {...account, nodes:account.nodes || [], tunnels:assignedIds(account)};
+  showDirectory(cachedState.node_directory || []);
   if (compactCustomers.matches) box.scrollIntoView({block:'nearest'});
   else menu.scrollTop = Math.max(0, button.offsetTop - 8);
+  try {
+    const snapshot = await api('/api/nodes/access','GET',undefined,{signal,customerRef:favorite});
+    if (signal.aborted) return;
+    const fresh = snapshot.customers?.find(item => item.username === username);
+    if (!isCurrent() || !snapshot.revision || !Array.isArray(snapshot.nodes) || fresh?.favorite_id !== favorite ||
+        !Array.isArray(fresh.nodes) || !Array.isArray(fresh.tunnels)) throw new Error(t('node_changed'));
+    if (fresh.pending_move) throw new Error(t('move_pending'));
+    customer = fresh;
+    view = {revision:snapshot.revision, nodes:snapshot.nodes};
+    showDirectory(view.nodes);
+  } catch (failure) {
+    if (!signal.aborted) {
+      box.removeAttribute('aria-busy');
+      box.textContent = failure.message;
+      box.setAttribute('role','alert');
+      position();
+    }
+  }
 }
 
 function hideCustomerMenu(menu) {
@@ -13840,9 +13921,12 @@ setInterval(() => { if (!document.hidden) void refreshUpdate(); }, 300000);
 
 applyLanguage();
 $('#refresh-customers').classList.add('panel-refreshing');
-Promise.all([load({ waitForTelemetry:true }), new Promise(resolve => setTimeout(resolve, 750))])
+const openingState = load({ waitForTelemetry:true });
+Promise.all([openingState, new Promise(resolve => setTimeout(resolve, 750))])
   .finally(() => $('#refresh-customers').classList.remove('panel-refreshing'));
-refreshUpdate();
+// A cold release check performs external requests. Leave a worker available
+// for subscriptions while the first customer snapshot and telemetry arrive.
+void openingState.then(() => refreshUpdate());
 
 /* Customer tools. The selected identities and review ticket exist only in this dialog. */
 ;(() => {

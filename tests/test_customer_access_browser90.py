@@ -197,6 +197,9 @@ def test_unified_inline_menu_sort_search_and_cancel_in_every_language(panel):
     for language in LABELS:
         page.evaluate("lang=>{ language=lang; applyLanguage(); }",language)
         editor = open_editor(page,'member00')
+        # This fixture initially has tunnels only. Verify the combined order
+        # after the scoped response has populated the missing node directory.
+        pw.expect(editor).to_have_attribute('aria-busy', 'false')
         assert page.evaluate("t('accessTitle90')") != 'accessTitle90'
         assert not editor.locator('img, input[value=local]').count()
         assert editor.locator('.customer-access-list strong').all_text_contents()[:3] == [

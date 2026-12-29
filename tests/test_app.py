@@ -651,7 +651,7 @@ class PanelRouteTests(unittest.TestCase):
             save.assert_not_called()
             helper.side_effect = None
             self.assertEqual(self.client.post(path, base_url=self.base, headers=headers, json=data).status_code, 204)
-            helper.assert_called_with({"op": "customer_setup", "token": token})
+            helper.assert_called_with({"op": "customer_status", "token": token, "device_report": True})
             save.assert_called_once_with("jsuser", "Pixel 9", "Android", token)
 
     def test_setup_reports_are_scoped_to_account_even_on_same_second_reuse(self):
@@ -854,7 +854,10 @@ class PanelRouteTests(unittest.TestCase):
                     body = response.get_data(as_text=True)
                     self.assertEqual(response.status_code, 200)
                     self.assertIn("no-store", response.headers["Cache-Control"])
-                    self.assertIs(helper.call_args.args[0]["include_usage"], not suffix)
+                    if suffix:
+                        self.assertIs(helper.call_args.args[0]["include_usage"], False)
+                    else:
+                        helper.assert_called_with({"op": "customer_status", "token": "S" * 43, "landing": True})
                     self.assertEqual('class="subscription-card"' in body, not suffix)
                     for label in labels:
                         self.assertEqual(f">{label}<" in body, not suffix)

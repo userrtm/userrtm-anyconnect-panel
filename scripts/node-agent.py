@@ -283,9 +283,13 @@ def report_checks(config, health):
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
         pass
     try:
-        engine = tools['checked_engine'](tools['running_ocserv_engine']())
+        raw, legacy = (tools['node_engine_report']() if 'node_engine_report' in tools
+                       else (tools['running_ocserv_engine'](), False))
+        engine = tools['checked_engine'](raw)
         if engine is not None:
             checks['engine'] = engine
+            if legacy is True:
+                checks['legacy_prompt'] = True
             if engine['build'] == 'mobile-adaptive' and engine['digest']:
                 marker = Path('/var/lib/userrtm-node-engine/video-origin')
                 if marker.is_file() and re.fullmatch(rb'[a-f0-9]{64} ' + engine['digest'].encode() + b'\n',
@@ -692,7 +696,7 @@ def accept_engine(job, config):
             or job['build'] not in ENGINE_BUILDS or type(job['deadline']) is not int
             or not 0 < job['deadline'] - time.time() <= 180 or config.get('admission') is not True
             or config.get('next_host') or config.get('staged') or not has_admission_hooks()
-            or NODE_VERSION.read_text().strip() != '1.8.92'):
+            or NODE_VERSION.read_text().strip() != '1.8.93'):
         return
     run_id = job['id']
     if engine_state().get('engine_status', {}).get('id') == run_id:
@@ -774,7 +778,7 @@ def prepare_and_align(build, directory, deadline):
     try:
         updater = runpy.run_path(str(NODE_VERSION.with_name('update_panel.py')))
         version, revision = updater['update_candidate']()
-        if version != '1.8.92' or NODE_VERSION.read_text().strip() != version:
+        if version != '1.8.93' or NODE_VERSION.read_text().strip() != version:
             raise ValueError('Node release changed.')
         updater['fetch_release'](version, revision, directory, files=ENGINE_FILES)
         scripts = directory / 'scripts'

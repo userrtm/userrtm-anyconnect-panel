@@ -1,4 +1,5 @@
 """Web administration UI for an ocserv server."""
+import gzip
 import hmac
 import ipaddress
 import base64
@@ -233,6 +234,7 @@ SETUP_CARD_COPY = {
         "no_model": "Model bildirilmedi", "empty": "Henüz cihaz kaydı yok.",
         "note": "Saatler yereldir. Son aktarım yaklaşık ölçülür. Aynı cihaz birden fazla oturum açabilir. Geçmişte aynı adla bildirilen cihazlar birlikte görünür.",
         "partial": "Bazı sunuculardan güncel veri alınamadı.",
+        "retry": "Tekrar dene",
         "unavailable": "Bu kişisel bağlantı artık geçerli değil.",
     },
     "en": {
@@ -247,6 +249,7 @@ SETUP_CARD_COPY = {
         "no_model": "Model not reported", "empty": "No device records yet.",
         "note": "Times are local. Last transfer is approximate. One device may open several sessions. Past devices with the same reported name are grouped.",
         "partial": "Current data is missing from some servers.",
+        "retry": "Try again",
         "unavailable": "This personal link is no longer valid.",
     },
     "ru": {
@@ -261,6 +264,7 @@ SETUP_CARD_COPY = {
         "no_model": "Модель неизвестна", "empty": "Данных об устройствах пока нет.",
         "note": "Время местное. Время передачи указано приблизительно. На одном устройстве может быть несколько сеансов. Одинаковые названия в истории объединены.",
         "partial": "Нет свежих данных с некоторых серверов.",
+        "retry": "Повторить",
         "unavailable": "Эта личная ссылка больше не действует.",
     },
     "tk": {
@@ -275,6 +279,7 @@ SETUP_CARD_COPY = {
         "no_model": "Model görkezilmedi", "empty": "Enjam barada entek maglumat ýok.",
         "note": "Wagt ýerli wagt boýunça görkezilýär. Soňky geçiriş takmynandyr. Bir enjam birnäçe sessiýa açyp biler. Taryhda birmeňzeş atly enjamlar bilelikde görkezilýär.",
         "partial": "Käbir serwerlerden täze maglumat alynmady.",
+        "retry": "Gaýtadan synanyş",
         "unavailable": "Bu şahsy salgy indi güýjüni ýitirdi.",
     },
 }
@@ -508,9 +513,9 @@ class SubscriptionNotConfigured(ValueError):
     """Customer creation requires a configured public subscription URL."""
 
 
-def db():
+def db(*, timeout=10):
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(DB_PATH, timeout=10)
+    con = sqlite3.connect(DB_PATH, timeout=timeout)
     con.row_factory = sqlite3.Row
     con.execute("CREATE TABLE IF NOT EXISTS admins (username TEXT PRIMARY KEY, password_hash TEXT NOT NULL)")
     con.execute("CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT PRIMARY KEY, failures INTEGER NOT NULL, locked_until REAL NOT NULL, updated_at REAL NOT NULL)")
@@ -616,7 +621,8 @@ def record_event(payload):
         detail += f" · Sınır {payload['max_same_clients']} · Kapatılması istenen {len(payload.get('disconnect', []))}"
     if op == "node_align_engine":
         mode = "Bekleme iptal edildi" if "cancel" in payload else "Boşalınca" if payload.get("wait") else "Şimdi"
-        profile = {"video": "Mobil video", "restore": "Önceki mobil sürüm"}.get(payload.get("profile"))
+        profile = {"video": "Mobil video", "restore": "Önceki mobil sürüm",
+                   "login": "Tek giriş formu"}.get(payload.get("profile"))
         detail = f"Node {payload['id']} · {mode}" + (f" · {profile}" if profile else "")
     if op == "queue_node_update":
         detail = f"VPN sunucusu {payload['id']} · v{payload['version']}"
@@ -748,8 +754,43 @@ def protect_posts():
             return jsonify(code="invalid_csrf", error="Invalid request token. Reload the page and try again."), 400
 
 
+COMPRESSIBLE_ASSETS = {"app.js": "text/javascript", "style.css": "text/css"}
+
+
+@lru_cache(maxsize=2)
+def compressed_asset(path, identity):
+    # Keep only public, immutable bytes in memory. An update or rollback
+    # replaces the file and therefore invalidates its cached representation.
+    data = gzip.compress(path.read_bytes(), compresslevel=5, mtime=0)
+    return data, sha256(data).hexdigest()
+
+
+@app.before_request
+def serve_compressed_asset():
+    if request.endpoint != "static" or request.method not in ("GET", "HEAD"):
+        return
+    filename = request.view_args["filename"]
+    if (filename not in COMPRESSIBLE_ASSETS or "Range" in request.headers
+            or request.accept_encodings.best_match(["gzip", "identity"]) != "gzip"):
+        return
+    path = Path(app.static_folder) / filename
+    try:
+        stat = path.stat()
+        data, etag = compressed_asset(path, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
+    except OSError:
+        return  # Let Flask serve the original response, including ordinary 404s.
+    response = Response(data, mimetype=COMPRESSIBLE_ASSETS[filename])
+    response.headers["Content-Encoding"] = "gzip"
+    response.cache_control.no_cache = True
+    response.last_modified = stat.st_mtime
+    response.set_etag(etag)
+    return response.make_conditional(request)
+
+
 @app.after_request
 def security_headers(response):
+    if request.endpoint == "static" and request.view_args["filename"] in COMPRESSIBLE_ASSETS:
+        response.vary.add("Accept-Encoding")
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -1199,7 +1240,8 @@ def android_setup_model():
 
 
 def save_setup_model(username, model, platform, token):
-    con = db()
+    # A model report is optional. Do not hold the setup page behind an admin write.
+    con = db(timeout=0.1)
     try:
         con.execute(
             "INSERT INTO setup_device_reports(username,model,platform,reported_at,setup_hash) VALUES(?,?,?,?,?) "
@@ -1309,6 +1351,20 @@ def cisco_connection(server, username):
     return fields
 
 
+def setup_landing(token):
+    payload = {"op": "customer_status", "token": token, "landing": True}
+    started = time.monotonic()
+    try:
+        return helper(payload)
+    except (OSError, RuntimeError):
+        # A short helper restart can coincide with opening a link. Retry only
+        # this read, once. Never replay a login, a timeout or a revoked token.
+        if time.monotonic() - started > 0.25:
+            raise
+        time.sleep(0.06)
+        return helper(payload)
+
+
 @app.get("/setup", defaults={"token": None})
 @app.get("/setup/<token>")
 def setup_page(token):
@@ -1334,7 +1390,17 @@ def setup_page(token):
     status = 200
     content = {}
     try:
-        query = {"op": "customer_setup", "token": token, "include_usage": selected_client is None} if token else {"op": "profile"}
+        if token and not selected_client:
+            # Opening the app chooser should not depend on occtl, node reports,
+            # password decryption or endpoint availability. The selected client
+            # always revalidates the token and resolves its current grants.
+            if not PROFILE_TOKEN_RE.fullmatch(token) or len(token) > 128:
+                raise CustomerProfileNotFound()
+            details = setup_landing(token)
+            content = {"landing": True, "summary": setup_card(details, language) if "expires_at" in details else None,
+                       "pending_usage": details.get("pending_usage") is True}
+            return render_setup_response(content, status, language, platform, selected_client)
+        query = {"op": "customer_setup", "token": token, "include_usage": False} if token else {"op": "profile"}
         if token and (selected_client != "cisco" or preferred is not None):
             query["skip_web_login"] = True
         ios_setup = bool(token and platform == "ios" and selected_client in ("oneconnect", "cisco"))
@@ -1376,8 +1442,7 @@ def setup_page(token):
         content = {
             "username": username,
             "access_revision": setup_access_revision(details) if private_client else None,
-            "summary": (setup_card(details, language)
-                        if not selected_client and username and "expires_at" in details else None),
+            "summary": None,
             "password": details.get("password") if username else None,
             "server": server,
             "standby_servers": standby,
@@ -1405,8 +1470,13 @@ def setup_page(token):
     except CustomerProfileNotFound:
         status = 404
     except (RuntimeError, IndexError, KeyError, TypeError, ValueError, OSError, subprocess.TimeoutExpired):
-        app.logger.exception("Unable to serve the VPN setup page")
+        # A helper error can contain customer data. Never log the personal URL.
+        app.logger.warning("Unable to serve the VPN setup page")
         status = 503
+    return render_setup_response(content, status, language, platform, selected_client)
+
+
+def render_setup_response(content, status, language, platform, selected_client):
     nonce = secrets.token_urlsafe(24) if content else None
     response = Response(render_template("login.html", setup=content, panel_version=PANEL_VERSION,
                                         setup_language=language, setup_copy=SETUP_LANGUAGES[language],
@@ -1417,8 +1487,11 @@ def setup_page(token):
                                         setup_app_logos=SETUP_APP_LOGOS, setup_clients=SETUP_CLIENTS,
                                         one_copy=ONECONNECT_COPY[language],
                                         qr_library=setup_qr_library() if content.get("oneconnect") else "",
-                                        setup_platform=platform, setup_selected_client=selected_client),
+                                        setup_platform=platform, setup_selected_client=selected_client,
+                                        setup_can_retry=status == 503),
                         status=status, mimetype="text/html", headers={"Content-Language": language})
+    if status == 503:
+        response.headers["Retry-After"] = "3"
     response.headers["Accept-CH"] = "Sec-CH-UA-Model, Sec-CH-UA-Platform"
     if nonce:
         response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY.replace(
@@ -1444,7 +1517,7 @@ def report_setup_device(token):
     if not model or not platform:
         return "", 400
     try:
-        details = helper({"op": "customer_setup", "token": token})
+        details = helper({"op": "customer_status", "token": token, "device_report": True})
         username = details.get("username")
         if not isinstance(username, str) or not USERNAME_RE.fullmatch(username):
             return "", 404
@@ -1495,7 +1568,10 @@ def logout():
 @login_required
 def api_state():
     try:
-        result = helper({"op": "state"})
+        payload = {"op": "state"}
+        if request.headers.get("X-Panel-View") == "customers":
+            payload["defer_service"] = True
+        result = helper(payload)
         public_backup_status(result.get("settings", {}))
         add_customer_profile_urls(result)
         base = result.get("settings", {}).get("subscription_base_url")
@@ -1509,6 +1585,15 @@ def api_state():
         return jsonify(result)
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired, sqlite3.Error) as exc:
         return jsonify(error=str(exc)), 400
+
+
+@app.get("/api/state/service")
+@login_required
+def api_state_service():
+    try:
+        return jsonify(helper({"op": "service_summary"}))
+    except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired):
+        return jsonify(error="Service status unavailable."), 503
 
 
 @app.post("/api/settings/expiry-retention")
@@ -3251,7 +3336,14 @@ def api_node_access():
     if not request.is_secure:
         return jsonify(error="Node administration requires HTTPS."), 403
     if request.method == "GET":
-        return api_operation({"op": "node_access"})
+        # The single-account editor needs neither the rest of the customer
+        # directory nor session counts. Keep bulk reads backward compatible.
+        ref = request.headers.get("X-Customer-Ref")
+        if ref is None:
+            return api_operation({"op": "node_access"})
+        if not re.fullmatch(r"[a-f0-9]{64}", ref):
+            return jsonify(error="node_invalid", code="node_invalid"), 400
+        return api_operation({"op": "node_access", "favorite_id": ref})
     try:
         body = node_admin_body(4 * 1024 * 1024)
         fields = {"revision", "mode", "members", "nodes", "preview"}
@@ -3311,7 +3403,7 @@ def api_align_node_engine(node_id):
         if not re.fullmatch(r"[a-f0-9]{24}", node_id) or not (
                 body == {} or (set(body) == {"wait"} and body["wait"] is True)
                 or (set(body) in ({"profile"}, {"profile", "wait"})
-                    and body["profile"] in ("video", "restore") and body.get("wait", True) is True)
+                    and body["profile"] in ("video", "restore", "login") and body.get("wait", True) is True)
                 or (set(body) == {"cancel"} and isinstance(body["cancel"], str)
                     and re.fullmatch(r"[a-f0-9]{24}", body["cancel"]))):
             raise ValueError("node_invalid")

@@ -4,7 +4,7 @@
   <link rel="manifest" href="{{ url_for('panel_manifest') }}">{% endif %}</head>
 {% if setup is defined %}
 {% set is_one = setup_selected_client == 'oneconnect' and setup.oneconnect %}
-{% set landing = setup.connect_uri and not setup_selected_client %}
+{% set landing = (setup.landing or setup.connect_uri) and not setup_selected_client %}
 {% set page_token = request.view_args.get('token') %}
 {% macro icon(name) -%}
 <svg class="portal-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -335,8 +335,11 @@
     </section>
     {% else %}
     <p class="muted">{{ setup_copy.unavailable }}</p>
+    {% if setup_can_retry %}
+    <a class="setup-connect" href="" rel="noreferrer">{{ card_copy.retry }}</a>
     {% endif %}
-    {% if setup.connect_uri %}
+    {% endif %}
+    {% if landing or setup.connect_uri %}
     <footer class="portal-footer">
       {% if landing %}{{ language_picker() }}{% endif %}
       <button id="setup-support" type="button" aria-haspopup="dialog" aria-controls="setup-contact">{{ icon('help') }}{{ portal.help }}</button>
@@ -473,10 +476,11 @@
         deviceList.append(item);
       }
     }
-    showSubscription({{ setup.summary|tojson }});
+    const initialSubscription = {{ setup.summary|tojson }};
+    showSubscription(initialSubscription);
     {% endif %}
     {% if setup.summary or (setup_selected_client and setup.username) %}
-    async function refreshSubscription() {
+    async function refreshSubscription(initial = false) {
       if (document.visibilityState !== 'visible') return;
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 9000);
@@ -508,13 +512,20 @@
         }
         {% endif %}
       } catch {
-        {% if setup.summary %}showSubscription({stale:true});{% endif %}
+        {% if setup.summary %}
+        // A slow usage sample doesn't invalidate the account check just made.
+        if (!initial) showSubscription({stale:true});
+        {% endif %}
       } finally {
         clearTimeout(timeout);
       }
       window.setTimeout(refreshSubscription, 30000);
     }
+    {% if setup.pending_usage %}
+    window.setTimeout(() => refreshSubscription(true), 0);
+    {% else %}
     window.setTimeout(refreshSubscription, 30000);
+    {% endif %}
     {% endif %}
 
     window.addEventListener('pageshow', event => {

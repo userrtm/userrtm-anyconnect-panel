@@ -71,7 +71,7 @@ def load_node():
         # The managed tools are symlinks into the current immutable release.
         trusted(path.parent.resolve(strict=True), directory=True)
         trusted(path.resolve(strict=True))
-    require(VERSION.read_text().strip() == '1.8.92' and b'engine-admission.lock' in AGENT.read_bytes())
+    require(VERSION.read_text().strip() == '1.8.93' and b'engine-admission.lock' in AGENT.read_bytes())
     node = json.loads(NODE.read_bytes())
     require(isinstance(node, dict) and node.get('admission') is True
             and not any(node.get(key) for key in ('staged', 'reenroll', 'next_host'))
@@ -114,6 +114,10 @@ def verify(helper, build):
     require(manifest == ''.join(f'{value.hex()}  {name}\n' for name, value in hashes.items()).encode())
     main, child = hashes['sbin/ocserv'], hashes['sbin/ocserv-worker']
     require(helper['_engine_overlay'](build, manifest, main, child, worker))
+    if build == 'mobile-recovery':
+        # Preserve both login paths before activating the node build.
+        require(b'Please enter your username and password.' in worker
+                and b'Please enter your username.' in worker)
     if build == 'mobile-adaptive':
         require(b'iOS adaptive video checks v77' in worker)
     return dict(build=build, version='1.6.1', digest=hashlib.sha256(main + child).hexdigest())
