@@ -4137,7 +4137,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.82' and node.get('admission') is True
+    return (node.get('version') == '1.8.83' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -4195,7 +4195,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.82'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.83'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -8276,8 +8276,9 @@ _RELAY_TARGET = Path('/usr/sbin/ocserv-worker')
 _RELAY_NEW = Path('/opt/userrtm-ocserv/1.6.1-mobile-relay/ocserv-worker')
 _RELAY_DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 _RELAY_HISTORY = Path('/var/lib/userrtm-ocserv-transition')
+_RELAY_HUB_LOCK = Path('/run/userrtm-hub.lock')
 _RELAY_MARK = b'iOS relay bounded DPD retry active'
-_RELAY_VERSION = '1.8.82'
+_RELAY_VERSION = '1.8.83'
 
 
 def _relay_require(condition, message='Ana sunucunun mevcut motoru bu geçişe uygun değil.'):
@@ -8462,6 +8463,52 @@ def _relay_switch(identity, active):
     return backup
 
 
+def _relay_prepare_locks():
+    # Create the two ordinary lock files in /run before the service starts.
+    # PID 1 can then expose only these files rather than the whole directory.
+    for path in (_RELAY_HUB_LOCK, CONFIG_LOCK):
+        fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        try:
+            info = os.fstat(fd)
+            _relay_require(filemode.S_ISREG(info.st_mode) and info.st_uid == 0
+                           and info.st_nlink == 1 and not info.st_mode & 0o022)
+        finally:
+            os.close(fd)
+
+
+def _relay_request(req):
+    # sudo inherits the panel's read-only mount namespace. Keep that sandbox
+    # intact. Only PID 1 starts the fixed operation in its own short-lived unit.
+    _relay_require(set(req) == {'op', 'action'} and req['op'] == 'ios_relay'
+                   and req['action'] in ('status', 'install', 'rollback'), 'Geçersiz motor işlemi.')
+    action = req['action']
+    if action == 'status':
+        return ios_relay(req)
+    identity, active = _relay_check()
+    _relay_require(active == (action == 'rollback'), 'Motor durumu değişti. Sayfayı yenileyin.')
+    _relay_prepare_locks()
+    writable = (_RELAY_NEW.parent.parent, _RELAY_HISTORY, _RELAY_DROP.parent,
+                _RELAY_HUB_LOCK, CONFIG_LOCK)
+    result = run([
+        '/usr/bin/systemd-run', '--quiet', '--wait', '--collect', '--pipe',
+        '--unit=userrtm-ios-relay', '--service-type=exec',
+        '-p', 'ProtectSystem=strict', '-p', 'ProtectHome=yes', '-p', 'NoNewPrivileges=yes',
+        '-p', 'ReadWritePaths=' + ' '.join(map(str, writable)),
+        '/usr/bin/python3', '-I', '/usr/local/sbin/ocserv-panel-helper', '--ios-relay', action,
+    ], input_text='', timeout=82)
+    _relay_require(not result.returncode and 0 < len(result.stdout) <= 1024,
+                   'Motor işlemi doğrulanamadı. Durumu yenileyin.')
+    record = json.loads(result.stdout)
+    _relay_require(isinstance(record, dict) and record.get('active') is (not active)
+                   and re.fullmatch('[0-9]{10,20}', record.get('backup') or ''))
+    # Read back from the original namespace too, including the service identity.
+    _relay_require(_relay_check() == (identity, not active))
+    state = ios_relay({'op': 'ios_relay', 'action': 'status'})
+    _relay_require(state['eligible'] and state['active'] is (not active)
+                   and (active or state['backup'] == record['backup']))
+    return dict(state, backup=record['backup'])
+
+
 def ios_relay(req):
     _relay_require(set(req) == {'op', 'action'} and req['action'] in ('status', 'install', 'rollback'),
                    'Geçersiz motor işlemi.')
@@ -8474,7 +8521,7 @@ def ios_relay(req):
         if req['action'] != 'status':
             _relay_require(active == (req['action'] == 'rollback'), 'Motor durumu değişti. Sayfayı yenileyin.')
             payload = None if active else _relay_download()
-            with Path('/run/userrtm-hub.lock').open('a') as hub, CONFIG_LOCK.open('a') as config:
+            with _RELAY_HUB_LOCK.open('a') as hub, CONFIG_LOCK.open('a') as config:
                 for lock in (hub, config):
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 _relay_require(_relay_check() == (identity, active))
@@ -12209,7 +12256,7 @@ def action(req, *, include_service=True):
             raise RuntimeError((result.stderr or 'Could not start panel rollback.').strip()[:300])
         return {'started': True, 'started_at': started_at}
     if op == 'ios_relay':
-        return ios_relay(req)
+        return _relay_request(req)
     if op == 'start_update':
         if not UPDATER_UNIT.is_file():
             raise RuntimeError('Panel updater is not installed.')
@@ -12588,6 +12635,10 @@ def run_telegram_backup(*, force, job_id=None):
 def main():
     if os.geteuid() != 0:
         raise RuntimeError('Helper must run as root.')
+    if sys.argv[1:] in (['--ios-relay', 'install'], ['--ios-relay', 'rollback']):
+        result = ios_relay({'op': 'ios_relay', 'action': sys.argv[2]})
+        print(json.dumps({'active': result['active'], 'backup': result['backup']}))
+        return
     if sys.argv[1:2] == ['--acme-email'] and len(sys.argv) <= 3:
         print(acme_email(sys.argv[2] if len(sys.argv) == 3 else None))
         return

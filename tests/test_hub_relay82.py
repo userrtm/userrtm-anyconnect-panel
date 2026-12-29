@@ -53,7 +53,7 @@ def test_reject_stale_action(hub):
 def test_release_is_pinned(hub, fault, os_version):
     hub['host_platform'] = lambda: dict(os='ubuntu', release=os_version, arch='amd64')
     revision = 'e'*40
-    version = '1.8.82'
+    version = '1.8.83'
     repo = 'example/test'
     name = f'ios-relay-ubuntu{os_version[:2]}-amd64-{revision}'
     url = f'https://github.com/{repo}/releases/download/v{version}/{name}'
@@ -154,3 +154,62 @@ def test_restore_without_a_restart(hub, tmp_path, failure):
         assert hub['_relay_switch'](identity, False) == '1234567890123456789'
         assert state['config'] and state['bound']
         assert events == ['backup', 'bind', 'reload']
+
+
+def test_status_never_launches_an_installer(hub):
+    expected = dict(active=False, eligible=False)
+    hub['ios_relay'] = Mock(return_value=expected)
+    assert hub['locked_action'](dict(op='ios_relay', action='status')) == expected
+    hub['run'].assert_not_called()
+
+
+@pytest.mark.parametrize('undo', [False, True])
+@pytest.mark.parametrize('failure', [None, 'stale', 'launch', 'result', 'backup', 'restart', 'inactive'])
+def test_sandbox_dispatch(hub, undo, failure):
+    import json
+    op = 'rollback' if undo else 'install'
+    backup = '1234567890123456789'
+    identity = ('317', 'stable')
+    hub['_relay_prepare_locks'] = Mock()
+    hub['_relay_check'] = Mock(side_effect=[
+        (identity, not undo if failure == 'stale' else undo),
+        (('318', 'other') if failure == 'restart' else identity, not undo)])
+    hub['ios_relay'] = Mock(return_value=dict(active=not undo, eligible=failure != 'inactive',
+        backup='' if undo else backup, message='verified'))
+    output = dict(active=undo if failure == 'result' else not undo,
+                  backup='../unsafe' if failure == 'backup' else backup)
+    hub['run'] = Mock(return_value=SimpleNamespace(returncode=int(failure == 'launch'), stdout=json.dumps(output)))
+    req = dict(op='ios_relay', action=op)
+    if failure:
+        with pytest.raises(ValueError):
+            hub['locked_action'](req)
+    else:
+        response = hub['locked_action'](req)
+        assert response['active'] is (not undo) and response['backup'] == backup
+        hub['ios_relay'].assert_called_once_with(dict(op='ios_relay', action='status'))
+    if failure == 'stale':
+        hub['run'].assert_not_called()
+        hub['_relay_prepare_locks'].assert_not_called()
+        return
+    hub['_relay_prepare_locks'].assert_called_once_with()
+    hub['run'].assert_called_once()
+    cmd, = hub['run'].call_args.args
+    assert cmd[:5] == ['/usr/bin/systemd-run', '--quiet', '--wait', '--collect', '--pipe']
+    assert cmd[-5:] == ['/usr/bin/python3', '-I', '/usr/local/sbin/ocserv-panel-helper', '--ios-relay', op]
+    assert {'ProtectSystem=strict', 'ProtectHome=yes', 'NoNewPrivileges=yes'} <= set(cmd)
+    writable, = [field for field in cmd if field.startswith('ReadWritePaths=')]
+    assert set(writable.partition('=')[2].split()) == {
+        '/opt/userrtm-ocserv', '/var/lib/userrtm-ocserv-transition', '/etc/systemd/system/ocserv.service.d',
+        '/run/userrtm-hub.lock', '/run/ocserv-panel-update.lock'}
+    assert hub['run'].call_args.kwargs['input_text'] == ''
+
+
+def test_relay_locks_refuse_symlinks(hub, tmp_path):
+    target = tmp_path / 'other'
+    target.write_text('unchanged')
+    link = tmp_path / 'hub.lock'
+    link.symlink_to(target)
+    hub.update(_RELAY_HUB_LOCK=link, CONFIG_LOCK=tmp_path / 'update.lock')
+    with pytest.raises(OSError):
+        hub['_relay_prepare_locks']()
+    assert target.read_text() == 'unchanged' and not hub['CONFIG_LOCK'].exists()
