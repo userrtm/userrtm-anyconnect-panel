@@ -1275,6 +1275,12 @@ def setup_card(details, language):
             **{key: stamp(details.get(key)) for key in ("connected", "disconnected", "activity")}}
 
 
+def setup_access_revision(details):
+    """Only allow the opaque grant marker in private setup pages and status headers."""
+    marker = details.get("access_revision") if isinstance(details, dict) else None
+    return marker if isinstance(marker, str) and re.fullmatch(r"[a-f0-9]{32}", marker) else None
+
+
 def setup_status_response(token):
     if not token or len(token) > 128 or not PROFILE_TOKEN_RE.fullmatch(token):
         return jsonify({}), 404
@@ -1282,9 +1288,10 @@ def setup_status_response(token):
         # Keep this under the existing /setup/<token> proxy path. There is no
         # username selector and no setup credential generation on this read.
         if request.method == "HEAD":
-            # Setup screens only need to detect revocation, not fetch usage or devices.
-            helper({"op": "customer_status", "token": token, "check_only": True})
-            return "", 200
+            # Reuse the revocation check without fetching credentials, usage or devices.
+            data = helper({"op": "customer_status", "token": token, "check_only": True})
+            revision = setup_access_revision(data)
+            return "", 200, {"X-Access-Revision": revision} if revision else {}
         data = helper({"op": "customer_status", "token": token})
         return jsonify(setup_card(data, setup_language()))
     except CustomerProfileNotFound:
@@ -1368,6 +1375,7 @@ def setup_page(token):
             connect["prefill_password"] = web_login_code
         content = {
             "username": username,
+            "access_revision": setup_access_revision(details) if private_client else None,
             "summary": (setup_card(details, language)
                         if not selected_client and username and "expires_at" in details else None),
             "password": details.get("password") if username else None,

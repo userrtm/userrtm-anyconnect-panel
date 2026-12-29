@@ -3676,6 +3676,12 @@ const tunnelDiagnosticWords = {
   moved86:['Taşınan {count} · Bekleyen {wait}','Moved {count} · Pending {wait}','Перенесено {count} · В ожидании {wait}','Geçirilen {count} · Garaşýan {wait}'],
   moveCustomer87:['Sunucuya taşı','Move to server','Перенести на сервер','Serwere geçir'],
   movePending87:['Taşıma bekliyor','Move pending','Перенос ожидается','Geçiriş garaşýar'],
+  moveCheckOffline:['Çevrimdışı durumu doğrulanıyor.','Confirming the customer is offline.','Проверяем, что клиент отключён.','Müşderiniň ulgamdan çykandygy barlanýar.'],
+  moveInventoryWait:['Güncel oturum bilgisi bekleniyor.','Waiting for fresh session data.','Ожидаются свежие данные о сеансах.','Sessiýalar barada täze maglumatlara garaşylýar.'],
+  moveTargetWait:['Hedef sunucunun hazır olması bekleniyor.','Waiting for the destination server.','Ожидается готовность целевого сервера.','Saýlanan serweriň taýýar bolmagyna garaşylýar.'],
+  moveOnlineWait:['Oturumların kapanması bekleniyor.','Waiting for sessions to end.','Ожидается завершение сеансов.','Sessiýalaryň gutarmagyna garaşylýar.'],
+  nodeNoSessionsHere:['Bu node’da oturum yok','No session on this node','На этом узле нет сеансов','Bu nodda sessiýa ýok'],
+  nodeListStale:['Liste yenilenemedi. Son bilgiler gösteriliyor.','Refresh failed. Showing the last known list.','Не удалось обновить список. Показаны последние данные.','Sanaw täzelenmedi. Soňky maglumatlar görkezilýär.'],
   moveFilter87:['Taşıma bekleyenler','Pending moves','Ожидающие переноса','Geçirişe garaşýanlar'],
   moveQueue87:['Müşteri tüm VPN oturumlarını kapatınca taşınır. Kısa kopmalarda işlem bekler.',
     'The move waits for all VPN sessions to close. Brief interruptions keep it pending.',
@@ -5642,13 +5648,20 @@ function pendingMoveLabel(move) {
   return t('movePending87') + ' → ' + pendingDestination(move);
 }
 
+function pendingMoveReason(move, compact = false) {
+  const reason = move.reason || move.status;
+  const message = {online:compact ? 'moveOnlineWait' : 'moveQueue87', waiting:'moveCheck87',
+    confirming:'moveCheck87', checking_offline:'moveCheckOffline', inventory:'moveInventoryWait',
+    target:'moveTargetWait', changed:'moveChanged87'}[reason];
+  return t(message || (compact ? 'moveUnavailable86' : 'moveUnavailable87'));
+}
+
 function pendingMoveInfo(user) {
   const move = user.pending_move;
   if (!move) return '';
-  const message = {online:'moveQueue87', waiting:'moveCheck87', changed:'moveChanged87'}[move.status] || 'moveUnavailable87';
   return `<section class="pending-move-info">
     <strong>${escapeHtml(pendingMoveLabel(move))}</strong>
-    <small>${escapeHtml(t(message))}</small>
+    <small>${escapeHtml(pendingMoveReason(move))}</small>
     <button class="button ghost" type="button" data-action="cancel-move" data-user="${escapeHtml(user.username)}">${escapeHtml(t('moveCancel87'))}</button>
   </section>`;
 }
@@ -9436,7 +9449,7 @@ async function openNodeAccess({id, username, start, accountId} = {}) {
   const submit = $('#node-submit');
   const title = $('#node-access-name');
   const selected = new Set(username ? [username] : []);
-  let view, matches = [];
+  let view, matches = [], memberRequest, stale = false;
   nodeError(dialog);
   form.reset();
   editor.hidden = submit.hidden = true;
@@ -9451,15 +9464,15 @@ async function openNodeAccess({id, username, start, accountId} = {}) {
     $('#node-changes').replaceChildren();
   },{once:true});
   try {
-    view = await api('/api/nodes/access');
+    view = await api('/api/nodes/access', 'GET', undefined, {signal});
     if (signal.aborted) return;
     if (!view.revision || !Array.isArray(view.customers) || !Array.isArray(view.nodes)) throw new Error(t('node_invalid'));
   } catch (error) {
     if (!signal.aborted) { title.textContent = ''; nodeError(dialog,error.message); }
     return;
   }
-  const byId = new Map(view.nodes.map(n => [n.id,n]));
-  const source = byId.get(id);
+  let byId = new Map(view.nodes.map(n => [n.id,n]));
+  let source = byId.get(id);
   const individual = username && view.customers.find(u => u.username === username);
   if ((id && !source) || (username && (!validPin(expected) || individual?.favorite_id !== expected))) {
     title.textContent = '';
@@ -9493,8 +9506,6 @@ async function openNodeAccess({id, username, start, accountId} = {}) {
     }
     return next;
   }
-  const pendingMembers = new Map((cachedState?.users || []).filter(u => u.pending_move)
-    .map(u => [u.username, u.pending_move]));
   const readOnly = () => ['assigned','online'].includes(mode.value);
   const choices = source ?
     {assigned:'nodeAssigned',online:'onlineNow',add:'nodeAddMember',transfer:'nodeMoveMember',remove:'nodeRemoveMember',private:privateLabel} :
@@ -9502,10 +9513,10 @@ async function openNodeAccess({id, username, start, accountId} = {}) {
   title.textContent = source ? nodeTitle(source) : username ? username + ' · ' + summary(individual) : t('nodeKeepTunnel');
   mode.replaceChildren(...Object.entries(choices).map(([value,label]) => new Option(t(label),value)));
   mode.value = start || (individual?.node_all ? 'all' : 'selected');
-  destination.replaceChildren(new Option(t('nodeChoose'),''), ...selectableNodes.filter(n => n.id !== id && n.ready).map(n => new Option(nodeTitle(n),n.id)));
   function countSelected() {
     $('#node-member-count').textContent = readOnly() ? t(choices[mode.value]) + ' · ' + (mode.value === 'online' && source.online == null ? '—' : matches.length) :
       fill('accessSelected',{count:selected.size});
+    if (stale && readOnly()) $('#node-member-count').textContent += ' · ' + t('nodeListStale');
   }
   function displayCustomers() {
     const query = search.value.trim().toLowerCase();
@@ -9534,19 +9545,20 @@ async function openNodeAccess({id, username, start, accountId} = {}) {
       label.textContent = user.username;
       const includeStatus = ['expired','disabled'].includes(user.status);
       const online = source ? user.online.includes(id) : user.online.length > 0;
-      if (includeStatus || online) {
+      if (includeStatus || online || (read && source)) {
         const mark = document.createElement('b');
-        mark.className = includeStatus ? 'node-muted' : 'node-online';
-        mark.textContent = ' · ' + t(includeStatus ? user.status : 'online');
+        mark.className = includeStatus || source?.online === null ? 'node-muted' : online ? 'node-online' : 'muted';
+        mark.textContent = ' · ' + t(includeStatus ? user.status : online ? 'online' :
+          source.online == null ? 'moveUnavailable86' : 'nodeNoSessionsHere');
         label.append(mark);
       }
       const detail = document.createElement('small');
       detail.textContent = summary(user);
       label.append(detail);
-      if (pendingMembers.has(user.username)) {
+      if (user.pending_move) {
         const queue = document.createElement('small');
         queue.className = 'move-flag';
-        queue.textContent = pendingMoveLabel(pendingMembers.get(user.username));
+        queue.textContent = pendingMoveLabel(user.pending_move) + ' · ' + pendingMoveReason(user.pending_move, true);
         label.append(queue);
       }
       row.append(label);
@@ -9555,7 +9567,42 @@ async function openNodeAccess({id, username, start, accountId} = {}) {
     if (!matches.length) list.textContent = t(available ? 'noMatchingCustomers' : 'unavailable');
     countSelected();
   }
+  // Read membership, presence and pending status from the same snapshot. A
+  // response from a previous mode must never change an edit or its revision.
+  async function refreshMembers() {
+    if (memberRequest || !dialog.open || editor.hidden || document.hidden || !readOnly()) return;
+    const request = memberRequest = new AbortController();
+    try {
+      const next = await api('/api/nodes/access', 'GET', undefined, {signal:request.signal});
+      if (request.signal.aborted || !dialog.open || !readOnly()) return;
+      if (!next.revision || !Array.isArray(next.customers) || !Array.isArray(next.nodes)) throw new Error();
+      const nodes = new Map(next.nodes.map(n => [n.id,n]));
+      const current = nodes.get(id);
+      if (!current || current.host !== source.host || current.private !== source.private) {
+        editor.hidden = true;
+        nodeError(dialog,t('node_changed'));
+        return;
+      }
+      const top = list.scrollTop;
+      view = next;
+      byId = nodes;
+      source = current;
+      title.textContent = nodeTitle(source);
+      stale = false;
+      displayCustomers();
+      list.scrollTop = top;
+    } catch {
+      if (!request.signal.aborted && dialog.open && readOnly()) {
+        stale = true;
+        countSelected();
+      }
+    } finally {
+      if (memberRequest === request) memberRequest = null;
+    }
+  }
   function setMode() {
+    memberRequest?.abort();
+    memberRequest = null;
     const operation = mode.value;
     nodeError(dialog);
     editor.hidden = false;
@@ -9564,6 +9611,8 @@ async function openNodeAccess({id, username, start, accountId} = {}) {
     search.value = destination.value = '';
     $('#node-destination-field').hidden = destination.disabled = operation !== 'transfer';
     destination.required = !destination.disabled;
+    if (operation === 'transfer') destination.replaceChildren(new Option(t('nodeChoose'),''),
+      ...view.nodes.filter(n => n.id !== id && n.ready).map(n => new Option(nodeTitle(n),n.id)));
     targets.hidden = !mayChoose(operation);
     if (targets.hidden) targets.replaceChildren();
     else if (!selectableNodes.length) {
@@ -9657,6 +9706,14 @@ async function openNodeAccess({id, username, start, accountId} = {}) {
     }
   };
   setMode();
+  if (source) {
+    const timer = setInterval(refreshMembers, 15000);
+    document.addEventListener('visibilitychange', refreshMembers, {signal});
+    signal.addEventListener('abort', () => {
+      clearInterval(timer);
+      memberRequest?.abort();
+    }, {once:true});
+  }
 }
 $('#node-access-bulk').onclick = () => openNodeAccess();
 

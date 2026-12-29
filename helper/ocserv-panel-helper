@@ -3139,6 +3139,7 @@ def node_membership_view(registry, meta, tunnels, now, inventory):
                         'general': general_access(row), 'status': status,
                         'tunnels': all_tunnels if row.get('tunnel_all') else selected_tunnels(row),
                         'tunnel_all': bool(row.get('tunnel_all')),
+                        **public_pending_move(row),
                         'online': [key for key, live in sessions.items() if live and live.get(name)]})
         generations.append((name, row.get('profile_token'), row.get('created_at'), row.get('status'),
                             row.get('tunnel'), row.get('tunnels'), row.get('tunnel_all'), ids, row.get('node_all'), move_id(row)))
@@ -3252,6 +3253,8 @@ def node_worker_losses(registry, changes, now):
 # The queue is part of the same atomic users.json write as the other customers
 # in a batch. It never grants access, nor is it included in a node snapshot.
 MOVE_QUIET_SECONDS = 8
+MOVE_OFFLINE_SECONDS = 60
+MOVE_OFFLINE_SAMPLES = 3
 
 
 def move_id(row):
@@ -3315,6 +3318,9 @@ def public_pending_move(row):
     grant = move.get('grant') or {}
     fields = ('id', 'target', 'queued_at', 'status', 'ready_after', 'node_names', 'tunnel_names')
     summary = {k: move[k] for k in fields if k in move}
+    summary['reason'] = move.get('reason') or {
+        'waiting': 'confirming', 'changed': 'changed', 'online': 'online'
+    }.get(move.get('status'), 'inventory')
     summary.update(general=not grant, node_all=bool(grant.get('node_all')), tunnel_all=bool(grant.get('tunnel_all')))
     return {'pending_move': summary}
 
@@ -3355,7 +3361,7 @@ def move_target_status(row, move, registry, gateways, nodes, tunnels):
 
 
 def move_stop_status(move, name, live, observations, now):
-    """Require a positive end signal for each source and a fresh, empty inventory.
+    """Fast path for an explicit end signal from each source and a fresh empty inventory.
 
     Lost telemetry, idle timeouts and temporary transport changes are not stops.
     A later connection invalidates evidence even if it ended between two polls.
@@ -3400,6 +3406,30 @@ def move_stop_status(move, name, live, observations, now):
     return ''
 
 
+def move_confirmed_offline(move, now, sampled, activity):
+    """For missing/ambiguous log lines, require a sustained, fully observed empty VPN.
+
+    Called only after checking every inventory and admission slot under both
+    locks. A hub tick or another node's heartbeat must not count the same
+    report twice. Persist only the bounded verification state, never worker IDs.
+    """
+    previous = move.get('offline_check')
+    if previous and (not 0 <= now - previous['last'] <= SESSION_RESET_WINDOW
+                     or activity > previous['activity']):
+        move.pop('offline_check')
+        previous = None
+    if sampled < max(move['queued_at'], activity):
+        return False
+    if previous is None:
+        move['offline_check'] = dict(since=now, last=now, count=1, activity=activity)
+        return False
+    if sampled <= previous['last']:
+        return False
+    check = dict(previous, last=now, count=previous['count'] + 1)
+    move['offline_check'] = check
+    return check['count'] >= MOVE_OFFLINE_SAMPLES and sampled - check['since'] >= MOVE_OFFLINE_SECONDS
+
+
 def sweep_server_moves():
     """Called from existing hub, node-report and standalone timer ticks.
 
@@ -3413,7 +3443,7 @@ def sweep_server_moves():
            if isinstance(row, dict) and move_id(row)}
     if not ids:
         return 0
-    local = {}
+    local, activity = {}, {}
     local_names = {name for name in ids if 'local' in before['users'][name]['pending_move']['waiting']}
     if local_names:
         traffic = runpy.run_path(TRAFFIC)
@@ -3422,6 +3452,8 @@ def sweep_server_moves():
         stops = traffic['move_stops'](local_names, int(time.time()))
         starts = traffic['move_connections'](local_names)
         local = {name: (stops.get(name), starts.get(name, 0), 0) for name in local_names}
+        for name, (event, start, _) in local.items():
+            activity[name] = max(start, (event or {}).get('at', 0))
     with CUSTOMER_LOCK.open('a') as lock, CONFIG_LOCK.open('a') as config:
         try:
             for stream in (lock, config):
@@ -3429,9 +3461,16 @@ def sweep_server_moves():
         except BlockingIOError:
             return 0
         meta, registry, gateways = load_meta(), load_nodes(), load_tunnels()['gateways']
+        now = int(time.time())
+        # A sync issues a usage ticket before the agent submits its inventory.
+        # When agents poll together, skip the intermediate sweep, without
+        # counting it as evidence or erasing every earlier complete sample.
+        # Timed-out tickets still invalidate the check through limit_inventory.
+        if any(node.get('usage_ticket') and 0 <= now - node.get('last_seen', 0) <= 5
+               for node in registry['nodes'].values()):
+            return 0
         policy = tunnel_policy_view(meta, gateways)
         check_tunnel_admission(policy)
-        now = int(time.time())
         nodes = node_choices(registry, meta, gateways, now)
         gates = {item['id']:item for item in policy['gateways']}
         secret = SECRET_KEY.read_bytes().strip()
@@ -3440,10 +3479,23 @@ def sweep_server_moves():
         sources, remote = {}, {}
         counts = server_access_counts(registry, ids, now, secret, sources=sources, reports=remote)
         observations = {'local': local}
+        # Include reports with no row for this user. An empty inventory is
+        # still only one sample, regardless of how many times it is read.
+        sampled = now
         for source, report in remote.items():
+            sampled = min(sampled, report.get('sampled_at', 0), report.get('received_at', 0))
             observations[source] = {name: (user.get('move_stop'), user.get('connected_at', 0),
                                            report.get('sampled_at', 0))
                                     for name, user in report.get('users', {}).items() if name in ids}
+            for name in observations[source]:
+                user = report['users'][name]
+                activity[name] = max(activity.get(name, 0), user.get('connected_at', 0),
+                                     user.get('disconnected_at', 0))
+        # A session may start and finish entirely between two usage reports.
+        for slots in (admission_state(registry) or {}).get('slots', {}).values():
+            for name in slots.keys() & ids.keys():
+                for slot in slots[name].values():
+                    activity[name] = max(activity.get(name, 0), slot['at'])
         applied, dirty = 0, False
         passwords = users_list()
         for name, expected in ids.items():
@@ -3460,11 +3512,21 @@ def sweep_server_moves():
             status = move_target_status(row, move, registry, gateways, nodes, gates)
             if name not in counts or status == 'changed':
                 move['status'] = 'changed' if status == 'changed' else 'unavailable'
+                move['reason'] = 'changed' if status == 'changed' else 'target' if status else 'inventory'
                 move.pop('ready_after', None)
+                move.pop('offline_check', None)
             else:
                 state = move_stop_status(move, name, sources[name], observations, now)
+                if not status and not counts[name] and state == 'unavailable':
+                    if move_confirmed_offline(move, now, sampled, activity.get(name, 0)):
+                        state = ''
+                else:
+                    move.pop('offline_check', None)
                 if state or status:
                     move['status'] = status or state
+                    move['reason'] = 'target' if status else {
+                        'online': 'online', 'waiting': 'confirming', 'unavailable': 'checking_offline'
+                    }[state]
                 else:
                     apply_server_grant(row, move['grant'])
                     applied += 1
@@ -3503,6 +3565,25 @@ def server_access_counts(registry, names, now, secret, *, sources=None, reports=
             local.setdefault(name, []).append(row)
         if reports is not None:
             reports.update((key, usage) for key, _, _, usage in snapshots)
+            # Only the queue worker passes reports. A local session that
+            # predates node enrollment has no disconnect grant to release.
+            # Reconcile its orphaned slot using this complete local inventory,
+            # with the same grace as the expiry timer. Never run enforcement
+            # here, nor touch another customer's reservations on a preview.
+            slots = state.get('slots', {}).get('local', {})
+            if slots:
+                absent = slots.keys() & set(names)
+                absent.difference_update(row.get('Username') for row in rows)
+                removed = False
+                for name in absent:
+                    for worker, entry in list(slots[name].items()):
+                        if worker not in workers and now - entry['at'] > NODE_HEARTBEAT_MAX_AGE:
+                            del slots[name][worker]
+                            removed = True
+                    if not slots[name]:
+                        del slots[name]
+                if removed:
+                    save_nodes(registry)
         counts = {}
         for name in names:
             sample = traffic, gates, state, local.get(name, []), snapshots
@@ -4958,7 +5039,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.91' and node.get('admission') is True
+    return (node.get('version') == '1.8.92' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -5016,7 +5097,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.91'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.92'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -6293,6 +6374,13 @@ def setup_account_info(username, record):
     return result
 
 
+def setup_access_revision(token, record):
+    """An opaque, per-link marker for committed grants. Never expose the queue or server IDs."""
+    grants = {key: record[key] for key in MANAGEMENT_GRANTS if key in record}
+    payload = json.dumps(grants, sort_keys=True, separators=(',', ':')).encode()
+    return hmac.digest(token.encode(), b'setup-access-v1\0' + payload, 'sha256').hex()[:32]
+
+
 def customer_setup(token, *, include_usage=False, skip_web_login=False, prefer_stable_ios=False):
     meta = load_meta()
     username, record, entry = active_customer(token, 'setup_token', meta)
@@ -6307,6 +6395,7 @@ def customer_setup(token, *, include_usage=False, skip_web_login=False, prefer_s
         code = issue_web_login_code(meta, record, entry)
     return {
         'username': username, 'password': password, 'profile_token': record['profile_token'],
+        'access_revision': setup_access_revision(token, record),
         **(setup_account_info(username, record) if include_usage else {}),
         'web_login_code': code,
         'web_login_refresh_seconds': WEB_CODE_TTL - 30 if code else None,
@@ -9175,7 +9264,7 @@ _RELAY_DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 _RELAY_HISTORY = Path('/var/lib/userrtm-ocserv-transition')
 _RELAY_HUB_LOCK = Path('/run/userrtm-hub.lock')
 _RELAY_MARK = b'iOS relay bounded DPD retry active'
-_RELAY_VERSION = '1.8.91'
+_RELAY_VERSION = '1.8.92'
 
 
 def _relay_require(condition, message='Ana sunucunun mevcut motoru bu geçişe uygun değil.'):
@@ -13223,7 +13312,7 @@ def action(req, *, include_service=True):
         if not network_settings()['subscription_base_url']:
             raise ValueError('Profile not found.')
         if req.get('check_only') is True:
-            return {}
+            return {'access_revision': setup_access_revision(req['token'], record)}
         return setup_account_info(username, record)
     if op == 'customer_setup':
         return customer_setup(req.get('token'), include_usage=req.get('include_usage') is True,
