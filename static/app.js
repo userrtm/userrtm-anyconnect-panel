@@ -11208,8 +11208,7 @@ $('#users-body').onclick = async (event) => {
       menu.hidden = !open;
       menuToggle.setAttribute('aria-expanded', String(open));
       if (open) {
-        // Mobile browsers can deliver a scroll event after the tap that opened
-        // this menu. Close it only if the page actually moved since the tap.
+        // A delayed scroll event may arrive after the opening click.
         menu.dataset.openY = String(window.scrollY);
         positionCustomerMenu(menu, menuToggle);
       }
@@ -11378,6 +11377,17 @@ window.addEventListener('scroll', (event) => {
   if (compactCustomers.matches || (event.target instanceof Element && event.target.closest('.customer-more-menu, #action-dialog'))) return;
   const menu = $('#users-body')?.querySelector('.customer-more-menu:not([hidden])');
   if (!menu || $('#action-dialog').open || (event.target === document && Number(menu.dataset.openY) === window.scrollY)) return;
+  // Focusing a control or folding the access editor can scroll the document
+  // after the click. Keep the menu attached while its customer is in view.
+  if (event.target === document && (customerAccess90.has(menu) || menu.contains(document.activeElement))) {
+    const anchor = menu.parentElement.querySelector('[data-menu-toggle]');
+    const rect = anchor.getBoundingClientRect();
+    if (rect.bottom > Math.max(0,$('#customer-sticky').getBoundingClientRect().bottom) && rect.top < window.innerHeight) {
+      menu.dataset.openY = String(window.scrollY);
+      positionCustomerMenu(menu,anchor);
+      return;
+    }
+  }
   hideCustomerMenu(menu);
 }, true);
 

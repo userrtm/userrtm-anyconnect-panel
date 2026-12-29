@@ -4,6 +4,7 @@
 
 - Node ve tüneller aynı listede. **En yeni** sıralaması sunucunun eklenme tarihini kullanır. Kayıt tarihi bulunmayan eski sunucular tarihlilerin ardından görünür. Sunucunun yeniden bağlanması bu tarihi değiştirmez.
 - Sunucuyu adıyla veya alan adıyla arayın. Karttaki tür etiketi, müşteri ve oturum sayıları listede görünür. İşlemler için kartın altındaki oku açın. **Sunucu ekle** menüsünden node veya tünel kurabilirsiniz.
+- Ubuntu 22.04’te sistemin kurulu paketi ile çalışan VPN motoru farklı olabilir. Tünel alan adı eklerken panel, yeni ayarları ve geri dönüş ayarlarını çalışan motorla doğrular. Motor tanınmazsa veya doğrulama sırasında değişirse işlem durur.
 
 ## Müşteriler → Diğer → Sunucu erişimi
 

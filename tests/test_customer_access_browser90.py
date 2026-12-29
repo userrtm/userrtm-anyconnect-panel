@@ -187,6 +187,7 @@ def test_preview_pending_escape_explicit_general_and_expired_confirmation(panel)
 def test_stale_policy_and_cancelled_editor_cannot_replace_the_next_draft(panel):
     page, calls = panel
     view = sample(page)
+    page.select_option('#customer-page-size','25')
     page.evaluate("""() => {
         const previous = api;
         window.replies90 = [];
@@ -200,6 +201,11 @@ def test_stale_policy_and_cancelled_editor_cannot_replace_the_next_draft(panel):
     toggle.click()
     toggle.click()
     pw.expect(row.locator('.customer-access')).to_have_count(0)
+    if page.viewport_size['width'] > 650:
+        # Chromium may scroll to the focused toggle after the editor folds.
+        page.evaluate("window.scrollBy(0, 75)")
+        page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        pw.expect(toggle).to_be_visible()
     toggle.click()
     page.evaluate('view => replies90[1](view)',view)
     editor = row.locator('.customer-access')
@@ -210,3 +216,6 @@ def test_stale_policy_and_cancelled_editor_cannot_replace_the_next_draft(panel):
     editor.locator('[data-access-save]').click()
     pw.expect(editor.locator('[role=alert]')).to_have_text(page.evaluate("t('node_changed')"))
     assert not [path for path, method, _ in calls if method == 'POST']
+    if page.viewport_size['width'] > 650:
+        page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+        pw.expect(row.locator('.customer-more-menu')).to_be_hidden()

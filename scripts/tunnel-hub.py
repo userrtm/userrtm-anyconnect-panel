@@ -304,15 +304,21 @@ def cert_request(domain, email):
             '--agree-tos', '--email', email, '-d', domain, timeout=120)
 
 
-def legacy_vhost_udp():
+def legacy_vhost_udp(binary=None):
     try:
-        version = command('ocserv', '--version', check=False, timeout=5)
+        version = command(binary or 'ocserv', '--version', check=False, timeout=5)
         if version.returncode:
+            if binary:
+                raise RuntimeError('Could not read the active ocserv version.')
             return True
         match = re.search(r'(?im)^[ \t]*(?:OpenConnect VPN Server|ocserv)[ \t]+v?(\d+)\.(\d+)\.(\d+)',
                           version.stdout + '\n' + version.stderr)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as error:
+        if binary:
+            raise RuntimeError('Could not read the active ocserv version.') from error
         return True
+    if binary and not match:
+        raise RuntimeError('Unknown active ocserv version.')
     # 1.4.1 fixes vhost DTLS (#612); 1.4.2 rejects global-only vhost directives.
     # Unknown versions use the conservative legacy compatibility path.
     return match is None or tuple(map(int, match.groups())) < (1, 4, 1)
@@ -477,6 +483,17 @@ def reload_vhosts():
     command('systemctl', 'is-active', '--quiet', 'ocserv.service')
 
 
+def vhost_daemon(helper):
+    # Standalone configs are validated with their own PATH. The system service
+    # may bind a different executable over the distribution package (Jammy).
+    if helper['CONFIG'] != Path('/etc/ocserv/ocserv.conf'):
+        return None
+    try:
+        return helper['active_config_daemon']()
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        raise RuntimeError('Cannot identify the active ocserv daemon. Ingress change deferred.') from error
+
+
 def reconcile_vhosts(helper, domains):
     config = helper['CONFIG']
     with helper['CONFIG_LOCK'].open('a') as lock:
@@ -486,14 +503,16 @@ def reconcile_vhosts(helper, domains):
         original = config.read_text()
         active, retired = managed_names(original)
         installed = active | retired
-        compatible = legacy_vhost_udp()
+        daemon = vhost_daemon(helper)
+        compatible = legacy_vhost_udp(daemon[0]) if daemon else legacy_vhost_udp()
+        check_args = {'binary': daemon[0]} if daemon else {}
         updated = vhost_config(original, domains, copy_legacy_udp=compatible, retired=installed - domains)
         if updated == original:
             return False
         with tempfile.NamedTemporaryFile(dir=config.parent, mode='w') as staged:
             staged.write(updated)
             staged.flush()
-            helper['config_check'](Path(staged.name))
+            helper['config_check'](Path(staged.name), **check_args)
         # A pre-upgrade file can fail validation on the new binary. Keep its
         # exact bytes in the backup, but never HUP a rejected udp-port back in.
         previous = original if compatible else remove_vhost_udp_ports(original)
@@ -504,7 +523,7 @@ def reconcile_vhosts(helper, domains):
             with tempfile.NamedTemporaryFile(dir=config.parent, mode='w') as staged:
                 staged.write(rollback_text)
                 staged.flush()
-                helper['config_check'](Path(staged.name))
+                helper['config_check'](Path(staged.name), **check_args)
         # Reclassifying already-loaded names changes comments and ordering
         # only. There is no runtime configuration change to signal in this case.
         normalized = vhost_config(original, active, copy_legacy_udp=compatible, retired=retired)
@@ -512,6 +531,8 @@ def reconcile_vhosts(helper, domains):
         # changes runtime state. No HUP is needed for either migration.
         baseline = re.compile(r'(?m)^' + re.escape(NETWORK_DEFAULTS.rstrip()) + r'[^\n]*\n')
         signal_required = bool(domains - installed) or baseline.sub('', previous) != baseline.sub('', normalized)
+        if daemon != vhost_daemon(helper):
+            raise RuntimeError('Active ocserv changed during validation. Ingress change deferred.')
         owner = config.stat()
         write_config = helper['write_config_file']
         write_config(config.with_name(config.name + '.userrtm-previous'), original.encode(), 0o600)

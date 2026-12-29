@@ -5879,9 +5879,9 @@ def service_status():
     return {'active': 'unknown', 'since': ''}
 
 
-def config_check(path=None, *, timeout=None):
+def config_check(path=None, *, timeout=None, binary='ocserv'):
     path = path or CONFIG
-    p = run(['ocserv', '-t', '-c', str(path)], timeout=timeout or (7 if path != CONFIG else 25))
+    p = run([binary, '-t', '-c', str(path)], timeout=timeout or (7 if path != CONFIG else 25))
     if p.returncode:
         raise RuntimeError((p.stderr or p.stdout or 'ocserv config check failed').strip())
     passwd_path = get_auth_passwd_path(path.read_text(encoding='utf-8'))
@@ -9376,6 +9376,26 @@ def ios_relay(req):
         raise ValueError('Sürüm, paket veya yerel motor doğrulanamadı. Geçiş başlatılmadı.') from None
 
 
+def _engine_daemons():
+    candidates = {'system': _ENGINE_ROOT / 'usr/sbin/ocserv'}
+    for build in ('stock', *_ENGINE_MARKERS):
+        folder = '1.6.1' if build == 'stock' else '1.6.1-' + build
+        candidates[build] = _ENGINE_ROOT / 'opt/userrtm-ocserv' / folder / 'sbin/ocserv'
+    return candidates
+
+
+def active_config_daemon():
+    """Match the running systemd service to a trusted installed path, never execute a proc link."""
+    pid, invocation = _engine_service()
+    proc = _ENGINE_ROOT / 'proc' / pid
+    exe = proc / 'exe'
+    binary, = [f for f in _engine_daemons().values() if f.is_file() and exe.samefile(f)]
+    stamp = _engine_stamp(_engine_trusted(binary))
+    if not binary.samefile(proc / 'root/usr/sbin/ocserv') or _engine_service() != (pid, invocation):
+        raise ValueError('VPN service changed during configuration check.')
+    return str(binary), pid, invocation, stamp
+
+
 def running_ocserv_engine():
     """Identify the service and its selected worker, independent of PATH and the agent version."""
     try:
@@ -9387,10 +9407,7 @@ def running_ocserv_engine():
         service_binary = proc / 'root/usr/sbin/ocserv'
         if not exe.samefile(service_binary):
             return None
-        candidates = {'system': system}
-        for build in ('stock', *_ENGINE_MARKERS):
-            folder = '1.6.1' if build == 'stock' else '1.6.1-' + build
-            candidates[build] = _ENGINE_ROOT / 'opt/userrtm-ocserv' / folder / 'sbin/ocserv'
+        candidates = _engine_daemons()
         # A renamed, removed or unrecognized running executable must never be
         # reported as the currently installed package. Never run /proc/PID/exe.
         (build, binary), = [(k, path) for k, path in candidates.items() if path.is_file() and exe.samefile(path)]

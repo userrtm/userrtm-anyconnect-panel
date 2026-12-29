@@ -280,7 +280,11 @@ def test_immediate_never_disconnects_reused_worker_after_grant_write(prepared, a
     """Two rows can have the same legacy minute key even on a recent occtl."""
     h = prepared
     commit_access(h, tunnels=[ONE, TWO])
-    now = int(time.time()) // 60 * 60 + 10
+    # Keep both starts in one minute without moving the test clock behind
+    # the gateway heartbeat or the administrator's signed login.
+    now = int(time.time()) + 1
+    if now % 60 == 59:
+        now += 1
     original = local_worker(19, ONE)
     original['raw_connected_at'] = now
     original['Connected at'] = time.strftime('%Y-%m-%d %H:%M', time.gmtime(now))
