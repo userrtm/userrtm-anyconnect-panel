@@ -2956,8 +2956,10 @@ def api_server_access():
                 raise ValueError("node_invalid")
         elif ("local" in body["nodes"] or body.get("timing", "wait") not in ("wait", "now")
               or (body.get("timing") == "now" and len(body["members"]) != 1)
-              or (body["mode"], len(body["nodes"]), bool(body["tunnels"])) not in
-                 (("node", 1, False), ("tunnels", 0, True))):
+              or not ((body["mode"], len(body["nodes"]), bool(body["tunnels"])) in
+                      (("node", 1, False), ("tunnels", 0, True))
+                      or (body["mode"] == "servers" and body["nodes"]
+                          and len(body["nodes"]) + len(body["tunnels"]) >= 2))):
             raise ValueError("node_invalid")
         names = set()
         for member in body["members"]:
