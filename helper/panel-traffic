@@ -900,7 +900,7 @@ def revoke_accounts(names, invoke, *, invalidate=(), cursor=None, budget=1.2):
     return reported(inventory()) if ordered else set()
 
 
-def disconnect_sessions(requested, *, budget=None):
+def disconnect_sessions(requested, *, budget=None, verify=None):
     # None requests the current local sessions of one operator-selected account.
     # Limit changes run under the admission lock. Bound the verification
     # read as well as commands without changing existing agent timeouts.
@@ -924,6 +924,10 @@ def disconnect_sessions(requested, *, budget=None):
         keys = requested[username]
         key = session_key(row)
         if key and (keys is None or key in keys):
+            # A move can retain some routes for this very same username.
+            # Check its exact start and ingress on this final live read.
+            if verify is not None and not verify(row, key):
+                continue
             identifier = key.split(":", 1)[0]
             remaining = deadline - time.monotonic()
             if remaining <= 0:

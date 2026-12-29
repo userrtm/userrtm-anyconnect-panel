@@ -65,6 +65,46 @@ def test_failed_version_check_never_migrates_udp(hub):
     assert hub['legacy_vhost_udp']()
 
 
+@pytest.mark.parametrize('output', ['unknown', 'ocserv 1.1.3', 'OpenConnect VPN Server 1.6.1'])
+def test_mounted_version_is_required_before_provisioning(hub, output):
+    binary = '/opt/userrtm-ocserv/1.6.1/sbin/ocserv'
+    hub['command'] = Mock(return_value=subprocess.CompletedProcess([], 0, output, ''))
+    if output == 'unknown':
+        with pytest.raises(RuntimeError, match='version'):
+            hub['legacy_vhost_udp'](binary)
+    else:
+        assert hub['legacy_vhost_udp'](binary) == ('1.1.3' in output)
+    hub['command'].assert_called_once_with(binary, '--version', check=False, timeout=5)
+
+
+@pytest.mark.parametrize('changed', [True, False])
+def test_jammy_new_tunnel_validates_both_configs_with_active_engine(hub, setup, changed):
+    config, helper, _ = setup
+    original = config.read_bytes()
+    engine = ('/opt/userrtm-ocserv/1.6.1/sbin/ocserv', '42', 'a' * 32, (1, 2, 3, 4))
+    hub['vhost_daemon'] = Mock(side_effect=[engine, None if changed else engine])
+    hub['legacy_vhost_udp'] = Mock(return_value=False)
+    checked = []
+
+    def check(path, *, binary):
+        assert binary == engine[0]
+        assert path.read_text().count('udp-port = 444') == 1
+        checked.append(path)
+
+    helper['config_check'] = check
+    domains = DOMAINS | {'new.example.test'}
+    if changed:
+        with pytest.raises(RuntimeError, match='changed during validation'):
+            hub['reconcile_vhosts'](helper, domains)
+        assert config.read_bytes() == original
+        assert not any(c.args[1] == 'kill' for c in hub['command'].call_args_list)
+    else:
+        assert hub['reconcile_vhosts'](helper, domains)
+        assert config.read_text().count('udp-port = 444') == 1
+    assert len(checked) == 2
+    hub['legacy_vhost_udp'].assert_called_once_with(engine[0])
+
+
 def section(text, name):
     return text.split(f'[vhost:{name}]\n', 1)[1].split('server-cert = ', 1)[0]
 

@@ -32,6 +32,8 @@ def show_servers(page):
     page.evaluate("showView('nodes')")
     pw.expect(page.locator('[data-convert-gateway]')).to_have_count(1)
     pw.expect(page.locator('[data-convert-node]')).to_have_count(1)
+    for kind, key in [('node', NODE), ('tunnel', GATEWAY)]:
+        page.click(f'[data-server-key="{kind}:{key}"] .server-tools > summary')
 
 
 def reply(source='gateway', **changes):
@@ -52,8 +54,6 @@ def test_confirm_specific_server_and_copy_code_separately(panel, source):
 
     page.route(ENDPOINT, issue)
     show_servers(page)
-    if source == 'node':
-        page.click('#tab-nodes')
     selector = '[data-convert-' + source + ']'
     dialog = page.locator('#server-convert')
     code = page.locator('#conversion-code')

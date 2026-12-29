@@ -21,19 +21,16 @@ def choose(page, *users):
 def test_exclusive_node_target_and_queue_in_use(nodes, width):
     page, h, east, west = nodes
     page.set_viewport_size(dict(width=width, height=800))
-    page.click('[data-servers="server-nodes"]')
-    pw.expect(page.locator('#tab-nodes')).to_be_focused()
-    pw.expect(page.locator('#server-nodes')).to_be_visible()
-    pw.expect(page.locator('#server-tunnels')).to_be_hidden()
-    pw.expect(page.locator('#server-node-count')).to_have_text('2')
-    pw.expect(page.locator('#server-tunnel-count')).to_have_text('1')
+    pw.expect(page.locator('#nodes [role=tablist]')).to_have_count(0)
+    pw.expect(page.locator('#server-count')).to_have_text('3')
+    pw.expect(page.locator('#tunnel-access-list .node-card')).to_have_count(2)
+    pw.expect(page.locator('#tunnel-access-list .access-card')).to_be_visible()
     box = lambda item: page.locator('#' + item).bounding_box()
-    t, n = box('tab-tunnels'), box('tab-nodes')
-    assert abs(t['y'] - n['y']) <= 1 and t['x'] + t['width'] <= n['x']
-    panel = box('server-nodes')
+    panel = box('server-groups')
     assert box('general-access')['y'] >= panel['y'] + panel['height'] - 1
     assert page.inner_text('#general-summary').strip()
     fits(page)
+    page.click(f'[data-node="{east["id"]}"] .server-tools > summary')
     page.click(f'[data-move-node="{east["id"]}"]')
     pw.expect(page.locator('#access-mode')).to_have_value('move-server')
     pw.expect(page.locator('#move-target')).to_have_value('@node:' + east['id'])
@@ -121,6 +118,7 @@ def test_tunnel_card_and_bulk_entry_multiple_destinations(dashboard15):
         assign(h, TWO)
         with_inventory(h)
         page.click('#refresh-nodes')
+        page.click(f'[data-server-key="tunnel:{TWO}"] .server-tools > summary')
         page.click(f'[data-move-tunnel="{TWO}"]')
         pw.expect(page.locator('#access-mode')).to_have_value('move-server')
         pw.expect(page.locator('#move-target')).to_have_value(TWO)

@@ -17,16 +17,15 @@ def test_platforms_in_four_languages_and_engine_guard(panel):
     gateway = dict(id='old.example.test', domain='old.example.test', ready=True, eligible=True, count=0,
                    host_platform=dict(HOST, release='24.04'))
     page.evaluate('gate => {cachedState.tunnel_policy={hook_ready:true,gateways:[gate]}; renderTunnelCards()}', gateway)
+    page.click('.access-card .server-tools > summary')
     box.locator('summary').click()
     labels = set()
     for language in LABELS:
         page.evaluate('lang => {language=lang; applyLanguage()}', language)
         labels.add(box.locator('summary span').inner_text())
         pw.expect(box.locator('#panel-platform')).to_contain_text('Ubuntu 22.04 amd64')
-        page.click('#tab-tunnels')
         pw.expect(page.locator('.gateway-platform')).to_be_visible()
         pw.expect(page.locator('.gateway-platform')).to_have_text('Ubuntu 24.04 amd64')
-        page.click('#tab-nodes')
         pw.expect(page.locator(CARD + ' .node-engine-platform')).to_be_visible()
         pw.expect(page.locator(CARD + ' .node-engine-platform')).to_contain_text('Ubuntu 26.04 amd64')
         pw.expect(page.locator(BUTTON)).to_have_count(0)

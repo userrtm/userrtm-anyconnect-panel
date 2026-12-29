@@ -17,7 +17,7 @@ def nodes(dashboard15):
         west = enroll(h, 'west', report=True)
         page.click('#refresh-nodes')
         pw.expect(page.locator('.node-card')).to_have_count(2)
-        page.click('#tab-nodes')
+        pw.expect(page.locator('.access-card')).to_be_visible()
         yield page, h, east, west
     finally:
         for path, contents in before.items():
@@ -100,6 +100,7 @@ def test_customer_preview_filter_transfer_and_detach(nodes):
     page, h, east, west = nodes
     before = h.load_meta()['users']
     card = page.locator(f'[data-node="{east["id"]}"]')
+    card.locator('.server-tools > summary').click()
     card.locator('[data-node-scope=add]').click()
     page.fill('#node-search', 'paid0')
     pw.expect(page.locator('#node-members input')).to_have_count(9)
@@ -127,6 +128,7 @@ def test_customer_preview_filter_transfer_and_detach(nodes):
     review(page)
     commit(page)
     assert h.load_meta()['users']['paid02'] == dict(before['paid02'], nodes=[west['id']])
+    page.click(f'[data-node="{west["id"]}"] .server-tools > summary')
     page.click(f'[data-node="{west["id"]}"] .node-main-actions [data-node-scope=assigned]')
     pw.expect(page.locator('#node-members')).to_contain_text(ONE)
     page.select_option('#node-mode','remove')
@@ -150,6 +152,7 @@ def test_node_settings_and_no_user_private_switch(nodes):
     pw.expect(page.locator('#node-options')).to_be_hidden()
     pw.expect(page.locator('.node-card').first).to_contain_text(name)
     assert h.load_nodes()['nodes'][west['id']]['maintenance']
+    card.locator('.server-tools > summary').click()
     card.locator('[data-node-scope=private]').click()
     review(page)
     commit(page)

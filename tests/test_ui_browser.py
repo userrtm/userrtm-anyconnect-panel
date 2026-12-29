@@ -439,8 +439,8 @@ def test_tunnel_access_filters_creation_and_release(panel):
     row.locator("[data-action=qr]").click()
     assert page.input_value("#profile-qr-link") == BASE + "/setup/0"
     page.click("#profile-qr-dialog button[type=submit]")
-    row.locator("[data-menu-toggle]").click()
-    row.locator("[data-action=tunnel]").click()
+    # Exercise the legacy tunnel-only path independently of the mixed editor.
+    page.evaluate("openTunnelAccess(undefined,'member00')")
     assert page.input_value("#access-target") == "old"
     page.select_option("#access-target", "")
     page.click("#access-submit")
@@ -492,6 +492,8 @@ def test_tunnel_access_bulk_selection_preview_and_conflict(panel):
     page, calls = panel
     tunnel_dashboard(page, "old")
     page.evaluate("showView('nodes')")
+    for key in ('fresh', 'next'):
+        page.click(f'[data-server-key="tunnel:{key}"] .server-tools > summary')
     for language in LABELS:
         page.click("#panel-menu > summary")
         page.select_option("#language-select", language)

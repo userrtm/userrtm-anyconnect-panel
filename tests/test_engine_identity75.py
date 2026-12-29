@@ -107,6 +107,28 @@ def test_same_version_and_daemon_can_hide_a_different_worker(tmp_path):
     assert a.h.running_ocserv_engine()['digest'] != b.h.running_ocserv_engine()['digest']
 
 
+@pytest.mark.parametrize('variant', ('system', *VARIANTS))
+def test_vhost_check_uses_the_mounted_daemon_instead_of_the_cli(tmp_path, variant):
+    s = host(tmp_path, variant)
+    binary, pid, invocation, stamp = s.h.active_config_daemon()
+    assert binary == str(s.binary) and pid == '123' and invocation == 'a' * 32
+    assert stamp == s.h._engine_stamp(s.binary.lstat())
+    assert s.calls == [SHOW, SHOW]
+    s.bad.add(s.binary)
+    with pytest.raises(ValueError):
+        s.h.active_config_daemon()
+
+
+def test_vhost_check_rejects_replaced_daemon(tmp_path):
+    s = host(tmp_path, 'stock')
+    point(s.view, s.system)
+    with pytest.raises(ValueError):
+        s.h.active_config_daemon()
+    point(s.exe, fake_elf(s.proc / 'replacement', b'replacement'))
+    with pytest.raises(ValueError):
+        s.h.active_config_daemon()
+
+
 def test_optional_packaged_worker_and_build_with_private_worker(tmp_path):
     s = host(tmp_path / 'a', 'system')
     s.worker.unlink()

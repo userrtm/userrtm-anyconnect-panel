@@ -21,6 +21,7 @@ def test_card_separates_agent_and_engine_and_never_guesses_parity(panel):
     dashboard(page)
     page.evaluate("showView('nodes')")
     card = page.locator('.node-card')
+    card.locator('.server-tools > summary').click()
     agent = card.locator('.node-update-row')
     engines = card.locator('.node-engines')
     status = card.locator('.node-compare dd')

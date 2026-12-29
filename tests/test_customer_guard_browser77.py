@@ -107,8 +107,8 @@ def test_direct_transfer_stops_to_review_active_session_and_clears_stale_confirm
     page.route(BASE + '/api/users/member00/tunnel',transfer)
     row = page.locator('details[data-user=member00]')
     row.locator('summary').click()
-    row.locator('[data-menu-toggle]').click()
-    row.locator('[data-action=tunnel]').click()
+    # Exercise the legacy tunnel-only path independently of the mixed editor.
+    page.evaluate("openTunnelAccess(undefined,'member00')")
     page.select_option('#access-target','next')
     page.click('#access-submit')
     pw.expect(page.locator('#access-changes')).to_be_visible()
