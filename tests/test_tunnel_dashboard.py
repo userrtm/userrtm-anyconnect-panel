@@ -59,7 +59,7 @@ def dashboard15(panel, hub, monkeypatch):
         req = route.request
         path = req.url.removeprefix(BASE)
         response = client.open(path, base_url=BASE, method=req.method, json=req.post_data_json,
-                               headers={'X-CSRF-Token': req.headers.get('x-csrf-token', '')})
+                               headers={name: req.headers[name] for name in ('x-csrf-token', 'x-customer-ref') if name in req.headers})
         requests.append((req.method, path, response.status_code))
         route.fulfill(status=response.status_code, body=response.data, content_type=response.content_type)
 

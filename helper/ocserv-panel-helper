@@ -3097,7 +3097,8 @@ def node_choices(registry, meta, gateways, now):
     return choices
 
 
-def node_membership_view(registry, meta, tunnels, now, inventory):
+def node_membership_view(registry, meta, tunnels, now, inventory, *, favorite_id=None):
+    """Single-account reads skip presence, but retain the full save revision."""
     nodes, gateways = registry['nodes'], tunnels['gateways']
     choices = node_choices(registry, meta, gateways, now)
     local = {} if inventory is not None else None
@@ -3110,9 +3111,11 @@ def node_membership_view(registry, meta, tunnels, now, inventory):
             if ip and ipaddress.ip_address(ip) not in HUB_NET:
                 name = row['Username']
                 local[name] = local.get(name, 0) + 1
-    sessions, identities = {'local': local}, []
+    sessions = {'local': local} if favorite_id is None else {}
+    identities = []
     for key, node in nodes.items():
-        sessions[key] = node_presence(registry, key, node, meta['users'], now)
+        if favorite_id is None:
+            sessions[key] = node_presence(registry, key, node, meta['users'], now)
         identities.append((key, node['name'], node['host'], node['port'], node.get('token_digest'),
                            node.get('private'), node.get('maintenance'), node.get('admission')))
     for key, live in sessions.items():
@@ -3128,21 +3131,26 @@ def node_membership_view(registry, meta, tunnels, now, inventory):
             if key not in choices:
                 raise ValueError('node_invalid')
             choices[key]['count'] += 1
+        generations.append((name, row.get('profile_token'), row.get('created_at'), row.get('status'),
+                            row.get('tunnel'), row.get('tunnels'), row.get('tunnel_all'), ids, row.get('node_all'), move_id(row)))
+        token = row.get('profile_token')
+        identity = hashlib.sha256(b'favorite.v1:' + token.encode()).hexdigest() if isinstance(token, str) and token else None
+        if favorite_id is not None and identity != favorite_id:
+            continue
         status = row.get('status', 'active')
         if status == 'active' and row.get('expires_at') and row['expires_at'] <= now:
             status = 'expired'
-        # Match the opaque customer-list identifier without returning a profile
-        # token. The revision below protects the interval from preview to save.
-        token = row.get('profile_token')
-        identity = hashlib.sha256(b'favorite.v1:' + token.encode()).hexdigest() if isinstance(token, str) and token else None
         members.append({'username': name, 'favorite_id': identity, 'nodes': ids, 'node_all': bool(row.get('node_all')),
                         'general': general_access(row), 'status': status,
                         'tunnels': all_tunnels if row.get('tunnel_all') else selected_tunnels(row),
-                        'tunnel_all': bool(row.get('tunnel_all')),
-                        **public_pending_move(row),
-                        'online': [key for key, live in sessions.items() if live and live.get(name)]})
-        generations.append((name, row.get('profile_token'), row.get('created_at'), row.get('status'),
-                            row.get('tunnel'), row.get('tunnels'), row.get('tunnel_all'), ids, row.get('node_all'), move_id(row)))
+                        'tunnel_all': bool(row.get('tunnel_all'))})
+        if favorite_id is None:
+            members[-1].update(public_pending_move(row))
+            members[-1]['online'] = [key for key, live in sessions.items() if live and live.get(name)]
+        elif 'pending_move' in row:
+            members[-1]['pending_move'] = True
+    if favorite_id is not None and len(members) != 1:
+        raise ValueError('node_changed')
     revision = hashlib.sha256(json.dumps([identities, generations, choices['local']['host'], all_tunnels,
                                           registry['active'], registry['standby']]).encode()).hexdigest()
     return {'revision': revision, 'nodes': list(choices.values()), 'customers': members}
@@ -3811,6 +3819,12 @@ def node_access(req):
     """Called under CUSTOMER_LOCK. No credential, profile token or worker ID leaves the helper."""
     now = int(time.time())
     registry, meta, tunnels = load_nodes(), load_meta(), load_tunnels()
+    if 'favorite_id' in req:
+        ref = req['favorite_id']
+        if (req['op'] != 'node_access' or set(req) != {'op', 'favorite_id'}
+                or not isinstance(ref, str) or not re.fullmatch('[a-f0-9]{64}', ref)):
+            raise ValueError('node_invalid')
+        return node_membership_view(registry, meta, tunnels, now, None, favorite_id=ref)
     try:
         inventory = read_tunnel_sessions(timeout=0.65)
     except ValueError:
@@ -3954,6 +3968,19 @@ def engine_label(value):
     return {key: value[key] for key in ('version', 'build')} if value else None
 
 
+def legacy_login_engine(engine):
+    return bool(engine and engine['build'] == 'system'
+                and (1, 1, 3) <= node_version_number(engine['version']) <= (1, 3, 0))
+
+
+def node_login_profile(main, remote, platform, legacy_prompt):
+    # mobile-relay is a hub-only overlay. Its packaged node counterpart is
+    # mobile-recovery, never the relay worker. Other hubs keep normal alignment.
+    return bool(main and main['build'] == 'mobile-relay' and main['digest']
+                and platform in CUSTOM_ENGINE_TARGETS and legacy_prompt is True
+                and legacy_login_engine(remote))
+
+
 def engine_comparison(local, remote):
     # This is a match of the reported executable pair, never configuration,
     # network reachability, client compatibility or third-party attestation.
@@ -3986,9 +4013,15 @@ def add_engine_comparisons(view):
         engine = raw if fresh_node_check(item, now) else None
         item.update(engine=engine_label(engine), engine_comparison=engine_comparison(local, engine))
         sync = item['engine_sync']
+        legacy = item.pop('_legacy_prompt', False) and legacy_login_engine(engine)
+        if legacy:
+            item['legacy_prompt'] = True
         profile = node_video_profile(local, engine, item.get('engine_platform'))
         can_return = item.pop('_video_return', False)
-        if sync['available'] and (profile == 'video' or (profile == 'restore' and can_return)):
+        if (sync['available'] and not item.get('maintenance')
+                and node_login_profile(local, engine, item.get('engine_platform'), legacy)):
+            sync['profile'] = 'login'
+        elif sync['available'] and (profile == 'video' or (profile == 'restore' and can_return)):
             sync['profile'] = profile
         sync['available'] = bool(sync['available'] and eligible_engine(local, engine))
     return view
@@ -4038,6 +4071,8 @@ def node_report(req):
         engine = checked_engine(checks.get('engine'))
         if engine:
             clean['engine'] = engine
+            if legacy_login_engine(engine) and checks.get('legacy_prompt') is True:
+                clean['legacy_prompt'] = True
         video = checks.get('video')
         # Integer aggregates only. Discard unexpected data even from an enrolled node.
         if (engine and engine['build'] == 'mobile-adaptive' and type(video) is dict
@@ -5039,7 +5074,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.92' and node.get('admission') is True
+    return (node.get('version') == '1.8.93' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -5060,11 +5095,17 @@ def queue_node_engine(registry, req, now):
     if engine_phase(node, now) in ENGINE_PENDING:
         raise ValueError('node_setup_busy')
     revision = node_accounts(node_id, context=(load_meta()['users'], users_list(), nodes))[1]
-    main = checked_engine(req.get('_local_engine'))
+    main = checked_engine(req.get('_local_engine'), local=True)
     remote = checked_engine((node.get('checks') or {}).get('engine'))
     if not engine_node_ready(node, revision, now):
         raise ValueError('node_setup_wait')
-    if 'profile' in req:
+    if req.get('profile') == 'login':
+        checks = node['checks']
+        if node.get('maintenance') or not node_login_profile(
+                main, remote, checks.get('engine_platform'), checks.get('legacy_prompt')):
+            raise ValueError('node_changed')
+        target = 'mobile-recovery'
+    elif 'profile' in req:
         profile = node_video_profile(main, remote, node['checks'].get('engine_platform'))
         if (not profile or profile != req['profile']
                 or (profile == 'restore' and node['checks'].get('video_return') is not True)):
@@ -5082,6 +5123,8 @@ def queue_node_engine(registry, req, now):
     if wait or 'profile' in req:
         job['remote'] = remote
         job['endpoint'] = [node['host'], node['port']]
+    if req.get('profile') == 'login':
+        job['login_platform'] = node['checks']['engine_platform']
     node['engine_job'] = job
     save_nodes(registry)
     return {'ok': True, 'phase': job['phase']}
@@ -5094,10 +5137,16 @@ def report_node_engine(node, req, now, revision):
     job['phase'] = engine_phase(node, now)
     if job['phase'] not in ENGINE_PENDING:
         return None
+    if job['phase'] in ('waiting', 'queued') and 'login_platform' in job:
+        checks = node.get('checks') or {}
+        if (node.get('maintenance') or checks.get('legacy_prompt') is not True
+                or checks.get('engine_platform') != job['login_platform']):
+            job['phase'] = 'expired'
+            return None
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.92'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.93'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -5987,6 +6036,7 @@ def node_action(req):
          'engine_platform': (node.get('checks') or {}).get('engine_platform') if fresh_node_check(node, now) else None,
          'host_platform': checked_host_platform((node.get('checks') or {}).get('host_platform')) if fresh_node_check(node, now) else None,
          'video_window': (node.get('checks') or {}).get('video') if fresh_node_check(node, now) else None,
+         '_legacy_prompt': (node.get('checks') or {}).get('legacy_prompt') is True,
          '_video_return': (node.get('checks') or {}).get('video_return') is True,
          'engine_sync': {'phase': engine_phase(node, now),
                          **({'ticket': node['engine_job']['id']} if engine_phase(node, now) == 'waiting' else {}),
@@ -6087,10 +6137,11 @@ def extended_expiry(record, req):
     return expiry_from_request({'expires_at': max(expiry, int(time.time())) + days * 86400})
 
 
-def snapshot(meta, *, gateways=None):
+def snapshot(meta, *, gateways=None, nodes=None):
     active_entries = users_list()
-    nodes = load_nodes()['nodes'] if any(isinstance(row, dict) and has_node_access(row)
-                                         for row in meta['users'].values()) else {}
+    if nodes is None:
+        nodes = load_nodes()['nodes'] if any(isinstance(row, dict) and has_node_access(row)
+                                             for row in meta['users'].values()) else {}
     if not meta.get('tunnel_policy') and not any(isinstance(row, dict) and row.get('tunnel_all')
                                                  for row in meta['users'].values()):
         gateways = {}
@@ -6360,6 +6411,14 @@ def setup_session_info(username, sample):
             'sessions': count if count or sample['complete'] else None, 'complete': sample['complete']}
 
 
+def subscription_account(token):
+    username, record, _ = active_customer(token, 'setup_token')
+    # The card needs no local VPN address, certificate or host discovery.
+    if not network_settings(local={})['subscription_base_url']:
+        raise ValueError('Profile not found.')
+    return username, record
+
+
 def setup_account_info(username, record):
     sample = {'complete': True, 'created': int(record.get('created_at') or 0), 'local': [], 'nodes': []}
     usage = setup_usage(username, presence=sample)
@@ -6388,7 +6447,15 @@ def customer_setup(token, *, include_usage=False, skip_web_login=False, prefer_s
         raise ValueError('Profile is inactive or expired.')
     password = None
     if has_setup_password(record, entry):
-        password = setup_cipher().decrypt(record['setup_password'].encode()).decode()
+        cipher = setup_cipher()
+        from cryptography.fernet import InvalidToken
+        try:
+            password = cipher.decrypt(record['setup_password'].encode()).decode()
+        except InvalidToken:
+            # The setup link and the account were checked independently.
+            # Use the existing manual-password view. Never issue a code,
+            # overwrite the sealed copy or relax endpoint selection.
+            password = None
     details = profile_details(meta, record, prefer_stable_ios=prefer_stable_ios)
     code = None
     if not skip_web_login and password is not None and web_login_available(details['endpoints'][0]):
@@ -6861,7 +6928,7 @@ def ufw_udp_status(port=443, *, apply=False, timeout=8):
                for line in status.stdout.splitlines())
 
 
-def maintenance_state():
+def maintenance_state(*, include_speed=True):
     routing = dns_routing_config()
     try:
         backup = telegram_settings()
@@ -6876,26 +6943,30 @@ def maintenance_state():
     backup_job = telegram_job(backup)
     backup_state['summary'] = telegram_summary(backup, backup_job)
     backup_job = telegram_progress(backup_job)
+    try:
+        restore_job = json.loads(RESTORE_STATUS.read_text(encoding='utf-8')) if RESTORE_STATUS.is_file() else {'phase': 'idle'}
+    except (OSError, ValueError, TypeError):
+        restore_job = {'phase': 'idle'}
+    result = {'dns_routing': {'enabled': bool(routing.get('enabled')), 'default_upstreams': routing.get('default_upstreams', []),
+                              'rules': routing.get('rules', []), 'client_dns': routing.get('client_dns', '')},
+              'telegram_backup': backup_state, 'backup_status': backup_job, 'restore_status': restore_job}
+    if not include_speed:
+        return result
     controls = Path('/proc/sys/net/ipv4/tcp_available_congestion_control')
     try:
         congestion = Path('/proc/sys/net/ipv4/tcp_congestion_control').read_text().strip()
     except OSError:
         congestion = ''
-    try:
-        restore_job = json.loads(RESTORE_STATUS.read_text(encoding='utf-8')) if RESTORE_STATUS.is_file() else {'phase': 'idle'}
-    except (OSError, ValueError, TypeError):
-        restore_job = {'phase': 'idle'}
     udp_firewall = ufw_udp_status(443)
     udp_rules = run([NAT, '--check'], timeout=10)
-    return {'dns_routing': {'enabled': bool(routing.get('enabled')), 'default_upstreams': routing.get('default_upstreams', []),
-                            'rules': routing.get('rules', []), 'client_dns': routing.get('client_dns', '')},
-            'telegram_backup': backup_state,
-            'backup_status': backup_job, 'restore_status': restore_job,
-            'speed': {'udp_port': '443', 'udp_active': udp_listener_status(), 'mtu': mtu_diagnostics().get('mtu_config'),
-                      'udp_forwarding': udp_rules.returncode == 0, 'udp_firewall': udp_firewall,
-                      'bbr': congestion == 'bbr', 'bbr_available': controls.is_file() and 'bbr' in controls.read_text().split(),
-                      'qdisc': Path('/proc/sys/net/core/default_qdisc').read_text().strip()
-                      if Path('/proc/sys/net/core/default_qdisc').exists() else ''}}
+    result['speed'] = {
+        'udp_port': '443', 'udp_active': udp_listener_status(), 'mtu': mtu_diagnostics().get('mtu_config'),
+        'udp_forwarding': udp_rules.returncode == 0, 'udp_firewall': udp_firewall,
+        'bbr': congestion == 'bbr', 'bbr_available': controls.is_file() and 'bbr' in controls.read_text().split(),
+        'qdisc': Path('/proc/sys/net/core/default_qdisc').read_text().strip()
+        if Path('/proc/sys/net/core/default_qdisc').exists() else '',
+    }
+    return result
 
 
 def udp_listener_status():
@@ -9264,7 +9335,7 @@ _RELAY_DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 _RELAY_HISTORY = Path('/var/lib/userrtm-ocserv-transition')
 _RELAY_HUB_LOCK = Path('/run/userrtm-hub.lock')
 _RELAY_MARK = b'iOS relay bounded DPD retry active'
-_RELAY_VERSION = '1.8.92'
+_RELAY_VERSION = '1.8.93'
 
 
 def _relay_require(condition, message='Ana sunucunun mevcut motoru bu geçişe uygun değil.'):
@@ -9548,7 +9619,14 @@ def active_config_daemon():
     return str(binary), pid, invocation, stamp
 
 
-def running_ocserv_engine():
+def node_engine_report():
+    """Re-use the verified binary read without starting a VPN login or a second inspection."""
+    evidence = {}
+    engine = running_ocserv_engine(login_evidence=evidence)
+    return engine, evidence.get('legacy_prompt') is True
+
+
+def running_ocserv_engine(*, login_evidence=None):
     """Identify the service and its selected worker, independent of PATH and the agent version."""
     try:
         system = _ENGINE_ROOT / 'usr/sbin/ocserv'
@@ -9564,7 +9642,8 @@ def running_ocserv_engine():
         # reported as the currently installed package. Never run /proc/PID/exe.
         (build, binary), = [(k, path) for k, path in candidates.items() if path.is_file() and exe.samefile(path)]
         observed = {}
-        daemon_digest = hashlib.sha256(_engine_file(binary, observed)).digest()
+        data = _engine_file(binary, observed)
+        daemon_digest = hashlib.sha256(data).digest()
         worker = binary.with_name('ocserv-worker')
         mounted_worker = service_binary.with_name('ocserv-worker')
         # Check both the compiled prefix and any worker bind mount. The
@@ -9604,7 +9683,14 @@ def running_ocserv_engine():
                 or (build == 'mobile-relay' and not _RELAY_NEW.samefile(mounted_worker))
                 or any(_engine_stamp(path.lstat()) != old for path, old in observed.items())):
             return None
-        return {'version': version, 'build': build, 'digest': digest}
+        engine = {'version': version, 'build': build, 'digest': digest}
+        # A separate worker owns the form if present. Older monolithic builds
+        # keep it in the daemon. A mixed or unrecognized prompt is inconclusive.
+        if (login_evidence is not None and legacy_login_engine(engine)
+                and b'Please enter your username.' in data
+                and b'Please enter your username and password.' not in data):
+            login_evidence['legacy_prompt'] = True
+        return engine
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
 
@@ -13106,7 +13192,7 @@ def legacy_agent_stop(req):
     return {'config': {'role': role, 'exit_id': eid, 'enabled': False}}
 
 
-def action(req, *, include_service=True):
+def action(req, *, include_service=True, status_lock=None):
     if req.get('op') == 'conversion_code':
         return issue_conversion(req)
     op = req.get('op')
@@ -13282,6 +13368,11 @@ def action(req, *, include_service=True):
         return network_settings()
     if op == 'maintenance_state':
         return maintenance_state()
+    if op == 'service_summary':
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            service = pool.submit(service_status)
+            logs = service_logs()
+            return {'service': service.result(), **logs}
     if op in ('state', 'customers'):
         # expire_users and snapshot update this object in place under the
         # account lock. Never reuse data across requests or login checks.
@@ -13289,8 +13380,17 @@ def action(req, *, include_service=True):
         expire_users(meta)
         registry = load_tunnels()
         gateways = registry['gateways']
+        routing = load_nodes()
+        nodes = routing['nodes']
         result = {
-            'users': snapshot(meta, gateways=gateways),
+            'users': snapshot(meta, gateways=gateways, nodes=nodes),
+            # Only stable display fields. Selection eligibility is checked
+            # again by node_access, then under lock on preview and save.
+            'node_directory': [
+                {'id': key, 'name': node.get('name', ''), 'host': node['host'],
+                 'registered_at': node_registration_time(node), 'eligible': bool(node.get('admission'))}
+                for key, node in nodes.items() if isinstance(node, dict) and node.get('host')
+            ],
             'tunnel_policy': tunnel_policy_view(meta, gateways),
             'tunnel_editors': tunnel_editor_snapshots(gateways),
         }
@@ -13299,7 +13399,7 @@ def action(req, *, include_service=True):
         if op == 'customers':
             return {**result, 'settings': network}
         result['expiry_retention'] = expiry_retention_view(meta)
-        endpoints = profile_endpoints(config=network, meta=meta, registry=registry, local=local)
+        endpoints = profile_endpoints(config=network, meta=meta, registry=registry, local=local, routing=routing)
         result['settings'] = {**local, **network, 'endpoints': endpoints}
         return add_service_state(result) if include_service else result
     if op == 'profile':
@@ -13308,12 +13408,27 @@ def action(req, *, include_service=True):
         return customer_profile(req.get('token'), prefer_stable_ios=req.get('prefer_stable_ios') is True)
     if op == 'customer_status':
         # This shared-lock operation must never decrypt a password or issue a code.
-        username, record, _ = active_customer(req.get('token'), 'setup_token')
-        if not network_settings()['subscription_base_url']:
-            raise ValueError('Profile not found.')
+        username, record = subscription_account(req.get('token'))
+        if req.get('landing') is True:
+            return {'expires_at': record.get('expires_at'), 'limit': record.get('max_same_clients', 1),
+                    'pending_usage': True}
+        if req.get('device_report') is True:
+            return {'username': username}
         if req.get('check_only') is True:
             return {'access_revision': setup_access_revision(req['token'], record)}
-        return setup_account_info(username, record)
+        if status_lock is None:
+            return setup_account_info(username, record)
+        # A slow monitor must not hold up admission or provisioning. The card
+        # is only returned after a second, locked authorization check.
+        fcntl.flock(status_lock, fcntl.LOCK_UN)
+        result = setup_account_info(username, record)
+        setup_lock(status_lock, fcntl.LOCK_SH)
+        current_name, current = subscription_account(req['token'])
+        if (current_name != username or current.get('profile_token') != record.get('profile_token')
+                or current.get('created_at') != record.get('created_at')):
+            raise ValueError('Profile not found.')
+        result.update(expires_at=current.get('expires_at'), limit=current.get('max_same_clients', 1))
+        return result
     if op == 'customer_setup':
         return customer_setup(req.get('token'), include_usage=req.get('include_usage') is True,
                               prefer_stable_ios=req.get('prefer_stable_ios') is True,
@@ -13971,13 +14086,30 @@ def server_convert(req):
         return conversion_response(tx)
 
 
+def setup_lock(lock, mode):
+    # Bound contention before any one-use code or recovery write. Never
+    # terminate a helper in the middle of updating customer metadata.
+    deadline = time.monotonic() + 2.0
+    while True:
+        try:
+            fcntl.flock(lock, mode | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise RuntimeError('Setup temporarily busy.') from None
+            time.sleep(0.02)
+
+
 def locked_action(req):
     if req.get('op') == 'server_convert':
         return server_convert(req)
     journal = conversion_dir() / 'transaction.json'
     if journal.exists():
         with CUSTOMER_LOCK.open('a') as recovery:
-            fcntl.flock(recovery, fcntl.LOCK_EX)
+            if req.get('op') in ('customer_setup', 'customer_status'):
+                setup_lock(recovery, fcntl.LOCK_EX)
+            else:
+                fcntl.flock(recovery, fcntl.LOCK_EX)
             conversion_recover()
     if req.get('op') == 'node_align_engine':
         # Resolve named choices from the two live services. Never accept a path or build.
@@ -14017,11 +14149,18 @@ def locked_action(req):
                     if time.monotonic() >= deadline:
                         return {'allowed': False}
                     time.sleep(0.02)
+        elif req['op'] in ('customer_setup', 'customer_status'):
+            # Only the Cisco flow that can issue a single-use login code writes
+            # customer metadata. All other setup reads can run side by side.
+            issue_code = req['op'] == 'customer_setup' and req.get('skip_web_login') is not True
+            setup_lock(lock, fcntl.LOCK_EX if issue_code else fcntl.LOCK_SH)
         elif req['op'] in ('node_intent', 'youtube_sync', 'tunnel_policy', 'tunnel_metrics', 'server_presence', 'tunnel_status',
-                           'nodes', 'node_access', 'profile', 'customer_profile', 'customer_status'):
+                           'nodes', 'node_access', 'profile', 'customer_profile'):
             fcntl.flock(lock, fcntl.LOCK_SH)
         else:
             fcntl.flock(lock, fcntl.LOCK_EX)
+        if req['op'] == 'customer_status':
+            return action(req, include_service=False, status_lock=lock)
         result = action(req, include_service=False)
     if req.get('op') in ('node_usage', 'expire'):
         try_server_moves()
@@ -14034,6 +14173,12 @@ def locked_action(req):
     if req.get('op') in ('nodes', 'route_nodes'):
         return add_engine_comparisons(result)
     if req.get('op') == 'state':
+        if req.get('defer_service') is True:
+            # Keep all editable settings available during navigation. Only the
+            # overview and logs need service probes, never the customer table.
+            result['settings'].update(maintenance_state(include_speed=False))
+            result['service_deferred'] = True
+            return result
         # UFW, NAT, socket, systemd and journal checks can each take longer
         # than a VPN hook's two-second admission deadline.
         return add_service_state(result)

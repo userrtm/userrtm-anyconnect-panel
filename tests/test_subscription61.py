@@ -142,8 +142,7 @@ def test_suspended_client_and_old_bookmarks_open_the_chooser(private_web, path, 
                 assert data[field] not in page.text
             assert ('class="subscription-card"' in page.text) == (path == URL)
             if path == URL:
-                web.helper.assert_called_with(dict(op='customer_setup', token=TOKEN, include_usage=True,
-                                                   skip_web_login=True))
+                web.helper.assert_called_with(dict(op='customer_status', token=TOKEN, landing=True))
             else:
                 web.helper.assert_called_with({'op': 'profile'})
         changed = client.get(path + '?client=oneconnect&lang=' + lang, base_url=BASE, headers=headers)
