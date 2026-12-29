@@ -4150,6 +4150,26 @@ const backupSummaryWords = {
   ],
 };
 const cardWords = {
+  convertToNode89:['Node’a dönüştür','Convert to node','Преобразовать в узел','Noda öwür'],
+  convertToGateway89:['Tünele dönüştür','Convert to tunnel','Преобразовать в туннель','Tunele öwür'],
+  conversionIssue89:['Dönüşüm kodu oluştur','Create conversion code','Создать код преобразования','Öwrülişik koduny döret'],
+  conversionCode89:['Tek kullanımlık dönüşüm kodu','One-time conversion code','Одноразовый код преобразования','Bir gezeklik öwrülişik kody'],
+  conversionCopied89:['Dönüşüm kodu kopyalandı.','Conversion code copied.','Код преобразования скопирован.','Öwrülişik kody göçürildi.'],
+  conversionWarning89:[
+    'Sunucu adını ve adresini kontrol et. Dönüşüm, bu sunucuda kurulum komutunu çalıştırınca başlar. Betik mevcut yapılandırmayı yedekler. Geçiş sırasında yeni bağlantılar geçici olarak durur ve açık oturumların bitmesi beklenir.',
+    'Check the server name and address. Conversion starts when you run the installer on this server. It backs up the current configuration. During the switch, new connections are temporarily paused while existing sessions finish.',
+    'Проверьте имя и адрес сервера. Преобразование начнётся после запуска команды установки на этом сервере. Скрипт сохранит резервную копию настроек. При переходе новые подключения временно приостанавливаются до завершения открытых сеансов.',
+    'Serweriň adyny we salgysyny barla. Öwrülişik şu serwerde gurnama buýrugyny işledeniňde başlanýar. Skript häzirki sazlamalaryň ätiýaçlyk nusgasyny alýar. Geçiş wagtynda täze birikmeler wagtlaýyn saklanýar we açyk sessiýalaryň gutarmagyna garaşylýar.'],
+  conversionHelp89:[
+    'Komutu bu sunucuda çalıştır. Kodu yalnızca kurulum sorunca yapıştır. Pencereyi kapatınca kod gizlenir. İşlem yarıda kalırsa aynı komutu yeniden çalıştır.',
+    'Run the command on this server. Paste the code only when prompted by the installer. Closing this window hides the code. If interrupted, run the same command again.',
+    'Выполните команду на этом сервере. Вставьте код только по запросу установщика. При закрытии окна код исчезнет. Если установка прервётся, повторите команду.',
+    'Buýrugy şu serwerde işlet. Kody diňe gurnaýjy soranda goý. Penjiräni ýapanyňda kod gizlener. Amal ýarym galsa, şol buýrugy gaýtadan işlet.'],
+  conversionExpired89:['Kodun süresi doldu. Yeni bir kod oluştur.','Code expired. Create a new code.','Срок действия кода истёк. Создайте новый код.','Koduň möhleti gutardy. Täze kod döret.'],
+  conversion_invalid:['Dönüşüm isteği geçersiz.','Invalid conversion request.','Неверный запрос на преобразование.','Öwrülişik talaby nädogry.'],
+  conversion_busy:['Bu sunucuda başka bir işlem sürüyor. Bitmesini bekle.','Another operation is in progress on this server. Wait for it to finish.','На сервере уже выполняется операция. Дождитесь её завершения.','Bu serwerde başga amal dowam edýär. Gutarmagyna garaş.'],
+  conversion_unavailable:['Bu sunucu dönüşüm için hazır değil. Durumunu ve uyumluluğunu kontrol et.','This server is not ready for conversion. Check its status and compatibility.','Сервер не готов к преобразованию. Проверьте состояние и совместимость.','Bu serwer öwrülişige taýýar däl. Ýagdaýyny we gabat gelişini barla.'],
+  conversion_changed:['Sunucu bilgileri değişti. Listeyi yenile ve tekrar kontrol et.','Server details changed. Refresh the list and check again.','Данные сервера изменились. Обновите список и проверьте ещё раз.','Serwer maglumatlary üýtgedi. Sanawy täzeläp, gaýtadan barla.'],
   cardSearch:['Tünel ara','Find tunnel','Поиск туннеля','Tunel gözle'],
   cardSort:['Tünelleri sırala','Sort tunnels','Порядок туннелей','Tunelleri tertiple'],
   cardLatest:['En yeni','Newest first','Сначала новые','Iň täze'],
@@ -5013,6 +5033,11 @@ async function api(path, method = 'GET', body, {customerRef, signal, snapshot} =
   }
   if (!response.ok && data.code === 'expiry_range') throw new Error(t('expiryRange'));
   const reason = data.code || data.error;
+  if (!response.ok && path === '/api/servers/conversion-code') {
+    const key = typeof reason === 'string' && reason.startsWith('conversion_') && Object.hasOwn(cardWords,reason)
+      ? reason : 'conversion_unavailable';
+    throw new Error(t(key));
+  }
   if (!response.ok && typeof reason === 'string' && reason.startsWith('node_') && Object.hasOwn(managedNodeWords,reason)) {
     throw Object.assign(new Error(t(reason)), {code:reason});
   }
@@ -8096,6 +8121,7 @@ function renderTunnelCards() {
         <button type="button" class="button primary" data-access-id="${id}" ${disabled?'disabled':''}>${e(t(gateway.managed?'sourceHere':'tunnelProtect'))}</button>
       </div>
       ${gateway.managed && gateway.ready ? `<button type="button" class="button ghost move-here" data-move-tunnel="${id}" aria-haspopup="dialog" ${disabled?'disabled':''}>${e(t('moveHere86'))}</button>` : ''}
+      ${conversionButton('gateway', gateway)}
     </article></div>`;
   }).join('');
   if (markup === previousCards) return;
@@ -8139,7 +8165,8 @@ function renderTunnelCards() {
       const selector = focus.matches('summary') ? 'summary' : focus.dataset.presenceGateway ? '[data-presence-gateway]'
         : focus.dataset.assignedGateway ? '[data-assigned-gateway]' : focus.dataset.displayId ? '[data-display-id]'
         : focus.dataset.sourceId ? '[data-source-id]' : focus.dataset.accessId ? '[data-access-id]' : focus.dataset.recheckId ? '[data-recheck-id]'
-        : focus.dataset.recoverId ? '[data-recover-id]' : focus.dataset.moveTunnel ? '[data-move-tunnel]' : '[data-tunnel-id]';
+        : focus.dataset.recoverId ? '[data-recover-id]' : focus.dataset.moveTunnel ? '[data-move-tunnel]'
+        : focus.dataset.convertGateway ? '[data-convert-gateway]' : '[data-tunnel-id]';
       (article.querySelector(selector) || button).focus({preventScroll:true});
     }
   }
@@ -8164,6 +8191,8 @@ async function loadTunnelMetrics() {
 }
 
 $('#tunnel-access-list').onclick = event => {
+  const convert = event.target.closest('button[data-convert-gateway]');
+  if (convert) return openServerConversion('gateway', convert.dataset.convertGateway);
   const move = event.target.closest('button[data-move-tunnel]');
   if (move) return openTunnelAccess(undefined, undefined, undefined, {tunnel:move.dataset.moveTunnel});
   const display = event.target.closest('button[data-display-id]');
@@ -8749,6 +8778,108 @@ function nodeDialogLock(dialog, busy) {
 }
 for (const dialog of document.querySelectorAll('.node-modal')) {
   dialog.querySelector('[data-close]').onclick = () => closeModal(dialog);
+}
+
+function conversionInfo(source, item) {
+  if (!item) return null;
+  if (source === 'gateway') {
+    const editor = cachedState?.tunnel_editors?.[item.id];
+    if (!item.ready || !item.domain || editor?.mode !== 'automatic' || editor.applied?.domain !== item.domain ||
+        editor.replacement_ip || editor.removing) return null;
+    return {host:item.domain, name:gatewayLabel(item), revision:editor.registration, title:'convertToNode89', target:'node'};
+  }
+  if (!item.host || item.port !== 443 || item.status !== 'ready' || item.maintenance || activeNodeChange(item) ||
+      aligningEngine(item) || ['queued','running','verifying'].includes(item.update?.phase)) return null;
+  return {host:item.host, name:nodeTitle(item), revision:item.node_revision, title:'convertToGateway89', target:'gateway'};
+}
+
+function conversionButton(source, item) {
+  const info = conversionInfo(source, item);
+  if (!info) return '';
+  return `<button type="button" class="button ghost convert-role" data-convert-${source}="${escapeHtml(item.id)}"
+    aria-haspopup="dialog" aria-controls="server-convert" aria-label="${escapeHtml(t(info.title) + ' · ' + info.name)}">${escapeHtml(t(info.title))}</button>`;
+}
+
+function openServerConversion(source, id) {
+  const dialog = $('#server-convert');
+  if (dialog.open) return;
+  const current = () => conversionInfo(source, source === 'node' ? registeredNode(id) :
+    cachedState?.tunnel_policy?.gateways?.find(row => row.id === id));
+  const info = current();
+  if (!info) return toast(t('conversion_changed'), true);
+  const form = dialog.querySelector('form'), submit = form.querySelector('[type=submit]');
+  const install = $('#conversion-install'), code = $('#conversion-code'), result = $('#conversion-result');
+  const copyCommand = $('#conversion-copy-command'), copyCode = $('#conversion-copy-code');
+  $('#conversion-title').textContent = t(info.title);
+  $('#conversion-source').textContent = info.name + ':443';
+  nodeError(dialog);
+  let expires = 0, timer;
+  function clearCode() {
+    clearTimeout(timer);
+    code.value = result.textContent = $('#conversion-deadline').textContent = '';
+    install.hidden = true;
+    submit.hidden = false;
+  }
+  function expire() {
+    clearCode();
+    nodeError(dialog, t('conversionExpired89'));
+  }
+  clearCode();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.hidden || submit.disabled || dialog.classList.contains('is-closing')) return;
+    const latest = current();
+    if (!latest || latest.host !== info.host || latest.name !== info.name || latest.revision !== info.revision) {
+      return nodeError(dialog, t('conversion_changed'));
+    }
+    if (!/^\d+\.\d+\.\d+$/.test(shownVersion) || location.protocol !== 'https:' || !/^[a-z0-9.:[\]-]+$/i.test(location.host)) {
+      return nodeError(dialog, t('conversion_unavailable'));
+    }
+    nodeDialogLock(dialog, true);
+    try {
+      const data = await api('/api/servers/conversion-code', 'POST', {source,id,host:info.host});
+      if (!dialog.open) return;
+      if (data?.host !== info.host || data.port !== 443 || data.source !== source || data.target !== info.target ||
+          !/^R1-[A-Za-z0-9_-]{43}$/.test(data.code) || !Number.isSafeInteger(data.expires_at)) {
+        return nodeError(dialog, t('conversion_changed'));
+      }
+      expires = data.expires_at * 1000;
+      const remaining = expires - Date.now() - serverOffset * 1000;
+      if (remaining <= 0) return expire();
+      timer = setTimeout(expire, remaining);
+      $('#conversion-deadline').textContent = t('nodeDeadline') + ' ' + dateText(data.expires_at,{dateStyle:'short',timeStyle:'short'});
+      code.value = data.code;
+      submit.hidden = true;
+      install.hidden = false;
+      copyCommand.focus();
+    } catch (error) {
+      nodeError(dialog, error.message);
+    } finally { nodeDialogLock(dialog, false); }
+  };
+  // Keep the secret out of the installer command, logs, URLs and HTML attributes.
+  async function copy(credential) {
+    if (!code.value || Date.now() + serverOffset * 1000 >= expires) return expire();
+    const command = installerCommand(`--${info.target} '${location.origin}'`);
+    nodeError(dialog);
+    result.textContent = '';
+    try {
+      await copyText(credential ? code.value : command);
+      if (code.value) result.textContent = t(credential ? 'conversionCopied89' : 'tunnelInstallerCopied');
+    } catch {
+      if (!credential) return askAction({title:'nodeCopyCommand', message:t('clipboardUnavailable'), confirmLabel:'done', copy:command});
+      code.select();
+      nodeError(dialog, t('clipboardUnavailable'));
+    }
+  }
+  copyCommand.onclick = () => copy(false);
+  copyCode.onclick = () => copy(true);
+  dialog.addEventListener('close', () => {
+    clearCode();
+    copyCommand.onclick = copyCode.onclick = form.onsubmit = null;
+    window.removeEventListener('pagehide', clearCode);
+  }, {once:true});
+  window.addEventListener('pagehide', clearCode);
+  dialog.showModal();
 }
 
 function nodeChecks(box, nodes, selected = []) {
@@ -9652,6 +9783,7 @@ function renderNodes(reset = false) {
       </dl>` : ''}
       <div class="node-actions node-main-actions">
         ${node.status === 'ready' && !node.maintenance && !node.change ? `<button type="button" class="button ghost move-here" data-move-node="${id}" aria-haspopup="dialog">${label('moveHere86')}</button>` : ''}
+        ${conversionButton('node', node)}
         ${pending || node.change ? `<button type="button" class="button primary" data-node-setup>${label('nodeContinue')}</button>` : ''}
         ${!pending || node.count ? `<button type="button" class="button ghost" data-node-scope="assigned">${label('customers')}</button>
           <button type="button" class="button primary" data-node-scope="${node.count ? 'transfer' : 'add'}">${label(node.count ? 'nodeBulk' : 'nodeAddMember')}</button>` : ''}
@@ -10468,6 +10600,7 @@ $('#node-list').onclick = async (event) => {
   const item = registeredNode(buttonTarget.closest('[data-node]')?.dataset.node);
   if (!item) return;
   if (buttonTarget.hasAttribute('data-move-node')) return openTunnelAccess(undefined, undefined, undefined, {node:item.id});
+  if (buttonTarget.hasAttribute('data-convert-node')) return openServerConversion('node', item.id);
   if (buttonTarget.hasAttribute('data-node-options')) return openNodeSettings(item);
   if (buttonTarget.hasAttribute('data-node-setup')) return openNodeSetup(item);
   if (buttonTarget.dataset.nodeScope) return openNodeAccess({id:item.id,start:buttonTarget.dataset.nodeScope});

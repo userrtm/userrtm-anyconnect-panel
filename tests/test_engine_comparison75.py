@@ -15,7 +15,7 @@ OTHER = {'version': '1.2.4', 'build': 'system', 'digest': 'b' * 64}
 
 def report(h, node, engine, **extras):
     opts = dict(key=node['key'], checks={'admission': True, 'engine': engine, **extras},
-                certificate_expires=int(time.time()) + 3600, vpn_ready=True, version='1.8.88')
+                certificate_expires=int(time.time()) + 3600, vpn_ready=True, version='1.8.89')
     out = call(h, 'sync_node', **opts)
     ack = call(h, 'sync_node', revision=out['revision'], **opts)
     assert ack['accounts'] is None
@@ -57,7 +57,7 @@ def test_engine_on_card_and_manual_report(hub, local, remote, expected):
     before = [p.read_bytes() for p in (h.META, h.NODES, h.PASSWD)]
     view = call(h, 'nodes')
     card, = view['nodes']
-    assert card['version'] == '1.8.88' and card['status'] == 'ready'
+    assert card['version'] == '1.8.89' and card['status'] == 'ready'
     assert view['local_engine'] == (h.engine_label(local) if remote else None)
     diag = diagnostic(h, key)
     assert diag['udp'] and diag['udp_forwarding'] and not diag['udp_firewall']

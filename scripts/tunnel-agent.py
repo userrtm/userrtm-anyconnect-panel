@@ -353,19 +353,19 @@ def gateway_checks():
     return checks
 
 
-def request_panel(config, path, payload, headers):
+def request_panel(config, path, payload, headers, *, timeout=6):
     address = config.get('panel_ip')
     url = config['panel'] + path
     if not address:
         request = Request(url, payload, headers)
-        with build_opener(ProxyHandler({}), NoRedirects()).open(request, timeout=6) as response:
+        with build_opener(ProxyHandler({}), NoRedirects()).open(request, timeout=timeout) as response:
             return response.read(2049)
     origin = urlsplit(panel_url(config['panel']))
     port = origin.port or 443
-    connection = http.client.HTTPSConnection(origin.hostname, port, timeout=6)
+    connection = http.client.HTTPSConnection(origin.hostname, port, timeout=timeout)
     try:
         context = ssl.create_default_context()
-        with socket.create_connection((panel_ipv4(address), port), timeout=6) as transport:
+        with socket.create_connection((panel_ipv4(address), port), timeout=timeout) as transport:
             connection.sock = context.wrap_socket(transport, server_hostname=origin.hostname)
             connection.request('POST', path, body=payload, headers=headers)
             with connection.getresponse() as response:

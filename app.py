@@ -726,7 +726,7 @@ def expire_admin_session():
 
 @app.before_request
 def protect_posts():
-    if request.path.startswith("/api/v1/") or request.endpoint in {"api_sync_node", "api_node_enroll", "api_node_intent", "api_node_usage", "api_node_admission", "api_tunnel_sync", "api_youtube_agent", "report_setup_device"}:
+    if request.path.startswith("/api/v1/") or request.endpoint in {"api_server_convert", "api_sync_node", "api_node_enroll", "api_node_intent", "api_node_usage", "api_node_admission", "api_tunnel_sync", "api_youtube_agent", "report_setup_device"}:
         return None
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         expected = session.get("csrf", "")
@@ -907,7 +907,7 @@ def operation_error(exc):
             "This VPN gateway domain is already registered.": "tunnel_domain_used",
             "Gateway changed. Refresh and retry.": "tunnel_changed",
         }.get(code, code)
-    if re.fullmatch(r"node_[a-z_]{1,48}", code):
+    if re.fullmatch(r"(?:node|conversion)_[a-z_]{1,48}", code):
         return jsonify(error=code, code=code), 400 if code.endswith("_invalid") else 409
     if code in TUNNEL_ERRORS:
         malformed = code in {"tunnel_invalid", "tunnel_domain_invalid", "tunnel_ip_invalid"}
@@ -3159,6 +3159,35 @@ def node_admin_command(operation, keys, node_id=None):
         return api_operation({"op": operation, **({"id": node_id} if node_id else {}), **body})
     except ValueError as exc:
         return operation_error(exc)
+
+
+@app.post("/api/servers/conversion-code")
+@login_required
+def api_conversion_code():
+    return node_admin_command("conversion_code", {"source", "id", "host"})
+
+
+@app.post("/api/servers/convert")
+def api_server_convert():
+    # The installer authenticates with both the existing registration and a
+    # short-lived, direction-bound operator ticket. Never accept a session here.
+    auth = request.headers.get("Authorization", "")
+    match = re.fullmatch(r"Bearer ((?:[a-f0-9]{24}\.)?[A-Za-z0-9_-]{43})", auth)
+    if not request.is_secure or not match:
+        return jsonify(error="Unauthorized."), 401
+    try:
+        body = node_admin_body(1536)
+        if set(body) - {"source", "target", "phase", "code", "wireguard_key"}:
+            raise ValueError("conversion_invalid")
+        result = helper({"op": "server_convert", "key": match[1], **body})
+    except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+        # Do not echo helper diagnostics, request fields, tickets or agent keys.
+        if str(exc) in {"conversion_invalid", "conversion_changed", "conversion_busy", "conversion_unavailable"}:
+            return operation_error(exc)
+        return jsonify(error="Conversion unavailable."), 409
+    if not result:
+        return jsonify(error="Unauthorized."), 401
+    return jsonify(result)
 
 
 @app.post("/api/nodes/<node_id>/setup")

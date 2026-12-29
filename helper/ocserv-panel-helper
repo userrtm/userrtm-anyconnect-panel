@@ -118,7 +118,7 @@ CUSTOMER_OPERATIONS.update(NODE_MANAGEMENT | {'node_access', 'set_node_access'})
 CUSTOMER_OPERATIONS.update({'set_server_access', 'cancel_server_move'})
 CUSTOMER_OPERATIONS.update({'youtube_sync', 'set_customer_note', 'set_tunnel_display', 'management81'})
 CUSTOMER_OPERATIONS.update({'preview_user_tunnel', 'preview_tunnel_policy'})
-CUSTOMER_OPERATIONS.add('expiry_retention')
+CUSTOMER_OPERATIONS.update({'expiry_retention', 'conversion_code', 'server_convert'})
 CUSTOMER_OPERATIONS.update({'tunnel_policy', 'set_tunnel_policy', 'set_user_tunnel', 'set_tunnel_access', 'profile', 'server_presence'})
 TUNNEL_POLICY_VERSION = 1
 MULTI_TUNNEL_ACCESS = 1
@@ -1311,6 +1311,8 @@ def set_tunnel_display(req):
     if (req.get('revision') != view['revision'] or not gateways.get(key) or gateways[key].get('removing')
             or not any(g['id'] == key for g in view['gateways'])):
         raise ValueError('tunnel_changed')
+    if gateways[key].get('converting'):
+        raise ValueError('conversion_busy')
     gateways[key]['display'] = display
     save_tunnels(registry)
     return tunnel_policy_view(meta, gateways)
@@ -1329,7 +1331,7 @@ def tunnel_policy_view(meta, gateways):
         host = applied.get('domain') or key
         connected, _, wireguard, checks = gateway_health(gateway, now)
         eligible = verified_ingress(gateways, key)
-        current = bool(eligible and gateway.get('desired') == applied
+        current = bool(not gateway.get('converting') and eligible and gateway.get('desired') == applied
                        and connected and wireguard is not False)
         error = gateway.get('error')
         ready = current and not error
@@ -1844,6 +1846,8 @@ def set_tunnel_membership(req, *, preview_only=False):
             raise ValueError('tunnel_changed')
         members, default = tunnel_membership(meta, gateways)
         managed = set(members)
+        if req.get('op') == 'set_tunnel_policy' and any(g.get('converting') for g in gateways.values()):
+            raise ValueError('conversion_busy')
         bulk = req['op'] == 'set_tunnel_access'
         originals = {}
         if bulk:
@@ -2473,6 +2477,8 @@ def replacement_request(req, gateways, now):
             or mode not in ('ip', 'vps', 'cancel')):
         raise ValueError('tunnel_invalid')
     state = gateways.get(domain)
+    if state and state.get('converting'):
+        raise ValueError('conversion_busy')
     if not state or req['registration'] != tunnel_registration(state, now):
         raise ValueError('tunnel_changed')
     if mode == 'cancel':
@@ -2709,6 +2715,8 @@ def tunnel_action(req):
             for name, item in gateways.items()]}
     if not state or ('registration' in req and req['registration'] != tunnel_registration(state)):
         raise ValueError('tunnel_changed')
+    if state.get('converting') and op not in ('tunnel_traffic_sample', 'tunnel_speed_status'):
+        raise ValueError('conversion_busy')
     if op == 'tunnel_traffic_sample':
         if not state.get('hub_address') or state.get('removing'):
             raise ValueError('Choose an enrolled automatic WireGuard gateway.')
@@ -3040,7 +3048,7 @@ def node_choices(registry, meta, gateways, now):
     for key, revision in node_revisions(nodes, meta).items():
         node = nodes[key]
         # A traffic counter reset is independent of the acknowledged credentials.
-        ready = bool(node.get('admission') and not node.get('maintenance')
+        ready = bool(not node.get('converting') and node.get('admission') and not node.get('maintenance')
                      and node['host'].lower() not in reserved and node_status(node, revision, now) == 'ready')
         choices[key] = {'id': key, 'name': node['name'], 'host': node['host'], 'ready': ready,
                         'private': bool(node.get('private')), 'count': 0}
@@ -3150,6 +3158,8 @@ def node_private_changes(registry, meta, tunnels, key, private):
     if key not in nodes or type(private) is not bool:
         raise ValueError('node_invalid')
     node = nodes[key]
+    if node.get('converting'):
+        raise ValueError('conversion_busy')
     if bool(node.get('private')) == private:
         return []
     if key in (registry['active'], registry['standby']) or any(
@@ -4323,6 +4333,13 @@ def session_admission(registry, source, request):
         return {'allowed': False}
     if request.get('event') == 'connect':
         try:
+            change = registry.get('conversion')
+            if change and not isinstance(request.get('vhost') or '', str):
+                return {'allowed': False}
+            if change and (source == change['node'] or (source == 'local' and (
+                    request.get('ingress_ip') == change['ingress']
+                    or (request.get('vhost') or '').lower().rstrip('.') == change['host']))):
+                return {'allowed': False}
             meta = load_meta()
             if source != 'local':
                 node = registry['nodes'].get(source)
@@ -4785,7 +4802,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.88' and node.get('admission') is True
+    return (node.get('version') == '1.8.89' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -4843,7 +4860,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.88'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.89'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -5281,7 +5298,7 @@ def set_node_failover(registry, req, now):
 def check_node_failover(registry, source, now):
     """Vote only at authenticated standby heartbeats. No probing or session shutdown."""
     setting = registry.get('auto_failover')
-    if not setting:
+    if not setting or registry.get('conversion'):
         return
     pair = failover_pair(registry)
     if setting.get('pair') != pair:
@@ -5448,6 +5465,9 @@ def node_action(req):
     registry = load_nodes()
     nodes = registry['nodes']
     now = int(time.time())
+    change = registry.get('conversion')
+    if change and (req.get('id') == change['node'] or op in ('route_nodes', 'node_failover')):
+        raise ValueError('conversion_busy')
     if op == 'node_align_engine':
         return queue_node_engine(registry, req, now)
     if op == 'node_settings':
@@ -5565,6 +5585,10 @@ def node_action(req):
                     reconcile_admissions(registry['admission'], node_id, initial, now)
                 node['admission'] = True
         records = load_meta()['users']
+        change_in_progress = registry.get('conversion')
+        if (change_in_progress and change_in_progress['target'] == 'node'
+                and change_in_progress['node'] == node_id):
+            records = conversion_project(change_in_progress, records, nodes, load_tunnels()['gateways'])
         accounts, revision = node_accounts(node_id, context=(records, users_list(), nodes))
         observe_moves = any(node_id in row['pending_move']['waiting'] for row in records.values()
                             if isinstance(row, dict) and move_id(row))
@@ -6817,7 +6841,8 @@ def save_dns_routing(payload):
 
 def runtime_backup_path(name):
     # Runtime coordination files and prior update archives are not customer data.
-    return (name.startswith('etc/ocserv-panel/vpn-health.sqlite3')
+    return (name.startswith('etc/ocserv-panel/role-changes/')
+            or name.startswith('etc/ocserv-panel/vpn-health.sqlite3')
             or name in ('etc/ocserv-panel/users.lock', 'etc/ocserv-panel/telegram-backup.lock',
                      'etc/ocserv-panel/backup-status.json', 'etc/ocserv-panel/restore-status.json',
                      'etc/ocserv-panel/update-status.json', BACKUP_YT_RUNTIME,
@@ -6975,6 +7000,8 @@ def backup_node_ids(names, read):
     if (not isinstance(registry, dict) or not isinstance(registry.get('nodes'), dict)
             or type(registry.get('profile_balance', False)) is not bool):
         raise ValueError('Invalid node registry in backup.')
+    if registry.get('conversion') or any(isinstance(n, dict) and n.get('converting') for n in registry['nodes'].values()):
+        raise ValueError('conversion_busy')
     retired = registry.get('retired_usage', {})
     if not isinstance(retired, dict) or any(
             not USERNAME_RE.fullmatch(name) or not isinstance(row, dict)
@@ -8991,7 +9018,7 @@ _RELAY_DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 _RELAY_HISTORY = Path('/var/lib/userrtm-ocserv-transition')
 _RELAY_HUB_LOCK = Path('/run/userrtm-hub.lock')
 _RELAY_MARK = b'iOS relay bounded DPD retry active'
-_RELAY_VERSION = '1.8.88'
+_RELAY_VERSION = '1.8.89'
 
 
 def _relay_require(condition, message='Ana sunucunun mevcut motoru bu geçişe uygun değil.'):
@@ -12817,6 +12844,8 @@ def legacy_agent_stop(req):
 
 
 def action(req, *, include_service=True):
+    if req.get('op') == 'conversion_code':
+        return issue_conversion(req)
     op = req.get('op')
     if op == 'youtube_sync':
         return legacy_agent_stop(req)
@@ -13219,7 +13248,474 @@ def finish_tunnel_probe(desired, key):
         return state.get('desired')
 
 
+# An administrator chooses a specific registration. The installer must also
+# prove possession of its existing agent credential. No reusable code is
+# placed in command lines, customer metadata, public views or event payloads.
+CONVERSION_TTL = 1800
+
+
+def conversion_check(condition, reason='conversion_changed'):
+    if not condition:
+        raise ValueError(reason)
+
+
+def conversion_dir():
+    return NODES.parent / 'role-changes'
+
+
+def conversion_write(path, data):
+    raw = json.dumps(data, separators=(',', ':')).encode()
+    write_config_file(path, raw, 0o600)
+    conversion_check(path.read_bytes() == raw)
+    fd = os.open(path.parent, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def conversion_recover():
+    # The receipt is written last. Until that durable receipt exists the
+    # previous three customer files remain authoritative, even after a crash.
+    journal = conversion_dir() / 'transaction.json'
+    if not journal.exists():
+        return
+    tx = json.loads(journal.read_bytes())
+    ticket = conversion_dir() / tx['ticket']
+    conversion_check(re.fullmatch(r'ticket-[a-f0-9]{64}\.json', tx['ticket']) and len(tx['previous']) == 3)
+    result = json.loads(ticket.read_bytes())
+    if result.get('receipt') != tx['receipt']:
+        for path, data in zip((NODES, TUNNEL, META), tx['previous']):
+            if data is None:
+                path.unlink(missing_ok=True)
+            else:
+                write_config_file(path, base64.b64decode(data, validate=True), 0o600)
+    journal.unlink()
+
+
+def conversion_save(ticket, tx, registry, tunnels, meta=None):
+    journal = conversion_dir() / 'transaction.json'
+    before = [base64.b64encode(p.read_bytes()).decode() if p.exists() else None
+              for p in (NODES, TUNNEL, META)]
+    tx['receipt'] = secrets.token_hex(16)
+    record = dict(ticket=ticket.name, receipt=tx['receipt'], previous=before)
+    if tx['state'] == 'switched':
+        conversion_write(conversion_dir() / 'before-switch.json', record)
+    conversion_write(journal, record)
+    try:
+        save_nodes(registry)
+        save_tunnels(tunnels)
+        if meta is not None:
+            save_meta(meta, bulk=True)
+        for directory in {NODES.parent, TUNNEL.parent, META.parent}:
+            fd = os.open(directory, os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        conversion_write(ticket, tx)
+    finally:
+        conversion_recover()
+
+
+def conversion_source(tx, registry, tunnels, now):
+    key, host = tx['id'], tx['host']
+    nodes, gateways = registry['nodes'], tunnels['gateways']
+    conversion_check(tunnel_hook_ready() and not registry.get('conversion'), 'conversion_busy')
+    if tx['source'] == 'gateway':
+        entry = gateways.get(key, {})
+        applied = entry.get('applied') or {}
+        conversion_check(host == applied.get('domain') and entry.get('key_hash'))
+        conversion_check(verified_ingress(gateways, key) and entry.get('desired') == applied
+                         and not entry.get('error') and not pending_replacement(entry, now)
+                         and len(nodes) < 32 and not any(n.get('host') == host for n in nodes.values())
+                         and gateway_health(entry, now)[0] and gateway_health(entry, now)[2] is True,
+                         'conversion_unavailable')
+        return entry['key_hash']
+    node = nodes.get(key, {})
+    conversion_check(host == node.get('host') and node.get('token_digest'))
+    hub = read_tunnel_hub() or {}
+    conversion_check(node.get('port') == 443 and hub.get('public_key') and hub.get('endpoint')
+                     and all(type(hub.get(k)) is int and 1 <= hub[k] <= 65535 for k in ('tcp_port', 'udp_port'))
+                     and node.get('admission') and not node.get('maintenance')
+                     and node_status(node, node_accounts(key)[1], now) == 'ready'
+                     and len(gateways) < 16 and not any(
+                         host in (k, (g.get('desired') or {}).get('domain'), (g.get('applied') or {}).get('domain'))
+                         for k, g in gateways.items()), 'conversion_unavailable')
+    conversion_check(not node_change_active(node, now) and not pending_disconnects(node, now)
+                     and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING
+                     and engine_phase(node, now) not in ENGINE_PENDING and not node_exit_count(gateways, key),
+                     'conversion_busy')
+    conversion_node_policy(node, key, load_meta())
+    return node['token_digest']
+
+
+def conversion_node_policy(node, key, meta):
+    explicit = any(key in selected_nodes(row) or row.get('node_all') for row in meta['users'].values())
+    if not node.get('private') and explicit:
+        # A managed tunnel excludes general accounts. Do not silently drop
+        # shared access, grant extra access, or change the shared route.
+        conversion_check(not any(general_access(r) for r in meta['users'].values()), 'conversion_unavailable')
+    return node.get('private') or explicit
+
+
+def issue_conversion(req):
+    conversion_check(set(req) == {'op', 'id', 'host', 'source'} and req['source'] in ('node', 'gateway')
+                     and all(isinstance(req[k], str) and 0 < len(req[k]) <= 253 for k in ('id', 'host')),
+                     'conversion_invalid')
+    now = int(time.time())
+    source = req['source']
+    tx = dict(source=source, target='gateway' if source == 'node' else 'node', host=req['host'], port=443,
+              expires_at=now + CONVERSION_TTL)
+    public = dict(tx)
+    tx.update(id=req['id'], state='issued')
+    tx['credential'] = conversion_source(tx, load_nodes(), load_tunnels(), now)
+    directory = conversion_dir()
+    directory.mkdir(mode=0o700, exist_ok=True)
+    for path in directory.glob('ticket-*.json'):
+        previous = json.loads(path.read_bytes())
+        if previous['state'] in ('issued', 'prepared') and (
+                previous['expires_at'] <= now or (previous['source'], previous['id']) == (source, req['id'])):
+            path.unlink()
+        elif previous['state'] in ('committed', 'aborted') and previous['expires_at'] < now - 7 * 86400:
+            path.unlink()
+    code = 'R1-' + secrets.token_urlsafe(32)
+    digest = hashlib.sha256(code.encode()).hexdigest()
+    conversion_write(directory / ('ticket-' + digest + '.json'), tx)
+    return dict(public, code=code)
+
+
+def conversion_auth(req):
+    phase, code, key = req.get('phase'), req.get('code'), req.get('key')
+    fields = {'op', 'key', 'code', 'phase', 'source', 'target'}
+    if phase == 'switch' and req.get('target') == 'gateway':
+        fields.add('wireguard_key')
+        conversion_check(isinstance(req.get('wireguard_key'), str)
+                         and WIREGUARD_PUBLIC_KEY.fullmatch(req['wireguard_key']), 'conversion_invalid')
+    conversion_check(set(req) == fields and phase in ('prepare', 'switch', 'status', 'commit', 'abort')
+                     and isinstance(code, str) and re.fullmatch(r'R1-[A-Za-z0-9_-]{43}', code)
+                     and isinstance(key, str), 'conversion_invalid')
+    path = conversion_dir() / ('ticket-' + hashlib.sha256(code.encode()).hexdigest() + '.json')
+    if not path.exists():
+        return None, None
+    tx = json.loads(path.read_bytes())
+    if (tx['source'], tx['target']) != (req['source'], req['target']):
+        return None, None
+    if tx['source'] == 'node':
+        identity, _, key = key.partition('.')
+        if identity != tx['id']:
+            return None, None
+    if not NODE_KEY.fullmatch(key) or not secrets.compare_digest(
+            tx['credential'], hashlib.sha256(key.encode()).hexdigest()):
+        return None, None
+    # A switched installer must always be able to query the final decision or
+    # roll back. Expiration can never authorize a new switch or a late commit.
+    if tx['expires_at'] <= time.time() and phase not in ('status', 'abort') and tx['state'] not in ('committed', 'aborted'):
+        raise ValueError('conversion_changed')
+    return path, tx
+
+
+def conversion_idle(tx, registry, tunnels, now):
+    key = tx['id']
+    if tx['source'] == 'node':
+        if node_presence(registry, key, registry['nodes'][key], load_meta()['users'], now) != {}:
+            return False
+        try:
+            guard_node_sessions(registry, key, now)
+        except ValueError:
+            return False
+        return True
+    address = tunnels['gateways'][key]['hub_address']
+    try:
+        rows = read_tunnel_sessions(timeout=0.65)
+    except ValueError:
+        return False
+    other_workers = set()
+    for row in rows:
+        ip = gateway_session_ip(row)
+        host = row.get('vhost') or ''
+        if not ip or ip == address or not isinstance(host, str) or host.lower().rstrip('.') == tx['host']:
+            return False
+        if row.get('State') == 'connected':
+            other_workers.add((row.get('Username'), str(row.get('ID'))))
+    # A grant can precede the worker becoming visible in occtl. An
+    # unattributed reservation is never proof that the old peer is idle.
+    slots = (admission_state(registry) or {}).get('slots', {}).get('local', {})
+    return all(grant.get('released') or (name, worker) in other_workers
+               for name, workers in slots.items() for worker, grant in workers.items())
+
+
+def conversion_project(change, records, nodes, gateways):
+    """Project grants without changing accounts until an acknowledged commit."""
+    node_id, gate_id = change['node'], change['gateway']
+    to_node = change['target'] == 'node'
+    other_nodes = len(nodes) > 1
+    other_gates = any(k != gate_id for k in eligible_tunnels(gateways))
+    projected = dict(records)
+    for name, row in records.items():
+        ids, gates = selected_nodes(row), selected_tunnels(row)
+        any_node, any_gate = row.get('node_all'), row.get('tunnel_all')
+        pending = row.get('pending_move', {})
+        future = pending.get('grant') or {}
+        touches = (gate_id in gates or any_gate) if to_node else (node_id in ids or any_node)
+        if pending and (touches or node_id in selected_nodes(future) or gate_id in selected_tunnels(future)
+                        or future.get('node_all') or future.get('tunnel_all') or node_id in pending.get('sources', [])):
+            raise ValueError('conversion_busy')
+        if not touches:
+            continue
+        if to_node:
+            gates = [k for k in gates if k != gate_id]
+            any_gate = any_gate and other_gates
+            if not any_node and node_id not in ids:
+                ids = [*ids, node_id]
+        else:
+            ids = [k for k in ids if k != node_id]
+            any_node = any_node and other_nodes
+            if not any_gate and gate_id not in gates:
+                gates = [*gates, gate_id]
+        updated = {k: v for k, v in row.items() if k not in MANAGEMENT_GRANTS}
+        updated.update(tunnel_fields(gates, bool(any_gate)))
+        if any_node:
+            updated['node_all'] = True
+        elif ids:
+            updated['nodes'] = ids
+        conversion_check(not general_access(updated))
+        projected[name] = updated
+    return projected
+
+
+def conversion_switch(req, tx, registry, tunnels, address):
+    nodes, gateways = registry['nodes'], tunnels['gateways']
+    now, host, key = int(time.time()), tx['host'], tx['id']
+    meta = load_meta()
+    members, default = tunnel_membership(meta, gateways)
+    credential = secrets.token_urlsafe(32)
+    if tx['target'] == 'node':
+        gateway = gateways[key]
+        conversion_check(address == gateway.get('public_ip'))
+        node_id, gate_id = secrets.token_hex(12), key
+        display = gateway.get('display', {})
+        old_name = gateway.get('conversion_name', '')
+        name = old_name if old_name and old_name[:48] == display.get('alias') else display.get('alias')
+        node = {'name': name or host[:64], 'host': host, 'port': 443,
+                'private': key in members, 'conversion_default': default == key,
+                'conversion_display': display, 'pinned': bool(display.get('pinned'))}
+        if not nodes:
+            registry.pop('admission', None)
+        if 'retired_usage' in registry or registry.get('usage_epoch'):
+            node.update(usage_epoch=secrets.token_hex(16), usage_pending=True)
+        save_node_token(node, credential)
+        nodes[node_id] = node
+        result = {'key': node_id + '.' + credential}
+    else:
+        node_id, gate_id = key, host
+        check_gateway_ip(address, gateways)
+        public_key = req['wireguard_key']
+        conversion_check(not any(g.get('hub_key') == public_key for g in gateways.values()))
+        used = {g.get('hub_address') for g in gateways.values()}
+        ip = next(str(ip) for ip in HUB_NET.hosts() if ip.packed[-1] > 1 and str(ip) not in used)
+        display = dict(nodes[key].get('conversion_display') or {})
+        display.update(alias=nodes[key]['name'][:48], pinned=bool(nodes[key].get('pinned')),
+                       capacity=display.get('capacity', 0))
+        state = {'domain': host, 'hub_address': ip, 'hub_key': public_key, 'registered_at': now,
+                 'public_ip': address, 'addresses': {}, 'display': display, 'conversion_name': nodes[key]['name'],
+                 'key_hash': hashlib.sha256(credential.encode()).hexdigest(),
+                 'key': setup_cipher(b'tunnel-key').encrypt(credential.encode()).decode()}
+        set_tunnel_request(state, {'domain': host, 'target': 'local'}, now)
+        gateways[host] = state
+        result = {'key': credential, 'hub': dict(read_tunnel_hub(), address=ip)}
+    change = {'target': tx['target'], 'node': node_id, 'gateway': gate_id,
+              'ingress': gateways[gate_id]['hub_address'], 'host': host}
+    conversion_project(change, meta['users'], nodes, gateways)
+    tx['private'] = bool(nodes[node_id].get('private'))
+    tx['node_digest'] = nodes[node_id]['token_digest']
+    tx['gate_digest'] = gateways[gate_id]['key_hash']
+    tx['gate_peer'] = gateways[gate_id]['hub_key']
+    nodes[node_id]['converting'] = True
+    gateways[gate_id]['converting'] = True
+    registry['conversion'] = change
+    tx.update(state='switched', change=change, address=address, expires_at=now + CONVERSION_TTL)
+    return result
+
+
+def conversion_ready(tx, registry, tunnels, meta, now):
+    change = tx['change']
+    node_id, gate_id = change['node'], change['gateway']
+    nodes, gateways = registry['nodes'], tunnels['gateways']
+    if not (registry.get('conversion') == change and nodes.get(node_id, {}).get('converting')
+            and gateways.get(gate_id, {}).get('converting')):
+        raise ValueError('conversion_changed')
+    gate = gateways[gate_id]
+    conversion_check(nodes[node_id]['host'] == tx['host'] and nodes[node_id]['port'] == 443
+                     and bool(nodes[node_id].get('private')) == tx['private']
+                     and nodes[node_id]['token_digest'] == tx['node_digest']
+                     and gate['key_hash'] == tx['gate_digest'] and gate['hub_key'] == tx['gate_peer']
+                     and gate['hub_address'] == change['ingress'] and gate['public_ip'] == tx['address']
+                     and gate['desired']['domain'] == tx['host'] and gate['desired']['target'] == 'local')
+    if tx['target'] == 'node':
+        node = nodes[node_id]
+        rows = conversion_project(change, meta['users'], nodes, gateways)
+        revision = node_accounts(node_id, context=(rows, users_list(), nodes))[1]
+        return bool(node.get('admission') and node_status(node, revision, now) == 'ready'
+                    and not (node.get('telemetry') or {}).get('sessions'))
+    connected, _, handshake, _ = gateway_health(gate, now)
+    return bool(connected and handshake and verified_ingress(gateways, gate_id)
+                and gate.get('applied') == gate['desired'] and not gate.get('error')
+                and gate['progress'].get('gateway_applied_at'))
+
+
+def conversion_finish(tx, registry, tunnels, meta, commit):
+    change = tx['change']
+    node_id, gate_id = change['node'], change['gateway']
+    nodes, gateways = registry['nodes'], tunnels['gateways']
+    node, gate = nodes[node_id], gateways[gate_id]
+    to_node = change['target'] == 'node'
+    conversion_check(registry.get('conversion') == change and node.get('converting') and gate.get('converting'))
+    if commit:
+        projected = conversion_project(change, meta['users'], nodes, gateways)
+        policy = meta.setdefault('tunnel_policy', {})
+        managed = policy.setdefault('managed', [])
+        old, new = tunnel_choice(gate_id), node_id
+        if to_node:
+            if gate_id in managed:
+                managed.remove(gate_id)
+            if policy.get('default') == gate_id:
+                policy['default'] = ''
+        else:
+            old, new = new, old
+            if conversion_node_policy(node, node_id, meta):
+                if gate_id not in managed:
+                    managed.append(gate_id)
+                if node.get('conversion_default') and not policy.get('default'):
+                    policy['default'] = gate_id
+            retire_node_usage(registry, node_id, int(time.time()))
+        for slot in ('active', 'standby'):
+            if registry.get(slot) == old or (to_node and slot == 'active' and registry.get(slot) == 'tunnel'
+                                              and tunnels.get('legacy') == gate_id):
+                registry[slot] = new
+                registry.pop('auto_failover', None)
+        meta['users'] = projected
+    registry.pop('conversion')
+    node.pop('converting')
+    gate.pop('converting')
+    if to_node == commit:
+        del gateways[gate_id]
+        if tunnels.get('legacy') == gate_id:
+            tunnels['legacy'] = ''
+    else:
+        del nodes[node_id]
+        if admission_state(registry) is not None:
+            registry['admission']['slots'].pop(node_id, None)
+        for g in gateways.values():
+            g.get('addresses', {}).pop(node_id, None)
+    if commit:
+        tunnel_membership(meta, gateways)
+    tx.update(state='committed' if commit else 'aborted', expires_at=int(time.time()) + CONVERSION_TTL)
+
+
+def conversion_address(host):
+    try:
+        answers = {item[4][0] for item in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
+        conversion_check(len(answers) == 1)
+        return check_gateway_ip(answers.pop(), {})
+    except (OSError, ValueError):
+        raise ValueError('conversion_unavailable') from None
+
+
+def conversion_response(tx, state=None, **extra):
+    return dict(host=tx['host'], port=443, state=state or tx['state'], **extra)
+
+
+def server_convert(req):
+    # The only operations outside the customer lock are DNS and the verified
+    # public TLS probe. Repeat ticket and registration checks after any I/O.
+    phase = req.get('phase')
+    with CUSTOMER_LOCK.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        conversion_recover()
+        path, tx = conversion_auth(req)
+        if not tx:
+            return None
+        if tx['state'] in ('committed', 'aborted'):
+            return conversion_response(tx)
+        registry, tunnels = load_nodes(), load_tunnels()
+        if phase == 'abort':
+            if tx['state'] == 'switched':
+                conversion_finish(tx, registry, tunnels, None, False)
+                conversion_save(path, tx, registry, tunnels)
+            else:
+                tx['state'] = 'aborted'
+                conversion_write(path, tx)
+            return conversion_response(tx)
+        if phase in ('prepare', 'switch'):
+            conversion_check(tx['state'] in ('issued', 'prepared') and
+                             (phase == 'prepare' or tx['state'] == 'prepared'))
+            now = int(time.time())
+            conversion_check(conversion_source(tx, registry, tunnels, now) == tx['credential'])
+            if not conversion_idle(tx, registry, tunnels, now):
+                return conversion_response(tx, 'busy')
+            if phase == 'prepare':
+                tx['state'] = 'prepared'
+                conversion_write(path, tx)
+                return conversion_response(tx)
+        else:
+            conversion_check(tx['state'] == 'switched')
+            if not conversion_ready(tx, registry, tunnels, load_meta(), int(time.time())):
+                return conversion_response(tx)
+    address = conversion_address(tx['host'])
+    if phase != 'switch':
+        conversion_check(tx['address'] == address)
+        checks = public_endpoint_checks(tx['host'], 443, verified_ipv4=address)
+        if not all(checks.get('endpoint_' + k) is True for k in ('dns', 'tcp', 'tls')):
+            return conversion_response(tx)
+    with CUSTOMER_LOCK.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        conversion_recover()
+        path, current = conversion_auth(req)
+        conversion_check(current == tx)
+        now = int(time.time())
+        registry, tunnels = load_nodes(), load_tunnels()
+        if phase == 'switch':
+            conversion_check(conversion_source(tx, registry, tunnels, now) == tx['credential'])
+            if not conversion_idle(tx, registry, tunnels, now):
+                return conversion_response(tx, 'busy')
+            result = conversion_switch(req, tx, registry, tunnels, address)
+            conversion_save(path, tx, registry, tunnels)
+            if tx['source'] == 'gateway':
+                # Standalone hubs can accept logins without a shared node
+                # registry. Fence first, then sample again outside the race
+                # with the last already-running connect hook.
+                fcntl.flock(lock, fcntl.LOCK_UN)
+                time.sleep(0.35)
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                conversion_recover()
+                conversion_check(conversion_auth(req)[1] == tx)
+                registry, tunnels = load_nodes(), load_tunnels()
+                if not conversion_idle(tx, registry, tunnels, int(time.time())):
+                    conversion_finish(tx, registry, tunnels, None, False)
+                    conversion_save(path, tx, registry, tunnels)
+                    return conversion_response(tx, 'busy')
+            return conversion_response(tx, **result)
+        meta = load_meta()
+        if not conversion_ready(tx, registry, tunnels, meta, now):
+            return conversion_response(tx)
+        if phase == 'status':
+            return conversion_response(tx, 'ready')
+        conversion_finish(tx, registry, tunnels, meta, True)
+        conversion_save(path, tx, registry, tunnels, meta)
+        if tx['source'] == 'node':
+            node_usage_path(tx['id']).unlink(missing_ok=True)
+        return conversion_response(tx)
+
+
 def locked_action(req):
+    if req.get('op') == 'server_convert':
+        return server_convert(req)
+    journal = conversion_dir() / 'transaction.json'
+    if journal.exists():
+        with CUSTOMER_LOCK.open('a') as recovery:
+            fcntl.flock(recovery, fcntl.LOCK_EX)
+            conversion_recover()
     if req.get('op') == 'node_align_engine':
         # Resolve named choices from the two live services. Never accept a path or build.
         # Avoid blocking customer admissions during process inspection.
