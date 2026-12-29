@@ -4,6 +4,10 @@
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
+## v1.8.83 · iPhone tünel düzeltmesinin kurulumu
+
+Panelin dosya izinlerinden kaynaklanan 503 hatası giderildi. **Ayarlar → Güncelleme ve geri alma → iPhone tünel videosu** bölümünden düzeltmeyi kurabilir ve aynı yerden geri alabilirsiniz. Açık bağlantılar mevcut motorla devam eder. [Kurulum ve doğrulama](RELEASE-1.8.83.md)
+
 ## v1.8.82 · iOS tünellerinde geciken DTLS yanıtları
 
 Ana sunucuda **Ayarlar → Güncelleme ve geri alma** bölümünden yeni iOS tünel oturumları için ek DTLS yoklamasını etkinleştirebilir veya geri alabilirsiniz. Panel güncellemesi bu seçeneği otomatik açmaz. [Uyumluluk, etkinleştirme ve ölçümler](RELEASE-1.8.82.md)
@@ -607,10 +611,10 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 
 ## Tek komutla kurulum
 
-Önce [v1.8.82 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.82) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
+Önce [v1.8.83 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.83) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.82 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.82/install.sh)
+USERRTM_INSTALL_REF=v1.8.83 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.83/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.

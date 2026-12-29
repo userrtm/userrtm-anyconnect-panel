@@ -1,6 +1,6 @@
 # iOS tünellerinde geciken DTLS yanıtları
 
-Bu dal, ocserv 1.6.1 mobile-recovery için bağımsız bir derleme ve karşılaştırma deneyi içerir. v1.8.82 ana sunucu paketinin kurulumu ve geri alma adımları [sürüm notlarında](RELEASE-1.8.82.md) yer alır. Panel yükseltmesi tek başına yeni worker’ı etkinleştirmez.
+Bu dal, ocserv 1.6.1 mobile-recovery için bağımsız bir derleme ve karşılaştırma deneyi içerir. v1.8.83 ana sunucu paketinin kurulumu ve geri alma adımları [sürüm notlarında](RELEASE-1.8.83.md) yer alır. Panel yükseltmesi tek başına yeni worker’ı etkinleştirmez.
 
 ## Ne değişiyor?
 
