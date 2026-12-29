@@ -1,43 +1,13 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [[ $EUID -ne 0 ]] || ! grep -qi ubuntu /etc/os-release; then
-  echo "Run this installer as root on Ubuntu."
-  exit 1
-fi
-if [[ -f /etc/userrtm-tunnel/gateway.json ]]; then
-  echo "This VPS is already an ingress gateway." >&2
-  exit 1
-fi
-if [[ -f /opt/ocserv-panel/VERSION || -f /etc/systemd/system/ocserv-panel.service ]]; then
-  echo "This VPS already hosts the main panel. Use another VPS for the node."
-  exit 1
-fi
-for tool in /usr/bin/python3 ss flock systemctl sysctl; do
-  if ! command -v "$tool" >/dev/null 2>&1; then
-    echo "Missing node prerequisite: $tool. Check python3, iproute2, util-linux, systemd and procps before enrollment." >&2
-    exit 1
-  fi
-done
-exec 9>/run/userrtm-node-install.lock
-flock -n 9 || { echo "A VPN node installation is already running."; exit 1; }
-
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NODE_CONFIG=/etc/ocserv-node/node.json
 AGENT=/usr/local/sbin/any-node
-if (( $# > 1 )) || [[ $# == 1 && "$1" != https://* ]]; then
-  echo "Usage: --node [HTTPS_PANEL_URL]. Enter the setup code only at the hidden prompt." >&2
-  exit 2
-fi
-if [[ ! -f "$NODE_CONFIG" && -f /etc/ocserv/ocserv.conf ]]; then
-  echo "An unmanaged ocserv configuration already exists. Use a new VPS for the node."
-  exit 1
-fi
-FRESH_NODE=0
+node_units=(ocserv.service ocserv.socket)
 
 # Only mask inactive units for the package transaction. Reject an existing
 # administrator mask or an active listener before consuming a setup code.
-node_units=(ocserv.service ocserv.socket)
 check_idle() {
   local unit=$1 state
   state="$(systemctl show -p LoadState -p ActiveState "$unit")"
@@ -47,6 +17,10 @@ check_idle() {
     exit 1
   fi
 }
+
+# The conversion coordinator sources these functions for an already
+# authenticated registration. Sourcing alone never enrolls or starts a VPN.
+register_node() {
 if [[ ! -x "$AGENT" ]]; then
   for unit in "${node_units[@]}"; do check_idle "$unit"; done
   FRESH_NODE=1
@@ -86,8 +60,9 @@ fi
 
 echo "[1/4] Checking node registration, DNS and VPN ports..."
 /usr/bin/python3 -I "$SCRIPTS/node-agent.py" enroll --preflight "$@"
-echo "[2/4] Installing the VPN node software..."
-if [[ ! -x "$AGENT" ]]; then
+}
+
+install_node_packages() {
   export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
   apt-get -o Acquire::Retries=3 -o Acquire::ForceIPv4=true update
   packages=(ocserv certbot iptables iproute2 ca-certificates openssl)
@@ -130,7 +105,9 @@ if [[ ! -x "$AGENT" ]]; then
   apt-get install -y --no-remove "${packages[@]}"
   release_masks
   trap - EXIT HUP INT TERM
-fi
+}
+
+install_node_units() {
 /usr/bin/python3 -I "$SCRIPTS/../update_panel.py" --node-local "$SCRIPTS/.."
 for program in any-node ocserv-nat ocserv-panel-traffic ocserv-node-connectivity; do
   ln -sfnT "/usr/local/lib/userrtm-node/current/$program" "/usr/local/sbin/$program"
@@ -210,6 +187,44 @@ AccuracySec=1s
 [Install]
 WantedBy=timers.target
 UNIT
+
+}
+
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return; fi
+if [[ $EUID -ne 0 ]] || ! grep -qi ubuntu /etc/os-release; then
+  echo "Run this installer as root on Ubuntu."
+  exit 1
+fi
+if [[ -f /opt/ocserv-panel/VERSION || -f /etc/systemd/system/ocserv-panel.service ]]; then
+  echo "This VPS already hosts the main panel. Use another VPS for the node."
+  exit 1
+fi
+for tool in /usr/bin/python3 ss flock systemctl sysctl; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "Missing node prerequisite: $tool. Check python3, iproute2, util-linux, systemd and procps before enrollment." >&2
+    exit 1
+  fi
+done
+exec 9>/run/userrtm-node-install.lock
+flock -n 9 || { echo "A VPN node installation is already running."; exit 1; }
+
+if (( $# > 1 )) || [[ $# == 1 && "$1" != https://* ]]; then
+  echo "Usage: --node [HTTPS_PANEL_URL]. Enter the setup code only at the hidden prompt." >&2
+  exit 2
+fi
+if [[ -e /etc/userrtm-tunnel/gateway.json || -e /var/lib/userrtm-roles/active.json ]]; then
+  exec /usr/bin/python3 -I "$SCRIPTS/convert-role.py" node "$@"
+fi
+if [[ ! -f "$NODE_CONFIG" && -f /etc/ocserv/ocserv.conf ]]; then
+  echo "An unmanaged ocserv configuration already exists. Use a new VPS for the node."
+  exit 1
+fi
+FRESH_NODE=0
+
+register_node "$@"
+echo "[2/4] Installing the VPN node software..."
+if [[ ! -x "$AGENT" ]]; then install_node_packages; fi
+install_node_units
 
 PORT="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["port"])' "$NODE_CONFIG")"
 if command -v ufw >/dev/null 2>&1 && LC_ALL=C ufw status | grep -q '^Status: active'; then

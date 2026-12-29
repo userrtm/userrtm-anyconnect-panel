@@ -1048,6 +1048,27 @@
         </div>
       </form>
     </dialog>
+    <dialog id="server-convert" class="modal node-modal" aria-labelledby="conversion-title" aria-describedby="conversion-source conversion-warning">
+      <form autocomplete="off">
+        <div class="modal-head"><h2 id="conversion-title"></h2><p id="conversion-source"></p></div>
+        <p id="conversion-warning" class="notice warning" data-i18n="conversionWarning89"></p>
+        <div class="node-fields" id="conversion-install" hidden>
+          <p data-i18n="conversionHelp89"></p>
+          <button type="button" class="button ghost" id="conversion-copy-command" data-i18n="nodeCopyCommand"></button>
+          <label><span data-i18n="conversionCode89"></span>
+            <input id="conversion-code" readonly autocomplete="off" spellcheck="false" autocapitalize="off" dir="ltr">
+          </label>
+          <button type="button" class="button primary" id="conversion-copy-code" data-i18n="nodeCopyCode"></button>
+          <small id="conversion-deadline"></small>
+          <small id="conversion-result" role="status"></small>
+        </div>
+        <p class="modal-error" role="alert" hidden></p>
+        <div class="node-actions">
+          <button type="button" class="button ghost" data-close data-i18n="closeModal"></button>
+          <button type="submit" class="button primary" data-i18n="conversionIssue89"></button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="node-batch" class="modal node-modal" aria-labelledby="node-batch-title">
       <form>
         <div class="modal-head"><h2 id="node-batch-title" data-i18n="nodeBatch"></h2><p class="muted" id="node-batch-version"></p></div>

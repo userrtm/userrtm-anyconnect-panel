@@ -1,12 +1,54 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-ROLE="${1:?Use --gateway, --tunnel-exit or --tunnel-setup GATEWAY_DOMAIN.}"
-shift
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 disable_iperf_package_daemon() {
   printf 'iperf3 iperf3/start_daemon boolean false\n' | debconf-set-selections
 }
+GATEWAY_PACKAGES=(wireguard-tools nftables iproute2 ca-certificates python3 iperf3 iputils-ping)
+install_tunnel_packages() {
+for package in "${PACKAGES[@]}"; do
+  if ! dpkg-query -W -f='${Status}\n' "$package" 2>/dev/null | grep -Fxq 'install ok installed'; then
+    export DEBIAN_FRONTEND=noninteractive
+    if [[ "$ROLE" == --gateway ]]; then disable_iperf_package_daemon; fi
+    apt-get -o Acquire::Retries=3 update
+    apt-get install -y --no-remove "${PACKAGES[@]}"
+    break
+  fi
+done
+}
+
+install_gateway_units() {
+  printf 'net.ipv4.ip_forward=1\n' > /etc/sysctl.d/99-userrtm-tunnel.conf
+  sysctl -q -p /etc/sysctl.d/99-userrtm-tunnel.conf
+  cat > /etc/systemd/system/userrtm-tunnel.service <<'UNIT'
+[Unit]
+Description=Synchronize the UserrTM VPN gateway route
+Wants=network-online.target
+Requires=wg-quick@userrtm.service
+After=network-online.target wg-quick@userrtm.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/userrtm-tunnel sync
+TimeoutStartSec=35
+UMask=0077
+UNIT
+  cat > /etc/systemd/system/userrtm-tunnel.timer <<'UNIT'
+[Unit]
+Description=Poll the panel for VPN gateway routes
+[Timer]
+OnBootSec=5s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload
+}
+
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return; fi
+ROLE="${1:?Use --gateway, --tunnel-exit or --tunnel-setup GATEWAY_DOMAIN.}"
+shift
 if [[ "$ROLE" == --tunnel-hub ]]; then
   if [[ ! -f /opt/ocserv-panel/VERSION ]]; then
     echo 'Kurulum komutunu ana AnyConnect panel VPS’inde çalıştır.' >&2
@@ -48,16 +90,21 @@ UNIT
   exit 0
 fi
 if [[ "$ROLE" == --gateway ]]; then
-  if [[ -f /etc/ocserv-node/node.json || -f /opt/ocserv-panel/VERSION ]]; then
+  if [[ -f /opt/ocserv-panel/VERSION || -f /etc/systemd/system/ocserv-panel.service ]]; then
     echo 'Use a separate gateway VPS.' >&2
     exit 1
+  fi
+  exec 9>/run/userrtm-node-install.lock
+  flock -n 9 || { echo "A VPN installation is already running." >&2; exit 1; }
+  if [[ -e /etc/ocserv-node/node.json || -e /var/lib/userrtm-roles/active.json ]]; then
+    exec /usr/bin/python3 -I "$SCRIPTS/convert-role.py" gateway "$@"
   fi
   if [[ ! -f /etc/userrtm-tunnel/gateway.json && ( -z "${1:-}" || "$1" == --* ) ]]; then
     read -rp "Panel HTTPS address: " ORIGIN
     set -- "$ORIGIN" "$@"
   fi
   /usr/bin/python3 -I "$SCRIPTS/install-preflight.py" gateway "$@"
-  PACKAGES=(wireguard-tools nftables iproute2 ca-certificates python3 iperf3 iputils-ping)
+  PACKAGES=("${GATEWAY_PACKAGES[@]}")
 else
   if [[ ! -f /etc/ocserv-node/node.json && ! -f /opt/ocserv-panel/VERSION ]]; then
     echo 'Install the main panel or a managed VPN node on this exit first.' >&2
@@ -81,15 +128,7 @@ if [[ "$ROLE" == --tunnel-exit && ! -f /etc/wireguard/userrtm.conf ]]; then
   read -rp "Public gateway hostname or IPv4: " GATEWAY
   /usr/bin/python3 -I "$SCRIPTS/install-preflight.py" exit "$GATEWAY"
 fi
-for package in "${PACKAGES[@]}"; do
-  if ! dpkg-query -W -f='${Status}\n' "$package" 2>/dev/null | grep -Fxq 'install ok installed'; then
-    export DEBIAN_FRONTEND=noninteractive
-    if [[ "$ROLE" == --gateway ]]; then disable_iperf_package_daemon; fi
-    apt-get -o Acquire::Retries=3 update
-    apt-get install -y "${PACKAGES[@]}"
-    break
-  fi
-done
+install_tunnel_packages
 agent="$(mktemp /usr/local/sbin/.userrtm-tunnel.XXXXXXXX)"
 trap 'rm -f -- "$agent"' EXIT
 install -m 0755 "$SCRIPTS/tunnel-agent.py" "$agent"
@@ -106,31 +145,7 @@ mv -fT -- "$agent" /usr/local/sbin/userrtm-tunnel
 trap - EXIT
 systemctl enable --now wg-quick@userrtm.service
 if [[ "$ROLE" == --gateway ]]; then
-  printf 'net.ipv4.ip_forward=1\n' > /etc/sysctl.d/99-userrtm-tunnel.conf
-  sysctl -q -p /etc/sysctl.d/99-userrtm-tunnel.conf
-  cat > /etc/systemd/system/userrtm-tunnel.service <<'UNIT'
-[Unit]
-Description=Synchronize the UserrTM VPN gateway route
-Wants=network-online.target
-Requires=wg-quick@userrtm.service
-After=network-online.target wg-quick@userrtm.service
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/python3 -I /usr/local/sbin/userrtm-tunnel sync
-TimeoutStartSec=35
-UMask=0077
-UNIT
-  cat > /etc/systemd/system/userrtm-tunnel.timer <<'UNIT'
-[Unit]
-Description=Poll the panel for VPN gateway routes
-[Timer]
-OnBootSec=5s
-OnUnitInactiveSec=15s
-AccuracySec=1s
-[Install]
-WantedBy=timers.target
-UNIT
-  systemctl daemon-reload
+  install_gateway_units
   systemctl enable --now userrtm-tunnel.timer
   systemctl start --no-block userrtm-tunnel.service
   echo 'Gateway kaydı doğrulandı. Tünel durumunu ana panelde takip edebilirsin.'

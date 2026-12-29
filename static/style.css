@@ -1888,6 +1888,10 @@ body[data-theme="dark"] #management81 .primary {color:#171023; background:var(--
 #server-groups .node-panel-head{margin-top:0}
 #server-groups .move-here{grid-column:1/-1;width:100%;margin-top:7px;min-height:40px;color:var(--accent);font-size:13px;font-weight:650;white-space:normal;overflow-wrap:anywhere}
 #server-groups .node-main-actions .move-here{order:1;margin:0}
+#server-groups .convert-role{grid-column:1/-1;width:100%;min-height:44px;order:2;white-space:normal;overflow-wrap:anywhere}
+#server-convert form>*{overflow-wrap:anywhere;margin:0}
+#conversion-source{font-weight:650}
+#conversion-code{min-width:0;width:100%;font-family:monospace}
 #access-change-list .move-skipped span{color:var(--danger)}
 #access-error{white-space:pre-line;overflow-wrap:anywhere;max-height:30dvh;overflow:auto}
 #general-access{margin-top:14px;min-width:0}

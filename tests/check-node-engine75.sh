@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 [[ -d /run/systemd/system && -d /home/runner/work/_temp && -c /dev/net/tun ]]
 target=${1:-mobile-adaptive}
 [[ $target == mobile-adaptive || $target == mobile-recovery ]]
-[[ $(cat VERSION) == 1.8.88 && -x /usr/sbin/ocserv && -x /opt/userrtm-ocserv/1.6.1-$target/sbin/ocserv ]]
+[[ $(cat VERSION) == 1.8.89 && -x /usr/sbin/ocserv && -x /opt/userrtm-ocserv/1.6.1-$target/sbin/ocserv ]]
 /usr/sbin/ocserv --version
 openconnect --version
 release=/usr/local/lib/userrtm-node/current
