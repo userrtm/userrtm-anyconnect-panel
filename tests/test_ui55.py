@@ -160,7 +160,7 @@ def test_reopening_or_replacing_customer_ignores_late_disconnects(panel):
     pending = []
     def hold(route):
         pending.append(route)
-        page.evaluate('n => window.pendingDisconnects = n', len(pending))
+        page.evaluate('n => document.documentElement.dataset.pendingDisconnects = n', len(pending))
 
     page.route(DISCONNECTS, hold)
     row = page.locator('details[data-user=member00]')
@@ -171,7 +171,7 @@ def test_reopening_or_replacing_customer_ignores_late_disconnects(panel):
     for i in range(2):
         with page.expect_request(DISCONNECTS):
             button.click()
-        page.wait_for_function('n => window.pendingDisconnects === n', arg=i + 1)
+        pw.expect(page.locator('html')).to_have_attribute('data-pending-disconnects', str(i + 1))
         pw.expect(box).to_have_text(tr(page, 'loading'))
         if i == 0:
             button.click()
@@ -184,7 +184,7 @@ def test_reopening_or_replacing_customer_ignores_late_disconnects(panel):
     button.click()
     with page.expect_request(DISCONNECTS):
         button.click()
-    page.wait_for_function('window.pendingDisconnects === 3')
+    pw.expect(page.locator('html')).to_have_attribute('data-pending-disconnects', '3')
     pw.expect(box).to_have_text(tr(page, 'loading'))
     page.evaluate("""() => {
         const users = cachedState.users.map(u => u.username !== 'member00' ? u : {...u,profile_token:'x'.repeat(43)});
