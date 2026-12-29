@@ -69,7 +69,8 @@ def test_tunnel_preview_rechecks_worker_start_account_request_and_deadline(fleet
     rows.append(session(12345))
     assert post(admin, commit).status_code == 409
     review = post(admin, request)
-    assert review.json['disconnect_count'] == 1
+    assert review.json['disconnect_count'] == 0 and not review.json['changes']
+    assert [(r['username'], r['sessions']) for r in review.json['pending']] == [('alice', 1)]
     assert all(v not in review.text for v in ('raw_connected_at', IP[ONE], ref(h, 'alice')['expected_profile']))
     commit.update(preview_token=review.json['preview_token'])
     rows[0]['raw_connected_at'] += 1
@@ -90,7 +91,9 @@ def test_tunnel_preview_rechecks_worker_start_account_request_and_deadline(fleet
     rows[0]['Bytes In'] += 200
     rows.append(session(54321, name='bob'))
     assert post(admin, commit).status_code == 200
-    assert commands == ['12345'] and [r['Username'] for r in rows] == ['bob']
+    assert not commands and [r['Username'] for r in rows] == ['alice', 'bob']
+    assert h.load_meta()['users']['alice']['tunnel'] == ONE
+    assert h.load_meta()['users']['alice']['pending_move']
 
 
 @pytest.mark.parametrize('group', [True, False])
@@ -108,14 +111,18 @@ def test_direct_edit_with_live_impact_requires_explicit_review(fleet, admin, gro
     before = h.META.read_bytes()
     review = post(admin, body, path)
     assert review.status_code == 409 and review.json['code'] == 'tunnel_review'
-    assert review.json['disconnect_count'] == 1
+    assert review.json['disconnect_count'] == 0 and not review.json['changes']
+    assert [(r['username'], r['sessions']) for r in review.json['pending']] == [('alice', 1)]
     rows.append(session(18))
     assert post(admin, dict(body, preview_token=review.json['preview_token']), path).status_code == 409
     assert before == h.META.read_bytes() and not commands
     revised = post(admin, body, path)
-    assert revised.json['disconnect_count'] == 2
+    assert revised.json['disconnect_count'] == 0
+    assert revised.json['pending'][0]['sessions'] == 2
     assert post(admin, dict(body, preview_token=revised.json['preview_token']), path).status_code == 200
-    assert commands == ['17', '18']
+    assert not commands and len(rows) == 2
+    assert h.load_meta()['users']['alice']['tunnel'] == ONE
+    assert h.load_meta()['users']['alice']['pending_move']
 
 
 @pytest.mark.parametrize('group', [True, False])
@@ -140,10 +147,12 @@ def test_direct_edit_previews_without_mutations_and_revalidates_impact(fleet, ad
     rows.append(session(17))
     assert post(admin, dict(body, preview_token=preview.json['preview_token']), path).status_code == 409
     updated = post(admin, dict(body, preview=True), path)
-    assert updated.status_code == 200 and updated.json['disconnect_count'] == 1
+    assert updated.status_code == 200 and updated.json['disconnect_count'] == 0
+    assert updated.json['pending'][0]['sessions'] == 1
     assert before == h.META.read_bytes() and not commands
     assert post(admin, dict(body, preview_token=updated.json['preview_token']), path).status_code == 200
-    assert h.load_meta()['users']['alice']['tunnel'] == TWO and commands == ['17']
+    assert h.load_meta()['users']['alice']['tunnel'] == ONE and not commands
+    assert h.load_meta()['users']['alice']['pending_move']
 
 
 def test_one_to_one_hundred_selected_accounts_keep_everything_but_their_grants(fleet, admin):

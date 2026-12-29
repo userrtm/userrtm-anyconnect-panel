@@ -63,7 +63,7 @@ def dashboard15(panel, hub, monkeypatch):
         requests.append((req.method, path, response.status_code))
         route.fulfill(status=response.status_code, body=response.data, content_type=response.content_type)
 
-    for path in ('/api/state', '/api/customers', '/api/server-access', '/api/nodes**', '/api/tunnel**'):
+    for path in ('/api/state', '/api/customers', '/api/server-access', '/api/server-access/cancel', '/api/nodes**', '/api/tunnel**'):
         page.route(BASE + path, intercept)
     page.route(BASE + '/panel_icon', lambda route: route.fulfill(
         body=client.get('/panel-icon.png', base_url=BASE).data, content_type='image/png'))

@@ -112,6 +112,9 @@ PANEL_HELPER = '{root}/helper'
 GRANTS = Path('{root}/grants')
 DB = Path('{root}/traffic.db')
 CONFIG = Path('{root}/ocserv.conf')
+# This daemon owns only a private socket. Never start a host service watcher.
+def watch_move_stops():
+    return
 check = check_admission
 def check_admission(env):
     allowed = check(env)
@@ -342,7 +345,7 @@ probe 12 bob two.example.test 10.78.0.1 10.78.0.1 False
 kill -0 "$first"
 kill -0 "$second"
 
-# Commit a real account transfer and verify only its previous live worker leaves.
+# Request a transfer while both clients are active and prove that neither worker is forced off.
 stage=transfer
 verify_presence two.example.test
 python3 - "$lab" <<'PYMOVE'
@@ -376,6 +379,12 @@ for names in (['alice'], ['bob'], ['alice', 'bob'], ['unassigned']):
     assert {ip for _, ip in matches} == {sessions[n]['IPv4'] for n in names if n in sessions}, (names, matches)
 print('YouTube selection verified with two live OpenConnect sessions on separate gateways.')
 verify_metrics(1)
+# The test gateways do not run the periodic agent. Refresh their fixture
+# heartbeats after verifying that both OpenConnect clients are still up.
+registry = h['load_tunnels']()
+for gate in registry['gateways'].values():
+    gate['last_seen'] = int(time.time())
+h['TUNNEL'].write_text(json.dumps(registry))
 view = h['locked_action']({'op':'tunnel_policy'})
 assert view['hook_ready']
 assert not h['incompatible_tunnel_sessions'](h['load_meta'](), h['load_tunnels']()['gateways']), [
@@ -383,30 +392,62 @@ assert not h['incompatible_tunnel_sessions'](h['load_meta'](), h['load_tunnels']
 move = {'op':'set_user_tunnel', 'username':'bob', 'expected_profile':'b'*43,
         'tunnel':'one.example.test', 'revision':view['revision']}
 review = h['locked_action'](move)
-assert review['review_required'] and review['disconnect_count'] == 1 and set(live()) == {'alice', 'bob'}
+assert review['review_required'] and review['disconnect_count'] == 0 and not review['changes']
+assert [(r['username'], r['sessions']) for r in review['pending']] == [('bob', 1)]
 new = h['locked_action'](dict(move, preview_token=review['preview_token']))
-assert [row['count'] for row in new['gateways']] == [2,0]
-print('Old sessions pending immediately after transfer:', bool(new.get('sessions_pending')))
-for _ in range(100):
-    if 'bob' not in live():
-        break
-    time.sleep(0.1)
+assert new['queued'] == 1 and [row['count'] for row in new['gateways']] == [2,1]
+queued = h['load_meta']()['users']['bob']
+assert queued['tunnel'] == 'two.example.test' and queued['pending_move']['grant'] == {'tunnel':'one.example.test'}
 remaining = live()
-assert set(remaining) == {'alice'} and remaining['alice']['ID'] == sessions['alice']['ID'], [
-    {k:v for k,v in row.items() if k in ('vhost','IP','ID','Username','State')} for row in remaining.values()]
-verify_metrics(0)
+assert {name: row['ID'] for name, row in remaining.items()} == {name: row['ID'] for name, row in sessions.items()}
+verify_metrics(1)
+print('Both original DTLS workers are still present after the transfer was queued.')
 PYMOVE
-kill -TERM "$second" 2>/dev/null || true
+kill -0 "$first"
+kill -0 "$second"
+# Only the customer's OpenConnect process terminates its own session.
+kill -TERM "$second"
 wait "$second" || true
 second=
 verify_presence offline
+python3 - "$lab" <<'PYIDLE'
+import runpy
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+h = runpy.run_path(str(Path(sys.argv[1]) / 'helper'))
+sweep = h['sweep_server_moves']
+traffic = runpy.run_path(h['TRAFFIC'])
+# This daemon has a private control socket and no ocserv.service journal.
+# Use its real inventory and supply only the missing explicit client-stop event.
+traffic['live_sessions'] = h['read_tunnel_sessions']
+stops = {}
+traffic['move_stops'] = lambda names, now: stops
+sweep.__globals__['runpy'] = SimpleNamespace(run_path=lambda path: traffic if path == h['TRAFFIC'] else runpy.run_path(path))
+assert sweep() == 0
+assert h['load_meta']()['users']['bob']['pending_move']['status'] == 'unavailable'
+stops['bob'] = {'at': int(time.time()), 'reason':'user'}
+assert sweep() == 0
+row = h['load_meta']()['users']['bob']
+assert row['tunnel'] == 'two.example.test' and row['pending_move']['status'] == 'waiting'
+time.sleep(h['MOVE_QUIET_SECONDS'] + 1)
+assert sweep() == 1 and sweep() == 0
+row = h['load_meta']()['users']['bob']
+assert row['tunnel'] == 'one.example.test' and 'pending_move' not in row
+view = h['locked_action']({'op':'tunnel_policy'})
+assert [r['count'] for r in view['gateways']] == [2, 0]
+report = h['locked_action']({'op':'tunnel_metrics'})
+assert {r['id']: (r['online'],r['sessions']) for r in report['gateways']} == {
+    'one.example.test': (1,1), 'two.example.test': (0,0)}
+PYIDLE
 probe 9 bob two.example.test 198.51.100.6 10.78.0.3 False
 probe 10 bob one.example.test 192.0.2.2 10.78.0.2 True
 verify_presence one.example.test
 kill -0 "$second"
 kill -0 "$first"
 ip link show probe1 >/dev/null
-echo 'Live account moved to the first gateway. Only its old session closed. Old login refused, new DTLS login verified.'
+echo 'Queued transfer applied after customer exit with a fixture stop event. Old login refused, new DTLS login verified.'
 
 # Cross the subscription deadline while both DTLS sessions remain up.
 # The login hook must refuse Bob even before the next timer pass.

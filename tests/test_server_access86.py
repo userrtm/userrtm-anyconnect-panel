@@ -146,12 +146,15 @@ def test_new_session_between_preview_and_commit_or_stale_name_prevents_write(pre
         call(h, 'set_server_access', **confirmed)
     assert before == h.META.read_bytes()
     preview, confirmed = review(h, request)
-    assert preview['blocked'] == [dict(username='alice', reason='online', sessions=1)]
+    assert not preview['blocked']
+    assert [(x['username'], x['sessions']) for x in preview['pending']] == [('alice', 1)]
     assert preview['online_count'] == 1 and len(preview['changes']) == 1
     assert preview['changes'][0]['username'] == 'bob'
     result = call(h, 'set_server_access', **confirmed)
-    assert result['applied'] == 1 and result['blocked'] == preview['blocked']
-    assert h.load_meta()['users']['alice'] == json.loads(before)['users']['alice']
+    assert result['applied'] == result['queued'] == 1 and result['blocked'] == preview['blocked']
+    alice = h.load_meta()['users']['alice']
+    assert alice.pop('pending_move')['grant'] == {'tunnel': ONE}
+    assert alice == json.loads(before)['users']['alice']
     assert h.load_meta()['users']['bob']['tunnel'] == ONE
     h.close_tunnel_sessions.assert_not_called()
 
@@ -238,7 +241,8 @@ def test_remote_login_reservations_then_live_reports_block_moves(nodes):
         dict(Username='alice', State='connected', ID=211, raw_connected_at=int(time.time()) - 10)]
     west.agent.synchronize()
     preview, _ = review(h, body)
-    assert preview['blocked'] == [dict(username='alice', reason='online', sessions=1)]
+    assert not preview['blocked']
+    assert [(x['username'], x['sessions']) for x in preview['pending']] == [('alice', 1)]
     assert not preview['changes'] and preview['online_count'] == 1
     registry = h.load_nodes()
     registry['nodes'][west.id]['last_seen'] = 1

@@ -312,6 +312,9 @@ def test_assigned_customer_excluded_from_node_sync_even_with_old_valid_credentia
     assert call(h, 'node_admission', key=node['key'], admission=admission)['allowed']
     release = dict(admission, event='disconnect')
     assert call(h, 'node_admission', key=node['key'], admission=release)['allowed']
+    usage = dict(usage_ticket=sync['usage_ticket'], available=True, users={}, session_control=True,
+                 sampled_at=int(time.time()), sample_time=int(time.monotonic() * 1000))
+    assert call(h, 'node_usage', key=node['key'], usage=usage)['received']
     assign(h, ONE, 'alice')
     assert 'alice' not in call(h, 'sync_node', key=node['key'])['accounts']
     assert not call(h, 'node_admission', key=node['key'],
@@ -451,12 +454,18 @@ def test_old_node_that_received_credentials_requires_upgrade(hub):
         assign(h, ONE, 'alice')
     assert h.META.read_bytes() == before
     h.local_admission_inventory = lambda _: []
-    call(h, 'sync_node', key=node['key'], checks={'admission': True, 'initial_workers': {}})
+    ack = call(h, 'sync_node', key=node['key'], checks={'admission': True, 'initial_workers': {}})
+    with pytest.raises(ValueError, match='tunnel_sessions'):
+        assign(h, ONE, 'alice')
+    assert h.META.read_bytes() == before
+    usage = dict(usage_ticket=ack['usage_ticket'], available=True, users={}, session_control=True,
+                 sampled_at=int(time.time()), sample_time=int(time.monotonic() * 1000))
+    assert call(h, 'node_usage', key=node['key'], usage=usage)['received']
     assign(h, ONE, 'alice')
     assert 'alice' not in call(h, 'sync_node', key=node['key'])['accounts']
 
 
-def test_commit_first_then_close_only_incompatible_workers_and_retry_from_live_state(hub, monkeypatch):
+def test_failed_queue_write_preserves_original_access_and_open_workers(hub, monkeypatch):
     h = hub
     call(h, 'add_user', username='bob', password='fixture')
     assign(h, ONE, 'alice', 'bob')
@@ -473,9 +482,7 @@ def test_commit_first_then_close_only_incompatible_workers_and_retry_from_live_s
     def control(args, timeout):
         if args == ['occtl', '--json', 'show', 'users']:
             return SimpleNamespace(returncode=0, stdout=json.dumps(rows))
-        assert args[:-1] == ['occtl', 'disconnect', 'id']
-        assert h.load_meta()['users']['alice']['tunnel'] == TWO
-        closed.append(args[-1])
+        closed.append(args)
         return SimpleNamespace(returncode=1)
     h.run = control
     h.sys.stderr = io.StringIO()
@@ -484,15 +491,15 @@ def test_commit_first_then_close_only_incompatible_workers_and_retry_from_live_s
         with pytest.raises(OSError):
             move(h, 'alice', TWO)
     assert not closed
-    assert move(h, 'alice', TWO)['sessions_pending']
-    assert closed == ['11', '14', '15']
-    assert connect(h, 'alice', TWO) and not connect(h, 'alice', ONE)
+    assert 'pending_move' not in h.load_meta()['users']['alice']
+    assert move(h, 'alice', TWO)['queued'] == 1
+    assert not closed
+    account = h.load_meta()['users']['alice']
+    assert account['tunnel'] == ONE and account['pending_move']
+    assert connect(h, 'alice', ONE) and not connect(h, 'alice', TWO)
     assert connect(h, 'bob', ONE)
-    closed.clear()
-    rows[0]['Username'] = 'bob'  # A reused worker must not be closed on retry.
-    rows[3]['vhost'] = TWO
-    h.expire_users(retry_inactive=True)
-    assert closed == ['15']
+    assert 'pending_move' not in h.load_meta()['users']['bob']
+    assert len(rows) == 5
 
 
 def test_unreadable_live_inventory_aborts_move_before_commit(hub):
@@ -506,7 +513,7 @@ def test_unreadable_live_inventory_aborts_move_before_commit(hub):
     assert h.META.read_bytes() == before
 
 
-def test_selected_account_all_workers_move_and_verified_after_unlock(hub):
+def test_selected_account_waits_for_all_workers_even_across_repeated_sweeps(hub):
     h = hub
     assign(h, ONE, 'alice')
     assign(h, TWO)
@@ -526,5 +533,9 @@ def test_selected_account_all_workers_move_and_verified_after_unlock(hub):
     h.run = control
     result = move(h, 'alice', TWO)
     assert not result.get('sessions_pending') and '_check_closed' not in result
-    assert [command[-1] for command in commands] == ['1', '3']
-    assert [row['Username'] for row in rows] == ['bob']
+    assert not commands and result['queued'] == 1
+    assert [row['Username'] for row in rows] == ['alice', 'bob', 'alice']
+    rows.pop(0)
+    h.expire_users(retry_inactive=True)
+    assert not commands and h.load_meta()['users']['alice']['tunnel'] == ONE
+    assert h.load_meta()['users']['alice']['pending_move']

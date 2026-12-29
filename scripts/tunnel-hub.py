@@ -1397,6 +1397,8 @@ def timer_sync(helper):
         return synchronize_hub(helper)
     # Run after startup and on the existing hub timer, even on quiet ticks.
     # This never restarts the VPN and is independent of TLS recovery.
+    if 'try_server_moves' in helper:
+        helper['try_server_moves']()
     if 'fast_expiry_sweep' in helper:
         try:
             helper['fast_expiry_sweep']()
