@@ -17,6 +17,7 @@ def nodes(dashboard15):
         west = enroll(h, 'west', report=True)
         page.click('#refresh-nodes')
         pw.expect(page.locator('.node-card')).to_have_count(2)
+        page.click('#tab-nodes')
         yield page, h, east, west
     finally:
         for path, contents in before.items():
@@ -42,7 +43,8 @@ def commit(page):
 def test_enroll_and_address_preparation_do_not_change_sessions(nodes):
     page, h, east, west = nodes
     original = h.META.read_bytes()
-    page.click('.node-add summary')
+    page.click('#add-server')
+    page.click('#add-node')
     page.fill('#node-add-form [name=name]', 'Node 6')
     page.fill('#node-add-form [name=host]', 'six.example.test')
     assert page.is_checked('#node-add-form [name=private]')
@@ -168,8 +170,7 @@ def test_new_account_nodes_and_selected_agent_update(panel):
     page.click('#show-add')
     page.fill('#add-form [name=username]','newcustomer')
     page.fill('#add-form [name=password]','temporary')
-    page.select_option('#new-node-mode','selected')
-    page.locator('#new-node-list input').last.check()
+    page.select_option('#new-tunnel','@node:' + rows[1]['id'])
     page.click('#add-form [type=submit]')
     pw.expect(page.locator('#add-form')).to_be_hidden()
     assert [payload['nodes'] for path,_,payload in calls if path == '/api/users'] == [[rows[1]['id']]]

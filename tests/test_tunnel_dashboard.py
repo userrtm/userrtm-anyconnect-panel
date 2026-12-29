@@ -74,7 +74,7 @@ def dashboard15(panel, hub, monkeypatch):
     pw.expect(page.locator('#node-route-form [name=active]')).to_have_value('')
     pw.expect(page.locator('#node-published-address')).to_have_text(MAIN)
     assert not page.locator('#node-route-form option[value="tunnel:' + ONE + '"]').count()
-    pw.expect(page.locator('#add-tunnel')).to_be_visible()
+    pw.expect(page.locator('#add-server')).to_be_visible()
     state = SimpleNamespace(page=page, client=client, requests=requests, h=h)
     yield state
     assert all(path.read_bytes() == data for path, data in before.items())
@@ -82,7 +82,7 @@ def dashboard15(panel, hub, monkeypatch):
     assert not [path for path, method, _ in calls if method != 'GET']
 
 
-def test_add_tunnel_visible_without_expansion_and_cancel_is_read_only(dashboard15):
+def test_add_server_visible_without_expansion_and_cancel_is_read_only(dashboard15):
     page = dashboard15.page
     for language in LABELS:
         page.click('#panel-menu > summary')
@@ -95,8 +95,12 @@ def test_add_tunnel_visible_without_expansion_and_cancel_is_read_only(dashboard1
                 page.click('#panel-menu > summary')
             assert page.get_attribute('body', 'data-theme') == theme
             assert not page.locator('#tunnel-settings').evaluate('el => el.open')
-            pw.expect(page.locator('#add-tunnel')).to_be_in_viewport()
-            assert page.evaluate("t('tunnelAdd')") in page.inner_text('#add-tunnel')
+            pw.expect(page.locator('#add-server')).to_be_in_viewport()
+            assert page.evaluate("t('serverAdd88')") in page.inner_text('#add-server')
+            pw.expect(page.locator('#server-setup')).to_be_hidden()
+            page.click('#add-server')
+            pw.expect(page.locator('#add-node')).to_have_text(page.evaluate("t('newNodeType88')"))
+            pw.expect(page.locator('#add-tunnel')).to_have_text(page.evaluate("t('newTunnelType88')"))
             fits(page)
             page.click('#add-tunnel')
             pw.expect(page.locator('#tunnel-enroll')).to_be_visible()
@@ -116,6 +120,7 @@ def test_add_tunnel_visible_without_expansion_and_cancel_is_read_only(dashboard1
 
 def test_second_tunnel_preserves_fifteen_customers_and_active_route(dashboard15):
     page, h = dashboard15.page, dashboard15.h
+    page.click('#add-server')
     page.click('#add-tunnel')
     page.fill('#tunnel-enroll [name=domain]', TWO)
     page.fill('#tunnel-enroll [name=public_ip]', '1.1.1.1')
@@ -279,3 +284,41 @@ def test_public_probe_retries_and_recovers_without_losing_wireguard_sessions(das
     finally:
         registry['gateways'][ONE] = original
         h.save_tunnels(registry)
+
+
+def test_server_tabs_and_shared_setup_keep_drafts_without_writes(dashboard15):
+    page = dashboard15.page
+    page.fill('#gateway-search', ONE)
+    page.focus('#tab-tunnels')
+    for key, selected, other in [('ArrowRight', 'nodes', 'tunnels'), ('Home', 'tunnels', 'nodes'),
+                                 ('End', 'nodes', 'tunnels'), ('ArrowRight', 'tunnels', 'nodes')]:
+        page.keyboard.press(key)
+        tab = page.locator('#tab-' + selected)
+        pw.expect(tab).to_be_focused()
+        pw.expect(tab).to_have_attribute('aria-selected', 'true')
+        pw.expect(page.locator('#server-' + selected)).to_be_visible()
+        pw.expect(page.locator('#server-' + other)).to_be_hidden()
+    pw.expect(page.locator('#gateway-search')).to_have_value(ONE)
+    page.click('#add-server')
+    page.click('#add-node')
+    pw.expect(page.locator('#node-add-form')).to_be_visible()
+    pw.expect(page.locator('#server-nodes')).to_be_visible()
+    pw.expect(page.locator('#tunnel-settings')).to_be_hidden()
+    page.fill('#node-add-form [name=name]', 'North')
+    fits(page)
+    page.click('#add-tunnel')
+    pw.expect(page.locator('#node-add-form')).to_be_hidden()
+    page.fill('#tunnel-enroll [name=domain]', TWO)
+    page.click('#add-node')
+    pw.expect(page.locator('#node-add-form [name=name]')).to_have_value('North')
+    pw.expect(page.locator('#tunnel-enroll')).to_be_hidden()
+    page.click('#add-tunnel')
+    pw.expect(page.locator('#tunnel-enroll [name=domain]')).to_have_value(TWO)
+    page.click('#add-node')
+    page.click('#cancel-node-add')
+    pw.expect(page.locator('#add-server')).to_be_focused()
+    pw.expect(page.locator('#server-setup')).to_be_hidden()
+    pw.expect(page.locator('#tunnel-settings')).to_be_visible()
+    pw.expect(page.locator('#node-add-form [name=name]')).to_have_value('')
+    pw.expect(page.locator('#tunnel-enroll [name=domain]')).to_have_value('')
+    assert all(method == 'GET' for method, _, _ in dashboard15.requests)

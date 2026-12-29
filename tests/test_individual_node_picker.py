@@ -40,6 +40,7 @@ def test_individual_picker_changes_only_remote_grants(nodes, local_position):
 
 def test_bulk_still_has_main_and_no_remote_cannot_grant_local(dashboard15):
     page = dashboard15.page
+    page.click('#tab-nodes')
     page.click('#node-access-bulk')
     pw.expect(page.locator('#node-access-targets input[value="local"]')).to_be_visible()
     page.click('#node-access [data-close]')

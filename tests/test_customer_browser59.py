@@ -147,7 +147,7 @@ def add_customer(page, mode=None):
     page.click("#show-add")
     page.fill('#add-form [name=username]',"testuser")
     page.fill('#add-form [name=password]', PASSWORD)
-    page.select_option('#add-form [name=max_same_clients]', "3")
+    page.fill('#add-form [name=max_same_clients]', "3")
     if mode:
         page.select_option("#credential-auto",mode)
     fits(page)

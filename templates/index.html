@@ -166,25 +166,15 @@
           <button class="text-button" id="generate-password" type="button" data-i18n="generatePassword" aria-controls="new-password">Güvenli şifre üret</button>
           <input id="new-password" name="password" type="text" placeholder="İstediğin parolayı yaz veya üret" data-i18n-placeholder="passwordPlaceholder" required maxlength="128" autocomplete="new-password" autocapitalize="none" spellcheck="false">
         </div>
-        <label><span data-i18n="deviceLimit">Eşzamanlı cihaz sınırı</span><select name="max_same_clients"><option value="1" selected data-i18n="device1">1 cihaz</option><option value="2" data-i18n="device2">2 cihaz</option><option value="3" data-i18n="device3">3 cihaz</option><option value="4" data-i18n="device4">4 cihaz</option><option value="5" data-i18n="device5">5 cihaz</option><option value="6" data-i18n="device6">6 cihaz</option><option value="7" data-i18n="device7">7 cihaz</option><option value="8" data-i18n="device8">8 cihaz</option><option value="9" data-i18n="device9">9 cihaz</option><option value="10" data-i18n="device10">10 cihaz</option></select></label>
+        <label><span data-i18n="deviceLimit">Eşzamanlı cihaz sınırı</span><input name="max_same_clients" type="number" inputmode="numeric" min="1" max="10" step="1" value="1" required></label>
         <div id="new-tunnel-field" hidden>
-          <div><label for="new-tunnel" data-i18n="customerTunnel">Müşteri tüneli</label><a id="manage-tunnels" href="#nodes" data-i18n="nodesTitle">VPN sunucuları</a></div>
-          <select id="new-tunnel" name="tunnel" aria-describedby="new-tunnel-issue" disabled></select>
-          <section id="new-tunnel-list" class="tunnel-checks" role="group" aria-labelledby="new-tunnel" hidden></section>
+          <div><label id="new-server-label" for="new-tunnel" data-i18n="newServer88">Müşteri sunucusu</label><a id="manage-tunnels" href="#nodes" data-i18n="nodesTitle">VPN sunucuları</a></div>
+          <select id="new-tunnel" name="server" aria-describedby="new-tunnel-hint new-tunnel-issue new-node-note" disabled></select>
+          <section id="new-tunnel-list" class="tunnel-checks" role="group" aria-labelledby="new-server-label" hidden></section>
+          <small id="new-node-note" role="status" class="muted" hidden></small>
           <small id="new-tunnel-hint" class="muted" hidden></small>
           <small id="new-tunnel-issue" class="gateway-probe" role="status" hidden></small>
           <button type="button" class="button ghost" id="new-tunnel-recheck" data-i18n="probeAgain" hidden>Yeniden kontrol et</button>
-        </div>
-        <div id="new-node-field">
-          <label><span data-i18n="nodeAccess"></span>
-            <select id="new-node-mode">
-              <option value="" data-i18n="nodeDefaultAccess"></option>
-              <option value="selected" data-i18n="nodeSelected"></option>
-              <option value="all" data-i18n="nodeAll"></option>
-            </select>
-          </label>
-          <div id="new-node-list" role="group" aria-labelledby="new-node-mode" class="tunnel-checks" hidden></div>
-          <small id="new-node-note" role="status" class="muted" hidden></small>
         </div>
         <label><span data-i18n="subscriptionTerm">Abonelik süresi</span>
           <select id="new-expiry-mode">
@@ -774,9 +764,9 @@
     </section>
     <section id="nodes" class="panel" aria-labelledby="view-title">
       <header class="panel-head node-heading">
-        <button type="button" class="button primary" id="add-tunnel" aria-controls="tunnel-settings">
+        <button type="button" class="button primary" id="add-server" aria-expanded="false" aria-controls="server-setup">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
-          <span data-i18n="tunnelAdd">Yeni tünel ekle</span>
+          <span data-i18n="serverAdd88">Sunucu ekle</span>
         </button>
         <button id="refresh-nodes" class="button ghost node-refresh-icon" type="button" aria-label="Yenile" title="Yenile">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -784,16 +774,25 @@
           </svg>
         </button>
       </header>
-      <details class="setting-block fleet" id="fleet81">
-        <summary><strong data-i18n="fleetTitle"></strong><span class="muted" id="fleet81-count"></span></summary>
-        <div class="fleet-controls">
-          <label><span data-i18n="fleetFind"></span><input type="search" id="fleet81-find" maxlength="256" autocomplete="off"></label>
-          <label class="access-check"><input type="checkbox" id="fleet81-outdated"><span data-i18n="fleetPending"></span></label>
-          <button type="button" class="button ghost" id="fleet81-batch" data-i18n="fleetBatch" aria-haspopup="dialog" hidden></button>
+      <div id="server-setup" class="setting-block" hidden>
+        <strong id="server-kind" data-i18n="serverKind88">Sunucu türü</strong>
+        <div class="server-choices" role="group" aria-labelledby="server-kind">
+          <button type="button" class="button ghost" id="add-tunnel" aria-controls="tunnel-settings" aria-pressed="false" data-i18n="newTunnelType88">Tünel</button>
+          <button type="button" class="button ghost" id="add-node" aria-controls="node-add-form" aria-pressed="false" data-i18n="newNodeType88">Node</button>
         </div>
-        <ul id="fleet81-list"></ul>
-        <p class="muted" data-i18n="fleetIntro"></p>
-      </details>
+        <form id="node-add-form" hidden>
+          <div class="node-fields node-add-fields">
+            <label><span data-i18n="nodeName">Sunucu adı</span><input name="name" maxlength="64" required></label>
+            <label><span data-i18n="nodeHost">VPN ve sertifika alan adı</span><input name="host" inputmode="url" placeholder="vpn2.example.com" maxlength="253" required></label>
+            <label><span data-i18n="port">Port</span><input name="port" type="number" min="1" max="65535" value="443" required></label>
+          </div>
+          <label class="access-check"><input type="checkbox" name="private" checked><span data-i18n="nodePrivate"></span></label>
+          <div class="node-actions">
+            <button type="submit" class="button primary" data-i18n="nodeAdd">Node ekle</button>
+            <button type="button" class="button ghost" id="cancel-node-add" data-i18n="cancel">Vazgeç</button>
+          </div>
+        </form>
+      </div>
       <details class="setting-block tunnel-panel" id="tunnel-settings">
         <summary>
           <span class="tunnel-summary-icon" aria-hidden="true"></span>
@@ -900,12 +899,22 @@
           </form>
         </div>
       </details>
-      <div class="server-nav" role="group" aria-label="VPN">
-        <button type="button" class="button ghost" data-servers="server-tunnels" aria-controls="server-tunnels"><span data-i18n="tunnels86">Tüneller</span><strong id="server-tunnel-count">—</strong></button>
-        <button type="button" class="button ghost" data-servers="server-nodes" aria-controls="server-nodes"><span data-i18n="nodeHeading">VPN node’ları</span><strong id="server-node-count">—</strong></button>
+      <details class="setting-block fleet" id="fleet81">
+        <summary><strong data-i18n="fleetTitle"></strong><span class="muted" id="fleet81-count"></span></summary>
+        <div class="fleet-controls">
+          <label><span data-i18n="fleetFind"></span><input type="search" id="fleet81-find" maxlength="256" autocomplete="off"></label>
+          <label class="access-check"><input type="checkbox" id="fleet81-outdated"><span data-i18n="fleetPending"></span></label>
+          <button type="button" class="button ghost" id="fleet81-batch" data-i18n="fleetBatch" aria-haspopup="dialog" hidden></button>
+        </div>
+        <ul id="fleet81-list"></ul>
+        <p class="muted" data-i18n="fleetIntro"></p>
+      </details>
+      <div class="server-nav" role="tablist" aria-labelledby="view-title">
+        <button type="button" class="button ghost" role="tab" id="tab-tunnels" data-servers="server-tunnels" aria-controls="server-tunnels" aria-selected="true"><span data-i18n="tunnels86">Tüneller</span><strong id="server-tunnel-count">—</strong></button>
+        <button type="button" class="button ghost" role="tab" id="tab-nodes" data-servers="server-nodes" aria-controls="server-nodes" aria-selected="false" tabindex="-1"><span data-i18n="nodeHeading">VPN node’ları</span><strong id="server-node-count">—</strong></button>
       </div>
       <div id="server-groups">
-      <div id="server-tunnels" tabindex="-1">
+      <div id="server-tunnels" role="tabpanel" aria-labelledby="tab-tunnels" tabindex="0">
       <p class="muted" id="server-no-tunnels" hidden data-i18n="noTunnels86"></p>
       <section id="tunnel-access" hidden aria-labelledby="access-heading">
         <div class="access-heading-row">
@@ -935,25 +944,13 @@
         <p class="muted" data-i18n="tunnelAccessHint">Atananlar yalnızca seçtiğin tüneli kullanır. Ortak bağlantı yerine kişisel kurulum bağlantılarını paylaş.</p>
       </section>
       </div>
-      <div id="server-nodes" tabindex="-1">
+      <div id="server-nodes" role="tabpanel" aria-labelledby="tab-nodes" tabindex="0" hidden>
       <div class="node-panel-head">
         <h3 data-i18n="nodeHeading"></h3>
         <button type="button" class="button ghost" id="node-access-bulk" data-i18n="nodeAccess"></button>
         <button type="button" class="button ghost" id="node-batch-open" data-i18n="nodeBatch" hidden></button>
       </div>
       <div id="node-list" class="node-list" aria-live="polite"><p class="muted" data-i18n="loading">Yükleniyor</p></div>
-      <details class="setting-block node-add">
-        <summary data-i18n="nodeAdd">Node ekle</summary>
-        <form id="node-add-form">
-          <div class="node-fields node-add-fields">
-            <label><span data-i18n="nodeName">Sunucu adı</span><input name="name" maxlength="64" required></label>
-            <label><span data-i18n="nodeHost">VPN ve sertifika alan adı</span><input name="host" inputmode="url" placeholder="vpn2.example.com" maxlength="253" required></label>
-            <label><span data-i18n="port">Port</span><input name="port" type="number" min="1" max="65535" value="443" required></label>
-          </div>
-          <label class="access-check"><input type="checkbox" name="private" checked><span data-i18n="nodePrivate"></span></label>
-          <button type="submit" class="button primary" data-i18n="nodeAdd">Node ekle</button>
-        </form>
-      </details>
       </div>
       </div>
       <details class="setting-block host-compatibility" id="host-compatibility" hidden>
@@ -1227,8 +1224,7 @@
         <label id="access-customer" hidden><span data-i18n="customerTunnel">Müşteri tüneli</span><select id="access-target"></select></label>
         <label id="access-mode-field" hidden><span data-i18n="accessAction"></span>
           <select id="access-mode">
-            <option value="move-node" data-i18n="moveNode86"></option>
-            <option value="move-tunnel" data-i18n="moveTunnel86"></option>
+            <option value="move-server" data-i18n="moveOne88"></option>
             <option value="move-permitted" data-i18n="moveAny86"></option>
             <option value="add" data-i18n="accessAdd"></option>
             <option value="remove" data-i18n="accessRemove"></option>

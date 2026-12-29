@@ -77,6 +77,7 @@ def panel(browser, request):
         "/api/nodes": {"nodes": [{"id": f"n{i}", "host": f"node{i}.example.test", "port": 443,
                                    "name": f"Node {i}", "status": "ready", "usage_pending": bool(i)} for i in range(2)],
                        "active": "local", "standby": "n1"},
+        "/api/nodes/access": {"nodes": [], "customers": [], "revision": "a" * 64},
         "/api/tunnel": tunnel, "/api/diagnostics/targets": {},
     }
 
@@ -231,7 +232,7 @@ def test_customer_controls(panel):
     page.click("[data-refresh-seconds='5']")
     assert page.evaluate("localStorage.getItem('oc-customer-refresh')") == "5"
     page.click("#show-add")
-    assert page.locator("select[name=max_same_clients] option").count() == 10
+    assert page.input_value("#add-form input[type=number][name=max_same_clients]") == "1"
     page.select_option("#new-expiry-mode", "date")
     assert page.is_visible("#new-date-wrap input")
     page.click("#cancel-add")

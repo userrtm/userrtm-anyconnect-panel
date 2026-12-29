@@ -70,6 +70,7 @@ def test_switch_card_while_reading_then_open_enrollment(dashboard15):
     pw.expect(address).to_have_value('')
     pw.expect(other).to_have_attribute('aria-expanded', 'true')
     fits(page)
+    page.click('#add-server')
     page.click('#add-tunnel')
     assert page.evaluate('reads[1].signal.aborted')
     pw.expect(page.locator('#nodes > #tunnel-settings #tunnel-enroll')).to_be_visible()
