@@ -497,6 +497,15 @@
         const data = await response.json();
         if (!Array.isArray(data.devices)) throw new Error();
         showSubscription(data);
+        {% elif setup.access_revision %}
+        // A committed move may have removed the server pinned by pick or retry.
+        // Stay on the same customer page and let the server choose an allowed endpoint.
+        const revision = response.headers.get('X-Access-Revision');
+        if (response.status === 200 && /^[a-f0-9]{32}$/.test(revision) &&
+            revision !== {{ setup.access_revision|tojson }}) {
+          window.location.replace({{ ('?client=' ~ setup_selected_client)|tojson }});
+          return;
+        }
         {% endif %}
       } catch {
         {% if setup.summary %}showSubscription({stale:true});{% endif %}
