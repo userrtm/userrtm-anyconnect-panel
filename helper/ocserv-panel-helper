@@ -3502,7 +3502,9 @@ def immediate_move_workers(grant, gateways, active, now):
         # For a tunnel move we must know whether its current ingress survives.
         if not key or (routes and ingress == 'unknown'):
             raise ValueError('tunnel_sessions')
-        evidence.append((key, ingress))
+        # A legacy session key may only contain the minute even when
+        # occtl supplies an exact second alongside the formatted start.
+        evidence.append((key, ingress, row.get('raw_connected_at')))
         if ingress not in routes:
             # With only minute precision a reused worker number would be
             # indistinguishable until the end of its first minute.
@@ -3647,8 +3649,16 @@ def set_server_access(req):
         # both username and session start rather than disconnecting by account.
         name = names[0]
         traffic = active[name][0]
+        gateways = routes['gateways']
+        peers, hosts = ingress_maps(gateways)
+        expected = {key: (source, raw) for key, source, raw in ingress}
+
+        def same_session(row, key):
+            current = session_ingress(row, gateways, peers, hosts, utc=True)
+            return (current, row.get('raw_connected_at')) == expected.get(key)
+
         try:
-            traffic['disconnect_sessions']({name: local}, budget=1.1)
+            traffic['disconnect_sessions']({name: local}, budget=1.1, verify=same_session)
             result['_check_closed'] = {(name, key.split(':', 1)[0]) for key in local}
         except (OSError, KeyError, TypeError, RuntimeError, ValueError, subprocess.SubprocessError):
             result['sessions_pending'] = True

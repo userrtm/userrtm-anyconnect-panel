@@ -273,3 +273,41 @@ def test_immediate_node_sync_revokes_only_moved_account(nodes):
     assert 'alice' not in west.agent.PASSWD.read_text()
     assert 'bob' in west.agent.PASSWD.read_text()
     assert 'alice' in east.agent.PASSWD.read_text()
+
+
+@pytest.mark.parametrize('change', ['second', 'route', 'both'])
+def test_immediate_never_disconnects_reused_worker_after_grant_write(prepared, admin, change):
+    """Two rows can have the same legacy minute key even on a recent occtl."""
+    h = prepared
+    commit_access(h, tunnels=[ONE, TWO])
+    now = int(time.time()) // 60 * 60 + 10
+    original = local_worker(19, ONE)
+    original['raw_connected_at'] = now
+    original['Connected at'] = time.strftime('%Y-%m-%d %H:%M', time.gmtime(now))
+    h.inventory.return_value = [original]
+    request = dict(plan(h, paths=[TWO]), timing='now')
+    with patch.object(h.time, 'time', return_value=now):
+        preview = post(admin, request)
+    assert preview.status_code == 200 and preview.json['disconnect_count'] == 1
+    replacement = dict(original)
+    if change != 'route':
+        replacement['raw_connected_at'] += 1
+    if change != 'second':
+        replacement.update(IP=IP[TWO], vhost=TWO)
+    traffic = h.runpy.run_path(h.TRAFFIC)
+    invoke = Mock(return_value=SimpleNamespace(returncode=0))
+    facade = SimpleNamespace(run=invoke, TimeoutExpired=h.subprocess.TimeoutExpired)
+    save = h.save_meta
+
+    def switch_session(*args, **kwargs):
+        save(*args, **kwargs)
+        h.inventory.return_value = [replacement]
+
+    confirmed = dict(request, preview=False, preview_token=preview.json['preview_token'])
+    with patch.object(h.time, 'time', return_value=now + 1), patch.object(h, 'save_meta', side_effect=switch_session), \
+            patch.dict(traffic, subprocess=facade), patch.object(h, 'read_tunnel_sessions', return_value=[replacement]):
+        assert traffic['session_key'](original) == traffic['session_key'](replacement)
+        response = post(admin, confirmed)
+    assert response.status_code == 200 and response.json['sessions_pending']
+    invoke.assert_not_called()
+    assert h.load_meta()['users']['alice']['tunnel'] == TWO
