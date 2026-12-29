@@ -26,15 +26,16 @@ def nodes(dashboard15):
 def review(page):
     page.click('#node-submit')
     pw.expect(page.locator('#node-review')).to_be_visible()
-    pw.expect(page.locator('#node-access-edit')).to_be_hidden()
+    assert page.locator('#node-access-edit').evaluate('el => el.inert')
     pw.expect(page.locator('#node-impact')).to_contain_text('Son geçerlilik')
-    pw.expect(page.locator('#node-confirm')).not_to_be_checked()
+    pw.expect(page.locator('#action-title')).to_have_text('Bu işlemi onaylıyor musun?')
+    pw.expect(page.locator('#submit-action')).to_have_text('Onaylıyorum')
+    assert page.locator('#action-dialog').evaluate('d => d.scrollWidth <= d.clientWidth')
     assert page.locator('#node-access').evaluate('d => d.scrollWidth <= d.clientWidth')
 
 
 def commit(page):
-    page.check('#node-confirm')
-    page.click('#node-submit')
+    page.click('#submit-action')
     pw.expect(page.locator('#node-access')).to_be_hidden()
 
 
@@ -106,7 +107,10 @@ def test_customer_preview_filter_transfer_and_detach(nodes):
     review(page)
     assert h.load_meta()['users'] == before
     assert page.locator('#node-changes li').count() == 9
-    page.click('#node-edit')
+    page.click('#cancel-action')
+    pw.expect(page.locator('#node-submit')).to_be_enabled()
+    assert page.locator('#node-members input:checked').count() == 9
+    assert h.load_meta()['users'] == before
     page.click('#node-clear')
     page.fill('#node-search', 'paid02')
     page.click('#node-select')
@@ -177,6 +181,7 @@ def test_new_account_nodes_and_selected_agent_update(panel):
         fits(page)
         assert page.locator('.node-card').first.evaluate('el=>el.scrollWidth<=el.clientWidth')
     assert '1 Mbps' in page.locator('.node-metrics').first.inner_text()
+    page.click('#general-access > summary')
     page.click('#node-auto')
     # The dialog closes before the asynchronous POST reaches the offline route.
     with page.expect_response('**/api/nodes/failover'):

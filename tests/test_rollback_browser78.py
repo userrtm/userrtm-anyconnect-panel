@@ -36,7 +36,6 @@ def start_rollback(page):
         route.fulfill(json={'started': True, 'started_at': 300})
 
     page.route(BASE + '/api/versions/rollback', rollback)
-    page.on('dialog', lambda dialog: dialog.accept())
     page.evaluate("""() => {
         const original = window.setTimeout;
         window.setTimeout = (fn, delay, ...args) =>
@@ -44,6 +43,8 @@ def start_rollback(page):
         renderSnapshots(['1000000000','2000000000'].map(id => ({id,version:'1.8.74',name:'test'})));
         document.querySelectorAll('.rollback-button').forEach(button => button.click());
     }""")
+    pw.expect(page.locator('#action-message')).to_have_text(page.evaluate("t('confirmRollback')"))
+    page.click('#submit-action')
     return posts
 
 

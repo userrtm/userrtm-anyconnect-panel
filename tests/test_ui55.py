@@ -2,7 +2,7 @@
 from test_monitor_browser53 import URL, refresh, tr
 from test_quality_browser37 import set_language
 from test_resilience_browser54 import sample, visit
-from test_ui_browser import BASE, LABELS, browser, dashboard, fits, panel, pw
+from test_ui_browser import BASE, LABELS, browser, dashboard, fits, panel, pw, show_customer_info
 
 
 def overview():
@@ -128,6 +128,7 @@ def test_customer_history_private_on_demand_and_safe_codes(panel):
     button = row.locator('.disconnect-toggle')
     box = row.locator('.disconnect-history')
     row.locator('summary').click()
+    show_customer_info(row)
     assert not requests
     for language in LABELS:
         set_language(page, language)
@@ -149,7 +150,7 @@ def test_customer_history_private_on_demand_and_safe_codes(panel):
     button.click()
     pw.expect(box).to_have_text(tr(page, 'disconnectMissing'))
     row.locator('summary').click()
-    pw.expect(box).to_be_empty()
+    pw.expect(row.locator('.disconnect-history:not(:empty)')).to_have_count(0)
     assert not [path for path, method, _ in calls if method != 'GET']
 
 
@@ -166,6 +167,7 @@ def test_reopening_or_replacing_customer_ignores_late_disconnects(panel):
     button = row.locator('.disconnect-toggle')
     box = row.locator('.disconnect-history')
     row.locator('summary').click()
+    show_customer_info(row)
     for i in range(2):
         with page.expect_request(DISCONNECTS):
             button.click()
@@ -190,6 +192,7 @@ def test_reopening_or_replacing_customer_ignores_late_disconnects(panel):
     }""")
     pending[2].fulfill(json=reply)
     row.locator('summary').click()
+    show_customer_info(row)
     pw.expect(box).to_be_empty()
     pw.expect(box).to_be_hidden()
 

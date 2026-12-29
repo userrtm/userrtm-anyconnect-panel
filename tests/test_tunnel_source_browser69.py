@@ -41,12 +41,12 @@ def member(page, name):
 def preview(page):
     page.click('#access-submit')
     pw.expect(page.locator('#access-changes')).to_be_visible()
-    pw.expect(page.locator('#access-confirm')).not_to_be_checked()
+    pw.expect(page.locator('#action-title')).to_have_text('Bu işlemi onaylıyor musun?')
+    pw.expect(page.locator('#submit-action')).to_have_text('Onaylıyorum')
 
 
 def commit(page):
-    page.check('#access-confirm')
-    page.click('#access-submit')
+    page.click('#submit-action')
     pw.expect(page.locator('#access-dialog')).to_be_hidden()
 
 
@@ -69,9 +69,9 @@ def test_filtered_transfer_preserves_other_members_and_rechecks_after_edit(sourc
     assert posts == [('/api/tunnel-access', dict(mode='transfer', tunnels=[TWO, ONE], preview=True,
                       general_if_last=False, members=[ref(h, 'paid02')], revision=revision))]
     assert h.load_meta()['users'] == before
-    page.check('#access-confirm')
+    page.click('#cancel-action')
     member(page, 'paid03').check()
-    assert page.is_hidden('#access-changes') and not page.is_checked('#access-confirm')
+    assert page.is_hidden('#access-changes') and member(page, 'paid02').is_checked()
     preview(page)
     pw.expect(page.locator('#access-change-list li')).to_have_count(2)
     for text in ('paid02', 'paid03', ONE, TWO):
@@ -91,7 +91,7 @@ def test_filtered_transfer_preserves_other_members_and_rechecks_after_edit(sourc
             assert after[name] == before[name]
 
 
-def test_detach_keeps_other_grants_and_requires_separate_last_grant_consent(source):
+def test_detach_keeps_other_grants_and_includes_last_grant_consent(source):
     page, h, posts = source
     page.click(f'[data-tunnel-id="{TWO}"]')
     pw.expect(page.locator('#tunnel-empty')).to_be_visible()
@@ -99,15 +99,18 @@ def test_detach_keeps_other_grants_and_requires_separate_last_grant_consent(sour
     page.click('#tunnel-empty')
     page.select_option('#access-source-mode', 'detach')
     member(page, 'paid04').check()
-    assert page.is_hidden('#access-last')
     preview(page)
     assert posts[-1][1]['general_if_last'] is False
+    assert page.is_hidden('#access-last-text')
+    page.click('#cancel-action')
     member(page, 'paid02').check()
-    pw.expect(page.locator('#access-last')).to_be_visible()
-    assert not page.is_checked('#access-last') and page.is_hidden('#access-changes')
-    page.locator('#access-form').evaluate('form => form.requestSubmit()')
-    assert len(posts) == 1 and card(h, TWO)['count'] == 4
-    page.check('#access-last')
+    preview(page)
+    pw.expect(page.locator('#access-last-text')).to_contain_text('1 müşteri genel VPN erişimine geçecek')
+    page.keyboard.press('Escape')
+    pw.expect(page.locator('#access-submit')).to_be_enabled()
+    assert len(posts) == 2 and all(body['preview'] for _, body in posts)
+    assert card(h, TWO)['count'] == 4
+    assert member(page, 'paid02').is_checked() and member(page, 'paid04').is_checked()
     preview(page)
     assert posts[-1][1]['mode'] == 'detach' and posts[-1][1]['tunnels'] == [TWO]
     assert posts[-1][1]['general_if_last'] is True
@@ -133,8 +136,7 @@ def test_preview_is_invalid_after_another_admin_changes_the_policy(source):
     preview(page)
     access(h, 'add', [TWO], names=['paid07'])
     page.evaluate('load()')
-    page.check('#access-confirm')
-    page.click('#access-submit')
+    page.click('#submit-action')
     pw.expect(page.locator('#access-error')).to_have_text(page.evaluate("t('tunnel_changed')"))
     assert len(posts) == 1 and posts[0][1]['preview']
     assert page.is_hidden('#access-changes') and card(h, TWO)['count'] == 5
@@ -197,6 +199,6 @@ def test_unavailable_source_only_offers_other_ready_managed_targets_in_all_langu
         page.click('#access-cancel')
     assert len(translations) == len(LABELS)
     page.click('#gateway-bulk-access')
-    assert page.is_hidden('#access-source-mode') and page.is_hidden('#access-last')
+    assert page.is_hidden('#access-source-mode') and page.is_hidden('#access-last-text')
     assert page.locator('#access-members input:checked').count() == 0
     assert all(method == 'GET' for _, method, _ in calls)

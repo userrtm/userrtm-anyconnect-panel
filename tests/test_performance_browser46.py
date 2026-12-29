@@ -1,5 +1,5 @@
 """Offline v1.8.46 rendering checks. Assert work counts instead of machine-dependent timings."""
-from test_ui_browser import BASE, browser, dashboard, fits, panel, pw  # noqa: F401
+from test_ui_browser import BASE, browser, dashboard, fits, panel, pw, show_customer_info  # noqa: F401
 
 
 def manual_dashboard(page):
@@ -31,6 +31,7 @@ def test_large_page_mounts_only_requested_details_and_shows_fresh_traffic(panel)
     }""")
     assert row.locator(".traffic-number").inner_text() == "6 MB"
     row.locator("summary").press("Enter")
+    show_customer_info(row)
     assert row.locator(".traffic-detail").inner_text() == "↓ 5 MB · ↑ 1 MB"
     assert row.locator("[data-action=copy-setup]").get_attribute("data-url") == "/setup/0"
     assert page.locator(".customer-expanded").count() == 1
@@ -38,6 +39,7 @@ def test_large_page_mounts_only_requested_details_and_shows_fresh_traffic(panel)
     row.locator("summary").click()
     page.evaluate("telemetry.users.account10000.download = 8000000; refreshCustomerRows()")
     row.locator("summary").click()
+    show_customer_info(row)
     assert row.locator(".traffic-detail").inner_text() == "↓ 8 MB · ↑ 1 MB"
     page.evaluate("""() => {
         const users = cachedState.users.slice();

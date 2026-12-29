@@ -4,6 +4,18 @@
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
+## v1.8.86 · Node ve tünel yönetimi
+
+**Müşteriler → Toplu erişim** ekranından veya bir sunucunun kartından seçtiğiniz hesapları tek bir node’a, tek bir tünele veya seçtiğiniz tünel grubuna taşıyabilirsiniz. Açık oturumu olan veya durumu doğrulanamayan hesaplar yeni taşıma işleminde atlanır. [Yenilikler ve sınırlar](RELEASE-1.8.86.md)
+
+## v1.8.85 · Test anahtarları ve süresi dolan profiller
+
+**Müşteri ekle** menüsünde 1 veya 2 saatlik test hesabı açabilir, kullanıcı adı ve parolayı birlikte oluşturabilirsiniz. **Ayarlar → Süresi dolan profiller** bölümünde elle silmeyi veya sürenin bitiminden 3 ya da 7 gün sonra çöp kutusuna taşımayı seçebilirsiniz. Başlangıçta elle silme geçerlidir. [İşleyiş ve sınırlar](RELEASE-1.8.85.md)
+
+## v1.8.84 · Mobil müşteri işlemleri ve tek onay
+
+Telefon ekranında seçtiğiniz müşterinin altında **Link, QR, Cihaz, Süre ve Diğer** düğmeleri açılır. Notlara ve bağlantı geçmişine **Diğer → Müşteri ayrıntıları** yoluyla ulaşabilirsiniz. Tünel ve node işlemlerinde onay kutuları kaldırıldı. Kaydettiğinizde değişikliği inceleyip onaylayabilir veya seçimlerinizi koruyarak geri dönebilirsiniz. [Kapsam ve sınırlar](RELEASE-1.8.84.md)
+
 ## v1.8.83 · iPhone tünel düzeltmesinin kurulumu
 
 Panelin dosya izinlerinden kaynaklanan 503 hatası giderildi. **Ayarlar → Güncelleme ve geri alma → iPhone tünel videosu** bölümünden düzeltmeyi kurabilir ve aynı yerden geri alabilirsiniz. Açık bağlantılar mevcut motorla devam eder. [Kurulum ve doğrulama](RELEASE-1.8.83.md)
@@ -611,10 +623,10 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 
 ## Tek komutla kurulum
 
-Önce [v1.8.83 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.83) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
+Önce [v1.8.86 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.86) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.83 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.83/install.sh)
+USERRTM_INSTALL_REF=v1.8.86 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.86/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.

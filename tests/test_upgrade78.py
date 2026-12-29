@@ -15,6 +15,10 @@ from test_yt_upgrade import install_candidate, prior_updater
     ('1.8.79', 'v1.8.79'),
     ('1.8.80', 'v1.8.80'),
     ('1.8.81', 'v1.8.81'),
+    ('1.8.82', 'v1.8.82'),
+    ('1.8.83', 'v1.8.83'),
+    ('1.8.84', 'v1.8.84'),
+    ('1.8.85', 'v1.8.85'),
 ])
 def test_upgrade_and_return_with_active_vpn_and_profile_balancing(installation, previous, revision):
     env = installation

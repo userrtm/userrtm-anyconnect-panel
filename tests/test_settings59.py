@@ -19,7 +19,7 @@ def test_settings_directory_keyboard_search_status_and_scope(panel):
     page.goto(BASE + '/#settings')
     groups = page.locator('#settings-groups > details')
     opened = page.locator('#settings-groups > details[open]')
-    pw.expect(groups).to_have_count(8)
+    pw.expect(groups).to_have_count(9)
     pw.expect(opened).to_have_count(0)
     search = page.locator('#settings-search')
     pw.expect(page.locator('#settings-speed > summary')).to_contain_text('29 gün 23 sa')

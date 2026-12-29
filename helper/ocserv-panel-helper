@@ -115,7 +115,10 @@ CUSTOMER_OPERATIONS.update(TUNNEL_OPERATIONS)
 NODE_MANAGEMENT = {'node_align_engine', 'node_setup', 'node_enroll', 'node_intent', 'node_settings', 'node_failover',
                    'profile_balance'}
 CUSTOMER_OPERATIONS.update(NODE_MANAGEMENT | {'node_access', 'set_node_access'})
+CUSTOMER_OPERATIONS.add('set_server_access')
 CUSTOMER_OPERATIONS.update({'youtube_sync', 'set_customer_note', 'set_tunnel_display', 'management81'})
+CUSTOMER_OPERATIONS.update({'preview_user_tunnel', 'preview_tunnel_policy'})
+CUSTOMER_OPERATIONS.add('expiry_retention')
 CUSTOMER_OPERATIONS.update({'tunnel_policy', 'set_tunnel_policy', 'set_user_tunnel', 'set_tunnel_access', 'profile', 'server_presence'})
 TUNNEL_POLICY_VERSION = 1
 MULTI_TUNNEL_ACCESS = 1
@@ -521,6 +524,120 @@ def expire_users(meta=None, *, retry_inactive=False, fast=False):
             meta['pending_revocations'] = sorted(remaining)
             save_meta(meta)
     return changed
+
+def retention_days(value):
+    if type(value) is not int or value not in (0, 3, 7):
+        raise ValueError('retention_invalid')
+    return value
+
+
+def expired_profile(row, cutoff):
+    # A manually disabled (including freshly restored) account is never swept.
+    return (isinstance(row, dict) and row.get('status') == 'expired'
+            and type(row.get('expires_at')) is int and 0 < row['expires_at'] <= cutoff)
+
+
+def expiry_retention_view(meta):
+    now = int(time.time())
+    days = meta.get('expiry_retention_days', 0)
+    if type(days) is not int or days not in (0, 3, 7):
+        days = 0  # Invalid policy must never enable deletion or block ordinary panel reads.
+    result = {'days': days, 'due3': 0, 'due7': 0}
+    for row in meta['users'].values():
+        if expired_profile(row, now - 3 * 86400):
+            result['due3'] += 1
+            if row['expires_at'] <= now - 7 * 86400:
+                result['due7'] += 1
+    return result
+
+
+def set_expiry_retention(req):
+    if (set(req) != {'op', 'days', 'expected_days', 'due'} or
+            type(req['due']) is not int or req['due'] < 0):
+        raise ValueError('retention_invalid')
+    days = retention_days(req['days'])
+    meta = load_meta()
+    view = expiry_retention_view(meta)
+    if (retention_days(req['expected_days']) != view['days']
+            or req['due'] != (view['due' + str(days)] if days else 0)):
+        raise ValueError('retention_changed')
+    # Store only the policy. There is deliberately no queue of usernames.
+    meta['expiry_retention_days'] = days
+    save_meta(meta, bulk=True)
+    return dict(view, days=days)
+
+
+def discard_expired_report(name, token):
+    if not token or not PANEL_DATABASE.is_file():
+        return
+    try:
+        with closing(sqlite3.connect(PANEL_DATABASE.as_uri() + '?mode=rw', uri=True, timeout=0.1)) as db, db:
+            db.execute('DELETE FROM setup_device_reports WHERE username=? AND setup_hash=?',
+                       (name, hashlib.sha256(token.encode()).hexdigest()))
+    except sqlite3.Error:
+        # A committed deletion cannot be rolled back for a device hint. The
+        # panel also rejects reports from other setup tokens on every read.
+        print('Could not clear the expired device hint.', file=sys.stderr)
+
+
+def sweep_expired_profiles():
+    """Only the five-minute timer calls this, after normal access expiry.
+
+    Check each account under its own short writer lock. Login, renewal and
+    manual policy changes can interleave without stale queued deletions.
+    """
+    initial = load_meta()
+    days = retention_days(initial.get('expiry_retention_days', 0))
+    if not days:
+        return 0
+    cutoff = int(time.time()) - days * 86400
+    candidates = [(row['expires_at'], name, row.get('profile_token'))
+                  for name, row in initial['users'].items()
+                  if USERNAME_RE.fullmatch(name) and expired_profile(row, cutoff)]
+    if not candidates:
+        return 0
+    removed = 0
+    # A different account, policy or credential may now own this name.
+    # A busy panel defers the remaining work until a later timer tick.
+    deadline = time.monotonic() + 1.0
+    for expiry, name, token in sorted(candidates):
+        if removed >= 10 or time.monotonic() >= deadline:
+            break
+        if not isinstance(token, str) or not PROFILE_TOKEN_RE.fullmatch(token):
+            continue
+        with CUSTOMER_LOCK.open('a', encoding='utf-8') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                break
+            meta = load_meta()
+            if retention_days(meta.get('expiry_retention_days', 0)) != days:
+                break
+            row = meta['users'].get(name)
+            now = int(time.time())
+            if (not expired_profile(row, now - days * 86400)
+                    or row['expires_at'] != expiry or row.get('profile_token') != token
+                    or row.get('setup_token') != initial['users'][name].get('setup_token')):
+                continue
+            entries = [line for line in _user_lines() if line.startswith(name + ':')]
+            if (len(entries) != 1 or not entries[0].rsplit(':', 1)[-1].startswith('!')
+                    or ('setup_password_revision' in row and
+                        row['setup_password_revision'] != password_revision(entries[0]))):
+                continue
+            try:
+                _, sessions, _ = limit_inventory(name, load_nodes(), now, secrets.token_bytes(32))
+                if sessions:
+                    continue
+                # The manual path handles rollback, the bounded recycle bin,
+                # node/local usage and pending revocation of any late worker.
+                action({'op': 'delete_user', 'username': name, 'expected_profile': token})
+            except (OSError, ValueError, RuntimeError, TypeError, KeyError, sqlite3.Error, subprocess.SubprocessError):
+                print('Expired profile cleanup deferred.', file=sys.stderr)
+                continue
+            removed += 1
+            discard_expired_report(name, row.get('setup_token'))
+    return removed
+
 
 def get_settings():
     content = CONFIG.read_text(encoding='utf-8')
@@ -1551,7 +1668,7 @@ def close_tunnel_sessions(workers, *, by_id=False):
         print('Could not disconnect a previous tunnel session.', file=sys.stderr)
 
 
-def tunnel_edit_review(req, meta, changes, rows, workers):
+def tunnel_edit_review(req, meta, changes, rows, workers, *, preview_only=False):
     """Recompute impact under the same customer lock as the write. Never return worker identities."""
     now = int(time.time())
     names = {change['username'] for change in changes}
@@ -1568,7 +1685,7 @@ def tunnel_edit_review(req, meta, changes, rows, workers):
     count = len(workers) + sum(item[2] for item in remote)
     bulk = req['op'] == 'set_tunnel_access'
     supplied = req.get('preview_token')
-    preview = req.get('preview') if bulk else bool(count or uncertain) and supplied is None
+    preview = preview_only or (req.get('preview') if bulk else bool(count or uncertain) and supplied is None)
     if preview:
         expires = now + 120
     elif not bulk and supplied is None:
@@ -1600,7 +1717,7 @@ def tunnel_edit_review(req, meta, changes, rows, workers):
     return None
 
 
-def set_tunnel_membership(req):
+def set_tunnel_membership(req, *, preview_only=False):
     # The caller holds CUSTOMER_LOCK. Do not race a release swap or recovery.
     with CONFIG_LOCK.open('a') as lock:
         try:
@@ -1672,8 +1789,8 @@ def set_tunnel_membership(req):
         result = tunnel_policy_view(meta, gateways)
         rows = read_tunnel_sessions() if moved else []
         workers = incompatible_tunnel_sessions(meta, gateways, moved=moved, rows=rows)
-        review = tunnel_edit_review(req, meta, changes, rows, workers)
-        if review is not None:
+        review = tunnel_edit_review(req, meta, changes, rows, workers, preview_only=preview_only)
+        if preview_only or review is not None:
             return review
         if bulk and not moved:
             return result
@@ -1948,6 +2065,30 @@ def tunnel_status(state, now):
             'removing': bool(state.get('removing')), 'peer_config': state.get('peer_config', False),
             'mode': 'automatic' if state.get('hub_address') else 'manual',
             'can_force_remove': bool(state)}
+
+
+def tunnel_editor_snapshots(gateways):
+    """Prime the admin card editors from the same locked read as the customer list.
+
+    Only the automatic gateway fields used by the inline form belong here.
+    Never put registration keys, peer data or volatile heartbeat times in the list.
+    """
+    now = int(time.time())
+    editors = {}
+    for domain, gateway in gateways.items():
+        if not gateway.get('hub_address') or gateway.get('removing') or gateway.get('domain') != domain:
+            continue
+        state = tunnel_status(gateway, now)
+        item = {key: state[key] for key in ('domain', 'registration', 'public_ip', 'mode', 'connected',
+                'phase', 'error', 'probe_retry', 'tls_local', 'replacement_ip', 'replacement_expires_at')
+                if key in state}
+        for field in ('applied', 'desired'):
+            if route := state[field]:
+                item[field] = {key: route[key] for key in ('id', 'target', 'domain') if key in route}
+        if state['progress'].get('gateway_applied_at'):
+            item['progress'] = {'gateway_applied_at': True}
+        editors[domain] = item
+    return editors
 
 
 def set_tunnel_request(state, route, now):
@@ -2818,7 +2959,11 @@ def node_membership_view(registry, meta, tunnels, now, inventory):
         status = row.get('status', 'active')
         if status == 'active' and row.get('expires_at') and row['expires_at'] <= now:
             status = 'expired'
-        members.append({'username': name, 'nodes': ids, 'node_all': bool(row.get('node_all')),
+        # Match the opaque customer-list identifier without returning a profile
+        # token. The revision below protects the interval from preview to save.
+        token = row.get('profile_token')
+        identity = hashlib.sha256(b'favorite.v1:' + token.encode()).hexdigest() if isinstance(token, str) and token else None
+        members.append({'username': name, 'favorite_id': identity, 'nodes': ids, 'node_all': bool(row.get('node_all')),
                         'general': general_access(row), 'status': status,
                         'tunnels': all_tunnels if row.get('tunnel_all') else selected_tunnels(row),
                         'tunnel_all': bool(row.get('tunnel_all')),
@@ -2928,6 +3073,125 @@ def node_worker_losses(registry, changes, now):
             if count:
                 workers.append((key, name, count, sorted(current.get('session_keys', [])), active))
     return workers, uncertain
+
+
+def server_access_counts(registry, names, now, secret):
+    """Unknown inventories cannot establish that a customer's VPN is idle."""
+    try:
+        traffic, gates, state, rows, snapshots = limit_sources(registry)
+        if any(node_registered(node) and not node.get('last_seen') for node in registry['nodes'].values()):
+            return {}
+        # Index a single local inventory for the batch. Keep in-flight grants
+        # in the check even if the latest worker sample predates their login.
+        local, workers = {}, set()
+        for row in rows:
+            if not isinstance(row, dict) or not row.get('State'):
+                return {}
+            if row['State'] != 'connected':
+                continue
+            name, worker = row.get('Username'), str(row.get('ID', ''))
+            if not isinstance(name, str) or not name or not worker or worker in workers:
+                return {}
+            workers.add(worker)
+            local.setdefault(name, []).append(row)
+        counts = {}
+        for name in names:
+            sources = traffic, gates, state, local.get(name, []), snapshots
+            try:
+                _, choices, _ = limit_inventory(name, registry, now, secret, sources=sources)
+            except ValueError:
+                continue
+            counts[name] = len(choices)
+        return counts
+    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
+        return {}
+
+
+def set_server_access(req):
+    """Preview and commit both hold CUSTOMER_LOCK. Do not disconnect or queue anyone."""
+    preview = req.get('preview')
+    fields = {'op', 'revision', 'node_revision', 'mode', 'nodes', 'tunnels', 'members', 'preview'}
+    if preview is False:
+        fields.add('preview_token')
+    entries, nodes, tunnels = req.get('members'), req.get('nodes'), req.get('tunnels')
+    if (set(req) != fields or type(preview) is not bool
+            or not isinstance(entries, list) or not 1 <= len(entries) <= 100000
+            or not isinstance(nodes, list) or not isinstance(tunnels, list)
+            or (req['mode'], len(nodes), bool(tunnels)) not in (('node', 1, False), ('tunnels', 0, True))
+            or any(not isinstance(key, str) or not NODE_ID.fullmatch(key) for key in nodes)
+            or any(not isinstance(member, dict) or set(member) != {'username', 'expected_profile'}
+                   or not isinstance(member['expected_profile'], str) or len(member['expected_profile']) > 128
+                   or not PROFILE_TOKEN_RE.fullmatch(member['expected_profile']) for member in entries)):
+        raise ValueError('node_invalid')
+    with CONFIG_LOCK.open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError('node_changed') from None
+        now = int(time.time())
+        registry, meta, routes = load_nodes(), load_meta(), load_tunnels()
+        names = [checked_tunnel_member(meta, entry) for entry in entries]
+        if len(set(names)) != len(names):
+            raise ValueError('node_invalid')
+        policy = tunnel_policy_view(meta, routes['gateways'])
+        if req['revision'] != policy['revision']:
+            raise ValueError('tunnel_changed')
+        view = node_membership_view(registry, meta, routes, now, None)
+        if req['node_revision'] != view['revision']:
+            raise ValueError('node_changed')
+        check_tunnel_admission(policy)
+        if nodes:
+            if not any(item['id'] == nodes[0] and item['ready'] for item in view['nodes']):
+                raise ValueError('node_unavailable')
+            grant = {'nodes': nodes}
+        else:
+            # Validate every destination, including grants already held by
+            # some members. Never substitute a public or future gateway.
+            grant = access_fields(policy, {}, 'selected', tunnels)
+        secret = SECRET_KEY.read_bytes().strip()
+        if not secret:
+            raise ValueError('node_changed')
+        grants = ('nodes', 'node_all', 'tunnel', 'tunnels', 'tunnel_all')
+        changed = [name for name in names
+                   if {k: meta['users'][name][k] for k in grants if k in meta['users'][name]} != grant]
+        counts = server_access_counts(registry, changed, now, secret) if changed else {}
+        originals = {item['username']: item for item in view['customers']}
+        changes, blocked = [], []
+        for name in changed:
+            count = counts.get(name)
+            if count != 0:
+                blocked.append({'username': name, 'sessions': count, 'reason': 'online' if count else 'unknown'})
+                continue
+            before = originals[name]
+            changes.append({'username': name, 'before_general': before['general'],
+                            'before_nodes': before['nodes'], 'before_node_all': before['node_all'],
+                            'before_tunnels': before['tunnels'], 'before_tunnel_all': before['tunnel_all'],
+                            'after_nodes': nodes, 'after_tunnels': tunnels})
+        supplied = req.get('preview_token')
+        if preview:
+            expires = now + 120
+        else:
+            if not isinstance(supplied, str) or not re.fullmatch('[a-f0-9]{72}', supplied):
+                raise ValueError('node_changed')
+            expires = int(supplied[:8], 16)
+            if not now < expires <= now + 120:
+                raise ValueError('node_changed')
+        intent = {k: v for k, v in req.items() if k not in ('preview', 'preview_token')}
+        digest = limit_digest(secret, ['server-access-v1', expires, intent, changes, blocked])
+        token = f'{expires:08x}' + digest
+        result = {'blocked': blocked, 'online_count': sum(r['sessions'] or 0 for r in blocked),
+                  'disconnect_count': 0}
+        if preview:
+            return {**result, 'changes': changes, 'preview_token': token, 'expires_at': expires}
+        if not changes or not secrets.compare_digest(supplied, token) or int(time.time()) >= expires:
+            raise ValueError('node_changed')
+        for change in changes:
+            row = meta['users'][change['username']]
+            for key in (*grants, 'web_login_codes'):
+                row.pop(key, None)
+            row.update(grant)
+        save_meta(meta, bulk=True)
+        return {**result, 'applied': len(changes)}
 
 
 def node_access(req):
@@ -4137,7 +4401,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.83' and node.get('admission') is True
+    return (node.get('version') == '1.8.86' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -4195,7 +4459,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.83'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.86'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -4418,11 +4682,34 @@ def activate_node_replacement(registry, node_id, change, now):
         raise
 
 
+def node_editor_revision(key, node):
+    # Do not invalidate an open editor on every agent heartbeat. Bind changes
+    # to the actual peer and the address and settings the administrator saw.
+    current = [key, node['host'], node['port'], node.get('ip', ''), node['name'],
+               node.get('token_digest'), bool(node.get('pinned')), bool(node.get('maintenance')),
+               (node.get('change') or {}).get('id')]
+    return hashlib.sha256(json.dumps(current, separators=(',', ':')).encode()).hexdigest()
+
+
+def check_node_editor(req, node):
+    if 'node_revision' in req and req['node_revision'] != node_editor_revision(req['id'], node):
+        raise ValueError('node_setup_stale')
+
+
+def node_exit_count(gateways, key):
+    return sum(any((state.get(field) or {}).get('target') == key for field in ('desired', 'applied'))
+               for state in gateways.values())
+
+
 def node_setup(registry, req, now):
     nodes = registry['nodes']
     node_id, action = req.get('id'), req.get('action')
     node = nodes.get(node_id) if isinstance(node_id, str) else None
     if not node:
+        raise ValueError('node_setup_invalid')
+    check_node_editor(req, node)
+    if 'scope' in req and (action != 'address' or req['scope'] not in ('ip', 'domain')
+                           or 'node_revision' not in req):
         raise ValueError('node_setup_invalid')
     change = node.get('change')
     if action in ('cancel', 'apply'):
@@ -4457,6 +4744,13 @@ def node_setup(registry, req, now):
     host, ip = node['host'], ''
     if action != 'install':
         host, ip = node_setup_endpoint(nodes, node_id, req.get('host') or host, req.get('ip'), action)
+        if req.get('scope') == 'ip' and (host != node['host'] or ip == node.get('ip')):
+            raise ValueError('node_setup_address')
+        # Older enrollments do not always have an IP. In that case the
+        # administrator supplies it for DNS and certificate verification.
+        if req.get('scope') == 'domain' and (host == node['host'] or
+                (node.get('ip') and ip != node['ip'])):
+            raise ValueError('node_setup_domain')
     if action == 'address' and (not valid_node_version(node.get('version'))
                                 or node_version_number(node['version']) < (1, 8, 74)):
         raise ValueError('node_setup_upgrade')
@@ -4538,12 +4832,13 @@ def sync_replacement(registry, req, now):
 def node_settings(registry, req, now):
     key = req.get('id')
     nodes = registry['nodes']
-    changes = {field: value for field, value in req.items() if field not in ('op', 'id')}
+    changes = {field: value for field, value in req.items() if field not in ('op', 'id', 'node_revision')}
     if (not isinstance(key, str) or key not in nodes or not changes
             or set(changes) - {'name', 'pinned', 'maintenance'}
             or any(type(value) is not bool for field, value in changes.items() if field != 'name')):
         raise ValueError('node_invalid')
     node = nodes[key]
+    check_node_editor(req, node)
     if 'name' in changes:
         name = changes['name']
         if not isinstance(name, str) or not name.strip() or len(name) > 64 or not name.isprintable():
@@ -4758,6 +5053,7 @@ def node_metrics(node_id, node, now):
         'down_bps': measured.get('down_bps') if active else None,
         'up_bps': measured.get('up_bps') if active else None,
         'online': len(rows) if active else None,
+        'reported_sessions': sum(row['sessions'] for row in rows) if active else None,
         'dtls': sum(row['dtls'] for row in rows) if known else None,
         'tls': sum(row['sessions'] - row['dtls'] for row in rows) if known else None,
     }
@@ -4947,8 +5243,26 @@ def node_action(req):
         node_id = req.get('id')
         if not isinstance(node_id, str) or node_id not in nodes:
             raise ValueError('Node not found.')
+        node = nodes[node_id]
+        check_node_editor(req, node)
         tunnels = load_tunnels()
         gateways = tunnels['gateways'].values()
+        if 'node_revision' in req:
+            # A dialog can remain open while another administrator starts a
+            # deployment, picks a standby or changes the customer grants.
+            if (node_id in (registry.get('active'), registry.get('standby'))
+                    or assigned_node_counts(nodes, load_meta())[node_id]
+                    or node_exit_count(tunnels['gateways'], node_id)):
+                raise ValueError('node_in_use')
+            if (node_change_active(node, now) or pending_disconnects(node, now)
+                    or node_update_phase(node.get('update_job', {}), now) in NODE_UPDATE_PENDING):
+                raise ValueError('node_setup_busy')
+            if node_registered(node) and now - node.get('last_seen', 0) <= 660:
+                # Do not assume that unknown session counts are zero.
+                if (now - node.get('last_seen', 0) > NODE_HEARTBEAT_MAX_AGE or
+                        ((node.get('telemetry') or {}).get('sessions') is None
+                         and node_metrics(node_id, node, now)['reported_sessions'] is None)):
+                    raise ValueError('node_in_use')
         if any((state.get(key) or {}).get('target') == node_id for state in gateways for key in ('desired', 'applied')):
             raise ValueError('Switch away from this VPN tunnel exit before removing the node.')
         if node_id == registry['active']:
@@ -5011,6 +5325,9 @@ def node_action(req):
             **({'local_route_blocked': True} if 'local' in blocked else {}),
             'tunnels': relays, 'nodes': [
         {'id': node_id, **{key: node.get(key) for key in fields}, 'status': node_status(node, revisions[node_id], now),
+         'node_revision': node_editor_revision(node_id, node),
+         'exit_count': node_exit_count(tunnels['gateways'], node_id),
+         'route_reserved': node_id in (registry.get('active'), registry.get('standby')),
          'private': bool(node.get('private')), 'count': counts[node_id],
          **({'route_blocked': True} if node_id in blocked else {}),
          'update': {'phase': node_update_phase(node.get('update_job', {}), now),
@@ -6455,6 +6772,7 @@ def validate_backup_data(names, read, *, missing_passwords=()):
         raise ValueError('Invalid customer metadata structure in users.json.')
     records = meta['users']
     validate_management81(meta.get('management81', {}))
+    retention_days(meta.get('expiry_retention_days', 0))
     if (not isinstance(missing_passwords, (list, tuple))
             or any(not isinstance(name, str) or name not in records or name in accounts for name in missing_passwords)):
         raise ValueError('Invalid missing password list in backup.')
@@ -8278,7 +8596,7 @@ _RELAY_DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 _RELAY_HISTORY = Path('/var/lib/userrtm-ocserv-transition')
 _RELAY_HUB_LOCK = Path('/run/userrtm-hub.lock')
 _RELAY_MARK = b'iOS relay bounded DPD retry active'
-_RELAY_VERSION = '1.8.83'
+_RELAY_VERSION = '1.8.86'
 
 
 def _relay_require(condition, message='Ana sunucunun mevcut motoru bu geçişe uygun değil.'):
@@ -12113,6 +12431,8 @@ def action(req, *, include_service=True):
         return set_tunnel_display(req)
     if op == 'management81':
         return management81(req)
+    if op == 'expiry_retention':
+        return set_expiry_retention(req)
     if op == 'set_customer_note':
         if set(req) != {'op', 'username', 'note', 'expected_profile'}:
             raise ValueError('Invalid customer note.')
@@ -12138,6 +12458,9 @@ def action(req, *, include_service=True):
         if not recheck:
             raise ValueError('tunnel_hub_required')
         return recheck(globals(), req)
+    if op in ('preview_user_tunnel', 'preview_tunnel_policy'):
+        # The preview must cover exactly the eventual write, including its operation.
+        return set_tunnel_membership(dict(req, op='set_' + op.removeprefix('preview_')), preview_only=True)
     if op in ('set_tunnel_policy', 'set_user_tunnel', 'set_tunnel_access'):
         return set_tunnel_membership(req)
     if op in TUNNEL_OPERATIONS:
@@ -12146,6 +12469,8 @@ def action(req, *, include_service=True):
         return session_admission(load_nodes(), 'local', req.get('admission'))
     if op in ('node_access', 'set_node_access'):
         return node_access(req)
+    if op == 'set_server_access':
+        return set_server_access(req)
     if op in NODE_MANAGEMENT or op in ('node_admission', 'nodes', 'add_node', 'remove_node', 'route_nodes', 'queue_node_update', 'sync_node', 'node_usage', 'reveal_node_key', 'recover_node_key'):
         view = node_action(req)
         return add_engine_comparisons(view) if include_service and op in ('nodes', 'route_nodes') else view
@@ -12278,11 +12603,13 @@ def action(req, *, include_service=True):
         result = {
             'users': snapshot(meta, gateways=gateways),
             'tunnel_policy': tunnel_policy_view(meta, gateways),
+            'tunnel_editors': tunnel_editor_snapshots(gateways),
         }
         local = get_settings()
         network = network_settings(local=local)
         if op == 'customers':
             return {**result, 'settings': network}
+        result['expiry_retention'] = expiry_retention_view(meta)
         endpoints = profile_endpoints(config=network, meta=meta, registry=registry, local=local)
         result['settings'] = {**local, **network, 'endpoints': endpoints}
         return add_service_state(result) if include_service else result
@@ -12647,6 +12974,10 @@ def main():
         return
     if sys.argv[1:] == ['--expire']:
         result = locked_action({'op': 'expire'})
+        try:
+            result['recycled'] = sweep_expired_profiles()
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, sqlite3.Error, subprocess.SubprocessError):
+            print('Expiry retention unavailable. Will retry next cycle.', file=sys.stderr)
         try:
             record_standalone_node_health()
         except (OSError, ValueError, KeyError, RuntimeError, sqlite3.Error):

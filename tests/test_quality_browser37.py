@@ -2,7 +2,7 @@
 import re
 import time
 
-from test_ui_browser import BASE, LABELS, browser, dashboard, fits, panel, pw, tunnel_dashboard
+from test_ui_browser import BASE, LABELS, browser, dashboard, fits, panel, pw, show_customer_info, tunnel_dashboard
 
 
 DEVICE = BASE + '/api/diagnostics/device/'
@@ -203,12 +203,14 @@ def test_transport_labels_track_same_tunnel_and_skip_remote_nodes(panel):
     for member, label in [('member00', 'DTLS/UDP'), ('member02', 'TLS/TCP'), ('member03', 'DTLS + TLS')]:
         row = page.locator(f'details[data-user="{member}"]')
         row.locator('summary').click()
+        show_customer_info(row)
         pw.expect(row.locator('.session-transport')).to_be_visible()
         pw.expect(row.locator('.session-transport')).to_have_text(label)
         row.locator('summary').click()
     for member in ('member04', 'member05'):
         legacy = page.locator(f'details[data-user="{member}"]')
         legacy.locator('summary').click()
+        show_customer_info(legacy)
         pw.expect(legacy).to_have_attribute('data-connection', 'online')
         pw.expect(legacy.locator('.session-transport')).to_be_hidden()
         legacy.locator('summary').click()

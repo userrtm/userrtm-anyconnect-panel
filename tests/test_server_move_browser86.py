@@ -1,0 +1,100 @@
+"""Server cards, target selection and explicit confirmation through Flask and the panel helper."""
+import time
+
+import pytest
+
+from test_node_browser74 import nodes
+from test_server_access86 import with_inventory
+from test_tunnel_dashboard import dashboard15
+from test_tunnel_policy import ONE, TWO, assign, call, customer, hub, installed, publish
+from test_ui_browser import BASE, browser, fits, panel, pw
+
+
+def choose(page, *users):
+    for name in users:
+        page.fill('#access-search', name)
+        page.click('#access-select')
+
+
+@pytest.mark.parametrize('width', [360, 1440])
+def test_exclusive_node_target_and_skip_in_use(nodes, width):
+    page, h, east, west = nodes
+    page.set_viewport_size(dict(width=width, height=800))
+    page.click('[data-servers="server-nodes"]')
+    pw.expect(page.locator('#server-nodes')).to_be_focused()
+    pw.expect(page.locator('#server-node-count')).to_have_text('2')
+    pw.expect(page.locator('#server-tunnel-count')).to_have_text('1')
+    box = lambda item: page.locator('#' + item).bounding_box()
+    t, n = box('server-tunnels'), box('server-nodes')
+    assert (t['x'] + t['width'] <= n['x'] if width >= 940 else t['y'] + t['height'] <= n['y'])
+    assert box('general-access')['y'] >= max(n['y'] + n['height'], t['y'] + t['height']) - 1
+    assert page.inner_text('#general-summary').strip()
+    fits(page)
+    page.click(f'[data-move-node="{east["id"]}"]')
+    pw.expect(page.locator('#access-mode')).to_have_value('move-node')
+    pw.expect(page.locator('#move-target')).to_have_value(east['id'])
+    pw.expect(page.locator('#move-target-field span')).to_have_text('Hedef sunucu')
+    pw.expect(page.locator('#move-target option').first).to_have_text('Sunucu seç')
+    assert page.locator('#move-target option').evaluate_all('xs => xs.map(x=>x.value).sort()') == sorted(['', east['id'], west['id']])
+    choose(page, 'alice', 'paid02')
+    before = h.load_meta()['users']
+    # No usage reports from the two test nodes yet.
+    inventory = with_inventory(h)
+    page.click('#access-submit')
+    pw.expect(page.locator('#access-error')).to_contain_text('Oturum doğrulanamadı')
+    assert not page.is_visible('#action-dialog')
+    # Supply a fresh remote inventory with no sessions. Keep real local session parsing.
+    sources = h.limit_sources
+    h.limit_sources = lambda registry: (*sources(registry)[:4], [])
+    inventory.return_value = [dict(Username='alice', State='connected', ID=33, raw_connected_at=int(time.time()) - 10)]
+    page.click('#access-submit')
+    pw.expect(page.locator('#access-change-list .move-skipped')).to_contain_text('alice')
+    pw.expect(page.locator('#access-change-list li:not(.move-skipped)')).to_contain_text('paid02')
+    pw.expect(page.locator('#access-change-list')).to_contain_text('east')
+    assert page.locator('#action-dialog').evaluate('d => d.scrollWidth <= d.clientWidth')
+    page.click('#cancel-action')
+    assert h.load_meta()['users'] == before
+    page.click('#access-submit')
+    page.click('#submit-action')
+    pw.expect(page.locator('#access-dialog')).to_be_hidden()
+    after = h.load_meta()['users']
+    assert after['alice'] == before['alice'] and after['paid03'] == before['paid03']
+    assert after['paid02']['nodes'] == [east['id']] and not after['paid02'].get('tunnel')
+    h.close_tunnel_sessions.assert_not_called()
+
+
+def test_tunnel_card_and_bulk_entry_multiple_destinations(dashboard15):
+    page, h = dashboard15.page, dashboard15.h
+    before = {path: path.read_bytes() for path in (h.META, h.TUNNEL)}
+    try:
+        enrollment = call(h, 'tunnel_enroll', domain=TWO, public_ip='1.1.1.1', automatic=True)
+        call(h, 'tunnel_sync', key=enrollment['key'], wireguard_key='B' * 43 + '=',
+             forwarding_ready=True, checks={'wg_handshake': True, 'wg_handshake_at': int(time.time())})
+        publish(h, TWO)
+        assign(h, TWO)
+        with_inventory(h)
+        page.click('#refresh-nodes')
+        page.click(f'[data-move-tunnel="{TWO}"]')
+        pw.expect(page.locator('#access-mode')).to_have_value('move-tunnel')
+        pw.expect(page.locator('#move-target')).to_have_value(TWO)
+        choose(page, 'paid02')
+        page.click('#access-submit')
+        page.click('#submit-action')
+        pw.expect(page.locator('#access-dialog')).to_be_hidden()
+        page.wait_for_function('id => cachedState.users.find(u => u.username==="paid02").tunnel === id', arg=TWO)
+        page.click('#panel-menu > summary')
+        page.click('a[href="#customers"]')
+        page.click('#customer-bulk-access')
+        choose(page, 'paid03')
+        page.select_option('#access-mode', 'move-permitted')
+        for gateway in (ONE, TWO):
+            page.check(f'#access-tunnels input[value="{gateway}"]')
+        page.click('#access-submit')
+        pw.expect(page.locator('#access-change-list')).to_contain_text(TWO)
+        page.click('#submit-action')
+        pw.expect(page.locator('#access-dialog')).to_be_hidden()
+        assert set(h.load_meta()['users']['paid03']['tunnels']) == {ONE, TWO}
+        h.close_tunnel_sessions.assert_not_called()
+    finally:
+        for path, data in before.items():
+            path.write_bytes(data)

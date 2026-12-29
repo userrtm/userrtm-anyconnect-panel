@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from test_ui_browser import BASE, LABELS, browser, dashboard, fits, panel, pw, tunnel_dashboard
+from test_ui_browser import BASE, LABELS, browser, dashboard, fits, panel, pw, show_customer_info, tunnel_dashboard
 
 
 def manual(page, *, clock_skew=0):
@@ -107,6 +107,7 @@ def test_private_note_save_clear_and_aliases(panel):
     page.route(BASE+"/api/customers", lambda route: route.fulfill(json=state))
     text = "Private & safe\n<strong>local</strong>"
     form = page.locator("#customer-note-form")
+    show_customer_info(row)
     row.locator(".customer-note").click()
     form.locator("textarea").fill("a"*301)
     form.locator('[type="submit"]').click()
@@ -133,6 +134,7 @@ def test_user_id_reuse_and_unsuccessful_note_edit_retain_context(panel):
     dashboard(page)
     row = page.locator('details[data-user="member00"]')
     row.locator("summary").click()
+    show_customer_info(row)
     row.locator(".customer-note").click()
     doc = page.locator("#customer-note-form")
     value = 'A' * 300
