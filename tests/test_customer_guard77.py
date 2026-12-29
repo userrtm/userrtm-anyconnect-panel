@@ -118,6 +118,34 @@ def test_direct_edit_with_live_impact_requires_explicit_review(fleet, admin, gro
     assert commands == ['17', '18']
 
 
+@pytest.mark.parametrize('group', [True, False])
+def test_direct_edit_previews_without_mutations_and_revalidates_impact(fleet, admin, group):
+    h = fleet
+    rows, commands = live(h)
+    if group:
+        path = '/api/tunnel-policy'
+        body = dict(gateway=TWO, managed=True, default='', members=[ref(h, 'bob'), ref(h, 'alice')])
+    else:
+        path = '/api/users/alice/tunnel'
+        body = dict(tunnel=TWO, expected_profile=ref(h, 'alice')['expected_profile'])
+    body.update(revision=policy(h)['revision'])
+    before = h.META.read_bytes()
+    for malformed in (False, None, 1, 'true'):
+        assert post(admin, dict(body, preview=malformed), path).status_code == 400
+    assert post(admin, dict(body, preview=True, preview_token='a'*72), path).status_code == 400
+    preview = post(admin, dict(body, preview=True), path)
+    assert preview.status_code == 200 and preview.json['disconnect_count'] == 0
+    assert [row['username'] for row in preview.json['changes']] == ['alice']
+    assert h.META.read_bytes() == before and not commands
+    rows.append(session(17))
+    assert post(admin, dict(body, preview_token=preview.json['preview_token']), path).status_code == 409
+    updated = post(admin, dict(body, preview=True), path)
+    assert updated.status_code == 200 and updated.json['disconnect_count'] == 1
+    assert before == h.META.read_bytes() and not commands
+    assert post(admin, dict(body, preview_token=updated.json['preview_token']), path).status_code == 200
+    assert h.load_meta()['users']['alice']['tunnel'] == TWO and commands == ['17']
+
+
 def test_one_to_one_hundred_selected_accounts_keep_everything_but_their_grants(fleet, admin):
     h = fleet
     names = [f'test{i:03}' for i in range(100)]

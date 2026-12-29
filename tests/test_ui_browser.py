@@ -97,6 +97,13 @@ def panel(browser, request):
                 calls.append((path, req.method, req.post_data_buffer))
                 return route.fulfill(json={"started": True, "restore_id": "restore-job"})
             calls.append((path, req.method, req.post_data_json))
+            if path in {"/api/users/member00/tunnel", "/api/tunnel-policy"} and req.method == "POST" and req.post_data_json.get("preview"):
+                data = req.post_data_json
+                target = data.get("gateway") or data.get("tunnel")
+                changes = [{"username": m["username"], "before": ["old"], "after": [target] if target else []}
+                           for m in data.get("members", [{"username": "member00"}]) if m["username"] != "member12"]
+                return route.fulfill(json={"preview_token": "b"*72, "expires_at": int(time.time())+120,
+                                           "changes": changes, "disconnect_count": 0})
             if path == "/api/users/member00/tunnel" and req.method == "POST":
                 return route.fulfill(json={"sessions_pending": True})
             if path == "/api/users" and req.method == "POST":
@@ -132,6 +139,14 @@ def dashboard(page):
 
 def fits(page):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def show_customer_info(row):
+    """The compact list keeps details behind More. Desktop displays them inline."""
+    if row.page.viewport_size["width"] <= 650:
+        row.locator("[data-menu-toggle]").click()
+        row.locator("[data-action=inspect]").click()
+    pw.expect(row.locator(".customer-facts")).to_be_visible()
 
 
 def test_languages_themes_and_layout(panel):
@@ -427,11 +442,14 @@ def test_tunnel_access_filters_creation_and_release(panel):
     row.locator("[data-action=tunnel]").click()
     assert page.input_value("#access-target") == "old"
     page.select_option("#access-target", "")
-    assert "published.example.test" in page.inner_text("#access-notice")
-    page.check("#access-confirm")
     page.click("#access-submit")
+    pw.expect(page.locator("#access-change-list")).to_contain_text("published.example.test")
+    assert not any(path.endswith("/tunnel") and method == 'POST' and not body.get("preview")
+                   for path, method, body in calls)
+    page.click("#submit-action")
     page.wait_for_selector("#access-dialog", state="hidden")
-    assert ("/api/users/member00/tunnel", "POST", {"revision": "rev-1", "expected_profile": "0"*43, "tunnel": ""}) in calls
+    assert ("/api/users/member00/tunnel", "POST", {"revision": "rev-1", "expected_profile": "0"*43,
+                                                     "tunnel": "", "preview_token": "b"*72}) in calls
     pw.expect(page.locator("#toast.show.error")).to_have_text(page.evaluate("t('tunnelSessionsPending')"))
     page.click("#show-add")
     fits(page)
@@ -479,9 +497,14 @@ def test_tunnel_access_bulk_selection_preview_and_conflict(panel):
         page.click("#panel-menu > summary")
         fits(page)
         page.click("[data-access-id=fresh]")
-        assert page.evaluate("t('tunnelProtectWarning')") in page.inner_text("#access-notice")
         assert page.locator("#access-dialog").evaluate("el=>el.scrollWidth <= el.clientWidth")
-        assert page.locator("#access-confirm").evaluate("el=>el.required && !el.checked")
+        page.click("#access-submit")
+        pw.expect(page.locator("#action-title")).to_have_text(page.evaluate("t('confirmAction')"))
+        pw.expect(page.locator("#action-message")).to_contain_text(page.evaluate("t('tunnelProtectWarning')"))
+        pw.expect(page.locator("#submit-action")).to_have_text(page.evaluate("t('approveAction')"))
+        pw.expect(page.locator("#cancel-action")).to_have_text(page.evaluate("t('cancel')"))
+        assert page.locator("#action-dialog").evaluate("el=>el.scrollWidth <= el.clientWidth")
+        page.click("#cancel-action")
         page.click("#access-cancel")
     page.click("[data-access-id=next]")
     assert page.locator("#access-members input:checked:disabled").count() == 1
@@ -496,23 +519,24 @@ def test_tunnel_access_bulk_selection_preview_and_conflict(panel):
     page.click("#access-select")
     page.select_option("#access-filter", "*")
     assert "13" in page.inner_text("#access-count")
-    assert "published.example.test → next.example.test · 12" in page.inner_text("#access-notice")
     page.click("#access-preview-count")
     assert page.inner_text("#access-preview-list").split(", ") == [f"member{i:02d}" for i in range(12)]
     page.click("#access-submit")
-    assert not any(path == "/api/tunnel-policy" for path, _, _ in calls)
+    pw.expect(page.locator("#action-message")).to_contain_text("published.example.test → next.example.test · 12")
+    assert all(body["preview"] for path, method, body in calls if path == "/api/tunnel-policy" and method == "POST")
+    page.click("#cancel-action")
     page.check("#access-default")
-    page.check("#access-confirm")
     page.click("#access-submit")
+    pw.expect(page.locator("#access-change-list li")).to_have_count(12)
+    page.click("#submit-action")
     page.wait_for_selector("#access-dialog", state="hidden")
-    post, = [body for path, method, body in calls if path == "/api/tunnel-policy" and method == "POST"]
+    post, = [body for path, method, body in calls if path == "/api/tunnel-policy" and method == "POST" and not body.get("preview")]
     pw.expect(page.locator("#toast.show:not(.error)")).to_have_text(page.evaluate("t('tunnelListSaved')"))
-    assert post == {"gateway": "next", "managed": True, "revision": "rev-1", "default": "next",
+    assert post == {"gateway": "next", "managed": True, "revision": "rev-1", "default": "next", "preview_token": "b"*72,
                     "members": [{"username": f"member{i:02d}", "expected_profile": f"{i:043d}"}
                                 for i in [12, *range(12)]]}
     page.route("**/api/tunnel-policy", lambda route: route.fulfill(status=409, json={"code": "tunnel_changed", "error": "conflict"}))
     page.click("[data-access-id=fresh]")
-    page.check("#access-confirm")
     page.click("#access-submit")
     page.wait_for_selector("#access-error")
     assert page.inner_text("#access-error") == page.evaluate("t('tunnel_changed')")
@@ -579,8 +603,8 @@ def test_encrypted_telegram_migration_and_restore(panel):
     upload.set_input_files({"name": "old.ugbackup", "mimeType": "application/octet-stream", "buffer": b"UGBACKUP"})
     assert page.is_visible("#restore-passphrase") and not page.is_visible("#restore-legacy-hint")
     page.fill("#restore-passphrase", phrase)
-    page.once("dialog", lambda dialog: dialog.accept())
     page.click("#restore-backup")
+    page.click("#submit-action")
     pw.expect(page.locator("#restore-status")).to_have_text(page.evaluate("t('restoreRolledBack')"), timeout=8000)
     assert not page.input_value("#restore-passphrase")
     restore, = [body for path, method, body in calls if path == "/api/backups/restore"]
@@ -603,28 +627,22 @@ def test_simple_backup_passphrase_requires_confirmation_only_when_saving(panel):
     phrase = "82740136"
     for field in ("#backup-passphrase", "#backup-confirm"):
         page.fill(field, phrase)
-    warnings = []
-
-    def cancel(dialog):
-        warnings.append(dialog.message)
-        dialog.dismiss()
-
-    page.once("dialog", cancel)
     page.click("#save-backup-settings")
-    assert warnings == [page.evaluate(r"t('backupKeyShort') + '\n\n' + t('backupKeyRotate')")]
+    pw.expect(page.locator("#action-message")).to_have_text(page.evaluate(r"t('backupKeyShort') + '\n\n' + t('backupKeyRotate')"))
+    page.click("#cancel-action")
     assert not any(path == "/api/backups/configure" for path, _, _ in calls)
     assert page.input_value("#backup-passphrase") == phrase
-    page.once("dialog", lambda dialog: dialog.accept())
     page.click("#save-backup-settings")
+    page.click("#submit-action")
     pw.expect(page.locator("#backup-status")).to_have_text(page.evaluate("t('backupSettingsSaved')"))
     assert [body["passphrase"] for path, _, body in calls if path == "/api/backups/configure"] == [phrase]
     assert not page.input_value("#backup-passphrase") and not page.input_value("#backup-confirm")
     page.locator("#restore-backup-file").set_input_files({
         "name": "simple.ugbackup", "mimeType": "application/octet-stream", "buffer": b"UGBACKUP"})
     page.fill("#restore-passphrase", phrase)
-    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("#restore-backup")
     with page.expect_request("**/api/backups/restore") as restore:
-        page.click("#restore-backup")
+        page.click("#submit-action")
     assert phrase.encode() in restore.value.post_data_buffer
     assert phrase not in page.evaluate("JSON.stringify([localStorage,sessionStorage,cachedState,document.body.innerText])")
     fits(page)

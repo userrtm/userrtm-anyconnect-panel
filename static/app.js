@@ -3455,7 +3455,7 @@ const tunnelDiagnosticWords = {
   gatewayCancelVps: ['Geçişi iptal et','Cancel VPS change','Отменить смену VPS','VPS çalşygyny ýatyr'],
   gatewayCancelConfirm: ['Yeni kayıt anahtarı iptal edilir. Mevcut VPS kaydı ve müşteri atamaları korunur.','This revokes the new key and keeps the existing VPS and customer assignments.','Новый ключ будет отозван. Текущий VPS и назначения клиентов сохранятся.','Täze açar ýatyrylar. Häzirki VPS we müşderileriň sazlamalary saklanar.'],
   sourceManage: ['Taşı veya ayır','Move or detach','Перенести или убрать','Geçir ýa-da aýyr'],
-  sourceHere: ['Buraya taşı','Move here','Перенести сюда','Şu ýere geçir'],
+  sourceHere: ['Üyeleri düzenle','Edit members','Изменить состав','Agzalary üýtget'],
   sourceTransfer: ['Başka tünele taşı','Move to another tunnel','Перенести в другой туннель','Başga tunele geçir'],
   sourceDetach: ['Yalnız bu tünelden ayır','Remove from this tunnel only','Убрать только из этого туннеля','Diňe şu tunelden aýyr'],
   sourceDestination: ['Hedef tünel','Destination tunnel','Новый туннель','Geçiriljek tunel'],
@@ -3465,7 +3465,7 @@ const tunnelDiagnosticWords = {
   sourceDeleteHint: ['Tüneli silmek için “Tüm tüneller” izinli müşterileri seçmene gerek yok.','You can leave customers with all-tunnel access unselected when deleting this tunnel.','Для удаления туннеля не нужно выбирать клиентов с доступом ко всем туннелям.','Tuneli pozmak üçin ähli tunellere rugsady bolan müşderileri saýlamak hökman däl.'],
   sourceDirect: ['Yalnız doğrudan atananları seç','Select direct assignments only','Только прямые назначения','Diňe göni bellenenleri saýla'],
   sourceAll: ['Tümünü seç','Select all','Выбрать всех','Ählisini saýla'],
-  sourceLast: ['Tek tüneli bu olan {count} müşterinin genel VPN erişimine geçmesini onaylıyorum.','Allow {count} customers who would have no tunnel left to use general VPN access.','Разрешаю общий доступ к VPN для клиентов, у которых не останется туннелей ({count}).','Diňe şu tuneli bolan {count} müşderiniň umumy VPN elýeterliligine geçmegini tassyklaýaryn.'],
+  sourceLast: ['Bu tüneli kaldırırsan başka erişimi olmayan {count} müşteri genel VPN erişimine geçecek.','Removing this tunnel will grant general VPN access to {count} customers with no other access.','Общий доступ к VPN получат клиенты без других подключений ({count}).','Bu tunel aýrylsa, başga rugsady bolmadyk {count} müşderä umumy VPN elýeterliligi berler.'],
   sourceWild: ['“Tüm tüneller” izni olan {count} müşteri seçtin. Bu hesaplar yalnızca listede kalan tünellere erişebilir. Yeni tüneller otomatik eklenmez.','You selected {count} customers with all-tunnel access. They will keep only the listed tunnels. Future tunnels will not be added automatically.','Выбрано клиентов с доступом ко всем туннелям — {count}. Останутся только указанные туннели. Новые туннели не добавятся автоматически.','Ähli tunellere rugsatly {count} müşderi saýladyň. Diňe sanawda galan tunellere rugsat berler. Täze tuneller awtomatik goşulmaz.'],
   sourceBlocked: ['Önce doğrudan atanan {count} müşteriyi taşı veya bu tünelden ayır.','First move or detach the {count} directly assigned customers.','Сначала перенесите или уберите клиентов с прямым назначением ({count}).','Ilki göni bellenen {count} müşderini geçir ýa-da şu tunelden aýyr.'],
   sourceClear: ['Doğrudan atanan müşteri kalmadı. Tüneli genel erişime açmadan silebilirsin.','No direct assignments remain. You can delete the tunnel without opening it to general access.','Прямых назначений нет. Туннель можно удалить, не открывая общий доступ.','Göni bellenen müşderi galmady. Tuneli umumy elýeterlilige açman pozup bilersiň.'],
@@ -3641,7 +3641,26 @@ const tunnelDiagnosticWords = {
   probeDnsDetail: ['Giriş domaininin A kaydını ve kayıtlı VPS adresini kontrol et.','Check the gateway A record and its registered VPS address.','Проверьте A-запись шлюза и адрес VPS в панели.','Giriş domeniniň A ýazgysyny we VPS salgysyny barlaň.'],
   tunnelAccessHint: ['Kişisel kurulum bağlantısını paylaş. Yedek bağlantı için yalnızca müşterinin erişebildiği sunucular kullanılır.','Share the personal setup link. Only servers the customer can access are used for fallback.','Отправьте личную ссылку для настройки. Для резерва используются только разрешённые клиенту серверы.','Şahsy gurnama salgysyny paýlaşyň. Ätiýaçlyk birikme üçin diňe müşderä rugsat berlen serwerler ulanylýar.'],
   tunnelMoveHint: ['Mevcut üyelerin erişimi korunur. Burada seçtiğin yeni üyeler yalnızca bu tünele taşınır. Ek erişim için toplu tünel erişimini kullan.','Existing members keep their access. Customers added here move exclusively to this tunnel. To grant extra access, use bulk tunnel access.','Участники сохранят доступ. Новые клиенты будут переведены только на этот туннель. Дополнительный доступ выдаётся через групповую настройку.','Häzirki agzalaryň rugsatlary saklanar. Täze saýlanan müşderiler diňe şu tunele geçiriler. Goşmaça rugsat üçin köpçülikleýin sazlamany ulanyň.'],
-  accessBulk: ['Toplu tünel erişimi','Bulk tunnel access','Групповой доступ','Toparlaýyn tunel rugsady'],
+  accessBulk: ['Toplu erişim','Bulk access','Групповой доступ','Toparlaýyn rugsat'],
+  tunnels86: ['Tüneller','Tunnels','Туннели','Tuneller'],
+  noTunnels86: ['Henüz tünel eklenmedi.','No tunnels yet.','Туннелей пока нет.','Entek tunel ýok.'],
+  moveTarget86: ['Hedef sunucu','Destination server','Целевой сервер','Maksat serwer'],
+  moveNode86: ['Node’a taşı · yalnızca bu node','Move to one node only','Перенести только на этот узел','Diňe şu noda geçir'],
+  moveTunnel86: ['Yalnızca seçtiğim tünel','One tunnel only','Только выбранный туннель','Diňe saýlan tunelim'],
+  moveAny86: ['Seçtiğim tünellerden herhangi biri','Any of the selected tunnels','Любой из выбранных туннелей','Saýlan tunellerimiň islendigi'],
+  moveHere86: ['Yalnız bu sunucuya taşı','Move to this server only','Перенести только сюда','Diňe şu serwere geçir'],
+  moveHelp86: ['Diğer node ve tünel izinleri kaldırılır. Açık oturumu olan veya durumu doğrulanamayan hesaplar atlanır.',
+    'Replaces other node and tunnel access. Accounts with open or unverified sessions are skipped.',
+    'Заменит другие разрешения на узлы и туннели. Аккаунты с активными или непроверенными сеансами пропускаются.',
+    'Beýleki nod we tunel rugsatlary aýrylýar. Açyk sessiýaly ýa-da ýagdaýy barlanmadyk hasaplar geçirilmeýär.'],
+  moveImpact86:['Taşınacak {move} · Atlanan {skip} · Açık oturum {live}','Moving {move} · Skipping {skip} · Open sessions {live}',
+    'К переносу {move} · Пропущено {skip} · Сеансов {live}','Geçiriljek {move} · Geçirilmejek {skip} · Açyk sessiýa {live}'],
+  moved86:['Taşınan hesap sayısı {count}.','Accounts moved {count}.','Перенесено аккаунтов {count}.','Geçirilen hasap sany {count}.'],
+  moveUnavailable86:['Oturum doğrulanamadı','Session unverified','Сеанс не проверен','Sessiýa barlanmady'],
+  moveSkipped86:['Atlandı','Skipped','Пропущено','Geçirilmedi'],
+  moveNoNode86:['Hazır node yok','No ready nodes','Нет готовых узлов','Taýýar nod ýok'],
+  generalOn86:['Otomatik geçiş açık','Auto failover on','Автопереход включён','Awtomatiki geçiş açyk'],
+  generalOff86:['Otomatik geçiş kapalı','Auto failover off','Автопереход отключён','Awtomatiki geçiş ýapyk'],
   accessExpand: ['Tüm müşterileri göster ({count})','Show all customers ({count})','Показать всех клиентов ({count})','Ähli müşderileri görkez ({count})'],
   accessAction: ['Erişim işlemi','Access action','Действие','Rugsat amaly'],
   accessAdd: ['Tünel erişimi ekle','Grant additional access','Добавить доступ','Goşmaça rugsat ber'],
@@ -3657,15 +3676,14 @@ const tunnelDiagnosticWords = {
   accessLast: ['Son tünel kaldırılamaz. Genel VPN erişimini açıkça seç.','To remove the last tunnel, explicitly select general VPN access.','Для удаления последнего туннеля выберите общий доступ к VPN.','Soňky tuneli aýyrmak üçin umumy VPN rugsadyny saýlaň.'],
   accessPickMember: ['En az bir müşteri seç.','Select at least one customer.','Выберите хотя бы одного клиента.','Iň azyndan bir müşderi saýlaň.'],
   accessSelected: ['Seçilen müşteri · {count}','Selected customers · {count}','Выбрано клиентов · {count}','Saýlanan müşderiler · {count}'],
-  accessPreview: ['Önizle','Preview','Предпросмотр','Öňünden gör'],
   accessImpact: ['{count} müşteri değişecek · {sessions} oturum kesilebilir','{count} customers affected · {sessions} sessions may disconnect','Изменения для {count} клиентов · Возможные отключения · {sessions}','{count} müşderi üýtgär · {sessions} birikme kesilip biler'],
   accessNoChanges: ['Seçilen müşterilerin erişimi değişmiyor.','The selected customers already have this access.','Доступ выбранных клиентов не изменится.','Saýlanan müşderileriň rugsady üýtgemeýär.'],
-  accessApply: ['Değişiklikleri uygula','Apply changes','Применить','Üýtgetmeleri ulan'],
-  accessConsent: ['Listelenen erişim değişikliklerini onaylıyorum.','I confirm the listed access changes.','Подтверждаю указанные изменения доступа.','Görkezilen rugsat üýtgetmelerini tassyklaýaryn.'],
+  confirmAction: ['Bu işlemi onaylıyor musun?','Confirm this action?','Подтвердить действие?','Bu amaly tassyklaýarsyňyzmy?'],
+  approveAction: ['Onaylıyorum','Confirm','Подтверждаю','Tassyklaýaryn'],
   tunnel_manage_first: ['Kalan tünellerde önce müşteri atamasını etkinleştir veya yalnızca kısıtlı tünelleri seç.','Enable customer assignment on the remaining tunnels first or select only restricted tunnels.','Сначала включите назначение клиентов для оставшихся туннелей или выберите только ограниченные.','Ilki galan tunellerde müşderi bellemegi açyň ýa-da diňe çäklendirilen tunelleri saýlaň.'],
   tunnelAll: ['Tüm tüneller','All tunnels','Все туннели','Ähli tuneller'],
   tunnelCount: ['{count} müşteri','{count} customers','Клиентов · {count}','{count} müşderi'],
-  tunnelTransfer: ['Taşınacak hesapları onaylıyorum.','I confirm these transfers.','Подтверждаю перенос клиентов.','Geçiriljek hasaplary tassyklaýaryn.'],
+  tunnelTransfer: ['Tünel değişikliği','Tunnel change','Смена туннеля','Tunel çalşygy'],
   tunnelCurrent: ['Şu anki tünel','Current tunnel','Текущий туннель','Häzirki tunel'],
   tunnelSelectShown: ['Sonuçları seç','Select matches','Выбрать все результаты','Netijeleri saýla'],
   tunnelClear: ['Seçimi temizle','Clear selection','Очистить выбор','Saýlawy aýyr'],
@@ -4149,6 +4167,34 @@ const adguardWords = {
 };
 
 const monitorWords = {
+  retentionTitle:['Süresi dolan profiller','Expired profiles','Истёкшие профили','Möhleti geçen profiller'],
+  retentionWhen:['Profili ne zaman silelim?','When should profiles be deleted?','Когда удалять профили?','Profili haçan pozmaly?'],
+  retentionManual:['Manuel','Manual','Вручную','El bilen'],
+  retentionThree:['3 gün sonra','After 3 days','Через 3 дня','3 günden soň'],
+  retentionSeven:['7 gün sonra','After 7 days','Через 7 дней','7 günden soň'],
+  retentionInfo:[
+    'Süre, aboneliğin bittiği andan sayılır. VPN erişimi uzamaz. Yenilenen ve elle durdurulan hesaplar korunur.',
+    'The delay starts at expiry and does not extend VPN access. Renewed and manually paused accounts are kept.',
+    'Отсчёт начинается с окончания подписки. Доступ к VPN не продлевается. Продлённые и отключённые вручную профили сохраняются.',
+    'Wagt abunanyň gutaran pursadyndan hasaplanýar. VPN möhleti uzalmaýar. Täzelenen we el bilen durzulan hasaplar saklanýar.'],
+  retentionStop:[
+    'Otomatik silme kapalı. Profiller siz silene kadar listede kalır.',
+    'Automatic deletion is off. Profiles stay in the list until you delete them.',
+    'Автоудаление отключено. Профили останутся в списке, пока вы их не удалите.',
+    'Awtomatiki pozmak öçük. Profiller siz pozýançaňyz sanawda galýar.'],
+  retentionCancel:[
+    'Otomatik silme duracak. Henüz silinmemiş profiller listede kalacak.',
+    'Automatic deletion will stop. All profiles still in the list will be kept.',
+    'Автоудаление остановится. Все оставшиеся профили сохранятся.',
+    'Awtomatiki pozmak duruzylýar. Sanawdaky galan profiller saklanar.'],
+  retentionDue:[
+    'Şu an süreyi dolduran profil sayısı {count}. Uygun profiller sonraki kontrollerde çöp kutusuna taşınır. Son 100 kayıt saklanır.',
+    '{count} profiles already meet this deadline. Eligible profiles move to the trash during the next checks. The last 100 entries are kept.',
+    'Срок ожидания уже истёк у {count} профилей. При следующих проверках подходящие профили попадут в корзину. Хранятся последние 100 записей.',
+    'Garaşma möhleti geçen profilleriň sany {count}. Degişli profiller indiki barlaglarda sebede geçiriler. Soňky 100 ýazgy saklanýar.'],
+  retentionSaved:['Silme ayarı kaydedildi.','Deletion setting saved.','Настройка удаления сохранена.','Pozmak sazlamasy ýatda saklandy.'],
+  retentionChanged:['Ayar veya profil sayısı değişti. Güncel bilgileri kontrol edin.','The setting or profile count changed. Check the latest information.','Настройка или число профилей изменились. Проверьте новые данные.','Sazlama ýa-da profilleriň sany üýtgedi. Täze maglumatlary barlaň.'],
+  retentionFailed:['Silme ayarı doğrulanamadı. Paneli yenileyin.','Could not verify the deletion setting. Refresh the panel.','Не удалось подтвердить настройку удаления. Обновите панель.','Pozmak sazlamasy tassyklanmady. Paneli täzeläň.'],
   findSetting:['Ayar ara','Find a setting','Найти настройку','Sazlamany gözle'],
   noSetting:['Eşleşen ayar yok.','No matching settings.','Настройки не найдены.','Gabat gelýän sazlama ýok.'],
   speedTracking:['Hız takibi','Speed monitoring','Мониторинг скорости','Tizlik gözegçiligi'],
@@ -4686,6 +4732,33 @@ const managedNodeWords = {
   nodeFailoverEvent:['Otomatik yedeğe geçiş ayarı güncellendi','Failover setting updated','Настройка автоперехода обновлена','Awtomatiki geçiş sazlamasy täzelendi'],
   nodeHeading:['VPN node’ları','VPN nodes','Узлы VPN','VPN nodlary'],
   nodeOptions:['Node ayarları','Node settings','Настройки узла','Node sazlamalary'],
+  nodeEditIp:['IP değiştir','Change IP','Сменить IP','IP çalyş'],
+  nodeEditDomain:['Alan adı değiştir','Change domain','Сменить домен','Domen çalyş'],
+  nodeRemoveFromPanel:['Node’u panelden sil','Remove node from panel','Удалить узел из панели','Nody panelden aýyr'],
+  nodeIpNeeded:['Kayıtlı IPv4 yok. Doğrulama için mevcut VPS’in IPv4 adresini gir.',
+    'No IPv4 address is on file. Enter the current VPS IPv4 address for verification.',
+    'IPv4 не указан. Для проверки введите IPv4 текущего VPS.',
+    'IPv4 ýazga alynmady. Barlamak üçin häzirki VPS-iň IPv4 salgysyny giriziň.'],
+  nodeIpHint:['Alan adı değişmez. Doğrulama için mevcut alan adının yalnızca yeni IPv4 adresine yönelmesi gerekir. Panel DNS kayıtlarını değiştirmez.',
+    'The domain stays the same. For verification it must resolve only to the new IPv4 address. The panel does not edit DNS records.',
+    'Домен не изменится. Для проверки он должен указывать только на новый IPv4. Панель не меняет записи DNS.',
+    'Domen üýtgemeýär. Barlag üçin ol diňe täze IPv4 salgysyna gönükdirilmeli. Panel DNS ýazgylaryny üýtgetmeýär.'],
+  nodeDomainEditHint:['Yeni alan adını yalnızca bu VPS’in IPv4 adresine yönlendir. Geçiş tamamlanana kadar eski alan adını da koru.',
+    'Point the new domain only to this VPS’s IPv4 address. Keep the old domain working until the switch is complete.',
+    'Направьте новый домен только на IPv4 этого VPS. Сохраните старый домен до завершения перехода.',
+    'Täze domeni diňe şu VPS-iň IPv4 salgysyna gönükdiriň. Geçiş tamamlanýança öňki domeni saklaň.'],
+  nodeRemoveCounts:['Atanan müşteri {count} · Açık oturum {sessions} · Tünel çıkışı {exits}',
+    'Assigned customers {count} · Open sessions {sessions} · Tunnel exits {exits}',
+    'Назначено клиентов {count} · Открыто сеансов {sessions} · Выходы туннелей {exits}',
+    'Bellenen müşderi {count} · Açyk sessiýa {sessions} · Tunel çykyşy {exits}'],
+  nodeClearExit:['Silmek için önce tünel çıkışını değiştir.','Change the tunnel exit before removing this node.',
+    'Перед удалением смените выход туннеля.','Aýyrmazdan öň tunel çykyşyny çalşyň.'],
+  nodeWaitSessions:['Silmek için açık oturumların kapanmasını bekle.','Wait for open sessions to end before removal.',
+    'Перед удалением дождитесь закрытия сеансов.','Aýyrmazdan öň açyk sessiýalaryň gutarmagyna garaşyň.'],
+  nodeSaveFirst:['Önce değişiklikleri kaydet veya geri al.','Save or undo your edits first.',
+    'Сначала сохраните или отмените изменения.','Ilki üýtgeşmeleri ýatda saklaň ýa-da yzyna alyň.'],
+  nodePastSync:['Önceki motor eşitleme isteğinin süresi doldu.','A previous engine sync request expired.',
+    'Срок предыдущего запроса синхронизации движка истёк.','Öňki hereketlendirijini deňleşdirmek talabynyň wagty gutardy.'],
   nodeMaintenance:['Bakım modu','Maintenance mode','Режим обслуживания','Tehniki hyzmat tertibi'],
   nodeMaintenanceHint:['Yeni bağlantıları durdurur. Açık oturumlar korunur.','Blocks new connections. Existing sessions stay open.','Блокирует новые подключения. Текущие сеансы сохраняются.','Täze birikmeler saklanar. Açyk sessiýalar dowam eder.'],
   nodePrivate:['Yalnız atanan müşteriler','Assigned customers only','Только назначенные клиенты','Diňe bellenen müşderiler'],
@@ -4738,7 +4811,6 @@ const managedNodeWords = {
   nodeNoTunnel:['Tünel ekleme','No tunnel','Без туннеля','Tunel goşma'],
   nodeNoGrant:['Özel node yok','No assigned node','Нет назначенных узлов','Bellenen node ýok'],
   nodeKeepTunnel:['Tünel izinleri korunur.','Tunnel grants are kept.','Доступ к туннелям сохранится.','Tunel rugsatlary saklanar.'],
-  nodeBack:['Geri','Back','Назад','Yza'],
   nodeChoose:['Sunucu seç','Select a server','Выберите сервер','Serwer saýla'],
   nodeConfirmShare:['Genel erişimli tüm hesaplar bu node’a bağlanabilecek.','Every general-access account will be able to connect to this node.','К этому узлу смогут подключаться все аккаунты с общим доступом.','Umumy rugsatly ähli hasaplar bu noda birigip biler.'],
   nodeConfirmPrivate:['Bu node yalnız atanan müşterilere açık olacak. Genel erişimli hesapların bağlantıları kapanabilir.','Only assigned customers will have access. General-access sessions may close.','Узел останется только у назначенных клиентов. Сеансы общего доступа могут завершиться.','Diňe bellenen müşderiler birigip biler. Umumy rugsatly sessiýalar ýapylyp biler.'],
@@ -4895,12 +4967,15 @@ async function api(path, method = 'GET', body, {customerRef, signal, snapshot} =
   if (response.status === 401) { location.href = '/login'; throw new Error(data.error || 'Session expired.'); }
   if (!response.ok && data.code === 'node_usage_unreadable') throw new Error(t('nodeUsageUnreadable'));
   if (!response.ok && data.code === 'customer_changed') throw Object.assign(new Error(t('deleteRefresh')), {code:data.code});
+  if (!response.ok && path === '/api/settings/expiry-retention') {
+    throw Object.assign(new Error(t(data.code === 'retention_changed' ? 'retentionChanged' : 'retentionFailed')), {code:data.code});
+  }
   if (!response.ok && path === '/api/management81') {
     throw Object.assign(new Error(data.error || 'management_failed'), {code:data.code || 'management_failed'});
   }
   if (!response.ok && data.code === 'expiry_changed') throw new Error(t('expiryChanged'));
   if (response.status === 409 && data.code === 'tunnel_review' && data.review_required) {
-    throw Object.assign(new Error(t('accessConsent')), {review:data});
+    throw new Error(t('tunnel_changed'));
   }
   if (!response.ok && data.code === 'expiry_range') throw new Error(t('expiryRange'));
   const reason = data.code || data.error;
@@ -4941,6 +5016,7 @@ const customerActionIcons = {
   password:'<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9 2 2-2 2 2 2-3 3-2-2-3 3"/>',
   delete:'<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/>',
   more:'<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
+  inspect:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/>',
 };
 
 function customerActionIcon(action) {
@@ -4950,7 +5026,12 @@ function customerActionIcon(action) {
 function dateText(value, options = { dateStyle: 'medium' }) {
   if (!value) return t('unlimitedDate');
   const date = new Date(value * 1000);
-  return Number.isNaN(date.getTime()) ? t('unknown') : date.toLocaleString(locale(), options);
+  if (Number.isNaN(date.getTime())) return t('unknown');
+  // Call sites use a small fixed set of formats. Keep only the format, never the value.
+  const formats = customerFormats().dates;
+  const key = JSON.stringify(options);
+  if (!formats.has(key)) formats.set(key, new Intl.DateTimeFormat(locale(), options));
+  return formats.get(key).format(date);
 }
 
 const accountWords = {
@@ -4967,8 +5048,13 @@ const accountWords = {
   customerClientsShort:['Cihaz','Devices','Устр.','Enjam'],
   customerBytesShort:['Trafik','Traffic','Трафик','Trafik'],
   customerMoreShort:['Diğer','More','Ещё','Başga'],
+  customerInfo:['Müşteri ayrıntıları','Customer details','Сведения о клиенте','Müşderi maglumatlary'],
   customerQuickTitle:['Hızlı uzat · dokununca kaydeder','Quick extension · tap to save','Продлить в одно касание','Çalt uzalt · basanyňda saklanar'],
   customerQuickDays:['+{days} gün','+{days} days','+{days} дн.','+{days} gün'],
+  generateCredentials:['Ad ve şifre üret','Generate both','Создать логин и пароль','At we parol döret'],
+  credentialFailed:['Giriş bilgileri oluşturulamadı. Tekrar dene.','Could not generate credentials. Try again.','Не удалось создать данные для входа. Повторите попытку.','Giriş maglumatlaryny döredip bolmady. Gaýtadan synanyşyň.'],
+  trialHour:['Test · 1 saat','Trial · 1 hour','Тест · 1 час','Synag · 1 sagat'],
+  trialTwoHours:['Test · 2 saat','Trial · 2 hours','Тест · 2 часа','Synag · 2 sagat'],
   credentialAuto:['Otomatik kopyalama','Auto-copy','Автокопирование','Awtomatik göçürmek'],
   credentialSeparate:['Türkmence, ardından Rusça','Turkmen, then Russian','Туркменский, затем русский','Türkmençe, soň rusça'],
   credentialHint:['Yapıştırınca Rusça çıkar. İki kopyanın saklanması telefonun pano geçmişine bağlıdır.','Paste inserts Russian. Keeping both copies depends on clipboard history.','При вставке появится русский текст. Хранение обеих копий зависит от истории буфера обмена.','Goýlanda rusça tekst çykar. Iki nusganyň hem saklanmagy buferiň taryhyna bagly.'],
@@ -5131,6 +5217,8 @@ function customerFormats() {
       decimal:new Intl.NumberFormat(locale(), { maximumFractionDigits:2 }),
       percent:new Intl.NumberFormat(locale(), { style:'percent', maximumFractionDigits:1 }),
       timestamp:new Intl.DateTimeFormat(locale(), { dateStyle:'medium', timeStyle:'short' }),
+      dates:new Map(),
+      health:new Intl.NumberFormat(locale(), { maximumFractionDigits:1 }),
       names:new Intl.Collator(locale()).compare,
     };
   }
@@ -5422,6 +5510,7 @@ function renderCustomerPager(info) {
 // tokens in the DOM. Only mount the detailed controls when needed.
 const customerRows = new WeakMap();
 const customerRowViews = new WeakMap();
+const compactCustomers = window.matchMedia('(max-width: 650px)');
 let customerListDirty = false;
 function rememberCustomerPosition() {
   if (!window.scrollY || document.body.dataset.view !== 'customers') return;
@@ -5494,7 +5583,7 @@ function renderUsers(users = [], info = null, keepPosition = false) {
             <i class="customer-chevron" aria-hidden="true"></i>
           </summary>`;
       if (history) {
-        row.insertAdjacentHTML('beforeend',customerDetails(user));
+        row.insertAdjacentHTML('beforeend',customerDetails(user, true));
         row.querySelector('.disconnect-history').replaceWith(history);
         row.querySelector('.disconnect-toggle').setAttribute('aria-expanded','true');
       }
@@ -5510,18 +5599,14 @@ function renderUsers(users = [], info = null, keepPosition = false) {
   restore?.();
 }
 
-function customerDetails(user) {
+function customerInformation(user) {
   const name = escapeHtml(user.username);
   const label = key => escapeHtml(t(key));
   const status = customerAccountStatus(user);
   const expiry = Number(user.expires_at) || '';
   const pinned = customerStarred(user);
-  const short = {'copy-setup':label('customerLinkShort'), clients:label('customerClientsShort'), qr:'QR', expiry:label('term')};
-  const actionButton = (action, key, attrs = '', menu = false) => {
-    const kind = menu ? 'menu-item' : 'icon';
-    return `<button class="button ghost customer-action-${kind} ${action === 'delete' ? 'danger' : ''}" type="button" data-action="${action}" data-user="${name}" title="${label(key)}" aria-label="${label(key)}" ${attrs}>${customerActionIcon(action)}<span>${menu ? label(key) : short[action]}</span></button>`;
-  };
-  return `<div class="customer-expanded">
+  return `<div class="customer-information">
+            ${compactCustomers.matches ? `<div class="customer-information-title"><strong>${label('customerInfo')}</strong><button type="button" data-action="close-info" aria-label="${label('closeModal')}">×</button></div>` : ''}
             <dl class="customer-facts">
               <div><dt>${label('remaining')}</dt><dd><strong class="time-left"></strong>${expiry ? `<small>${escapeHtml(dateText(expiry))}</small><progress class="expiry-meter" aria-label="${label('remaining')}" max="100"></progress>` : ''}</dd></div>
               <div><dt>${label('traffic')}</dt><dd class="traffic-detail">—</dd></div>
@@ -5544,15 +5629,37 @@ function customerDetails(user) {
             <div class="disconnect-history" aria-live="polite" hidden></div>
             ${status === 'active' && user.setup_url && user.setup_password_saved === false ? `<p class="customer-setup-note muted">${label('setupPasswordMissing')}</p>` : ''}
             ${user.password_missing ? `<p class="customer-setup-note muted">${label('missingPasswordHint')}</p>` : ''}
+          </div>`;
+}
+
+function customerDetails(user, inspecting = false) {
+  const name = escapeHtml(user.username);
+  const label = key => escapeHtml(t(key));
+  const compact = compactCustomers.matches;
+  const status = customerAccountStatus(user);
+  const expiry = Number(user.expires_at) || '';
+  const renew = expiry && $('#customer-filter').value.startsWith('expiry');
+  const canShare = status === 'active' && user.setup_url;
+  const profile = canShare ? `data-url="${escapeHtml(user.setup_url)}"` : 'disabled';
+  const short = {'copy-setup':label('customerLinkShort'), clients:label('customerClientsShort'), qr:'QR', expiry:label('term')};
+  const actionButton = (action, key, attrs = '', menu = false) => {
+    const kind = menu ? 'menu-item' : 'icon';
+    const icon = action === 'renew-month' ? 'expiry' : action;
+    return `<button class="button ghost customer-action-${kind} ${action === 'delete' ? 'danger' : ''}" type="button" data-action="${action}" data-user="${name}" title="${label(key)}" aria-label="${label(key)}" ${attrs}>${customerActionIcon(icon)}<span>${menu ? label(key) : short[action]}</span></button>`;
+  };
+  return `<div class="customer-expanded">
+            ${compact ? '' : customerInformation(user)}
             <div class="customer-actions">
-              ${status === 'active' && user.setup_url ? actionButton('copy-setup', 'personalSetup', `data-url="${escapeHtml(user.setup_url)}"`) : ''}
-              ${status === 'active' && user.setup_url ? actionButton('qr', 'profileQr', `data-url="${escapeHtml(user.setup_url)}"`) : ''}
+              ${compact || canShare ? actionButton('copy-setup', 'personalSetup', profile) : ''}
+              ${compact || canShare ? actionButton('qr', 'profileQr', profile) : ''}
               ${actionButton('clients', 'clientHistory')}
               ${actionButton('expiry', 'term', `data-expires="${expiry}"`)}
-              ${expiry && $('#customer-filter').value.startsWith('expiry') ? `<button type="button" class="button ghost" data-action="renew-month" data-user="${name}" data-expires="${expiry}">${label('renewMonth')}</button>` : ''}
+              ${renew && !compact ? `<button type="button" class="button ghost" data-action="renew-month" data-user="${name}" data-expires="${expiry}">${label('renewMonth')}</button>` : ''}
               <div class="customer-more-wrap">
                 <button class="button ghost customer-action-icon" type="button" data-menu-toggle="${name}" aria-label="${label('moreActions')}" title="${label('moreActions')}" aria-expanded="false" aria-haspopup="true">${customerActionIcon('more')}<span>${label('customerMoreShort')}</span></button>
                 <div class="customer-more-menu" data-menu-for="${name}" role="group" aria-label="${label('moreActions')}" hidden>
+                  ${compact ? actionButton('inspect', 'customerInfo', `aria-expanded="${inspecting}"`, true) : ''}
+                  ${compact && renew ? actionButton('renew-month', 'renewMonth', `data-expires="${expiry}"`, true) : ''}
                   ${actionButton('limit', 'deviceLimitAction', `data-limit="${Number(user.max_same_clients) || 1}"`, true)}
                   ${actionButton('nodes', 'nodeAccess', '', true)}
                   ${user.tunnel || user.tunnel_all || user.tunnels?.length || accessGates().length ? actionButton('tunnel', 'customerTunnel', '', true) : ''}
@@ -5562,8 +5669,26 @@ function customerDetails(user) {
                 </div>
               </div>
             </div>
+            ${compact && inspecting ? customerInformation(user) : ''}
           </div>`;
 }
+
+function closeCustomerInformation(row) {
+  row.removeAttribute('data-inspecting');
+  row.querySelector('[data-action="inspect"]')?.setAttribute('aria-expanded','false');
+  closeDisconnects(row);
+  if (compactCustomers.matches) row.querySelector('.customer-information')?.remove();
+}
+
+// Keep action order, focus order and available controls in sync on rotation.
+compactCustomers.addEventListener('change', () => {
+  for (const section of $('#users-body').querySelectorAll('.customer-expanded')) {
+    const row = section.closest('.customer-detail');
+    row.removeAttribute('data-inspecting');
+    section.remove();
+    if (row.open) paintCustomerRow(row, customerRows.get(row), customerFormats().decimal);
+  }
+});
 
 // Keep the tapped summary in place as the previous row collapses. Explicitly
 // close it for browsers that do not yet support exclusive named details.
@@ -5572,12 +5697,18 @@ $('#users-body').addEventListener('click', event => {
   const user = customerRows.get(row);
   if (!user || row.open || event.defaultPrevented) return;
   const previous = $('#users-body .customer-detail[open]');
-  const top = previous && row.getBoundingClientRect().top;
-  paintCustomerRow(row, user, customerFormats().decimal, true);
+  const shift = previous && previous.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING;
+  const top = shift && row.getBoundingClientRect().top;
+  // The compact toolbar is local. Don't format statistics or build details
+  // on the tap path until the user actually chooses More → Customer details.
+  if (compactCustomers.matches) {
+    if (!row.querySelector('.customer-expanded')) row.insertAdjacentHTML('beforeend',customerDetails(user));
+  } else paintCustomerRow(row, user, customerFormats().decimal, true);
   if (!previous) return;
   event.preventDefault();
   previous.open = false;
   row.open = true;
+  if (!shift) return;
   const sticky = $('#customer-sticky').getBoundingClientRect().bottom;
   const target = Math.max(sticky, Math.min(top, window.innerHeight - 108));
   window.scrollBy({top:row.getBoundingClientRect().top - target, behavior:'instant'});
@@ -5586,7 +5717,7 @@ $('#users-body').addEventListener('toggle', event => {
   const row = event.target;
   const user = customerRows.get(row);
   if (user && row.open && !row.querySelector('.customer-expanded')) paintCustomerRow(row, user, customerFormats().decimal);
-  if (user && !row.open) closeDisconnects(row);
+  if (user && !row.open) closeCustomerInformation(row);
 }, true);
 
 function measuredDuration(seconds) {
@@ -5807,7 +5938,9 @@ function paintCustomerRow(row, user, speedFormat, opening = false) {
   if (rateSummary.title !== title) rateSummary.title = title;
   paintDevices(row, liveTelemetry() ? data : null, user);
   if (!row.open && !opening) return;
-  if (!row.querySelector('.customer-expanded')) row.insertAdjacentHTML('beforeend', customerDetails(user));
+  const inspecting = row.hasAttribute('data-inspecting');
+  if (!row.querySelector('.customer-expanded')) row.insertAdjacentHTML('beforeend', customerDetails(user, inspecting));
+  if (compactCustomers.matches && !inspecting) return;
   const count = !liveTelemetry() || (!data?.sessions && telemetry?.coverage_complete === false) ? '—' : data?.sessions || 0;
   row.querySelector('.device-count').textContent = fill('sessionLimitLabel', { count, limit:Number(user.max_same_clients) || 1 });
   const transport = row.querySelector('.session-transport');
@@ -5948,6 +6081,7 @@ function renderState(data) {
     try { subscription = new URL(settings.subscription_base_url).host; } catch { /* No invalid URL preview. */ }
   }
   settingStatus('settings-sub', subscription);
+  renderRetention(data.expiry_retention);
   $('#repair-whatsapp-dns').classList.toggle('hidden', Boolean(routing.enabled));
   $('#dns-routing-defaults').value = (routing.default_upstreams || []).join('\n');
   $('#dns-routing-rules').value = JSON.stringify(routing.rules || [], null, 2);
@@ -6029,6 +6163,7 @@ async function syncCustomers({ force = false, reportError = false } = {}) {
       if (before !== cachedState) return false;
       if (result === null && snapshot.tag) return true;
       const users = result.users || [];
+      if (result.tunnel_editors) cachedState.tunnel_editors = result.tunnel_editors;
       if (!sameCustomerRecords(cachedState.users || [], users)
           || JSON.stringify(cachedState.tunnel_policy) !== JSON.stringify(result.tunnel_policy)) {
         const replaced = resetChangedAccounts(users);
@@ -6258,11 +6393,44 @@ $('#show-add').onclick = () => {
 };
 $('#cancel-add').onclick = () => $('#add-form-wrap').classList.add('hidden');
 $('#new-expiry-mode').onchange = () => setExpiryInputs($('#new-expiry-mode'), $('#new-days-wrap'), $('#new-date-wrap'), $('#add-form [name="days"]'), $('#add-form [name="expiry_date"]'));
-$('#generate-password').onclick = () => {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
-  const values = crypto.getRandomValues(new Uint8Array(24));
-  $('#add-form input[name="password"]').value = Array.from(values, (value) => alphabet[value % alphabet.length]).join('');
-};
+function randomCharacters(alphabet, length) {
+  // Only accept complete multiples of the alphabet size to avoid modulo bias.
+  const limit = 256 - (256 % alphabet.length);
+  const bytes = crypto.getRandomValues(new Uint8Array(length + 16));
+  let result = '';
+  for (const byte of bytes) {
+    if (byte < limit) result += alphabet[byte % alphabet.length];
+    if (result.length === length) return result;
+  }
+  throw new Error(t('credentialFailed'));
+}
+
+function generateCredentials(pair) {
+  if ($('#add-form [type="submit"]').disabled) return;
+  const username = $('#new-username'), password = $('#new-password');
+  try {
+    if (!pair) {
+      password.value = randomCharacters('ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%', 24);
+      return;
+    }
+    // Keep digits together for phone keyboards. Never derive the password from the username.
+    const simple = count => randomCharacters('acdefhjkmnprtuvwxy', count) + randomCharacters('23456789', 4);
+    const used = new Set((cachedState?.users || []).map(user => user.username.toLowerCase()));
+    used.add(username.value.trim().toLowerCase());
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const name = simple(4);
+      if (used.has(name)) continue;
+      const secret = simple(13);
+      if (secret === password.value) continue;
+      username.value = name;
+      password.value = secret;
+      return;
+    }
+  } catch { /* Leave both inputs intact if Web Crypto is unavailable. */ }
+  toast(t('credentialFailed'), true);
+}
+$('#generate-credentials').onclick = () => generateCredentials(true);
+$('#generate-password').onclick = () => generateCredentials(false);
 
 async function copyText(value) {
   try { await navigator.clipboard.writeText(value); }
@@ -6918,7 +7086,7 @@ function openCustomerNote(account) {
   dialog.showModal();
 }
 
-function askAction({ title, message, confirmLabel = 'save', danger = false, field, copy }) {
+function askAction({ title, message, confirmLabel = 'save', danger = false, field, copy, review }) {
   const dialog = $('#action-dialog');
   const form = $('#action-form');
   if (dialog.open || form.onsubmit) return Promise.resolve(null);
@@ -6930,8 +7098,13 @@ function askAction({ title, message, confirmLabel = 'save', danger = false, fiel
   const isCopy = copy !== undefined;
 
   $('#action-title').textContent = t(title);
-  $('#action-message').textContent = message;
-  submit.textContent = t(confirmLabel);
+  $('#action-message').textContent = message || '';
+  $('#action-message').hidden = !message;
+  if (review) {
+    review.hidden = false;
+    dialog.setAttribute('aria-describedby', 'action-message ' + review.id);
+  }
+  submit.textContent = t(field || isCopy ? confirmLabel : 'approveAction');
   submit.classList.toggle('danger', danger);
   submit.classList.toggle('primary', !danger);
   cancel.hidden = isCopy;
@@ -6960,12 +7133,17 @@ function askAction({ title, message, confirmLabel = 'save', danger = false, fiel
       void closeModal(dialog);
     };
     dialog.addEventListener('close', () => {
+      if (review) {
+        review.hidden = true;
+        dialog.setAttribute('aria-describedby', 'action-message');
+      }
       input.value = copyBox.value = '';
       input.oninput = null;
       form.onsubmit = null;
       resolve(result);
     }, { once:true });
     dialog.showModal();
+    dialog.scrollTop = 0;
     if (isCopy) copyBox.select();
   });
 }
@@ -7510,7 +7688,7 @@ function renderTunnelAccess() {
   const policy = cachedState?.tunnel_policy;
   const groups = accessGates(policy);
   for (const button of document.querySelectorAll('#customer-bulk-access,#gateway-bulk-access')) {
-    button.hidden = !groups.length;
+    button.hidden = !groups.length && (button.id !== 'customer-bulk-access' || !policy?.revision);
     button.disabled = !policy?.hook_ready || !cachedState?.users?.length;
   }
   const filter = $('#tunnel-filter');
@@ -7686,6 +7864,8 @@ function renderTunnelCards() {
   }
   const list = $('#tunnel-access-list');
   $('#tunnel-access').hidden = !policy?.gateways?.length;
+  $('#server-tunnel-count').textContent = String(policy?.gateways?.length || 0);
+  $('#server-no-tunnels').hidden = Boolean(policy?.gateways?.length);
   $('#access-unavailable').hidden = Boolean(policy?.hook_ready);
   const bytes = value => Number.isFinite(value) ? trafficText(value) : '—';
   const stat = (title, value, gateway, online = false) => `<div><dt>${escapeHtml(t(title))}</dt><dd${online && value > 0 ? ' class="is-online"' : ''}>${gateway
@@ -7712,7 +7892,7 @@ function renderTunnelCards() {
     const settings = e(t('tunnelOptions'));
     const platform = hostLabel(gateway.host_platform);
     const canMoveOut = gateway.managed && gateway.count > 0;
-    return `<article class="access-card" aria-label="${name}">
+    return `<div class="tunnel-card-slot"><article class="access-card" aria-label="${name}">
       <header>
         <div class="gateway-identity">
           <div class="gateway-title">
@@ -7762,27 +7942,55 @@ function renderTunnelCards() {
         ${canMoveOut ? `<button type="button" class="button ghost" data-source-id="${id}" aria-label="${e(t('sourceManage'))} · ${name}" aria-haspopup="dialog" aria-controls="access-dialog" ${disabled?'disabled':''}>${e(t('sourceManage'))}</button>` : ''}
         <button type="button" class="button primary" data-access-id="${id}" ${disabled?'disabled':''}>${e(t(gateway.managed?'sourceHere':'tunnelProtect'))}</button>
       </div>
-    </article>`;
+      ${gateway.managed && gateway.ready ? `<button type="button" class="button ghost move-here" data-move-tunnel="${id}" aria-haspopup="dialog" ${disabled?'disabled':''}>${e(t('moveHere86'))}</button>` : ''}
+    </article></div>`;
   }).join('');
   if (markup === previousCards) return;
   previousCards = markup;
-  const expanded = new Set([...list.querySelectorAll('details[open]')].map(
+  const expanded = new Set([...list.querySelectorAll('.access-card details[open]')].map(
     el => el.closest('article').querySelector('[data-tunnel-id]').dataset.tunnelId));
-  const focus = list.contains(document.activeElement) && document.activeElement;
+  const focus = list.contains(document.activeElement) && document.activeElement.closest('.access-card') && document.activeElement;
   const id = focus && focus.closest('article')?.querySelector('[data-tunnel-id]').dataset.tunnelId;
-  list.innerHTML = markup;
+  const slot = $('#tunnel-settings').closest('.tunnel-card-slot');
+  let editorTop = null;
+  if (!slot) {
+    list.innerHTML = markup;
+  } else {
+    // Rebuild live statistics around the editor, never detach its inputs.
+    // Reparenting an active input closes the mobile keyboard and loses focus.
+    const activeId = slot.querySelector('[data-tunnel-id]').dataset.tunnelId;
+    const template = document.createElement('template');
+    template.innerHTML = markup;
+    const fresh = [...template.content.children];
+    const index = fresh.findIndex(item => item.querySelector('[data-tunnel-id]').dataset.tunnelId === activeId);
+    if (index < 0) {
+      closeInlineTunnel(false);
+      list.replaceChildren(...fresh);
+    } else {
+      const bounds = $('#tunnel-settings').getBoundingClientRect();
+      if (bounds.top < innerHeight && bounds.bottom > 0 && !cardSearch.matches(':focus') && !cardOrder.matches(':focus')) {
+        editorTop = bounds.top;
+      }
+      slot.querySelector('.access-card').replaceWith(fresh[index].querySelector('.access-card'));
+      for (const item of [...list.children]) if (item !== slot) item.remove();
+      slot.before(...fresh.slice(0,index));
+      slot.after(...fresh.slice(index + 1));
+    }
+  }
   syncRecheckButtons();
   for (const button of list.querySelectorAll('[data-tunnel-id]')) {
     const article = button.closest('article');
+    button.setAttribute('aria-expanded', String(article.parentElement.contains($('#tunnel-settings'))));
     if (expanded.has(button.dataset.tunnelId)) article.querySelector('details').open = true;
     if (id === button.dataset.tunnelId) {
       const selector = focus.matches('summary') ? 'summary' : focus.dataset.presenceGateway ? '[data-presence-gateway]'
         : focus.dataset.assignedGateway ? '[data-assigned-gateway]' : focus.dataset.displayId ? '[data-display-id]'
         : focus.dataset.sourceId ? '[data-source-id]' : focus.dataset.accessId ? '[data-access-id]' : focus.dataset.recheckId ? '[data-recheck-id]'
-        : focus.dataset.recoverId ? '[data-recover-id]' : '[data-tunnel-id]';
+        : focus.dataset.recoverId ? '[data-recover-id]' : focus.dataset.moveTunnel ? '[data-move-tunnel]' : '[data-tunnel-id]';
       (article.querySelector(selector) || button).focus({preventScroll:true});
     }
   }
+  if (editorTop !== null) window.scrollBy({top:$('#tunnel-settings').getBoundingClientRect().top - editorTop,behavior:'instant'});
 }
 
 async function loadTunnelMetrics() {
@@ -7803,6 +8011,8 @@ async function loadTunnelMetrics() {
 }
 
 $('#tunnel-access-list').onclick = event => {
+  const move = event.target.closest('button[data-move-tunnel]');
+  if (move) return openTunnelAccess(undefined, undefined, undefined, {tunnel:move.dataset.moveTunnel});
   const display = event.target.closest('button[data-display-id]');
   if (display) return editGatewayDisplay(display.dataset.displayId);
   const assigned = event.target.closest('button[data-assigned-gateway]');
@@ -7826,7 +8036,7 @@ $('#tunnel-access-list').onclick = event => {
   const online = event.target.closest('button[data-presence-gateway]');
   if (online) return openPresence('online', online.dataset.presenceGateway);
   const settings = event.target.closest('button[data-tunnel-id]');
-  if (settings) return void selectTunnel(settings.dataset.tunnelId);
+  if (settings) return void selectTunnel(settings.dataset.tunnelId, settings);
   const source = event.target.closest('button[data-source-id]');
   if (source) return openTunnelAccess(undefined, undefined, source.dataset.sourceId);
   const button = event.target.closest('button[data-access-id]');
@@ -7836,7 +8046,7 @@ $('#access-cancel').onclick = () => closeModal($('#access-dialog'));
 $('#gateway-bulk-access').onclick = $('#customer-bulk-access').onclick = () => openTunnelAccess();
 
 function renderAccessChanges(result, policy) {
-  const box = $('#access-changes');
+  $('#access-change-list').hidden = !result.changes.length;
   const impact = fill('accessImpact', {count:result.changes.length, sessions:result.disconnect_count});
   $('#access-impact').textContent = [impact, t('nodeDeadline') + ' ' + dateText(result.expires_at,{timeStyle:'medium'}),
     result.unconfirmed?.length ? t('nodeUnconfirmed') : '', result.remote_pending ? t('nodeRemotePending') : '']
@@ -7853,11 +8063,60 @@ function renderAccessChanges(result, policy) {
     item.append(name, access);
     return item;
   }));
-  box.hidden = false;
-  box.scrollIntoView({block:'nearest'});
 }
 
-function openTunnelAccess(gatewayId, username, sourceId) {
+async function reviewServerMove(payload, view, policy, signal) {
+  const checkCurrent = () => {
+    if (signal.aborted || !$('#access-dialog').open ||
+        cachedState?.tunnel_policy?.revision !== payload.revision) throw new Error(t('node_changed'));
+  };
+  checkCurrent();
+  const path = '/api/server-access';
+  const preview = await api(path,'POST',{...payload,preview:true},{signal});
+  checkCurrent();
+  if (!Array.isArray(preview.changes) || !Array.isArray(preview.blocked) ||
+      !/^[0-9a-f]{72}$/.test(preview.preview_token) || !Number.isInteger(preview.expires_at) ||
+      preview.disconnect_count !== 0) throw new Error(t('node_changed'));
+  const nodes = new Map(view.nodes.map(n => [n.id,nodeTitle(n)]));
+  const gateways = new Map(policy.gateways.map(g => [g.id,gatewayLabel(g)]));
+  function label(row, side) {
+    if (row[side + '_general']) return t('generalRouteHeading');
+    const nodeNames = row[side+'_node_all'] ? [t('nodeAll')] :
+      row[side+'_nodes'].map(id => nodes.get(id) || id);
+    const tunnels = row[side+'_tunnel_all'] ? [t('accessAll')] :
+      row[side+'_tunnels'].map(id => gateways.get(id) || id);
+    return [...nodeNames, ...tunnels].join(' · ');
+  }
+  const skipped = row => row.reason === 'online' ? t('tunnelSessionsCount') + ' · ' + row.sessions : t('moveUnavailable86');
+  if (!preview.changes.length) {
+    if (!preview.blocked.length) throw new Error(t('accessNoChanges'));
+    throw new Error(t('moveSkipped86') + ' · ' + preview.blocked.length + '\n' +
+      preview.blocked.map(row => row.username + ' — ' + skipped(row)).join('\n'));
+  }
+  const list = $('#access-change-list');
+  const entry = (row, detail, blocked) => {
+    const item = document.createElement('li'), name = document.createElement('strong');
+    name.textContent = row.username;
+    const summary = document.createElement('span');
+    summary.textContent = detail;
+    item.classList.toggle('move-skipped', blocked);
+    item.append(name,summary);
+    return item;
+  };
+  list.replaceChildren(...preview.blocked.map(row => entry(row,t('moveSkipped86')+' · '+skipped(row),true)),
+    ...preview.changes.map(row => entry(row,label(row,'before')+' → '+label(row,'after'),false)));
+  list.hidden = false;
+  list.scrollTop = 0;
+  $('#access-last-text').hidden = true;
+  $('#access-impact').textContent = fill('moveImpact86', {move:preview.changes.length,
+    skip:preview.blocked.length,live:preview.blocked.some(r => r.reason==='unknown') ? '≥ '+preview.online_count : preview.online_count});
+  const message = t('moveHelp86') + '\n' + t('nodeDeadline') + ' ' + dateText(preview.expires_at,{timeStyle:'medium'});
+  if (!await askAction({title:'confirmAction',message,review:$('#access-changes')})) return;
+  checkCurrent();
+  return api(path,'POST',{...payload,preview:false,preview_token:preview.preview_token});
+}
+
+function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
   const dialog = $('#access-dialog');
   if (dialog.open) return;
   // Retain this snapshot for every write, including the original account identities.
@@ -7872,7 +8131,6 @@ function openTunnelAccess(gatewayId, username, sourceId) {
   const bulk = gatewayId === undefined && username === undefined;
   if (!policy?.revision || (!bulk && !group && !user?.profile_token)) return toast(t('tunnel_changed'), true);
   const form = $('#access-form');
-  const confirm = $('#access-confirm');
   const current = $('#access-default');
   const target = $('#access-target');
   const unlock = $('#access-disable');
@@ -7882,46 +8140,74 @@ function openTunnelAccess(gatewayId, username, sourceId) {
   const sourceMode = $('#access-source-mode');
   const destination = $('#access-destination');
   const direct = $('#access-direct');
-  const last = $('#access-last');
+  const lastWarning = $('#access-last-text');
   const gates = $('#access-tunnels');
   const hint = $('#access-hint');
   const changed = $('#access-changes');
+  const moveTarget = $('#move-target');
+  const moveField = $('#move-target-field');
+  const isMove = () => bulk && !source && mode.value.startsWith('move-');
+  const lifetime = new AbortController();
+  let nodeView, readingNodes;
+  function getNodeView() {
+    if (!readingNodes) readingNodes = api('/api/nodes/access', 'GET', undefined, {signal:lifetime.signal})
+      .then(data => {
+        if (!data.revision || !Array.isArray(data.nodes)) throw new Error(t('node_changed'));
+        nodeView = data;
+        return data;
+      }).catch(failure => { readingNodes = null; throw failure; });
+    return readingNodes;
+  }
+  function showNodeTargets(view) {
+    if (lifetime.signal.aborted || !isMove() || mode.value !== 'move-node') return;
+    const nodes = view.nodes.filter(n => n.id !== 'local' && n.ready);
+    moveTarget.replaceChildren(new Option(t(nodes.length ? 'nodeChoose' : 'moveNoNode86'), ''),
+      ...nodes.map(node => new Option(nodeTitle(node), node.id)));
+    if (nodes.some(n => n.id === preset.node)) moveTarget.value = preset.node;
+    moveTarget.disabled = !nodes.length;
+  }
+  function resetMove() {
+    moveField.hidden = moveTarget.disabled = true;
+    moveTarget.replaceChildren();
+    $('#access-reconnect').hidden = false;
+  }
+  resetMove();
   const multi = user && (user.tunnel_all || assignedIds(user).length > 1);
   const advanced = () => bulk || (!group && (multi || target.value === '@multi' || target.value === '@all'));
-  let preview = null;
+  let warning = '', lastCount = 0;
   form.reset();
   $('#access-source').hidden = !source;
   $('#access-filter').closest('label').hidden = Boolean(source);
-  direct.hidden = $('#access-last-field').hidden = $('#access-wildcard-warning').hidden = true;
-  destination.disabled = last.disabled = true;
-  destination.required = last.required = false;
+  direct.hidden = $('#access-wildcard-warning').hidden = true;
+  destination.disabled = true;
+  destination.required = false;
   submit.textContent = t('save');
   gates.hidden = hint.hidden = changed.hidden = error.hidden = true;
   $('#access-group').hidden = Boolean(user);
   $('#access-customer').hidden = !user;
   $('#access-mode-field').hidden = !bulk || Boolean(source);
   $('#access-move-hint').hidden = current.closest('label').hidden = !group;
-  const notice = message => {
-    $('#access-notice').textContent = message;
-    $('#access-consent').hidden = !message;
-    confirm.required = Boolean(message);
-    confirm.checked = false;
-  };
-  function invalidatePreview() {
-    preview = null;
-    changed.hidden = error.hidden = true;
-    notice('');
-    submit.textContent = t(advanced() ? 'accessPreview' : 'save');
+  function clearError() {
+    error.hidden = true;
   }
-  function showReview(result, signature) {
-    if (!result.changes?.length) throw new Error(t('accessNoChanges'));
-    if (!/^[0-9a-f]{72}$/.test(result.preview_token) || !Number.isInteger(result.expires_at)) {
+  async function approve(path, payload) {
+    // All previews are read-only. Only the exact request reviewed here may be committed.
+    const preview = await api(path, 'POST', {...payload, preview:true});
+    if (!Array.isArray(preview.changes) || !/^[0-9a-f]{72}$/.test(preview.preview_token)
+        || !Number.isInteger(preview.expires_at) || cachedState?.tunnel_policy?.revision !== policy.revision) {
       throw new Error(t('tunnel_changed'));
     }
-    renderAccessChanges(result, policy);
-    preview = {signature, token:result.preview_token};
-    notice(t('accessConsent'));
-    submit.textContent = t('accessApply');
+    if (!preview.changes.length && !group) throw new Error(t('accessNoChanges'));
+    if (!dialog.open) return;
+    renderAccessChanges(preview, policy);
+    lastWarning.hidden = !lastCount;
+    lastWarning.textContent = lastCount ? fill('sourceLast',{count:lastCount}) : '';
+    const message = [warning, !hint.hidden && hint.textContent,
+      source && !$('#access-wildcard-warning').hidden && $('#access-wildcard-warning').textContent]
+      .filter(Boolean).join('\n');
+    if (!await askAction({title:'confirmAction', message, review:changed, danger:Boolean(lastCount)}) || !dialog.open) return;
+    if (cachedState?.tunnel_policy?.revision !== policy.revision) throw new Error(t('tunnel_changed'));
+    return preview.preview_token;
   }
   const existing = new Set(group ? users.filter(member => assignedIds(member).includes(group.id)) : []);
   const additions = new Set();
@@ -7962,10 +8248,10 @@ function openTunnelAccess(gatewayId, username, sourceId) {
       $('#access-source-hint').textContent = t(targets.length ? 'sourceKeep' : 'sourceNone') +
         (users.some(m => m.tunnel_all) && policy.gateways.some(g => g.id !== source.id && g.eligible)
           ? ' ' + t('sourceDeleteHint') : '');
-      last.onchange = destination.onchange = invalidatePreview;
+      destination.onchange = clearError;
     }
     const refresh = () => {
-      invalidatePreview();
+      clearError();
       const count = existing.size + additions.size;
       $('#access-count').textContent = fill(bulk ? 'accessSelected' : 'tunnelCount', {count});
       $('#access-preview').hidden = bulk || !additions.size;
@@ -7974,16 +8260,12 @@ function openTunnelAccess(gatewayId, username, sourceId) {
       if (source) {
         const detach = sourceMode.value === 'detach';
         const selected = [...additions];
-        const singles = detach ? selected.filter(m => assignedIds(m).length === 1 && !selectedNodeLabels(m)).length : 0;
+        lastCount = detach ? selected.filter(m => assignedIds(m).length === 1 && !selectedNodeLabels(m)).length : 0;
         const wildcards = selected.filter(m => m.tunnel_all).length;
         $('#access-destination-field').hidden = destination.disabled = detach;
         destination.required = !detach;
         $('#access-wildcard-warning').hidden = !wildcards;
         $('#access-wildcard-warning').textContent = fill('sourceWild', {count:wildcards});
-        $('#access-last-field').hidden = last.disabled = !singles;
-        last.required = Boolean(singles);
-        last.checked = false;
-        $('#access-last-text').textContent = fill('sourceLast',{count:singles});
       }
       if (bulk) return;
       $('#access-preview-count').textContent = fill('tunnelPreview', {count:additions.size});
@@ -7999,7 +8281,7 @@ function openTunnelAccess(gatewayId, username, sourceId) {
         if ([...additions].some(m => m.tunnel_all || assignedIds(m).length > 1)) warnings.push(t('accessMoveOnly'));
         warnings.push(t('tunnelTransfer'), ...Array.from(sources, ([source,n]) => `${source} → ${gatewayLabel(group)} · ${n}`));
       }
-      notice(warnings.join('\n'));
+      warning = additions.size ? warnings.join('\n') : [gatewayLabel(group),...warnings].join('\n');
     };
     const draw = () => {
       const query = search.value.trim().toLowerCase();
@@ -8044,7 +8326,8 @@ function openTunnelAccess(gatewayId, username, sourceId) {
           text.append(note);
         }
         const source = document.createElement('small');
-        source.textContent = accessLabel(member, policy);
+        source.textContent = [accessLabel(member, policy),
+          (member.tunnel_all || assignedIds(member).length) ? selectedNodeLabels(member) : ''].filter(Boolean).join(' · ');
         text.append(source);
         row.append(input, text);
         return row;
@@ -8078,17 +8361,46 @@ function openTunnelAccess(gatewayId, username, sourceId) {
     if (currentIds.length) managed.sort((a, b) => order(a) - order(b));
     const eligible = policy.gateways.some(g => g.eligible);
     for (const option of mode.options) {
-      option.disabled = option.value === 'all' ? !eligible : ['add','selected'].includes(option.value) && !managed.length;
+      option.disabled = option.value === 'all' ? !eligible
+        : ['move-tunnel','move-permitted'].includes(option.value) ? !managed.some(g => g.ready)
+        : ['add','selected'].includes(option.value) && !managed.length;
     }
-    mode.value = managed.length ? 'add' : 'all';
+    mode.value = preset.tunnel ? 'move-tunnel' : preset.node ? 'move-node'
+      : managed.length ? 'add' : eligible ? 'all' : 'move-node';
     if (user) {
       $('#access-title').textContent = user.username;
       tunnelTargetOptions(target, policy, user.tunnel_all ? '@all' : multi ? '@multi' : user.tunnel || '', true);
       if (selectedNodeLabels(user)) target.options[0].textContent = t('nodeNoTunnel');
     }
     function chooseAccess() {
-      invalidatePreview();
+      clearError();
+      warning = '';
       const value = bulk ? mode.value : target.value;
+      resetMove();
+      if (isMove()) {
+        $('#access-reconnect').hidden = true;
+        hint.hidden = false;
+        hint.textContent = t('moveHelp86');
+        gates.hidden = value !== 'move-permitted';
+        moveField.hidden = !gates.hidden;
+        if (value === 'move-node') {
+          moveTarget.replaceChildren(new Option(t('loading'), ''));
+          if (nodeView) showNodeTargets(nodeView);
+          else getNodeView().then(showNodeTargets).catch(() => {
+            if (lifetime.signal.aborted || mode.value !== 'move-node') return;
+            moveTarget.replaceChildren(new Option(t('node_changed'), ''));
+            error.textContent = t('node_changed');
+            error.hidden = false;
+          });
+        } else if (value === 'move-tunnel') {
+          const choices = managed.filter(g => g.ready);
+          moveTarget.replaceChildren(new Option(t('sourceChoose'), ''),
+            ...choices.map(g => new Option(gatewayLabel(g),g.id)));
+          if (choices.some(g => g.id === preset.tunnel)) moveTarget.value = preset.tunnel;
+          moveTarget.disabled = false;
+        } else tunnelChecks(gates, managed, preset.tunnel ? [preset.tunnel] : []);
+        return;
+      }
       const revoke = bulk && value === 'remove';
       gates.hidden = bulk ? ['general','all'].includes(value) : value !== '@multi';
       if (!gates.hidden) tunnelChecks(gates, revoke ? accessGates(policy) : managed, currentIds, revoke);
@@ -8097,10 +8409,9 @@ function openTunnelAccess(gatewayId, username, sourceId) {
       hint.hidden = !explain;
       hint.textContent = explain ? t(explain) : '';
       if (advanced()) return;
-      const intent = target.value ? t('tunnelTransfer') : selectedNodeLabels(user) || t('tunnelReleaseWarning');
-      notice(target.value === (user.tunnel || '') ? '' : intent + '\n' + accessLabel(user, policy) + ' → ' + target.selectedOptions[0].textContent);
+      warning = target.value ? t('tunnelTransfer') : selectedNodeLabels(user) || t('tunnelReleaseWarning');
     }
-    gates.onchange = invalidatePreview;
+    gates.onchange = moveTarget.onchange = clearError;
     target.onchange = mode.onchange = chooseAccess;
     chooseAccess();
   }
@@ -8114,45 +8425,52 @@ function openTunnelAccess(gatewayId, username, sourceId) {
     setBusy(submit, true);
     error.hidden = true;
     try {
-      let result;
-      if (advanced()) {
+      const useAccess = advanced();
+      let path, payload;
+      if (isMove()) {
+        const members = Array.from(additions, memberRef);
+        if (!members.length) throw new Error(t('accessPickMember'));
+        const node = mode.value === 'move-node';
+        const ids = mode.value === 'move-permitted' ? checkedGates(gates) : [moveTarget.value].filter(Boolean);
+        if (!ids.length) throw new Error(t(node ? 'nodeChoose' : 'accessPick'));
+        const view = await getNodeView();
+        if (lifetime.signal.aborted || !dialog.open) return;
+        const result = await reviewServerMove({members, mode:node ? 'node' : 'tunnels',
+          nodes:node ? ids : [], tunnels:node ? [] : ids, revision, node_revision:view.revision},
+          view, policy, lifetime.signal);
+        if (!result) return;
+        if (!lifetime.signal.aborted) await closeModal(dialog);
+        toast(fill('moved86',{count:result.applied}));
+        await load();
+        if (nodesVisible()) void loadNodes();
+        return;
+      } else if (useAccess) {
         const action = source ? sourceMode.value : bulk ? mode.value : target.value === '@all' ? 'all' : target.value ? 'selected' : 'general';
         const members = bulk ? Array.from(additions, memberRef) : [memberRef(user)];
         const tunnels = source ? (action === 'transfer' ? [source.id, destination.value] : [source.id])
           : !gates.hidden ? checkedGates(gates) : action === 'selected' ? [target.value] : [];
         if (!members.length) throw new Error(t('accessPickMember'));
         if (!gates.hidden && !tunnels.length) throw new Error(t('accessPick'));
-        if (cachedState?.tunnel_policy?.revision !== revision) throw new Error(t('tunnel_changed'));
-        const payload = {mode:action, members, tunnels, revision};
-        if (source) payload.general_if_last = action === 'detach' && last.required && last.checked;
-        const signature = JSON.stringify(payload);
-        const review = preview?.signature !== signature || !confirm.checked;
-        result = await api('/api/tunnel-access', 'POST', {...payload, preview:review,
-          ...(!review ? {preview_token:preview.token} : {})});
-        if (review) {
-          showReview(result, signature);
-          return;
-        }
+        path = '/api/tunnel-access';
+        payload = {mode:action, members, tunnels, revision};
+        // The confirmation spells out the fallback to general access when detaching the last grant.
+        if (source) payload.general_if_last = action === 'detach' && lastCount > 0;
       } else {
-        const path = group ? '/api/tunnel-policy' : `/api/users/${encodeURIComponent(username)}/tunnel`;
-        const payload = group ? {
+        path = group ? '/api/tunnel-policy' : '/api/users/' + encodeURIComponent(username) + '/tunnel';
+        payload = group ? {
           gateway:group.id, managed, revision,
           default:managed && current.checked ? group.id : previousDefault,
           members:managed ? [...existing,...additions].map(memberRef) : [],
         } : {tunnel:target.value, expected_profile:user.profile_token, revision};
-        const signature = JSON.stringify(payload);
-        if (preview) {
-          if (preview.signature !== signature || !confirm.checked) throw new Error(t('tunnel_changed'));
-          payload.preview_token = preview.token;
-        }
-        try {
-          result = await api(path,'POST',payload);
-        } catch (failure) {
-          if (!failure.review) throw failure;
-          showReview(failure.review, signature);
-          return;
-        }
       }
+      if (cachedState?.tunnel_policy?.revision !== revision) throw new Error(t('tunnel_changed'));
+      if (useAccess || user || (managed && group && (!group.managed || additions.size))) {
+        const token = await approve(path, payload);
+        if (!token) return;
+        payload.preview_token = token;
+        if (useAccess) payload.preview = false;
+      }
+      const result = await api(path, 'POST', payload);
       await closeModal(dialog);
       if (result?.sessions_pending === true) toast(t('tunnelSessionsPending'), true);
       else toast(t(group || bulk ? 'tunnelListSaved' : 'tunnelMoved'));
@@ -8160,11 +8478,7 @@ function openTunnelAccess(gatewayId, username, sourceId) {
       if (source && tunnel?.domain === source.id) renderTunnel();
       if (group || bulk) void loadNodes();
     } catch (failure) {
-      if (advanced()) invalidatePreview();
-      else if (preview) {
-        invalidatePreview();
-        notice(t('accessConsent'));
-      }
+      if (lifetime.signal.aborted) return;
       error.textContent = bulk && failure.code === 'tunnel_required' ? t('accessLast') : failure.message;
       error.hidden = false;
     } finally {
@@ -8182,12 +8496,15 @@ function openTunnelAccess(gatewayId, username, sourceId) {
     void save(true);
   };
   dialog.addEventListener('close', () => {
+    lifetime.abort();
+    moveTarget.onchange = null;
+    resetMove();
     $('#access-members').replaceChildren();
     $('#access-change-list').replaceChildren();
     gates.replaceChildren();
     gates.onchange = mode.onchange = null;
     current.onchange = $('#access-expand').onclick = $('#access-status').onchange = null;
-    last.onchange = destination.onchange = sourceMode.onchange = direct.onclick = null;
+    destination.onchange = sourceMode.onchange = direct.onclick = null;
     destination.replaceChildren();
     $('#access-select').onclick = $('#access-clear').onclick = null;
     $('#access-preview').open = false;
@@ -8295,15 +8612,83 @@ async function reloadAfterNodeWrite() {
   if (nodesVisible()) await loadNodes();
 }
 
+function nodeRemovalReview(node) {
+  const pending = node.status === 'pending';
+  const counts = [node.telemetry?.sessions, node.reported_sessions].filter(Number.isSafeInteger);
+  const sessions = counts.length ? Math.max(...counts) : pending ? 0 : '—';
+  const impact = fill('nodeRemoveCounts',{count:node.count ?? '—',sessions,exits:node.exit_count ?? '—'});
+  const blocked = node.exit_count ? 'nodeClearExit'
+    : node.count || node.route_reserved || [nodeRouting.active,nodeRouting.standby].includes(node.id) ? 'node_in_use'
+    : node.online || sessions > 0 ? 'nodeWaitSessions'
+    : sessions === '—' && node.status !== 'offline' ? 'nodeUnconfirmed'
+    : activeNodeChange(node) || aligningEngine(node) || ['queued','running','verifying'].includes(node.update?.phase) ? 'node_setup_busy'
+    : !node.node_revision ? 'node_setup_stale' : '';
+  return {impact,blocked};
+}
+
+async function removeReviewedNode(node, button, dialog = null) {
+  const {impact,blocked} = nodeRemovalReview(node);
+  if (blocked || nodeMutation || button.disabled) return;
+  const message = fill('nodeConfirmRemove',{name:node.name}) + '\n' + node.host + ':' + node.port + '\n' + impact +
+    (node.status !== 'pending' && node.telemetry?.sessions == null && node.reported_sessions == null
+      ? '\n' + t('nodeUnconfirmed') : '');
+  if (!await askAction({title:'confirmAction', message, danger:true}) || (dialog && !dialog.open)) return;
+  const current = registeredNode(node.id);
+  if (!current || current.node_revision !== node.node_revision || nodeRemovalReview(current).blocked) {
+    return dialog ? nodeError(dialog,t('node_setup_stale')) : toast(t('node_setup_stale'),true);
+  }
+  if (dialog) nodeDialogLock(dialog,true);
+  try {
+    await updateNodes(button, async () => {
+      try {
+        await api('/api/nodes/' + encodeURIComponent(node.id), 'DELETE', {node_revision:node.node_revision});
+        if (dialog) await closeModal(dialog);
+        toast(t('nodeRemoved'));
+      } catch (error) {
+        if (dialog) nodeError(dialog,error.message);
+        else throw error;
+      }
+    });
+  } finally { if (dialog) nodeDialogLock(dialog,false); }
+}
+
 function openNodeSettings(node) {
   const dialog = $('#node-options');
   const form = dialog.querySelector('form');
-  $('#node-options-address').textContent = node.host + ':' + node.port;
+  $('#node-options-address').textContent = [node.host + ':' + node.port, node.ip].filter(Boolean).join(' · ');
   form.elements.name.value = node.name;
   form.elements.pinned.checked = Boolean(node.pinned);
   form.elements.maintenance.checked = Boolean(node.maintenance);
   form.elements.maintenance.disabled = node.status === 'pending';
   nodeError(dialog);
+  const {impact,blocked} = nodeRemovalReview(node);
+  $('#node-remove-impact').textContent = impact;
+  $('#node-block-reason').hidden = !blocked;
+  $('#node-block-reason').textContent = blocked ? t(blocked) : '';
+  const remove = $('#node-remove-checked');
+  remove.disabled = Boolean(blocked);
+  const continuing = Boolean(node.change) || node.status === 'pending';
+  $('#node-address-options').hidden = continuing;
+  $('#node-continue-setup').hidden = !continuing;
+  function edits() {
+    return form.elements.name.value.trim() !== node.name ||
+      ['pinned','maintenance'].some(key => form.elements[key].checked !== Boolean(node[key]));
+  }
+  function mayLeave() {
+    if (dialog.hasAttribute('data-busy') || dialog.classList.contains('is-closing')) return false;
+    if (edits()) { nodeError(dialog, t('nodeSaveFirst')); return false; }
+    return true;
+  }
+  remove.onclick = () => { if (mayLeave()) void removeReviewedNode(node,remove,dialog); };
+  for (const [id, scope] of [['node-edit-ip','ip'],['node-edit-domain','domain'],['node-continue-setup','']]) {
+    $('#'+id).onclick = async () => {
+      if (!mayLeave()) return;
+      const current = registeredNode(node.id);
+      if (!current || !node.node_revision || current.node_revision !== node.node_revision) return nodeError(dialog,t('node_setup_stale'));
+      await closeModal(dialog);
+      openNodeSetup(current,scope);
+    };
+  }
   form.onsubmit = async event => {
     event.preventDefault();
     if (dialog.hasAttribute('data-busy')) return;
@@ -8315,7 +8700,7 @@ function openNodeSettings(node) {
     if (!Object.keys(body).length) return closeModal(dialog);
     nodeDialogLock(dialog,true);
     try {
-      await api(nodeRequestPath(node.id,'settings'),'POST',body);
+      await api(nodeRequestPath(node.id,'settings'),'POST',{...body,node_revision:node.node_revision});
       await closeModal(dialog);
       toast(t('serversSaved'));
       await reloadAfterNodeWrite();
@@ -8423,7 +8808,7 @@ $('#node-batch-open').onclick = () => {
 // Only the short-lived enrollment code stays in this dialog's closure.
 // The shell command never contains the code or long-lived agent credentials.
 let renderNodeSetup = null;
-function openNodeSetup(original) {
+function openNodeSetup(original, scope = '') {
   const dialog = $('#node-install');
   if (dialog.open) return;
   const form = dialog.querySelector('form');
@@ -8438,8 +8823,16 @@ function openNodeSetup(original) {
   form.reset();
   fields.host.value = original.host;
   fields.ip.value = original.ip || '';
+  fields.operation.closest('label').hidden = Boolean(scope);
+  fields.host.readOnly = scope === 'ip';
+  fields.ip.readOnly = scope === 'domain' && Boolean(original.ip);
+  $('#node-ip-needed').hidden = scope !== 'domain' || Boolean(original.ip);
+  const hint = $('#node-address-hint');
+  hint.dataset.i18n = scope === 'ip' ? 'nodeIpHint' : scope === 'domain' ? 'nodeDomainEditHint' : 'nodeAddressHint';
+  hint.textContent = t(hint.dataset.i18n);
   nodeError(dialog);
-  $('#node-install-title').textContent = t(pending ? 'nodeContinue' : 'nodeAddress');
+  $('#node-install-title').textContent = t(pending ? 'nodeContinue' :
+    scope === 'ip' ? 'nodeEditIp' : scope === 'domain' ? 'nodeEditDomain' : 'nodeAddress');
   $('#node-install-host').textContent = nodeTitle(original) + ':' + original.port;
   function forgetCode() {
     clearTimeout(timer);
@@ -8522,7 +8915,8 @@ function openNodeSetup(original) {
     nodeDialogLock(dialog,true);
     try {
       const details = ['apply','cancel'].includes(operation) ? {change_id:current} :
-        operation === 'install' ? {} : {host:fields.host.value.trim(),ip:fields.ip.value.trim()};
+        operation === 'install' ? {} : {host:fields.host.value.trim(),ip:fields.ip.value.trim(),
+          node_revision:original.node_revision,...(scope ? {scope} : {})};
       const response = await api(nodeRequestPath(original.id,'setup'),'POST',{action:operation,...details});
       if (response.applied || response.cancelled) {
         await closeModal(dialog);
@@ -8559,26 +8953,27 @@ function openNodeSetup(original) {
 
 // Apply exactly the selection and fingerprint returned by the preview.
 // Polls may refresh cards behind the dialog, never the reviewed snapshot.
-async function openNodeAccess({id, username, start} = {}) {
+async function openNodeAccess({id, username, start, accountId} = {}) {
   const dialog = $('#node-access'), form = dialog.querySelector('form');
   if (dialog.open) return;
+  const expected = username && (accountId ?? cachedState?.users?.find(user => user.username === username)?.favorite_id);
   const mode = $('#node-mode'), select = $('#node-select'), search = $('#node-search');
   const list = $('#node-members'), targets = $('#node-access-targets'), destination = $('#node-destination');
-  const editor = $('#node-access-edit'), review = $('#node-review'), confirm = $('#node-confirm');
-  const submit = $('#node-submit'), back = $('#node-edit');
+  const editor = $('#node-access-edit'), review = $('#node-review');
+  const submit = $('#node-submit');
   const title = $('#node-access-name');
   const selected = new Set(username ? [username] : []);
-  let preview, view, matches = [];
+  let view, matches = [];
   nodeError(dialog);
   form.reset();
-  editor.hidden = review.hidden = back.hidden = submit.hidden = true;
+  editor.hidden = submit.hidden = true;
   title.textContent = t('loading');
   dialog.showModal();
   const controller = new AbortController();
   const {signal} = controller;
   dialog.addEventListener('close', () => {
     controller.abort();
-    form.onsubmit = mode.onchange = back.onclick = search.oninput = select.onclick = $('#node-clear').onclick = null;
+    form.onsubmit = mode.onchange = search.oninput = select.onclick = $('#node-clear').onclick = null;
     list.replaceChildren();
     $('#node-changes').replaceChildren();
   },{once:true});
@@ -8593,7 +8988,7 @@ async function openNodeAccess({id, username, start} = {}) {
   const byId = new Map(view.nodes.map(n => [n.id,n]));
   const source = byId.get(id);
   const individual = username && view.customers.find(u => u.username === username);
-  if ((id && !source) || (username && !individual)) {
+  if ((id && !source) || (username && (!validPin(expected) || individual?.favorite_id !== expected))) {
     title.textContent = '';
     return nodeError(dialog,t('node_changed'));
   }
@@ -8605,6 +9000,26 @@ async function openNodeAccess({id, username, start} = {}) {
   const privateLabel = source?.private ? 'nodeShared' : 'nodePrivate';
   const privateHint = source?.private ? 'nodeConfirmShare' : 'nodeConfirmPrivate';
   const mayChoose = action => action === 'selected';
+  // Hide the main server only in the individual picker. The impact
+  // preview and bulk controls still need the complete server map.
+  const selectableNodes = individual ? view.nodes.filter(node => node.id !== 'local') : view.nodes;
+  function selectedTargets() {
+    const checked = checkedGates(targets);
+    if (!individual || !checked.length) return checked;
+    // 'selected' replaces all explicit grants. Retain the main server only
+    // when it was already granted, without moving it ahead of remote nodes.
+    const previous = individual.nodes || [];
+    const localIndex = previous.indexOf('local');
+    const next = previous.filter(key => checked.includes(key));
+    const retained = next.length;
+    next.push(...checked.filter(key => !previous.includes(key)));
+    if (localIndex !== -1) {
+      // Do not move a surviving remote node ahead of a previously earlier local grant.
+      const afterLocal = previous.slice(localIndex + 1).find(key => checked.includes(key));
+      next.splice(afterLocal ? next.indexOf(afterLocal) : Math.max(retained, localIndex), 0, 'local');
+    }
+    return next;
+  }
   const readOnly = () => ['assigned','online'].includes(mode.value);
   const choices = source ?
     {assigned:'nodeAssigned',online:'onlineNow',add:'nodeAddMember',transfer:'nodeMoveMember',remove:'nodeRemoveMember',private:privateLabel} :
@@ -8612,7 +9027,7 @@ async function openNodeAccess({id, username, start} = {}) {
   title.textContent = source ? nodeTitle(source) : username ? username + ' · ' + summary(individual) : t('nodeKeepTunnel');
   mode.replaceChildren(...Object.entries(choices).map(([value,label]) => new Option(t(label),value)));
   mode.value = start || (individual?.node_all ? 'all' : 'selected');
-  destination.replaceChildren(new Option(t('nodeChoose'),''), ...view.nodes.filter(n => n.id !== id && n.ready).map(n => new Option(nodeTitle(n),n.id)));
+  destination.replaceChildren(new Option(t('nodeChoose'),''), ...selectableNodes.filter(n => n.id !== id && n.ready).map(n => new Option(nodeTitle(n),n.id)));
   function countSelected() {
     $('#node-member-count').textContent = readOnly() ? t(choices[mode.value]) + ' · ' + (mode.value === 'online' && source.online == null ? '—' : matches.length) :
       fill('accessSelected',{count:selected.size});
@@ -8659,24 +9074,21 @@ async function openNodeAccess({id, username, start} = {}) {
     if (!matches.length) list.textContent = t(available ? 'noMatchingCustomers' : 'unavailable');
     countSelected();
   }
-  function edit() {
-    nodeError(dialog);
-    preview = null;
-    confirm.required = confirm.checked = false;
-    review.hidden = back.hidden = true;
-    editor.hidden = false;
-    submit.hidden = readOnly();
-    submit.textContent = t('accessPreview');
-  }
   function setMode() {
     const operation = mode.value;
-    edit();
+    nodeError(dialog);
+    editor.hidden = false;
+    submit.hidden = readOnly();
     if (!username) selected.clear();
     search.value = destination.value = '';
     $('#node-destination-field').hidden = destination.disabled = operation !== 'transfer';
     destination.required = !destination.disabled;
     targets.hidden = !mayChoose(operation);
-    if (!targets.hidden) nodeChecks(targets,view.nodes,individual?.nodes || []);
+    if (targets.hidden) targets.replaceChildren();
+    else if (!selectableNodes.length) {
+      targets.textContent = t('nodeEmpty');
+      submit.hidden = true;
+    } else nodeChecks(targets,selectableNodes,individual?.nodes || []);
     $('#node-customers').hidden = Boolean(username || operation === 'private');
     $('#node-selectors').hidden = readOnly();
     const hint = {private:privateHint,all:'nodeAllHint',selected:'nodeSelectHint',general:'nodeResetHint',
@@ -8686,7 +9098,7 @@ async function openNodeAccess({id, username, start} = {}) {
   }
   function showPreview(payload,result) {
     if (!result.preview_token || !result.changes?.length && payload.mode !== 'private') throw new Error(t('accessNoChanges'));
-    preview = {...payload, preview:false, preview_token:result.preview_token};
+    if (!/^[0-9a-f]{72}$/.test(result.preview_token)) throw new Error(t('node_changed'));
     const changes = result.changes || [];
     const detail = (row,step) => {
       const ids = row[step] || [];
@@ -8716,12 +9128,8 @@ async function openNodeAccess({id, username, start} = {}) {
     const alert = $('#node-private-impact');
     alert.hidden = !warnings.length;
     alert.textContent = warnings.join(' ');
-    submit.textContent = t('accessApply');
-    editor.hidden = true;
-    confirm.required = true;
-    confirm.checked = false;
-    back.hidden = review.hidden = false;
-    dialog.scrollTop = 0;
+    return askAction({title:'confirmAction', review,
+      message:[source ? nodeTitle(source) : username, t(choices[payload.mode])].filter(Boolean).join(' · ')});
   }
   list.addEventListener('change', event => {
     const input = event.target;
@@ -8733,33 +9141,31 @@ async function openNodeAccess({id, username, start} = {}) {
   select.onclick = () => { matches.forEach(user => selected.add(user.username)); displayCustomers(); };
   $('#node-clear').onclick = () => { selected.clear(); displayCustomers(); };
   mode.onchange = setMode;
-  back.onclick = edit;
   form.onsubmit = async event => {
     event.preventDefault();
     if (dialog.hasAttribute('data-busy') || readOnly()) return;
-    const commit = Boolean(preview);
-    if (commit && !confirm.checked) return;
     const operation = mode.value;
-    const payload = preview || {revision:view.revision,mode:operation,members:[...selected],preview:true,
-      nodes:operation === 'transfer' ? [id,destination.value] : mayChoose(operation) ? checkedGates(targets) : source ? [id] : [],
+    const payload = {revision:view.revision,mode:operation,members:[...selected],preview:true,
+      nodes:operation === 'transfer' ? [id,destination.value] : mayChoose(operation) ? selectedTargets() : source ? [id] : [],
       ...(operation === 'private' ? {private:!source.private} : {})};
     if (operation !== 'private' && !payload.members.length) return nodeError(dialog,t('accessPickMember'));
     if (mayChoose(operation) && !payload.nodes.length) return nodeError(dialog,t('nodeChoose'));
     nodeDialogLock(dialog,true);
-    editor.inert = back.disabled = confirm.disabled = true;
+    editor.inert = true;
     try {
-      const response = await api('/api/nodes/access','POST',payload);
-      if (!commit) return showPreview(payload,response);
+      const preview = await api('/api/nodes/access','POST',payload);
+      if (!dialog.open || !await showPreview(payload,preview) || !dialog.open) return;
+      const response = await api('/api/nodes/access','POST',
+        {...payload, preview:false, preview_token:preview.preview_token});
       await closeModal(dialog);
       toast(t(response.sessions_pending ? 'tunnelSessionsPending' : response.remote_pending ? 'nodeRemotePending' : 'nodeAccessSaved'),
         Boolean(response.sessions_pending));
       if (nodesVisible()) await reloadAfterNodeWrite();
       else await syncCustomers({force:true});
     } catch (error) {
-      if (commit) edit();
       nodeError(dialog,error.message);
     } finally {
-      editor.inert = back.disabled = confirm.disabled = false;
+      editor.inert = false;
       nodeDialogLock(dialog,false);
     }
   };
@@ -8859,7 +9265,8 @@ function nodeEngineCard(node, connected) {
   const phase = node.engine_sync?.phase;
   // The pending request belongs to the panel and can still be cancelled offline.
   const ticket = engineWaitTicket(node);
-  const progress = phase && ((connected || ticket) && Object.hasOwn(enginePhases,phase) ? enginePhases[phase] : 'engineUnconfirmed');
+  const historical = phase === 'expired' && node.status === 'ready';
+  const progress = historical ? 'nodePastSync' : phase && ((connected || ticket) && Object.hasOwn(enginePhases,phase) ? enginePhases[phase] : 'engineUnconfirmed');
   const target = engineTarget(node);
   const profile = engineVideoProfile(node);
   const action = profile === 'video' ? 'engineVideo' : profile === 'restore' ? 'engineVideoRestore' : 'engineAlign';
@@ -8871,7 +9278,7 @@ function nodeEngineCard(node, connected) {
     </div>
   </dl>
   ${progress || target ? `<div class="node-engine-action">
-    ${progress ? `<span role="status" class="node-update-status" data-phase="${progress === 'engineUnconfirmed' ? 'unknown' : escapeHtml(phase)}">${escapeHtml(t(progress))}</span>` : ''}
+    ${progress ? `<span role="status" class="node-update-status" ${historical ? "data-historical " : ""}data-phase="${progress === 'engineUnconfirmed' ? 'unknown' : escapeHtml(phase)}">${escapeHtml(t(progress))}</span>` : ''}
     ${target ? `<button class="button ghost" type="button" data-node-align="${escapeHtml(node.id)}">${escapeHtml(t(action))}</button>` : ''}
     ${target && phase === 'busy' ? `<button class="button ghost" type="button" data-node-align-wait="${escapeHtml(node.id)}">${escapeHtml(t('engineWait'))}</button>` : ''}
     ${ticket ? `<button class="button ghost" type="button" data-node-align-cancel="${escapeHtml(node.id)}">${escapeHtml(t('engineCancelWait'))}</button>` : ''}
@@ -8936,11 +9343,19 @@ $('#fleet81').ontoggle = renderFleet81;
 $('#fleet81-find').oninput = $('#fleet81-outdated').onchange = renderFleet81;
 $('#fleet81-batch').onclick = () => $('#node-batch-open').click();
 
+for (const button of document.querySelectorAll('[data-servers]')) {
+  button.onclick = () => {
+    const group = document.getElementById(button.dataset.servers);
+    group.focus({preventScroll:true});
+    group.scrollIntoView({block:'start'});
+  };
+}
 function renderNodes(reset = false) {
   if (!nodeRouting) return;
   renderSystemCompatibility(nodeRouting);
   renderFleet81();
   const form = $('#node-route-form');
+  $('#server-node-count').textContent = String(nodeRouting.nodes.length);
   for (const [slot, placeholder] of [['active', 'nodeLocal'], ['standby', 'nodeNoStandby']]) {
     const select = form.elements[slot];
     const selected = reset || !select.options.length ? nodeRouting[slot] : select.value;
@@ -8965,6 +9380,11 @@ function renderNodes(reset = false) {
   const auto = $('#node-auto');
   $('#node-failover').hidden = !nodeRouting.nodes.length;
   auto.checked = Boolean(nodeRouting.auto_failover);
+  const routeName = slot => Array.from(form.elements[slot].options)
+    .find(option => option.value === (nodeRouting[slot] || ''))?.textContent || '—';
+  $('#general-summary').textContent = [
+    t('active') + ' · ' + routeName('active'), t('backup') + ' · ' + routeName('standby'),
+    t(auto.checked ? 'generalOn86' : 'generalOff86')].join('\n');
   const recent = nodeRouting.last_failover, last = $('#node-auto-last');
   last.hidden = !recent?.at;
   if (!last.hidden) last.textContent = [t('nodeAutoLast'),dateText(recent.at,{dateStyle:'short',timeStyle:'short'}),
@@ -8999,7 +9419,7 @@ function renderNodes(reset = false) {
     const metric = (key,n,scope) => `<div><dt>${label(key)}</dt><dd>${scope
       ? `<button type="button" class="gateway-online-link" data-node-scope="${scope}" aria-label="${label(key)} · ${name}">${e(n ?? '—')} ›</button>`
       : e(n ?? '—')}</dd></div>`;
-    const mayRemove = !role && !node.count && !node.change && !node.online && !stats?.sessions;
+    const mayRemove = !nodeRemovalReview(node).blocked;
     return `<article class="node-card" data-node="${id}">
       <header class="node-card-head">
         <div class="node-identity">
@@ -9029,6 +9449,7 @@ function renderNodes(reset = false) {
         ${metric('tunnelSessionsCount',stats?.sessions)}
       </dl>` : ''}
       <div class="node-actions node-main-actions">
+        ${node.status === 'ready' && !node.maintenance && !node.change ? `<button type="button" class="button ghost move-here" data-move-node="${id}" aria-haspopup="dialog">${label('moveHere86')}</button>` : ''}
         ${pending || node.change ? `<button type="button" class="button primary" data-node-setup>${label('nodeContinue')}</button>` : ''}
         ${!pending || node.count ? `<button type="button" class="button ghost" data-node-scope="assigned">${label('customers')}</button>
           <button type="button" class="button primary" data-node-scope="${node.count ? 'transfer' : 'add'}">${label(node.count ? 'nodeBulk' : 'nodeAddMember')}</button>` : ''}
@@ -9081,6 +9502,7 @@ const tunnelWatchedRemovals = new Set();
 let tunnelGateway = null;
 let tunnelGateways = [];
 let tunnelRequest = null;
+let tunnelRead = null;
 let tunnelError = '';
 
 const tunnelErrors = { peer:'tunnelPeer', peer_config:'tunnelPeerConfig', wireguard:'tunnelHandshake', route:'tunnelRouteDetails', tls:'tunnelTls',
@@ -9237,7 +9659,7 @@ function renderTunnel() {
   $('#tunnel-route').hidden = !tunnel?.domain;
   $('#tunnel-enroll').hidden = !tunnel || !!tunnel.domain;
   const gatewayPicker = $('#tunnel-gateway');
-  $('#tunnel-gateway-picker').hidden = !tunnelGateways.length || tunnelGateway === '';
+  $('#tunnel-gateway-picker').hidden = !tunnelGateways.length || tunnelGateway === '' || !!$('#tunnel-settings').closest('.tunnel-card-slot');
   const aliases = new Map((cachedState?.tunnel_policy?.gateways || []).map(g => [g.id,g.alias]));
   const choices = tunnelGateways.map(({domain, published, removing}) => {
     const label = gatewayLabel({domain:published || domain, alias:aliases.get(domain)});
@@ -9320,13 +9742,17 @@ async function loadTunnel(manual = false) {
   const gateway = tunnelGateway;
   const version = tunnelRecheckVersion;
   const path = gateway === null ? '/api/tunnel' : `/api/tunnel?gateway=${encodeURIComponent(gateway)}`;
-  tunnelRequest = api(path);
+  const read = new AbortController();
+  tunnelRead = read;
+  tunnelRequest = api(path,'GET',undefined,{signal:read.signal});
   try {
     const result = await tunnelRequest;
-    if (version === tunnelRecheckVersion && !tunnelSaving && gateway === tunnelGateway) {
+    if (!read.signal.aborted && version === tunnelRecheckVersion && !tunnelSaving && gateway === tunnelGateway) {
       if (gateway !== null && result.domain && result.domain !== gateway) throw new Error(t('tunnel_changed'));
       const previous = tunnel;
       tunnel = result;
+      if (gateway && !result.domain) closeInlineTunnel(false);
+      if (result.domain && cachedState?.tunnel_editors?.[result.domain]) cachedState.tunnel_editors[result.domain] = result;
       if (previous?.replacement_ip && !result.replacement_ip && previous.domain === result.domain
           && previous.desired?.id !== result.desired?.id) tunnelWatched = result.desired?.id;
       tunnelGateways = result.gateways || [];
@@ -9346,10 +9772,12 @@ async function loadTunnel(manual = false) {
       }
     }
   } catch (error) {
-    if (version === tunnelRecheckVersion && gateway === tunnelGateway && (manual || !tunnel)) { tunnelError = error.message || t('tunnelLoadingError'); renderTunnel(); }
+    if (!read.signal.aborted && version === tunnelRecheckVersion && gateway === tunnelGateway && (manual || !tunnel)) { tunnelError = error.message || t('tunnelLoadingError'); renderTunnel(); }
   } finally {
-    tunnelRequest = null;
-    if (manual) setBusy(button, false);
+    if (tunnelRead === read) {
+      tunnelRead = tunnelRequest = null;
+      if (manual) setBusy(button, false);
+    }
   }
 }
 
@@ -9359,24 +9787,67 @@ async function showTunnelKey(key) {
 }
 
 let previousGateway = null;
-async function selectTunnel(gateway) {
+const tunnelSettingsHome = document.createComment('tunnel-settings');
+$('#tunnel-settings').before(tunnelSettingsHome);
+let inlineOrigin = null;
+
+function cancelTunnelRead() {
+  if (!tunnelRead) return;
+  tunnelRead.abort();
+  tunnelRead = tunnelRequest = null;
+  setBusy($('#tunnel-refresh'),false);
+}
+
+function closeInlineTunnel(restore = true) {
+  const settings = $('#tunnel-settings');
+  const slot = settings.closest('.tunnel-card-slot');
+  if (!slot) return;
+  const button = slot.querySelector('[data-tunnel-id]');
+  cancelTunnelRead();
+  settings.open = false;
+  tunnelSettingsHome.after(settings);
+  button.setAttribute('aria-expanded','false');
+  if (restore) {
+    button.focus({preventScroll:true});
+    window.scrollBy({top:button.getBoundingClientRect().top - inlineOrigin,behavior:'instant'});
+  }
+  inlineOrigin = null;
+}
+
+async function selectTunnel(gateway, trigger = null) {
   if (tunnelSaving || keyBusy) return;
   const settings = $('#tunnel-settings');
+  const slot = trigger?.closest('.tunnel-card-slot');
+  if (slot?.contains(settings) && settings.open) return closeInlineTunnel();
+  const origin = trigger?.getBoundingClientRect().top;
+  closeInlineTunnel(false);
+  cancelTunnelRead();
+  if (slot) {
+    inlineOrigin = origin;
+    slot.append(settings);
+    trigger.setAttribute('aria-expanded','true');
+    tunnelGateways = (cachedState?.tunnel_policy?.gateways || []).map(g => ({domain:g.id,published:g.domain}));
+  }
   if (gateway === '' && tunnelGateway !== '') {
     previousGateway = tunnelGateway;
     $('#tunnel-enroll').reset();
   }
   tunnelGateway = gateway;
   tunnelWatched = null;
-  tunnel = null;
+  // Show the enrollment-bound data already loaded with this card. A background
+  // read verifies the selection; switching cards aborts only that GET.
+  const editor = slot && cachedState?.tunnel_editors?.[gateway];
+  tunnel = editor?.domain === gateway && editor.registration ? editor : null;
   tunnelError = '';
   $('#tunnel-removal').open = false;
   delete $('#tunnel-route').dataset.gateway;
   settings.open = true;
   renderTunnel();
-  settings.scrollIntoView({block:'start'});
-  if (tunnelRequest) await tunnelRequest.catch(() => {});
-  if (gateway === tunnelGateway) await loadTunnel(true);
+  if (slot) {
+    window.scrollBy({top:trigger.getBoundingClientRect().top - origin,behavior:'instant'});
+    settings.querySelector('summary').scrollIntoView({block:'nearest',behavior:'instant'});
+  } else settings.scrollIntoView({block:'start'});
+  await loadTunnel(!tunnel);
 }
 
 $('#add-tunnel').onclick = () => selectTunnel('');
@@ -9392,6 +9863,7 @@ $('#cancel-tunnel-enroll').onclick = () => {
   $('#add-tunnel').focus();
 };
 $('#tunnel-settings').addEventListener('toggle', () => {
+  if (!$('#tunnel-settings').open) closeInlineTunnel();
   renderTunnel();
   if ($('#tunnel-settings').open) void loadTunnel();
 });
@@ -9757,6 +10229,7 @@ $('#node-list').onclick = async (event) => {
   if (!buttonTarget) return;
   const item = registeredNode(buttonTarget.closest('[data-node]')?.dataset.node);
   if (!item) return;
+  if (buttonTarget.hasAttribute('data-move-node')) return openTunnelAccess(undefined, undefined, undefined, {node:item.id});
   if (buttonTarget.hasAttribute('data-node-options')) return openNodeSettings(item);
   if (buttonTarget.hasAttribute('data-node-setup')) return openNodeSetup(item);
   if (buttonTarget.dataset.nodeScope) return openNodeAccess({id:item.id,start:buttonTarget.dataset.nodeScope});
@@ -9827,12 +10300,7 @@ $('#node-list').onclick = async (event) => {
   }
   const button = event.target.closest('[data-remove-node]');
   if (!button) return;
-  const node = nodeRouting?.nodes.find(item => item.id === button.dataset.removeNode);
-  if (!node || !await askAction({ title:'delete', message:fill('nodeConfirmRemove', { name:node.name }), confirmLabel:'delete', danger:true })) return;
-  await updateNodes(button, async () => {
-    await api(`/api/nodes/${encodeURIComponent(node.id)}`, 'DELETE');
-    toast(t('nodeRemoved'));
-  });
+  return removeReviewedNode(item,button);
 };
 setInterval(pollNodeView, 3000);
 
@@ -9850,7 +10318,8 @@ $('#add-form').onsubmit = async (event) => {
   const max_same_clients = Number(formData.get('max_same_clients'));
   setBusy(submit, true);
   try {
-    const expiry = expiryPayload(mode, formData.get('days'), formData.get('expiry_date'));
+    const trialHours = {test1:1, test2:2}[mode];
+    const expiry = trialHours ? {test_hours:trialHours} : expiryPayload(mode, formData.get('days'), formData.get('expiry_date'));
     const policy = newTunnelPolicy;
     const latest = cachedState?.tunnel_policy;
     if ((policy?.gateways?.length || latest?.gateways?.length) && policy?.revision !== latest?.revision) {
@@ -10061,6 +10530,21 @@ $('#users-body').onclick = async (event) => {
     openMenuButton?.setAttribute('aria-expanded', 'false');
   }
   const path = `/api/users/${encodeURIComponent(user)}`;
+  if (action === 'inspect' || action === 'close-info') {
+    if (!row.open || !compactCustomers.matches) return;
+    if (action === 'close-info' || row.hasAttribute('data-inspecting')) {
+      closeCustomerInformation(row);
+      openMenuButton.focus();
+    } else {
+      const account = customerRows.get(row);
+      row.setAttribute('data-inspecting','');
+      button.setAttribute('aria-expanded','true');
+      row.querySelector('.customer-expanded').insertAdjacentHTML('beforeend',customerInformation(account));
+      paintCustomerRow(row, account, customerFormats().decimal);
+      row.querySelector('[data-action="close-info"]').focus();
+    }
+    return;
+  }
   if (action === 'copy-setup') {
     try {
       await copyText(button.dataset.url);
@@ -10073,7 +10557,11 @@ $('#users-body').onclick = async (event) => {
   if (action === 'qr') { openProfileQr(user, button.dataset.url); return; }
   if (action === 'clients') { void openClientHistory(user); return; }
   if (action === 'disconnects') { void toggleDisconnects(row, button); return; }
-  if (action === 'nodes') { void openNodeAccess({username:user}); return; }
+  if (action === 'nodes') {
+    const accountId = customerRows.get(row)?.favorite_id;
+    if (!validPin(accountId)) return toast(t('deleteRefresh'), true);
+    return openNodeAccess({username:user, accountId});
+  }
   if (action === 'tunnel') { openTunnelAccess(null, user); return; }
   // Capture before the first dialog or await. A refresh can replace a
   // customer with a different account using the same username.
@@ -10391,7 +10879,8 @@ $('#save-backup-settings').onclick = async (event) => {
     const warnings = [];
     if (Array.from(passphrase).length < 16) warnings.push(t('backupKeyShort'));
     if (backupReady()) warnings.push(t('backupKeyRotate'));
-    if (warnings.length && !window.confirm(warnings.join('\n\n'))) return;
+    if (warnings.length && !await askAction({title:'saveBackupSettings', message:warnings.join('\n\n')})) return;
+    if (backupBusy || passphrase !== $('#backup-passphrase').value || passphrase !== $('#backup-confirm').value) return;
   }
   const token = $('#telegram-token').value;
   const chat_id = $('#telegram-chat-id').value.trim() || cachedState.settings.telegram_backup?.chat_id || '';
@@ -10442,8 +10931,10 @@ $('#restore-backup').onclick = async (event) => {
   const passphrase = encrypted ? $('#restore-passphrase').value : '';
   if (encrypted && (passphrase || !cachedState?.settings?.telegram_backup?.encryption_ready)
       && !validBackupPassphrase(passphrase)) return toast(t('backupKeyInvalid'), true);
-  if (!window.confirm(t('confirmBackupRestore'))) return;
   const button = event.currentTarget;
+  if (!await askAction({title:'restoreBackupButton', message:t('confirmBackupRestore'), danger:true})
+      || backupBusy || file !== $('#restore-backup-file').files?.[0]
+      || encrypted && passphrase !== $('#restore-passphrase').value) return;
   clearBackupSecrets();
   setBackupBusy(button, true);
   try {
@@ -10492,7 +10983,6 @@ function invalidateReview() {
   clearTimeout(migrationTimer);
   migrationReview = null;
   $('#migration-review').hidden = true;
-  $('#migration-offline').checked = false;
   $('#migration-restore-key').value = '';
   $('#migration-restore').disabled = true;
   migrationMessage('');
@@ -10519,9 +11009,10 @@ $('#migration-file').onchange = () => {
   invalidateReview();
 };
 $('#migration-key').oninput = invalidateReview;
-$('#migration-offline').onchange = () => {
-  $('#migration-restore').disabled = !migrationReview?.ready || !$('#migration-offline').checked;
-};
+function updateMigrationButton() {
+  $('#migration-restore').disabled = !migrationReview?.ready || !validMigrationKey($('#migration-restore-key').value);
+}
+$('#migration-restore-key').oninput = updateMigrationButton;
 function renderMigrationReview() {
   const report = migrationReview;
   if (!report) return;
@@ -10550,6 +11041,7 @@ function renderMigrationReview() {
   }));
   list.hidden = report.ready;
   $('#migration-cutover').hidden = !report.ready;
+  updateMigrationButton();
   $('#migration-hub-next').hidden = !report.hub;
   $('#migration-review').hidden = false;
 }
@@ -10635,13 +11127,13 @@ $('#migration-preview').onclick = async event => {
 $('#migration-restore').onclick = async event => {
   const review = migrationReview;
   const stillReady = () => review?.ready && review === migrationReview &&
-    review.file === $('#migration-file').files[0] && $('#migration-offline').checked && !backupBusy;
+    review.file === $('#migration-file').files[0] && !backupBusy;
   if (!stillReady()) return;
   const key = $('#migration-restore-key');
   if (!validMigrationKey(key.value)) return migrationMessage('migrationRules',true);
   const button = event.currentTarget;
-  if (!await askAction({title:'migrationApply', message:t('migrationConfirm'), confirmLabel:'migrationApply', danger:true})
-      || !stillReady()) return;
+  if (!await askAction({title:'migrationApply', message:t('migrationOffline') + '\n\n' + t('migrationConfirm'), danger:true})
+      || !stillReady() || !validMigrationKey(key.value)) return;
   const body = migrationForm(review.file,key.value);
   body.append('token',review.token);
   body.append('confirm','true');
@@ -10730,7 +11222,8 @@ function renderSnapshots(snapshots) {
   box.innerHTML = snapshots.length ? compactHistory(snapshots.map(item => `<div class="snapshot-row"><span><strong>v${escapeHtml(item.version)}</strong><small>${escapeHtml(item.name)}</small></span><button type="button" class="button ghost rollback-button" data-snapshot="${escapeHtml(item.id)}">${escapeHtml(t('rollbackButton'))}</button></div>`), expanded) : `<p class="muted">${escapeHtml(t('noSnapshots'))}</p>`;
   lockRollback(rollbackPending);
   $$('#snapshot-list .rollback-button').forEach(button => button.onclick = async () => {
-      if (rollbackPending || iosRelayApplying() || !window.confirm(t('confirmRollback'))) return;
+      if (rollbackPending || iosRelayApplying() || !await askAction({title:'rollbackButton',
+          message:t('confirmRollback'), danger:true}) || rollbackPending || iosRelayApplying() || !button.isConnected) return;
       lockRollback(true);
       setBusy(button, true);
       try {
@@ -11219,6 +11712,53 @@ function clearDiagnostics() {
 // Settings directory. Only translated control labels are searchable, never form
 // values, event text, server names or secrets.
 const settingGroups = Array.from(document.querySelectorAll('#settings-groups > details'));
+const retentionChoice = $('#retention-days');
+const retentionKeys = {0:'retentionManual', 3:'retentionThree', 7:'retentionSeven'};
+let retentionBusy = false, retentionView = null;
+function validRetention(view) {
+  return view && [0,3,7].includes(view.days) && Number.isSafeInteger(view.due3) &&
+    Number.isSafeInteger(view.due7) && view.due3 >= view.due7 && view.due7 >= 0;
+}
+function retentionMessage(view, days) {
+  if (!days) return t(view.days ? 'retentionCancel' : 'retentionStop');
+  return fill('retentionDue',{count:view['due' + days]});
+}
+function renderRetention(view) {
+  const ready = validRetention(view);
+  if (ready && (!retentionView || view.days !== retentionView.days)) retentionChoice.value = String(view.days);
+  retentionView = ready ? view : null;
+  const days = Number(retentionChoice.value);
+  retentionChoice.disabled = retentionBusy || !ready;
+  $('#retention-save').disabled = retentionBusy || !ready || view.days === days;
+  settingStatus('settings-retention', ready ? t(retentionKeys[view.days]) : '—');
+  $('#retention-impact').textContent = ready ? retentionMessage(view,days) : t('retentionFailed');
+}
+retentionChoice.onchange = () => renderRetention(retentionView);
+$('#retention-form').onsubmit = async event => {
+  event.preventDefault();
+  const current = retentionView, days = Number(retentionChoice.value);
+  if (retentionBusy || !current || current.days === days || ![0,3,7].includes(days)) return;
+  retentionBusy = true;
+  renderRetention(current);
+  try {
+    const message = t('retentionTitle') + ' · ' + t(retentionKeys[days]) + '\n\n' + retentionMessage(current, days);
+    if (!await askAction({title:'confirmAction', message, danger:days !== 0})) return;
+    const result = await api('/api/settings/expiry-retention','POST',{
+      days, expected_days:current.days, due:days ? current['due' + days] : 0
+    });
+    if (!validRetention(result) || result.days !== days) throw new Error(t('retentionFailed'));
+    cachedState.expiry_retention = result;
+    retentionView = result;
+    retentionChoice.value = String(days);
+    toast(t('retentionSaved'));
+  } catch (error) {
+    if (error.code === 'retention_changed') await load();
+    toast(error.message, true);
+  } finally {
+    retentionBusy = false;
+    renderRetention(retentionView);
+  }
+};
 const settingSearch = $('#settings-search');
 function settingText(text) {
   return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('ı','i').trim();
@@ -11227,14 +11767,19 @@ function searchSettings() {
   const terms = settingText(settingSearch.value).split(/\s+/).filter(Boolean);
   let matches = 0;
   for (const group of settingGroups) {
-    const labels = Array.from(group.querySelectorAll('[data-i18n]'), el => t(el.dataset.i18n));
-    if (group.id === 'vpn-health') labels.push('CPU RAM TCP TLS');
-    const index = settingText(labels.join(' '));
-    group.hidden = !terms.every(term => index.includes(term));
-    if (group.hidden) group.open = false;
+    let hidden = false;
+    if (terms.length) {
+      const labels = Array.from(group.querySelectorAll('[data-i18n]'), el => t(el.dataset.i18n));
+      if (group.id === 'vpn-health') labels.push('CPU RAM TCP TLS');
+      const index = settingText(labels.join(' '));
+      hidden = !terms.every(term => index.includes(term));
+    }
+    if (group.hidden !== hidden) group.hidden = hidden;
+    if (hidden) group.open = false;
     else matches++;
   }
-  $('#settings-empty').hidden = matches !== 0;
+  const empty = $('#settings-empty');
+  if (empty.hidden !== (matches !== 0)) empty.hidden = matches !== 0;
 }
 settingSearch.oninput = searchSettings;
 settingSearch.onkeydown = event => {
@@ -11275,7 +11820,17 @@ function reportGroup() {
 function reportVisible() {
   return ['overview','settings'].includes(document.body.dataset.view);
 }
+// A details toggle event can arrive after the next paint. Mount the selected
+// report before that paint so a previous gateway list is never briefly shown.
+const reportOpening = new MutationObserver(changes => {
+  const group = changes.find(change => change.target.open)?.target;
+  if (!group || document.body.dataset.view !== 'settings') return;
+  group.querySelector('.compact-setting-body').prepend($('#report-toolbar'));
+  if (!healthReport || Date.now() - healthLoadedAt > 60000) void loadHealth();
+  else renderHealth();
+});
 for (const group of settingGroups) {
+  if (group.hasAttribute('data-report')) reportOpening.observe(group, {attributeFilter:['open']});
   group.addEventListener('toggle', () => {
     if (!group.open) {
       if (group.id === 'telegram-backups') clearBackupSecrets();
@@ -11286,11 +11841,6 @@ for (const group of settingGroups) {
     // Older browsers ignore the shared name on <details>.
     for (const other of settingGroups) if (other !== group && other.open) other.open = false;
     if (group.id === 'settings-update') void loadIosRelay();
-    if (group.hasAttribute('data-report')) {
-      group.querySelector('.compact-setting-body').prepend($('#report-toolbar'));
-      if (!healthReport || Date.now() - healthLoadedAt > 60000) void loadHealth();
-      else renderHealth();
-    }
     const bounds = group.firstElementChild.getBoundingClientRect();
     if ((bounds.top < 0 || bounds.bottom > innerHeight) && !group.querySelector('.compact-setting-body:focus-within')) {
       group.scrollIntoView({block:'start'});
@@ -11365,7 +11915,7 @@ const healthRecoveryLabels = {pending:'monitorRecoverPending', restarted:'monito
   failed:'monitorRecoverFailed', blocked:'monitorBlocked'};
 const healthStamp = epoch => Number.isSafeInteger(epoch) && epoch > 0 && epoch <= 253402300799;
 const healthDate = epoch => healthStamp(epoch) ? dateText(epoch, {dateStyle:'short',timeStyle:'medium'}) : '—';
-const healthValue = (x, unit = '') => Number.isFinite(x) && x >= 0 ? x.toLocaleString(locale(), {maximumFractionDigits:1}) + unit : '—';
+const healthValue = (x, unit = '') => Number.isFinite(x) && x >= 0 ? customerFormats().health.format(x) + unit : '—';
 
 function healthMetrics(sample) {
   return [['CPU',healthValue(sample?.cpu,'%')], ['RAM',healthValue(sample?.ram,'%')],
@@ -11374,8 +11924,8 @@ function healthMetrics(sample) {
     [t('monitorOther'),healthValue(sample?.other)]];
 }
 function healthText(node, text, tone = '') {
-  node.textContent = text;
-  node.dataset.tone = tone;
+  if (node.textContent !== text) node.textContent = text;
+  if (node.dataset.tone !== tone) node.dataset.tone = tone;
   return node;
 }
 function healthRow(parent, tag, text, tone) {
@@ -11909,10 +12459,17 @@ function renderHealth() {
   healthText(status, label, current ? '' : 'warn');
   const deadlines = [data.last_sample, ...data.gateways.flatMap(item => [item.at,item.rate_at,item.loss_at])]
     .filter(epoch => !stale(epoch)).map(epoch => epoch + 181);
-  renderSlowdown(data,now,deadlines);
+  // Overview and collapsed settings only display the summaries. The report
+  // toggle paints the complete, current snapshot when a section is opened.
+  const detailed = document.body.dataset.view === 'settings' && reportGroup();
+  if (detailed) renderSlowdown(data,now,deadlines);
+  else if (data.slowdown?.mode === 'observe' && healthStamp(data.slowdown.until) && data.slowdown.until > now) {
+    deadlines.push(now + ((data.slowdown.until - now) % 60 || 60));
+  }
   if (reportVisible() && deadlines.length) {
     healthExpiry = setTimeout(renderHealth, (Math.min(...deadlines) - now) * 1000);
   }
+  if (!detailed) return;
 
   const metrics = $('#monitor-metrics');
   metrics.replaceChildren();
@@ -12407,7 +12964,7 @@ $('#repair-whatsapp-dns').onclick = (event) => applyTestedDns(event.currentTarge
 $('#default-dns').onclick = (event) => applyTestedDns(event.currentTarget, '/api/dns/defaults');
 $('#repair-network').onclick = async (event) => {
   const button = event.currentTarget;
-  if (!window.confirm(t('confirmRepair'))) return;
+  if (!await askAction({title:'repairNetwork', message:t('confirmRepair'), danger:true}) || button.disabled) return;
   setBusy(button, true);
   try {
     await api('/api/diagnostics/repair', 'POST', {});
@@ -12866,8 +13423,8 @@ refreshUpdate();
           <p class="muted">${esc(label('reviewHint'))}</p>
           ${warning?`<p class="notice warning">${esc(label('warning'))}</p>`:''}
           <div id="m81-review">${rows.map(r=>details(r,payload.kind)).join('')}</div>`,
-          button('back',label('back'),'ghost')+(changes.length && ticket ?
-            button('apply',label('apply'),warning?'danger':'primary'):''));
+          button('back',t('cancel'),'ghost')+(changes.length && ticket ?
+            button('apply',t('approveAction'),warning?'danger':'primary'):''));
         byAction('back').onclick = () => open(tab);
         const confirm = byAction('apply');
         if (confirm) confirm.onclick = () => {
@@ -12938,7 +13495,7 @@ refreshUpdate();
         <p>${esc(date(item.at))} · ${esc(label('limit'))} ${amount(item.max_same_clients)} · ${esc(date(item.expires_at))}</p>
         <p class="notice warning">${esc(label(action+'Hint'))}</p>${restoring ?
           field(label('password'),'<input id="m81-password" type="password" maxlength="128" required autocomplete="new-password">'):''}`,
-        button('back',label('back'),'ghost')+button('confirm',label(action),restoring?'primary':'danger'));
+        button('back',t('cancel'),'ghost')+button('confirm',restoring?label(action):t('approveAction'),restoring?'primary':'danger'));
       byAction('back').onclick=()=>open('trash');
       byAction('confirm').onclick=()=>{
         if (restoring && !find('password').reportValidity()) return;

@@ -1,7 +1,7 @@
 """Customer isolation and refresh stability with desktop and mobile Chromium."""
 import time
 
-from test_ui_browser import BASE, browser, fits, panel, pw, tunnel_dashboard
+from test_ui_browser import BASE, browser, fits, panel, pw, show_customer_info, tunnel_dashboard
 
 
 def start(page):
@@ -56,6 +56,7 @@ def test_open_card_and_history_survive_array_snapshots_edits_and_reordering(pane
     page.route(BASE + '/api/users/member08/disconnects', lambda r: r.fulfill(json={'available': True, 'events': []}))
     row = page.locator('details[data-user=member08]')
     row.locator('summary').click()
+    show_customer_info(row)
     row.locator('.disconnect-toggle').click()
     pw.expect(row.locator('.disconnect-history')).to_have_text(page.evaluate("t('disconnectNone')"))
     page.evaluate("""() => {
@@ -98,7 +99,7 @@ def test_direct_transfer_stops_to_review_active_session_and_clears_stale_confirm
     def transfer(route):
         posted.append(route.request.post_data_json)
         if len(posted) == 1:
-            return route.fulfill(status=409,json={'code':'tunnel_review','review_required':True,
+            return route.fulfill(json={'review_required':True,
                 'changes':[{'username':'member00','before':['old'],'after':['next']}],
                 'disconnect_count':1,'preview_token':token,'expires_at':int(time.time())+120})
         route.fulfill(status=409,json={'code':'tunnel_changed'})
@@ -109,13 +110,42 @@ def test_direct_transfer_stops_to_review_active_session_and_clears_stale_confirm
     row.locator('[data-menu-toggle]').click()
     row.locator('[data-action=tunnel]').click()
     page.select_option('#access-target','next')
-    page.check('#access-confirm')
     page.click('#access-submit')
     pw.expect(page.locator('#access-changes')).to_be_visible()
-    pw.expect(page.locator('#access-confirm')).not_to_be_checked()
-    assert len(posted) == 1
-    page.check('#access-confirm')
-    page.click('#access-submit')
+    pw.expect(page.locator('#access-impact')).to_contain_text('1 oturum')
+    assert len(posted) == 1 and posted[0]['preview'] is True
+    page.click('#submit-action')
     pw.expect(page.locator('#access-error')).to_have_text(page.evaluate("t('tunnel_changed')"))
-    assert posted[1] == dict(posted[0],preview_token=token)
-    assert page.is_hidden('#access-changes') and not page.is_checked('#access-confirm')
+    assert posted[1] == dict({k: v for k, v in posted[0].items() if k != 'preview'},preview_token=token)
+    assert page.is_hidden('#access-changes') and page.input_value('#access-target') == 'next'
+
+
+def test_customer_confirmation_dismissal_keeps_target_and_double_submit_writes_once(panel):
+    page, calls = panel
+    start(page)
+    page.evaluate("openTunnelAccess(undefined,'member00')")
+    page.select_option('#access-target', 'next')
+    assert not page.locator('#access-confirm,#node-confirm,#access-last,#migration-offline').count()
+    for dismiss in ('Escape', 'cancel'):
+        page.click('#access-submit')
+        pw.expect(page.locator('#action-title')).to_have_text('Bu işlemi onaylıyor musun?')
+        pw.expect(page.locator('#submit-action')).to_have_text('Onaylıyorum')
+        pw.expect(page.locator('#access-change-list')).to_contain_text('published.example.test → next.example.test')
+        if dismiss == 'Escape':
+            page.keyboard.press('Escape')
+        else:
+            page.click('#cancel-action')
+        pw.expect(page.locator('#access-submit')).to_be_enabled()
+        assert page.input_value('#access-target') == 'next'
+        assert all(body['preview'] for path, method, body in calls if method == 'POST' and path.endswith('/tunnel'))
+    page.click('#access-submit')
+    pw.expect(page.locator('#submit-action')).to_be_visible()
+    page.evaluate("""() => {
+        const form = document.querySelector('#action-form');
+        form.requestSubmit();
+        form.requestSubmit();
+    }""")
+    pw.expect(page.locator('#access-dialog')).to_be_hidden()
+    posts = [body for path, method, body in calls if method == 'POST' and path.endswith('/tunnel')]
+    assert len(posts) == 4 and [b.get('preview') for b in posts] == [True,True,True,None]
+    assert posts[-1]['preview_token'] == 'b'*72 and posts[-1]['tunnel'] == 'next'

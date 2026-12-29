@@ -63,7 +63,7 @@ def dashboard15(panel, hub, monkeypatch):
         requests.append((req.method, path, response.status_code))
         route.fulfill(status=response.status_code, body=response.data, content_type=response.content_type)
 
-    for path in ('/api/state', '/api/customers', '/api/nodes**', '/api/tunnel**'):
+    for path in ('/api/state', '/api/customers', '/api/server-access', '/api/nodes**', '/api/tunnel**'):
         page.route(BASE + path, intercept)
     page.route(BASE + '/panel_icon', lambda route: route.fulfill(
         body=client.get('/panel-icon.png', base_url=BASE).data, content_type='image/png'))
@@ -195,9 +195,11 @@ def test_bulk_move_five_then_move_back_keeps_personal_links_and_access(dashboard
         page.locator('#access-members label').filter(has_text=name).locator('input').check()
     page.click('#access-preview-count')
     assert set(page.inner_text('#access-preview-list').split(', ')) == set(names)
-    assert f'{ONE} → {TWO} · 5' in page.inner_text('#access-notice')
-    page.check('#access-confirm')
     page.click('#access-submit')
+    pw.expect(page.locator('#action-message')).to_contain_text(f'{ONE} → {TWO} · 5')
+    pw.expect(page.locator('#access-change-list li')).to_have_count(5)
+    assert card(h, ONE)['count'] == 15
+    page.click('#submit-action')
     pw.expect(page.locator('#access-dialog')).to_be_hidden()
     # Cards are now sorted by registration time. Check counters by stable gateway.
     pw.expect(source.locator('xpath=ancestor::article').locator('.gateway-stats div:first-child dd')).to_have_text('10')
@@ -211,15 +213,15 @@ def test_bulk_move_five_then_move_back_keeps_personal_links_and_access(dashboard
     source.click()
     page.select_option('#access-filter', TWO)
     page.click('#access-select')
-    page.check('#access-confirm')
     page.click('#access-submit')
+    page.click('#submit-action')
     pw.expect(source.locator('xpath=ancestor::article').locator('.gateway-stats div:first-child dd')).to_have_text('15')
     pw.expect(target.locator('xpath=ancestor::article').locator('.gateway-stats div:first-child dd')).to_have_text('0')
     target.click()
     page.click('#access-disable')
     page.click('#submit-action')
     pw.expect(page.locator('#access-dialog')).to_be_hidden()
-    assert [path for method, path, _ in dashboard15.requests if method == 'POST'] == ['/api/tunnel-policy'] * 3
+    assert [path for method, path, _ in dashboard15.requests if method == 'POST'] == ['/api/tunnel-policy'] * 5
 
 
 def test_stale_heartbeat_and_failed_inventory_are_not_displayed_as_live(dashboard15):

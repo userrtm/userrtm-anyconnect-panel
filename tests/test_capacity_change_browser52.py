@@ -52,7 +52,8 @@ def test_capacity_change_needs_confirmation_and_refreshes_once(panel, before, af
         titles.add(change.inner_text())
         pw.expect(low).to_be_disabled()
         pw.expect(high).to_be_disabled()
-        pw.expect(page.locator('#submit-action')).to_contain_text(str(after))
+        pw.expect(page.locator('#action-title')).to_contain_text(str(after))
+        pw.expect(page.locator('#submit-action')).to_have_text(page.evaluate("t('approveAction')"))
         for term in (str(before), str(after), 'SIGHUP'):
             pw.expect(page.locator('#action-message')).to_contain_text(term)
         fits(page)

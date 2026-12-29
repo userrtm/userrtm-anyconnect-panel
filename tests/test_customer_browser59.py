@@ -1,7 +1,7 @@
 """v1.8.59 customer workflows using the panel templates and synthetic accounts."""
 import time
 
-from test_ui_browser import BASE, LABELS, browser, dashboard, fits, panel, pw  # noqa: F401
+from test_ui_browser import BASE, LABELS, browser, dashboard, fits, panel, pw, show_customer_info  # noqa: F401
 
 
 def start(page):
@@ -65,6 +65,7 @@ def test_starred_accounts_and_traffic_ordering_do_not_persist_personal_data(pane
     }""")
     row = page.locator('details[data-user=member04]')
     row.locator("summary").click()
+    show_customer_info(row)
     row.locator('[data-action="favorite"]').click()
     assert members(page)[0] == "member04"
     assert page.evaluate("JSON.parse(localStorage.getItem('oc-customer-stars-v1'))") == ["e"*64]

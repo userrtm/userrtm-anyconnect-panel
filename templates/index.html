@@ -153,8 +153,19 @@
       </div>
       <p id="subscription-warning" class="notice warning hidden" role="status" data-i18n="subscriptionRequired">Müşteri oluşturmadan önce Ayarlar bölümünde ana abonelik adresini kaydet.</p>
       <div id="add-form-wrap" class="add-form-wrap hidden"><form id="add-form" class="add-form">
-        <label><span data-i18n="username">Kullanıcı adı</span><input name="username" placeholder="musteri01" required maxlength="32" autocomplete="off"></label>
-        <label><span data-i18n="vpnPassword">VPN şifresi</span><div class="password-field"><input name="password" type="text" placeholder="İstediğin parolayı yaz veya üret" data-i18n-placeholder="passwordPlaceholder" required maxlength="128" autocomplete="new-password"><button class="text-button" id="generate-password" type="button" data-i18n="generatePassword">Güvenli şifre üret</button></div></label>
+        <div class="credential-field">
+          <label for="new-username" data-i18n="username">Kullanıcı adı</label>
+          <button class="text-button" id="generate-credentials" type="button" aria-controls="new-username new-password">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 8a8 8 0 0 0-13.6-2.4L4 8m0 8a8 8 0 0 0 13.6 2.4L20 16M4 3v5h5m11 13v-5h-5"/></svg>
+            <span data-i18n="generateCredentials">Ad ve şifre üret</span>
+          </button>
+          <input id="new-username" name="username" placeholder="musteri01" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false">
+        </div>
+        <div class="credential-field">
+          <label for="new-password" data-i18n="vpnPassword">VPN şifresi</label>
+          <button class="text-button" id="generate-password" type="button" data-i18n="generatePassword" aria-controls="new-password">Güvenli şifre üret</button>
+          <input id="new-password" name="password" type="text" placeholder="İstediğin parolayı yaz veya üret" data-i18n-placeholder="passwordPlaceholder" required maxlength="128" autocomplete="new-password" autocapitalize="none" spellcheck="false">
+        </div>
         <label><span data-i18n="deviceLimit">Eşzamanlı cihaz sınırı</span><select name="max_same_clients"><option value="1" selected data-i18n="device1">1 cihaz</option><option value="2" data-i18n="device2">2 cihaz</option><option value="3" data-i18n="device3">3 cihaz</option><option value="4" data-i18n="device4">4 cihaz</option><option value="5" data-i18n="device5">5 cihaz</option><option value="6" data-i18n="device6">6 cihaz</option><option value="7" data-i18n="device7">7 cihaz</option><option value="8" data-i18n="device8">8 cihaz</option><option value="9" data-i18n="device9">9 cihaz</option><option value="10" data-i18n="device10">10 cihaz</option></select></label>
         <div id="new-tunnel-field" hidden>
           <div><label for="new-tunnel" data-i18n="customerTunnel">Müşteri tüneli</label><a id="manage-tunnels" href="#nodes" data-i18n="nodesTitle">VPN sunucuları</a></div>
@@ -175,7 +186,15 @@
           <div id="new-node-list" role="group" aria-labelledby="new-node-mode" class="tunnel-checks" hidden></div>
           <small id="new-node-note" role="status" class="muted" hidden></small>
         </div>
-        <label><span data-i18n="subscriptionTerm">Abonelik süresi</span><select id="new-expiry-mode"><option value="days" selected data-i18n="byDays">Gün sayısı</option><option value="date" data-i18n="specificDate">Bitiş tarihi</option><option value="unlimited" data-i18n="unlimited">Sınırsız</option></select></label>
+        <label><span data-i18n="subscriptionTerm">Abonelik süresi</span>
+          <select id="new-expiry-mode">
+            <option value="days" selected data-i18n="byDays">Gün sayısı</option>
+            <option value="test1" data-i18n="trialHour">Test · 1 saat</option>
+            <option value="test2" data-i18n="trialTwoHours">Test · 2 saat</option>
+            <option value="date" data-i18n="specificDate">Bitiş tarihi</option>
+            <option value="unlimited" data-i18n="unlimited">Sınırsız</option>
+          </select>
+        </label>
         <label id="new-days-wrap"><span data-i18n="days">Gün</span><input name="days" type="number" min="1" max="3650" value="30" inputmode="numeric" required></label>
         <label id="new-date-wrap" class="hidden"><span data-i18n="expiryDate">Bitiş tarihi</span><input name="expiry_date" type="date"></label>
         <label class="credential-preference"><span data-i18n="credentialAuto">Otomatik kopyalama</span>
@@ -475,6 +494,25 @@
             <div class="setting-block profile-settings"><h3 data-i18n="subscriptionAndServers">Sabit abonelik ve VPN sunucuları</h3><p class="muted" data-i18n="subscriptionNote">Bu adres ortak ve kişisel kurulum linklerinde kullanılır. XML, seçtiğin aktif VPN sunucusunu önce, yedeği sonra gösterir.</p><label><span data-i18n="subscriptionBase">Ana abonelik adresi</span><small data-i18n="subscriptionExample">Örnek: https://sub.example.com. HTTPS kullanan Fly.io gibi bir ters proxy adresi de girebilirsin.</small><input id="subscription-base" type="url" required placeholder="https://sub.example.com" autocomplete="url"></label><div class="endpoint-grid"><label><span data-i18n="primaryVpn">Birincil VPN domain/IP</span><input id="primary-host" placeholder="vpn.example.com or IP" data-i18n-placeholder="hostPlaceholder" autocomplete="off"></label><label><span data-i18n="port">Port</span><input id="primary-port" type="number" min="1" max="65535" value="443"></label><label><span data-i18n="backupVpn">Yedek VPN domain/IP</span><input id="backup-host" placeholder="Backup domain or IP" data-i18n-placeholder="backupPlaceholder" autocomplete="off"></label><label><span data-i18n="backupPort">Yedek port</span><input id="backup-port" type="number" min="1" max="65535" value="443"></label></div><label><span data-i18n="activeServer">Profilde ilk gösterilecek sunucu</span><select id="active-endpoint"><option value="primary" data-i18n="primary">Birincil</option><option value="backup" data-i18n="backup">Yedek</option></select></label><button id="save-profile-settings" class="button primary" type="button" data-i18n="saveServers">Abonelik ve sunucuları kaydet</button></div>
           </div>
         </details>
+        <details id="settings-retention" name="settings-group" class="setting-block compact-setting setting-group">
+          <summary>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M9 5V3h6v2M6 5l1 16h10l1-16M10 10v6m4-6v6"/></svg>
+            <span><span data-i18n="retentionTitle">Süresi dolan profiller</span><small class="setting-status"></small></span>
+            <i class="history-chevron" aria-hidden="true"></i>
+          </summary>
+          <form id="retention-form" class="compact-setting-body">
+            <label><span data-i18n="retentionWhen">Profili ne zaman silelim?</span>
+              <select id="retention-days" disabled aria-describedby="retention-info retention-impact">
+                <option value="0" data-i18n="retentionManual">Manuel</option>
+                <option value="3" data-i18n="retentionThree">3 gün sonra</option>
+                <option value="7" data-i18n="retentionSeven">7 gün sonra</option>
+              </select>
+            </label>
+            <p id="retention-info" class="muted" data-i18n="retentionInfo"></p>
+            <p id="retention-impact" role="status"></p>
+            <button type="submit" class="button primary" id="retention-save" data-i18n="save" disabled>Kaydet</button>
+          </form>
+        </details>
         <details id="settings-network" name="settings-group" class="setting-block compact-setting setting-group">
           <summary>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v6H3zM3 14h18v6H3zM6 8h1m-1 9h1"/></svg>
@@ -579,7 +617,6 @@
                       <p id="migration-hub-next" data-i18n="migrationHubNext"></p>
                       <p class="muted" data-i18n="migrationWindow"></p>
                       <label><span data-i18n="migrationRepeat"></span><input id="migration-restore-key" type="password" autocomplete="off" spellcheck="false"></label>
-                      <label class="migration-ack"><input id="migration-offline" type="checkbox" autocomplete="off"><span data-i18n="migrationOffline"></span></label>
                       <button id="migration-restore" type="button" class="button danger" disabled data-i18n="migrationApply"></button>
                     </div>
                   </section>
@@ -862,6 +899,13 @@
           </form>
         </div>
       </details>
+      <div class="server-nav" role="group" aria-label="VPN">
+        <button type="button" class="button ghost" data-servers="server-tunnels" aria-controls="server-tunnels"><span data-i18n="tunnels86">Tüneller</span><strong id="server-tunnel-count">—</strong></button>
+        <button type="button" class="button ghost" data-servers="server-nodes" aria-controls="server-nodes"><span data-i18n="nodeHeading">VPN node’ları</span><strong id="server-node-count">—</strong></button>
+      </div>
+      <div id="server-groups">
+      <div id="server-tunnels" tabindex="-1">
+      <p class="muted" id="server-no-tunnels" hidden data-i18n="noTunnels86"></p>
       <section id="tunnel-access" hidden aria-labelledby="access-heading">
         <div class="access-heading-row">
           <h3 id="access-heading" data-i18n="tunnelMembers">Tünel müşterileri</h3>
@@ -889,41 +933,8 @@
         <p id="gateway-empty" class="muted" role="status" data-i18n="cardEmpty" hidden></p>
         <p class="muted" data-i18n="tunnelAccessHint">Atananlar yalnızca seçtiğin tüneli kullanır. Ortak bağlantı yerine kişisel kurulum bağlantılarını paylaş.</p>
       </section>
-      <details class="setting-block host-compatibility" id="host-compatibility" hidden>
-        <summary>
-          <span data-i18n="platformTitle">Sistem uyumluluğu</span>
-          <small class="muted" id="panel-platform"></small>
-        </summary>
-        <p class="muted" data-i18n="platformHint"></p>
-        <div id="platform-targets"></div>
-      </details>
-      <section class="setting-block profile-balancing">
-        <label class="access-check">
-          <input type="checkbox" id="profile-balance" aria-describedby="profile-balance-help" disabled>
-          <span data-i18n="profileBalance">Kişisel profillerde yük dağıtımı</span>
-        </label>
-        <p id="profile-balance-help" class="muted" data-i18n="profileBalanceHelp">Kişisel kurulum linki açıldığında, izinli ve sağlıklı tüneller ile node’lar arasından daha az oturumlu olanı öne çıkarır. Açık bağlantılara dokunmaz.</p>
-      </section>
-      <form id="node-route-form" class="setting-block node-routing">
-        <h3 data-i18n="generalRouteHeading">Genel VPN erişimi</h3>
-        <p id="node-published-endpoint" class="node-published-endpoint" role="status" hidden>
-          <span data-i18n="generalProfileAddress">Kurulum linkindeki VPN adresi</span>
-          <strong id="node-published-address"></strong>
-        </p>
-        <div class="node-fields node-route-fields">
-          <label><span data-i18n="nodeActive">Aktif VPN sunucusu</span><select name="active"></select></label>
-          <label><span data-i18n="nodeStandby">Yedek VPN sunucusu</span><select name="standby"></select></label>
-        </div>
-        <label id="node-failover" class="access-check" hidden>
-          <input type="checkbox" id="node-auto"><span data-i18n="nodeAutomatic"></span>
-        </label>
-        <p id="node-auto-last" class="muted" hidden></p>
-        <p class="muted" data-i18n="generalRouteHelp">Ana paneli veya hazır bir node’u seç ve kaydet. Müşteri aynı kurulum linkindeki Bağlan düğmesiyle seçilen sunucuya bağlanır.</p>
-        <div class="node-actions">
-          <button type="submit" class="button primary" data-i18n="save">Kaydet</button>
-          <button id="promote-node" type="button" class="button ghost" data-i18n="nodeFailover">Yedeğe geç</button>
-        </div>
-      </form>
+      </div>
+      <div id="server-nodes" tabindex="-1">
       <div class="node-panel-head">
         <h3 data-i18n="nodeHeading"></h3>
         <button type="button" class="button ghost" id="node-access-bulk" data-i18n="nodeAccess"></button>
@@ -942,6 +953,48 @@
           <button type="submit" class="button primary" data-i18n="nodeAdd">Node ekle</button>
         </form>
       </details>
+      </div>
+      </div>
+      <details class="setting-block host-compatibility" id="host-compatibility" hidden>
+        <summary>
+          <span data-i18n="platformTitle">Sistem uyumluluğu</span>
+          <small class="muted" id="panel-platform"></small>
+        </summary>
+        <p class="muted" data-i18n="platformHint"></p>
+        <div id="platform-targets"></div>
+      </details>
+      <section class="setting-block profile-balancing">
+        <label class="access-check">
+          <input type="checkbox" id="profile-balance" aria-describedby="profile-balance-help" disabled>
+          <span data-i18n="profileBalance">Kişisel profillerde yük dağıtımı</span>
+        </label>
+        <p id="profile-balance-help" class="muted" data-i18n="profileBalanceHelp">Kişisel kurulum linki açıldığında, izinli ve sağlıklı tüneller ile node’lar arasından daha az oturumlu olanı öne çıkarır. Açık bağlantılara dokunmaz.</p>
+      </section>
+      <details id="general-access" class="setting-block">
+        <summary>
+          <strong data-i18n="generalRouteHeading">Genel VPN erişimi</strong>
+          <span id="general-summary" class="muted"></span>
+        </summary>
+      <form id="node-route-form" class="node-routing">
+        <p id="node-published-endpoint" class="node-published-endpoint" role="status" hidden>
+          <span data-i18n="generalProfileAddress">Kurulum linkindeki VPN adresi</span>
+          <strong id="node-published-address"></strong>
+        </p>
+        <div class="node-fields node-route-fields">
+          <label><span data-i18n="nodeActive">Aktif VPN sunucusu</span><select name="active"></select></label>
+          <label><span data-i18n="nodeStandby">Yedek VPN sunucusu</span><select name="standby"></select></label>
+        </div>
+        <label id="node-failover" class="access-check" hidden>
+          <input type="checkbox" id="node-auto"><span data-i18n="nodeAutomatic"></span>
+        </label>
+        <p id="node-auto-last" class="muted" hidden></p>
+        <p class="muted" data-i18n="generalRouteHelp">Ana paneli veya hazır bir node’u seç ve kaydet. Müşteri aynı kurulum linkindeki Bağlan düğmesiyle seçilen sunucuya bağlanır.</p>
+        <div class="node-actions">
+          <button type="submit" class="button primary" data-i18n="save">Kaydet</button>
+          <button id="promote-node" type="button" class="button ghost" data-i18n="nodeFailover">Yedeğe geç</button>
+        </div>
+      </form>
+      </details>
     </section>
     <dialog id="node-options" class="modal node-modal" aria-labelledby="node-options-title">
       <form>
@@ -949,6 +1002,16 @@
         <label><span data-i18n="nodeName"></span><input name="name" maxlength="64" required autocomplete="off"></label>
         <label class="access-check"><input name="pinned" type="checkbox"><span data-i18n="cardPin"></span></label>
         <label class="access-check"><input name="maintenance" type="checkbox"><span><span data-i18n="nodeMaintenance"></span><small data-i18n="nodeMaintenanceHint"></small></span></label>
+        <section class="node-fields node-endpoint-tools">
+          <div class="node-actions" id="node-address-options">
+            <button type="button" class="button ghost" id="node-edit-ip" data-i18n="nodeEditIp"></button>
+            <button type="button" class="button ghost" id="node-edit-domain" data-i18n="nodeEditDomain"></button>
+          </div>
+          <button type="button" class="button ghost" id="node-continue-setup" data-i18n="nodeContinue" hidden></button>
+          <small id="node-remove-impact"></small>
+          <small id="node-block-reason" role="status" hidden></small>
+          <button type="button" class="button danger" id="node-remove-checked" data-i18n="nodeRemoveFromPanel"></button>
+        </section>
         <p class="modal-error" role="alert" hidden></p>
         <div class="modal-actions">
           <button type="button" class="button ghost" data-close data-i18n="cancel"></button>
@@ -968,7 +1031,8 @@
           </label>
           <label><span data-i18n="nodeHost"></span><input name="host" inputmode="url" required maxlength="253" spellcheck="false" autocapitalize="off"></label>
           <label><span data-i18n="nodeNewIp"></span><input name="ip" inputmode="decimal" maxlength="15" required spellcheck="false" placeholder="203.0.113.1"></label>
-          <p class="muted" data-i18n="nodeAddressHint"></p>
+          <small id="node-ip-needed" data-i18n="nodeIpNeeded" hidden></small>
+          <p class="muted" id="node-address-hint" data-i18n="nodeAddressHint"></p>
         </div>
         <p id="node-same-host" class="notice warning" role="alert" data-i18n="nodeSameHost" hidden></p>
         <p id="node-install-status" role="status" class="node-step"></p>
@@ -1020,18 +1084,10 @@
             <p id="node-member-count" role="status" class="muted"></p>
           </div>
         </div>
-        <section id="node-review" aria-live="polite" hidden>
-          <strong id="node-impact"></strong>
-          <ul id="node-changes" class="tunnel-checks"></ul>
-          <p id="node-private-impact" class="notice warning" hidden></p>
-          <p class="muted" data-i18n="nodeReconnect"></p>
-          <label class="access-check"><input type="checkbox" id="node-confirm"><span data-i18n="accessConsent"></span></label>
-        </section>
         <p class="modal-error" role="alert" hidden></p>
         <div class="modal-actions">
           <button type="button" class="button ghost" data-close data-i18n="closeModal"></button>
-          <button type="button" class="button ghost" id="node-edit" data-i18n="nodeBack" hidden></button>
-          <button type="submit" class="button primary" id="node-submit" data-i18n="accessPreview"></button>
+          <button type="submit" class="button primary" id="node-submit" data-i18n="save"></button>
         </div>
       </form>
     </dialog>
@@ -1170,6 +1226,9 @@
         <label id="access-customer" hidden><span data-i18n="customerTunnel">Müşteri tüneli</span><select id="access-target"></select></label>
         <label id="access-mode-field" hidden><span data-i18n="accessAction"></span>
           <select id="access-mode">
+            <option value="move-node" data-i18n="moveNode86"></option>
+            <option value="move-tunnel" data-i18n="moveTunnel86"></option>
+            <option value="move-permitted" data-i18n="moveAny86"></option>
             <option value="add" data-i18n="accessAdd"></option>
             <option value="remove" data-i18n="accessRemove"></option>
             <option value="selected" data-i18n="accessReplace"></option>
@@ -1177,18 +1236,13 @@
             <option value="general" data-i18n="tunnelReleased"></option>
           </select>
         </label>
+        <label id="move-target-field" hidden><span data-i18n="moveTarget86"></span>
+          <select id="move-target" disabled></select>
+        </label>
         <section id="access-tunnels" class="tunnel-checks" role="group" aria-labelledby="access-title" hidden></section>
         <p id="access-hint" class="muted" hidden></p>
         <p id="access-wildcard-warning" class="muted" hidden></p>
-        <label id="access-last-field" class="access-check" hidden>
-          <input type="checkbox" id="access-last"><span id="access-last-text"></span>
-        </label>
-        <section id="access-changes" aria-live="polite" hidden>
-          <strong id="access-impact"></strong>
-          <ul id="access-change-list"></ul>
-        </section>
-        <p class="muted" data-i18n="tunnelReconnect"></p>
-        <label class="access-check" id="access-consent"><input id="access-confirm" type="checkbox"><span id="access-notice"></span></label>
+        <p class="muted" id="access-reconnect" data-i18n="tunnelReconnect"></p>
         <p id="access-error" class="modal-error" role="alert" hidden></p>
         <div class="modal-actions">
           <button type="button" class="button ghost" id="access-cancel" data-i18n="cancel">Vazgeç</button>
@@ -1249,6 +1303,17 @@
       <form id="action-form" method="dialog">
         <div class="modal-head"><h2 id="action-title"></h2></div>
         <p id="action-message" class="muted"></p>
+        <section id="access-changes" aria-live="polite" hidden>
+          <p id="access-last-text" class="notice warning" hidden></p>
+          <strong id="access-impact"></strong>
+          <ul id="access-change-list"></ul>
+        </section>
+        <section id="node-review" aria-live="polite" hidden>
+          <strong id="node-impact"></strong>
+          <ul id="node-changes" class="tunnel-checks"></ul>
+          <p id="node-private-impact" class="notice warning" hidden></p>
+          <p class="muted" data-i18n="nodeReconnect"></p>
+        </section>
         <input id="action-input" aria-labelledby="action-message" disabled hidden>
         <textarea id="action-copy" aria-labelledby="action-title" rows="5" readonly hidden></textarea>
         <div class="modal-actions">
