@@ -24,6 +24,7 @@ def show(page):
     page.route(BASE + '/api/update*', lambda r: r.fulfill(json=dict(current='1.8.75', latest='1.8.76')))
     dashboard(page)
     page.evaluate("showView('nodes')")
+    page.click(CARD + ' .node-tools summary')
     pw.expect(page.locator(BUTTON)).to_be_visible()
     return data, node
 
@@ -250,7 +251,6 @@ def test_mobile_video_action_separate_from_align(panel):
         route.fulfill(json={'ok': True})
     page.route(BASE + '/api/nodes/*/align-engine', accept)
     render(page, data)
-    page.click(CARD + ' .node-tools summary')
     pw.expect(page.locator(CARD)).to_contain_text('1/3')
     for lang in LABELS:
         page.evaluate("lang => {language = lang; applyLanguage()}", lang)

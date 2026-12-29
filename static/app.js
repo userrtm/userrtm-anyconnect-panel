@@ -3647,6 +3647,21 @@ const tunnelDiagnosticWords = {
   tunnels86: ['Tüneller','Tunnels','Туннели','Tuneller'],
   noTunnels86: ['Henüz tünel eklenmedi.','No tunnels yet.','Туннелей пока нет.','Entek tunel ýok.'],
   moveTarget86: ['Hedef sunucu','Destination server','Целевой сервер','Maksat serwer'],
+  moveTiming90:['Taşıma zamanı','When to move','Когда перенести','Geçiriş wagty'],
+  moveWait90:['VPN kapanınca taşı','Wait for VPN disconnect','После отключения VPN','VPN ýapylanda geçir'],
+  moveNow90:['Hemen taşı','Move now','Перенести сейчас','Häzir geçir'],
+  waitHint90:['Müşteri çevrimdışıysa hemen taşınır. Bağlıysa tüm VPN oturumlarını kapatması beklenir. Kısa kopmalar sayılmaz.',
+    'Offline customers move now. Otherwise the move waits until all VPN sessions close. Brief interruptions do not count.',
+    'Если клиент не в сети, перенос произойдёт сразу. Иначе дождёмся закрытия всех сеансов VPN. Короткие обрывы не учитываются.',
+    'Müşderi birikmedik bolsa, derrew geçiriler. Birigen bolsa, ähli VPN sessiýalaryny ýapmagyna garaşylýar. Gysga arakesmeler hasaba alynmaýar.'],
+  moveRisk90:['Yeni seçim önceki izinlerin yerini hemen alır. Müşterinin açık VPN bağlantısı kesilebilir. Yeni sunucuya tekrar bağlanması gerekebilir.',
+    'The new selection replaces previous access immediately. This customer may be disconnected and need to reconnect to the new server.',
+    'Выбор сразу заменит прежние разрешения. VPN клиента может отключиться. Возможно, потребуется подключиться к новому серверу.',
+    'Täze saýlaw öňki rugsatlaryň ýerini derrew alar. Müşderiniň VPN birikmesi kesilip biler. Täze serwere täzeden birikmeli bolup biler.'],
+  moveLost90:['Erişimi kaldırılacak açık oturum sayısı {count}.','Active sessions losing access: {count}.',
+    'Активных сеансов, которые потеряют доступ: {count}.','Rugsady aýryljak açyk sessiýalaryň sany {count}.'],
+  moveSync90:['Node değişikliği bir sonraki eşitlemede uygular.','The node applies the change at its next sync.',
+    'Узел применит изменение при следующей синхронизации.','Üýtgeşme indiki sinhronlamada noda geçiriler.'],
   moveOne88: ['Tek sunucuya taşı','Move to one server','Перенести на один сервер','Bir serwere geçir'],
   moveEmpty88: ['Kullanılabilir sunucu yok','No servers available','Нет доступных серверов','Elýeterli serwer ýok'],
   moveAny86: ['Seçtiğim tünellerden herhangi biri','Any of the selected tunnels','Любой из выбранных туннелей','Saýlan tunellerimiň islendigi'],
@@ -4170,14 +4185,21 @@ const cardWords = {
   conversion_busy:['Bu sunucuda başka bir işlem sürüyor. Bitmesini bekle.','Another operation is in progress on this server. Wait for it to finish.','На сервере уже выполняется операция. Дождитесь её завершения.','Bu serwerde başga amal dowam edýär. Gutarmagyna garaş.'],
   conversion_unavailable:['Bu sunucu dönüşüm için hazır değil. Durumunu ve uyumluluğunu kontrol et.','This server is not ready for conversion. Check its status and compatibility.','Сервер не готов к преобразованию. Проверьте состояние и совместимость.','Bu serwer öwrülişige taýýar däl. Ýagdaýyny we gabat gelişini barla.'],
   conversion_changed:['Sunucu bilgileri değişti. Listeyi yenile ve tekrar kontrol et.','Server details changed. Refresh the list and check again.','Данные сервера изменились. Обновите список и проверьте ещё раз.','Serwer maglumatlary üýtgedi. Sanawy täzeläp, gaýtadan barla.'],
-  cardSearch:['Tünel ara','Find tunnel','Поиск туннеля','Tunel gözle'],
-  cardSort:['Tünelleri sırala','Sort tunnels','Порядок туннелей','Tunelleri tertiple'],
+  nodeBulkAccess90:['Toplu node erişimi','Bulk node access','Групповой доступ к узлам','Toparlaýyn nod rugsady'],
+  allServers90:['Tüm sunucular','All servers','Все серверы','Ähli serwerler'],
+  cardSearch:['Sunucu ara','Find server','Поиск сервера','Serwer gözle'],
+  cardSort:['Sunucuları sırala','Sort servers','Порядок серверов','Serwerleri tertiple'],
+  pinsFirst90:['Önce sabitlenenler','Pinned first','Сначала закреплённые','Ilki berkidilenler'],
+  serverToday90:['Bugün','Today','Сегодня','Şu gün'],
+  serverYesterday90:['Dün','Yesterday','Вчера','Düýn'],
+  serverEmpty90:['Henüz sunucu yok.','No servers yet.','Серверов пока нет.','Entek serwer ýok.'],
+  serverSessions90:['Oturum kapasitesi','Session capacity','Лимит сеансов','Sessiýa sygymy'],
   cardLatest:['En yeni','Newest first','Сначала новые','Iň täze'],
   cardMost:['En çok müşteri','Most customers','Больше клиентов','Iň köp müşderi'],
   cardFewest:['En az müşteri','Fewest customers','Меньше клиентов','Iň az müşderi'],
   cardOnline:['En çok çevrimiçi','Most online','Больше онлайн','Iň köp onlaýn'],
   cardIssues:['Önce sorunlular','Issues first','Сначала сбои','Ilki näsazlar'],
-  cardEmpty:['Bu ad veya alan adıyla eşleşen tünel yok.','No tunnel matches that name or domain.','Нет туннелей с таким именем или доменом.','Şol ada ýa-da domene gabat gelýän tunel ýok.'],
+  cardEmpty:['Eşleşen sunucu yok.','No matching servers.','Серверы не найдены.','Gabat gelýän serwer ýok.'],
   cardEdit:['Kartı düzenle','Edit card','Изменить карточку','Kartany üýtget'],
   cardAlias:['Tünel adı (isteğe bağlı)','Tunnel name (optional)','Имя туннеля (необязательно)','Tuneliň ady (hökmany däl)'],
   cardAliasHint:[
@@ -4193,7 +4215,7 @@ const cardWords = {
     'Индикатор считает назначенных клиентов. Введите 0, чтобы скрыть его. Цель не ограничивает подключения или назначения.',
     'Görkeziji bellenen müşderileri sanaýar. Ýapmak üçin 0 ýazyň. Bu maksat birikmeleri ýa-da müşderi bellemegi çäklendirmeýär.'
   ],
-  cardPin:['En üste sabitle','Pin to top','Закрепить вверху','Ýokarda berkit'],
+  cardPin:['Kartı sabitle','Pin card','Закрепить карточку','Kartany berkit'],
   cardPinned:['Sabitlendi','Pinned','Закреплено','Berkidildi'],
   cardDefault:['Varsayılan','Default','Основной','Esasy'],
   cardSaved:['Kart güncellendi','Card updated','Карточка обновлена','Karta täzelendi'],
@@ -4846,6 +4868,15 @@ const managedNodeWords = {
   newNodesError88:['Node listesi alınamadı. Formu yeniden aç.','Could not load nodes. Reopen the form.','Не удалось загрузить узлы. Откройте форму заново.','Nodlaryň sanawy alynmady. Formany täzeden aç.'],
   nodeSelectAll:['Tümünü seç','Select all','Выбрать все','Ählisini saýla'],
   nodeMore:['Durum ve araçlar','Status and tools','Состояние и инструменты','Ýagdaý we gurallar'],
+  accessTitle90: ['Sunucu erişimi','Server access','Доступ к серверам','Serwerlere giriş'],
+  accessSearch90: ['Ad veya domain ara','Name or domain','Имя или домен','At ýa-da domen gözle'],
+  accessSort90: ['Sunucuları sırala','Sort servers','Порядок серверов','Serwerleri tertiple'],
+  accessByName90: ['Ad A–Z','Name A–Z','По имени','At A–Z'],
+  accessCount90: ['{count} seçili','{count} selected','Выбрано {count}','{count} saýlandy'],
+  accessNodes90: ['Tüm node’lar','All nodes','Все узлы','Ähli nodlar'],
+  accessNone90: ['Sunucu bulunamadı.','No servers found.','Серверы не найдены.','Serwer tapylmady.'],
+  accessLocal90: ['Mevcut ana sunucu izni korunur.','Existing main server access is kept.','Текущий доступ к основному серверу сохранится.','Esasy serwere bar bolan rugsat saklanar.'],
+  accessSaved90: ['Sunucu erişimi kaydedildi.','Server access saved.','Доступ к серверам сохранён.','Serwerlere giriş ýatda saklandy.'],
   nodeAccess:['Node erişimi','Node access','Доступ к узлам','Node rugsady'],
   nodeBulk:['Toplu işlem','Bulk actions','Группа клиентов','Toparlaýyn amal'],
   nodeAssigned:['Atanan müşteriler','Assigned customers','Назначенные клиенты','Bellenen müşderiler'],
@@ -5751,8 +5782,10 @@ function customerDetails(user, inspecting = false) {
                   ${actionButton('limit', 'deviceLimitAction', `data-limit="${Number(user.max_same_clients) || 1}"`, true)}
                   ${user.pending_move ? actionButton('cancel-move', 'moveCancel87', 'aria-haspopup="dialog"', true)
                     : cachedState?.tunnel_policy?.hook_ready ? actionButton('server-move', 'moveCustomer87', 'aria-haspopup="dialog"', true) : ''}
-                  ${actionButton('nodes', 'nodeAccess', '', true)}
-                  ${user.tunnel || user.tunnel_all || user.tunnels?.length || accessGates().length ? actionButton('tunnel', 'customerTunnel', '', true) : ''}
+                  <button type="button" class="button ghost customer-action-menu-item customer-access-toggle"
+                    data-action="server-access" data-user="${name}" aria-expanded="false">
+                    ${customerActionIcon('nodes')}<span>${label('accessTitle90')}</span><small aria-live="polite">${escapeHtml(selectedAccess90(user))}</small>
+                  </button>
                   ${actionButton('password', 'password', '', true)}
                   <button type="button" class="button ghost customer-account-switch" role="switch" ${user.password_missing && status === 'disabled' ? 'disabled' : ''} aria-checked="${status === 'active'}" aria-label="${label('accountSwitch')}" data-action="account-switch" data-user="${name}" data-status="${escapeHtml(status)}" data-expires="${expiry}"><span class="account-switch-copy"><strong>${label('accountSwitch')}</strong><small>${label(status === 'disabled' ? 'accountPaused' : status)}</small></span><i class="account-switch-track" aria-hidden="true"></i></button>
                   ${actionButton('delete', 'delete', '', true)}
@@ -7859,13 +7892,13 @@ $('#manage-tunnels').onclick = event => {
   event.preventDefault();
   $('#add-form-wrap').classList.add('hidden');
   showView('nodes');
-  $('.server-nav').scrollIntoView({block:'start'});
+  $('#server-groups').scrollIntoView({block:'start'});
 };
 function renderTunnelAccess() {
   const policy = cachedState?.tunnel_policy;
   const groups = accessGates(policy);
   for (const button of document.querySelectorAll('#customer-bulk-access,#gateway-bulk-access')) {
-    button.hidden = !groups.length && (button.id !== 'customer-bulk-access' || !policy?.revision);
+    button.hidden = !groups.length && !policy?.revision;
     button.disabled = !policy?.hook_ready || !cachedState?.users?.length;
   }
   const filter = $('#tunnel-filter');
@@ -7932,37 +7965,91 @@ function gatewayIssue(metric) {
   return `<div class="gateway-probe" data-level="${retry || metric.phase !== 'failed' ? 'retry' : 'error'}">${escapeHtml(parts.join(' · '))}</div>`;
 }
 
+// Keep UI ordering separate from routing and customer grant order. Older agents may
+// lack a registration time. A recent heartbeat is not evidence of a recent install.
+function serverDate90(item) {
+  return Number.isSafeInteger(item?.registered_at) && item.registered_at > 0 ? item.registered_at : 0;
+}
+function byNewestServer90(a, b) {
+  return serverDate90(b) - serverDate90(a);
+}
+function foldServer90(text) {
+  return String(text || '').toLowerCase().replace(/i\u0307|ı/g, 'i');
+}
+function serverTime90(item) {
+  const at = serverDate90(item);
+  if (!at) return '';
+  const day = new Date(Date.now() + serverOffset * 1000);
+  const added = new Date(at * 1000).toDateString();
+  const today = added === day.toDateString();
+  day.setDate(day.getDate() - 1);
+  const yesterday = added === day.toDateString();
+  const stamp = today || yesterday
+    ? t(today ? 'serverToday90' : 'serverYesterday90') + ' ' + dateText(at,{timeStyle:'short'})
+    : dateText(at,{dateStyle:'short',timeStyle:'short'});
+  return `<small class="server-time"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M8 4v4l3 2"/></svg>${escapeHtml(stamp)}</small>`;
+}
+
 const cardSearch = $('#gateway-search');
 const cardOrder = $('#gateway-sort');
-const savedCardOrder = localStorage.getItem('oc-gateway-sort');
-if ([...cardOrder.options].some(option => option.value === savedCardOrder)) cardOrder.value = savedCardOrder;
-cardSearch.oninput = renderTunnelCards;
-cardOrder.onchange = () => {
-  localStorage.setItem('oc-gateway-sort', cardOrder.value);
-  renderTunnelCards();
-};
+const serverPageSize = 12;
+let serverPage = 1;
+function changeServerPage(page, scroll = false) {
+  serverPage = page;
+  renderTunnelCards(true);
+  if (scroll) {
+    $('#access-heading').focus({preventScroll:true});
+    $('#tunnel-access').scrollIntoView({block:'start'});
+  }
+}
+cardSearch.oninput = cardOrder.onchange = () => changeServerPage(1);
+$('#server-next').onclick = () => changeServerPage(serverPage + 1, true);
+$('#server-prev').onclick = () => changeServerPage(serverPage - 1, true);
 
-function visibleGateways(gateways) {
-  // Match Turkish aliases with dotted and dotless I, including on an ASCII keyboard.
-  const fold = value => value.toLowerCase().replace(/i\u0307|ı/g, 'i');
-  const query = fold(cardSearch.value.trim());
-  const rank = gateway => {
-    const metric = tunnelMetrics.get(gateway.id);
+function serverRows90(gateways, paging) {
+  const nodes = nodeRouting?.nodes || [];
+  const rows = [...gateways.map(item => ({item, node:false})),
+    ...nodes.slice().reverse().map(item => ({item, node:true}))];
+  const query = foldServer90(cardSearch.value.trim());
+  const rank = ({item, node}) => {
+    const metric = node ? item : tunnelMetrics.get(item.id);
     if (cardOrder.value === 'online') return metric?.online ?? -1;
-    if (cardOrder.value === 'most') return gateway.count;
-    if (cardOrder.value === 'fewest') return -gateway.count;
+    if (cardOrder.value === 'most') return item.count ?? -1;
+    if (cardOrder.value === 'fewest') return -(item.count ?? Infinity);
+    if (cardOrder.value === 'pinned') return Number(!!item.pinned);
     if (cardOrder.value === 'issues') {
+      if (node) {
+        if (item.status === 'offline' || item.status === 'certificate' || item.update?.phase === 'failed') return 3;
+        return item.status !== 'ready' || item.maintenance || item.usage_pending ? 2 : 0;
+      }
       if (metric?.unlinked_sessions || metric?.phase === 'failed' || metric?.tls === false ||
-          gatewayHealth(gateway, metric)[0] === 'down' || gateway.error) return 3;
-      if (!gateway.ready || metric?.tls == null || metric.wireguard == null) return 2;
-      if (gateway.capacity > 0 && gateway.count >= gateway.capacity) return 1;
+          gatewayHealth(item, metric)[0] === 'down' || item.error) return 3;
+      if (!item.ready || metric?.tls == null || metric.wireguard == null) return 2;
+      if (item.capacity > 0 && item.count >= item.capacity) return 1;
     }
     return 0;
   };
-  // Sort a copy. The policy order is shared with open customer and routing forms.
-  return gateways.filter(gateway => fold(gatewayLabel(gateway)).includes(query))
-    .sort((a,b) => Number(!!b.pinned) - Number(!!a.pinned) || rank(b) - rank(a) ||
-      (b.registered_at || 0) - (a.registered_at || 0));
+  const visible = rows.filter(({item,node}) => !query ||
+    foldServer90(node ? nodeTitle(item) : gatewayLabel(item)).includes(query));
+  visible.sort((a,b) => rank(b) - rank(a) || byNewestServer90(a.item, b.item) ||
+    Number(!!b.item.pinned) - Number(!!a.item.pinned));
+  // A poll can push a card across the page boundary when sorting by load.
+  // Keep the open editor in the DOM until the operator changes the filter or page.
+  const editing = !paging && $('#tunnel-settings').closest('.tunnel-card-slot');
+  if (editing) {
+    const index = visible.findIndex(row => !row.node && row.item.id === tunnelGateway);
+    if (index >= 0) serverPage = Math.floor(index / serverPageSize) + 1;
+  }
+  const result = paginateCustomers(visible,serverPage,serverPageSize);
+  serverPage = result.page;
+  $('#server-count').textContent = String(rows.length);
+  $('#server-pages').hidden = result.pages < 2;
+  $('#server-prev').disabled = serverPage === 1;
+  $('#server-next').disabled = serverPage === result.pages;
+  $('#server-range').textContent = `${result.start}–${result.end} / ${result.total}`;
+  $('#gateway-empty').hidden = result.total > 0;
+  $('#gateway-empty').textContent = t(rows.length ? 'cardEmpty' : nodeRouting ? 'serverEmpty90' : 'loading');
+  return result.rows;
 }
 
 function editGatewayDisplay(id) {
@@ -8017,19 +8104,30 @@ function editGatewayDisplay(id) {
   dialog.showModal();
 }
 
-function cardCapacity(gateway) {
-  if (!Number.isInteger(gateway.capacity) || gateway.capacity <= 0 ||
-      !Number.isInteger(gateway.count) || gateway.count < 0) return '';
-  const fraction = gateway.count / gateway.capacity;
-  const level = fraction >= 1 ? 'full' : fraction >= .8 ? 'busy' : 'ok';
-  return `<label class="gateway-capacity" data-level="${level}">
-    <span>${gateway.count} / ${gateway.capacity}</span>
-    <progress max="${gateway.capacity}" value="${Math.min(gateway.count, gateway.capacity)}" aria-label="${escapeHtml(t('cardTarget'))}"></progress>
-    <span>${customerFormats().percent.format(fraction)}</span>
-  </label>`;
+function serverDot90(state, text) {
+  const hint = escapeHtml(text);
+  return `<span class="status-dot ${state}" role="img" aria-label="${hint}" title="${hint}"></span>`;
 }
 
-function renderTunnelCards() {
+function serverTools90(name, count, limit, isNode = false) {
+  const title = escapeHtml(t('nodeMore'));
+  let description = title, bar = title;
+  if (Number.isSafeInteger(limit) && limit > 0 && Number.isSafeInteger(count) && count >= 0) {
+    const fraction = count / limit;
+    const level = fraction >= 1 ? 'full' : fraction >= .8 ? 'busy' : 'ok';
+    const capacity = escapeHtml(t(isNode ? 'serverSessions90' : 'cardTarget'));
+    description += ' · ' + capacity + ' ' + count + ' / ' + limit;
+    bar = `<span class="gateway-capacity" data-level="${level}" title="${capacity}">
+      <span>${isNode ? escapeHtml(t('tunnelSessionsCount')) + ' ' : ''}${count} / ${limit}</span>
+      <progress max="${limit}" value="${Math.min(count,limit)}" aria-label="${capacity}"></progress>
+      <span>${customerFormats().percent.format(fraction)}</span>
+    </span>`;
+  }
+  return `<summary title="${title}" aria-label="${description} · ${name}">${bar}
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg></summary>`;
+}
+
+function renderTunnelCards(paging = false) {
   const policy = cachedState?.tunnel_policy;
   if (recoveryReceipt) {
     const target = managedTunnels(policy).find(row => row.id === recoveryReceipt.gateway && row.domain === recoveryReceipt.domain);
@@ -8040,22 +8138,20 @@ function renderTunnelCards() {
     }
   }
   const list = $('#tunnel-access-list');
-  $('#tunnel-access').hidden = !policy?.gateways?.length;
-  $('#server-tunnel-count').textContent = String(policy?.gateways?.length || 0);
-  renderServerTabs();
-  $('#server-no-tunnels').hidden = Boolean(policy?.gateways?.length);
-  $('#access-unavailable').hidden = Boolean(policy?.hook_ready);
+  $('#access-unavailable').hidden = !policy?.gateways?.length || Boolean(policy.hook_ready);
   const bytes = value => Number.isFinite(value) ? trafficText(value) : '—';
   const stat = (title, value, gateway, online = false) => `<div><dt>${escapeHtml(t(title))}</dt><dd${online && value > 0 ? ' class="is-online"' : ''}>${gateway
     ? `<button type="button" class="gateway-online-link" ${online ? 'data-presence-gateway' : 'data-assigned-gateway'}="${escapeHtml(gateway.id)}" aria-label="${escapeHtml(t(online ? 'onlineNow' : title) + ' · ' + gatewayLabel(gateway))}" ${online ? 'aria-haspopup="dialog" aria-controls="presence-dialog"' : ''}>${Number.isFinite(value) ? value : '—'}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>`
     : Number.isFinite(value) ? value : '—'}</dd></div>`;
-  const gates = visibleGateways(policy?.gateways || []);
-  $('#gateway-empty').hidden = !policy?.gateways?.length || gates.length > 0;
-  const markup = gates.map(gateway => {
+  const markup = serverRows90(policy?.gateways || [], paging).map(({item, node}) => {
+    if (node) return nodeCard90(item);
+    const gateway = item;
     const metric = tunnelMetrics.get(gateway.id);
     const [health, label] = gatewayHealth(gateway, metric);
     const tls = metric?.tls === true ? 'up' : metric?.tls === false ? 'down' : '';
     const tlsLabel = tls === 'up' ? 'testOk' : tls === 'down' ? 'testFail' : 'tunnelNoStats';
+    const state = health === 'down' || tls === 'down' || gateway.error ? 'offline' :
+      gateway.ready && health === 'up' && tls === 'up' ? 'online' : 'unconfirmed';
     const signal = value => value === 'up' ? '✓' : value === 'down' ? '×' : '—';
     const recheck = policy.revision && gateway.managed && !gateway.ready && gateway.recheck
       && metric?.connected && metric.phase === 'failed' && health !== 'down';
@@ -8070,21 +8166,18 @@ function renderTunnelCards() {
     const settings = e(t('tunnelOptions'));
     const platform = hostLabel(gateway.host_platform);
     const canMoveOut = gateway.managed && gateway.count > 0;
-    return `<div class="tunnel-card-slot"><article class="access-card" aria-label="${name}">
+    return `<div class="tunnel-card-slot" data-server-key="tunnel:${id}"><article class="access-card" aria-label="${name}">
       <header>
         <div class="gateway-identity">
           <div class="gateway-title">
             ${gateway.pinned ? `<span class="gateway-pin" role="img" aria-label="${e(t('cardPinned'))}">${customerActionIcon('pin')}</span>` : ''}
+            ${serverDot90(state, 'WireGuard · ' + t(label) + ' · TLS · ' + t(tlsLabel))}
             <strong>${e(gateway.alias || gateway.domain)}</strong>
+            <span class="server-type">${e(t('newTunnelType88'))}</span>
             ${policy.default === gateway.id ? `<span class="gateway-default" title="${e(t('tunnelDefault'))}">${e(t('cardDefault'))}</span>` : ''}
           </div>
           ${gateway.alias ? `<small class="gateway-domain">${e(gateway.domain)}</small>` : ''}
-          ${platform ? `<small class="gateway-domain gateway-platform muted">${e(platform)}</small>` : ''}
-          <div class="gateway-scope">
-            <small>${e(t(gateway.managed ? 'tunnelRestricted' : 'tunnelReleased'))}</small>
-            <span class="gateway-health" data-status="${health}" role="img" title="WireGuard · ${e(t(label))}" aria-label="WireGuard · ${e(t(label))}">WG ${signal(health)}</span>
-            <span class="gateway-tls" data-status="${tls}" role="img" title="TLS · ${e(t(tlsLabel))}" aria-label="TLS · ${e(t(tlsLabel))}">TLS ${signal(tls)}</span>
-          </div>
+          ${serverTime90(gateway)}
         </div>
         <button type="button" class="gateway-icon" data-display-id="${id}" title="${edit}" aria-label="${edit} · ${name}" aria-haspopup="dialog" aria-controls="gateway-display">${customerActionIcon('pencil')}</button>
         <button type="button" class="gateway-icon" data-tunnel-id="${id}" title="${settings}" aria-label="${settings} · ${name}" aria-controls="tunnel-settings" ${tunnelSaving || keyBusy ? 'disabled' : ''}>${customerActionIcon('controls')}</button>
@@ -8102,34 +8195,41 @@ function renderTunnelCards() {
         ${stat('tunnelSessionsCount',metric?.sessions)}
       </dl>
       ${metric?.unlinked_sessions > 0 ? `<small class="gateway-unlinked">${e(fill('cardUnlinked',{count:metric.unlinked_sessions}))}</small>` : ''}
-      ${cardCapacity(gateway)}
-      <div class="gateway-controls${canMoveOut ? ' gateway-pair' : ''}">
-        <details>
-          <summary>
+      <details class="server-tools">
+        ${serverTools90(name, gateway.count, gateway.capacity)}
+        <div class="server-actions">
+          ${platform ? `<small class="gateway-domain gateway-platform muted">${e(platform)}</small>` : ''}
+          <div class="gateway-scope">
+            <small>${e(t(gateway.managed ? 'tunnelRestricted' : 'tunnelReleased'))}</small>
+            <span class="gateway-health" data-status="${health}" role="img" title="WireGuard · ${e(t(label))}" aria-label="WireGuard · ${e(t(label))}">WG ${signal(health)}</span>
+            <span class="gateway-tls" data-status="${tls}" role="img" title="TLS · ${e(t(tlsLabel))}" aria-label="TLS · ${e(t(tlsLabel))}">TLS ${signal(tls)}</span>
+          </div>
+          <div class="server-traffic">
             <span>${e(t('monitorToday'))}<b>${e(gatewayGB(metric?.today_bytes))}</b></span>
             <span>${e(t('monitorMonth'))}<b>${e(gatewayGB(metric?.month_bytes))}</b></span>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
-          </summary>
+          </div>
           <div class="gateway-totals">
             <p>${e(t('monitorVolumeHint'))}</p>
             <b>${e(t('tunnelWgTotals'))}</b>
             <span><span>↓ ${bytes(metric?.rx)}</span><span>↑ ${bytes(metric?.tx)}</span></span>
             <p>${e(t('tunnelWgTotalsHelp'))}</p>
           </div>
-        </details>
-        ${canMoveOut ? `<button type="button" class="button ghost" data-source-id="${id}" aria-label="${e(t('sourceManage'))} · ${name}" aria-haspopup="dialog" aria-controls="access-dialog" ${disabled?'disabled':''}>${e(t('sourceManage'))}</button>` : ''}
-        <button type="button" class="button primary" data-access-id="${id}" ${disabled?'disabled':''}>${e(t(gateway.managed?'sourceHere':'tunnelProtect'))}</button>
-      </div>
-      ${gateway.managed && gateway.ready ? `<button type="button" class="button ghost move-here" data-move-tunnel="${id}" aria-haspopup="dialog" ${disabled?'disabled':''}>${e(t('moveHere86'))}</button>` : ''}
-      ${conversionButton('gateway', gateway)}
+          <div class="gateway-controls${canMoveOut ? ' gateway-pair' : ''}">
+            ${canMoveOut ? `<button type="button" class="button ghost" data-source-id="${id}" aria-label="${e(t('sourceManage'))} · ${name}" aria-haspopup="dialog" aria-controls="access-dialog" ${disabled?'disabled':''}>${e(t('sourceManage'))}</button>` : ''}
+            <button type="button" class="button primary" data-access-id="${id}" ${disabled?'disabled':''}>${e(t(gateway.managed?'sourceHere':'tunnelProtect'))}</button>
+          </div>
+          ${gateway.managed && gateway.ready ? `<button type="button" class="button ghost move-here" data-move-tunnel="${id}" aria-haspopup="dialog" ${disabled?'disabled':''}>${e(t('moveHere86'))}</button>` : ''}
+          ${conversionButton('gateway', gateway)}
+        </div>
+      </details>
     </article></div>`;
   }).join('');
   if (markup === previousCards) return;
   previousCards = markup;
-  const expanded = new Set([...list.querySelectorAll('.access-card details[open]')].map(
-    el => el.closest('article').querySelector('[data-tunnel-id]').dataset.tunnelId));
-  const focus = list.contains(document.activeElement) && document.activeElement.closest('.access-card') && document.activeElement;
-  const id = focus && focus.closest('article')?.querySelector('[data-tunnel-id]').dataset.tunnelId;
+  const expanded = new Set([...list.querySelectorAll('.server-tools[open]')]
+    .map(el => el.closest('[data-server-key]').dataset.serverKey));
+  const focus = document.activeElement;
+  const focusedCard = focus.closest('article')?.closest('[data-server-key]');
   const slot = $('#tunnel-settings').closest('.tunnel-card-slot');
   let editorTop = null;
   if (!slot) {
@@ -8141,7 +8241,7 @@ function renderTunnelCards() {
     const template = document.createElement('template');
     template.innerHTML = markup;
     const fresh = [...template.content.children];
-    const index = fresh.findIndex(item => item.querySelector('[data-tunnel-id]').dataset.tunnelId === activeId);
+    const index = fresh.findIndex(item => item.dataset.serverKey === 'tunnel:' + activeId);
     if (index < 0) {
       closeInlineTunnel(false);
       list.replaceChildren(...fresh);
@@ -8157,17 +8257,16 @@ function renderTunnelCards() {
     }
   }
   syncRecheckButtons();
-  for (const button of list.querySelectorAll('[data-tunnel-id]')) {
-    const article = button.closest('article');
-    button.setAttribute('aria-expanded', String(article.parentElement.contains($('#tunnel-settings'))));
-    if (expanded.has(button.dataset.tunnelId)) article.querySelector('details').open = true;
-    if (id === button.dataset.tunnelId) {
-      const selector = focus.matches('summary') ? 'summary' : focus.dataset.presenceGateway ? '[data-presence-gateway]'
-        : focus.dataset.assignedGateway ? '[data-assigned-gateway]' : focus.dataset.displayId ? '[data-display-id]'
-        : focus.dataset.sourceId ? '[data-source-id]' : focus.dataset.accessId ? '[data-access-id]' : focus.dataset.recheckId ? '[data-recheck-id]'
-        : focus.dataset.recoverId ? '[data-recover-id]' : focus.dataset.moveTunnel ? '[data-move-tunnel]'
-        : focus.dataset.convertGateway ? '[data-convert-gateway]' : '[data-tunnel-id]';
-      (article.querySelector(selector) || button).focus({preventScroll:true});
+  for (const card of list.children) {
+    const button = card.querySelector('[data-tunnel-id]');
+    if (button) button.setAttribute('aria-expanded', String(card.contains($('#tunnel-settings'))));
+    if (expanded.has(card.dataset.serverKey)) card.querySelector('.server-tools').open = true;
+    if (focusedCard?.dataset.serverKey === card.dataset.serverKey) {
+      // Restore only the exact action after polling, never the same position on a different server.
+      const key = Object.keys(focus.dataset)[0];
+      const target = focus.matches('summary') ? card.querySelector('.server-tools summary') :
+        key && [...card.querySelectorAll('button')].find(el => el.dataset[key] === focus.dataset[key]);
+      (target || card.querySelector('.server-tools summary')).focus({preventScroll:true});
     }
   }
   if (editorTop !== null) window.scrollBy({top:$('#tunnel-settings').getBoundingClientRect().top - editorTop,behavior:'instant'});
@@ -8226,7 +8325,7 @@ $('#tunnel-access-list').onclick = event => {
 };
 $('#access-cancel').onclick = () => closeModal($('#access-dialog'));
 $('#customer-bulk-access').onclick = () => openTunnelAccess();
-$('#gateway-bulk-access').onclick = () => openTunnelAccess(undefined, undefined, undefined, {addTunnels:true});
+$('#gateway-bulk-access').onclick = () => openTunnelAccess(undefined, undefined, undefined, {addTunnels:!nodeRouting?.nodes.length});
 
 function permissionImpact(result) {
   const wait = result.pending?.length || 0;
@@ -8269,18 +8368,22 @@ function renderAccessChanges(result, policy) {
   }));
 }
 
-async function reviewServerMove(payload, view, policy, signal) {
+async function reviewServerMove(payload, view, policy, signal, isCurrent = () => $('#access-dialog').open) {
   const checkCurrent = () => {
-    if (signal.aborted || !$('#access-dialog').open ||
+    if (signal.aborted || !isCurrent() ||
         cachedState?.tunnel_policy?.revision !== payload.revision) throw new Error(t('node_changed'));
   };
   checkCurrent();
   const path = '/api/server-access';
+  const now = payload.timing === 'now';
   const preview = await api(path,'POST',{...payload,preview:true},{signal});
   checkCurrent();
   if (!Array.isArray(preview.changes) || !Array.isArray(preview.blocked) ||
       !/^[0-9a-f]{72}$/.test(preview.preview_token) || !Number.isInteger(preview.expires_at) ||
-      preview.disconnect_count !== 0) throw new Error(t('node_changed'));
+      !Number.isInteger(preview.disconnect_count) || preview.disconnect_count < 0 ||
+      (now ? (payload.members.length !== 1 || preview.pending?.length ||
+        !Number.isInteger(preview.online_count) || preview.disconnect_count > preview.online_count)
+        : preview.disconnect_count !== 0)) throw new Error(t('node_changed'));
   const nodes = new Map(view.nodes.map(n => [n.id,serverTargetLabel88('newNodeType88',nodeTitle(n))]));
   const gateways = new Map(policy.gateways.map(g => [g.id,serverTargetLabel88('newTunnelType88',gatewayLabel(g))]));
   function label(row, side) {
@@ -8320,8 +8423,11 @@ async function reviewServerMove(payload, view, policy, signal) {
   $('#access-last-text').hidden = true;
   $('#access-impact').textContent = fill('moveImpact86', {move:preview.changes.length, wait:pending.length,
     skip:preview.blocked.length,live:preview.blocked.some(r => r.reason==='unknown') ? '≥ '+preview.online_count : preview.online_count});
-  const message = t('moveHelp86') + (pending.length ? ' ' + t('moveQueue87') : '') + '\n' + t('nodeDeadline') + ' ' + dateText(preview.expires_at,{timeStyle:'medium'});
-  if (!await askAction({title:'confirmAction',message,review:$('#access-changes')})) return;
+  const message = [now ? t('moveRisk90') : t('moveHelp86'),
+    now ? fill('moveLost90',{count:preview.disconnect_count}) : pending.length ? t('moveQueue87') : '',
+    preview.remote_pending ? t('moveSync90') : '',
+    t('nodeDeadline') + ' ' + dateText(preview.expires_at,{timeStyle:'medium'})].filter(Boolean).join('\n');
+  if (!await askAction({title:now ? 'moveNow90' : 'confirmAction',message,danger:now,review:$('#access-changes')})) return;
   checkCurrent();
   return api(path,'POST',{...payload,preview:false,preview_token:preview.preview_token});
 }
@@ -8361,6 +8467,7 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
   const changed = $('#access-changes');
   const moveTarget = $('#move-target');
   const moveField = $('#move-target-field');
+  const timing = $('#move-timing');
   const isMove = () => bulk && !source && mode.value.startsWith('move-');
   const lifetime = new AbortController();
   let nodeView, readingNodes;
@@ -8378,14 +8485,19 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
     const nodes = view.nodes.filter(n => n.id !== 'local' && n.ready);
     const tunnels = managedTunnels(policy).filter(g => g.ready);
     const available = nodes.length + tunnels.length;
+    const targets = [...tunnels.map(g => ({server:g, type:'newTunnelType88', name:gatewayLabel(g), id:g.id})),
+      ...nodes.map(n => ({server:n, type:'newNodeType88', name:nodeTitle(n), id:'@node:' + n.id}))];
+    targets.sort((a,b) => byNewestServer90(a.server,b.server));
     moveTarget.replaceChildren(new Option(t(available ? 'nodeChoose' : 'moveEmpty88'), ''),
-      ...tunnels.map(g => new Option(serverTargetLabel88('newTunnelType88',gatewayLabel(g),g.count), g.id)),
-      ...nodes.map(n => new Option(serverTargetLabel88('newNodeType88',nodeTitle(n),n.count), '@node:' + n.id)));
+      ...targets.map(s => new Option(serverTargetLabel88(s.type,s.name,s.server.count), s.id)));
     if (nodes.some(n => n.id === preset.node)) moveTarget.value = '@node:' + preset.node;
     if (tunnels.some(g => g.id === preset.tunnel)) moveTarget.value = preset.tunnel;
     moveTarget.disabled = !available;
   }
   function resetMove() {
+    $('#move-timing-field').hidden = timing.disabled = true;
+    timing.value = 'wait';
+    hint.classList.remove('notice','warning');
     moveField.hidden = moveTarget.disabled = true;
     moveTarget.replaceChildren();
     $('#access-reconnect').hidden = false;
@@ -8613,7 +8725,17 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
       if (isMove()) {
         $('#access-reconnect').hidden = true;
         hint.hidden = false;
-        hint.textContent = t('moveHelp86') + ' ' + t('moveQueue87');
+        if (singleMove) {
+          $('#move-timing-field').hidden = timing.disabled = false;
+          timing.onchange = () => {
+            clearError();
+            const now = timing.value === 'now';
+            hint.classList.toggle('notice', now);
+            hint.classList.toggle('warning', now);
+            hint.textContent = t(now ? 'moveRisk90' : 'waitHint90');
+          };
+          timing.onchange();
+        } else hint.textContent = t('moveHelp86') + ' ' + t('moveQueue87');
         gates.hidden = value !== 'move-permitted';
         moveField.hidden = !gates.hidden;
         if (value === 'move-server') {
@@ -8669,12 +8791,15 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
         const ready = node ? view.nodes.filter(n => n.id !== 'local') : managedTunnels(policy);
         if (!ids.every(id => ready.some(item => item.id === id && item.ready))) throw new Error(t('node_changed'));
         const result = await reviewServerMove({members, mode:node ? 'node' : 'tunnels',
+          ...(singleMove && timing.value === 'now' ? {timing:'now'} : {}),
           nodes:node ? ids : [], tunnels:node ? [] : ids, revision, node_revision:view.revision},
           view, policy, lifetime.signal);
         if (!result) return;
         const names = ids.map(id => ready.find(item => item.id === id)).map(node ? nodeTitle : gatewayLabel);
         if (!lifetime.signal.aborted) await closeModal(dialog);
-        toast(names.join(', ') + ' · ' + fill('moved86',{count:result.applied, wait:result.queued || 0}));
+        toast([names.join(', '), fill('moved86',{count:result.applied, wait:result.queued || 0}),
+          result.remote_pending ? t('moveSync90') : '', result.sessions_pending ? t('tunnelSessionsPending') : '']
+          .filter(Boolean).join(' · '), Boolean(result.sessions_pending));
         await load();
         if (nodesVisible()) void loadNodes();
         return;
@@ -8732,7 +8857,7 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
   };
   dialog.addEventListener('close', () => {
     lifetime.abort();
-    moveTarget.onchange = null;
+    timing.onchange = moveTarget.onchange = null;
     resetMove();
     $('#access-members').replaceChildren();
     $('#access-change-list').replaceChildren();
@@ -9599,6 +9724,12 @@ function nodeEngineCard(node, connected) {
 const updatePhases81 = { queued:'nodeUpdateQueued', running:'nodeUpdateRunning', verifying:'nodeUpdateVerifying',
   installed:'nodeUpdateInstalled', failed:'nodeUpdateFailed', expired:'nodeUpdateExpired' };
 let fleetReadAt = 0;
+function nodeCapacityCurrent90(sample, ttl) {
+  const measured = nodeRouting.measured_at;
+  const now = Number.isFinite(measured) ? measured + Math.max(0,performance.now()-fleetReadAt)/1000 : Date.now()/1000 + serverOffset;
+  return sample && Number.isSafeInteger(sample.at) && sample.at <= now && now-sample.at <= ttl
+    && Number.isSafeInteger(sample.used) && sample.used >= 0 && Number.isSafeInteger(sample.limit) && sample.limit > 0;
+}
 function renderFleet81() {
   if (!nodeRouting) return;
   const box = $('#fleet81'), nodes = nodeRouting.nodes, latest = updateInfo?.latest;
@@ -9607,13 +9738,10 @@ function renderFleet81() {
   if (!box.open) return;
   const query = $('#fleet81-find').value.trim().toLowerCase();
   const outdated = $('#fleet81-outdated').checked;
-  const e = escapeHtml;
-  const measured = nodeRouting.measured_at;
-  const now = Number.isFinite(measured) ? measured + Math.max(0,performance.now()-fleetReadAt)/1000 : Date.now()/1000 + serverOffset;
   const rows = [];
+  const e = escapeHtml;
   function row(name, sub, version, status, phase, sample, ttl) {
-    const current = sample && Number.isSafeInteger(sample.at) && sample.at <= now && now-sample.at <= ttl
-      && Number.isSafeInteger(sample.used) && sample.used >= 0 && Number.isSafeInteger(sample.limit) && sample.limit > 0;
+    const current = nodeCapacityCurrent90(sample, ttl);
     const reserve = current && Number.isSafeInteger(sample.spare) && sample.spare >= 0 && sample.spare <= sample.limit;
     const peak = current && fill('fleetAt',{count:sample.samples,peak:sample.peak});
     const stamp = current && dateText(sample.at,{dateStyle:'short',timeStyle:'medium'});
@@ -9654,41 +9782,11 @@ $('#fleet81').ontoggle = renderFleet81;
 $('#fleet81-find').oninput = $('#fleet81-outdated').onchange = renderFleet81;
 $('#fleet81-batch').onclick = () => $('#node-batch-open').click();
 
-const serverTabs = [...document.querySelectorAll('[data-servers]')];
-let chosenServerGroup = '';
-function renderServerTabs() {
-  // Default to the populated list. Refreshes never override an operator's choice.
-  const selected = chosenServerGroup || (nodeRouting?.nodes.length && !cachedState?.tunnel_policy?.gateways?.length
-    ? 'server-nodes' : 'server-tunnels');
-  for (const tab of serverTabs) {
-    const active = tab.dataset.servers === selected;
-    tab.setAttribute('aria-selected', String(active));
-    tab.tabIndex = active ? 0 : -1;
-    document.getElementById(tab.dataset.servers).hidden = !active;
-  }
-}
-function selectServerGroup(id) {
-  chosenServerGroup = id;
-  renderServerTabs();
-}
-for (const [index, tab] of serverTabs.entries()) {
-  tab.onclick = () => selectServerGroup(tab.dataset.servers);
-  tab.onkeydown = event => {
-    const next = {ArrowLeft:index - 1, ArrowRight:index + 1, Home:0, End:serverTabs.length - 1}[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    const target = serverTabs[(next + serverTabs.length) % serverTabs.length];
-    selectServerGroup(target.dataset.servers);
-    target.focus();
-  };
-}
 function renderNodes(reset = false) {
   if (!nodeRouting) return;
   renderSystemCompatibility(nodeRouting);
   renderFleet81();
   const form = $('#node-route-form');
-  $('#server-node-count').textContent = String(nodeRouting.nodes.length);
-  renderServerTabs();
   for (const [slot, placeholder] of [['active', 'nodeLocal'], ['standby', 'nodeNoStandby']]) {
     const select = form.elements[slot];
     const selected = reset || !select.options.length ? nodeRouting[slot] : select.value;
@@ -9723,81 +9821,88 @@ function renderNodes(reset = false) {
   if (!last.hidden) last.textContent = [t('nodeAutoLast'),dateText(recent.at,{dateStyle:'short',timeStyle:'short'}),
     [recent.from,recent.to].map(id => registeredNode(id)?.name || id).join(' → ')].join(' · ');
   $('#node-batch-open').hidden = !nodeRouting.nodes.some(n => nodeEligible(n,updateInfo?.latest));
-  const list = $('#node-list');
-  const opened = new Set([...list.querySelectorAll('details[open]')].map(d => d.dataset.tools));
+  // The installation dialog must also receive updates for a filtered or paginated node.
+  for (const node of nodeRouting.nodes) renderNodeSetup?.(node);
+  renderTunnelCards();
+}
+
+function nodeCard90(node) {
   const bytes = n => Number.isFinite(n) ? trafficText(n) : '—';
   const rate = n => Number.isFinite(n) ? speedText(n * 8 / 1e6,customerFormats().decimal) : '—';
   const percent = n => new Intl.NumberFormat(locale(), {style:'percent',maximumFractionDigits:1}).format(n/100);
   const e = escapeHtml;
   const label = key => e(t(key));
-  const sorted = nodeRouting.nodes.slice().reverse().sort((a,b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
-  const cards = sorted.map(node => {
-    renderNodeSetup?.(node);
-    const id = e(node.id), name = e(node.name);
-    const role = nodeRouting.active === node.id ? t('active') : nodeRouting.standby === node.id ? t('backup') : '';
-    const certificate = node.certificate_expires ? dateText(node.certificate_expires,{dateStyle:'medium'}) : '—';
-    const lastSeen = node.last_seen ? dateText(node.last_seen,{dateStyle:'medium',timeStyle:'short'}) : '—';
-    const stats = node.telemetry;
-    const ramPercent = stats?.memory_used != null && stats.memory_total > 0 ? 100*stats.memory_used/stats.memory_total : null;
-    const keyLabel = node.can_recover_key ? 'nodeRecover' : node.has_key ? 'nodeReveal' : 'nodeKeyWaiting';
-    const latest = updateInfo?.latest;
-    const phase = node.update?.phase;
-    const queued = phase === 'queued' || phase === 'running' || phase === 'verifying';
-    const available = isNodeUpdateAvailable(node.version, latest);
-    const pending = node.status === 'pending';
-    const connected = !pending && node.status !== 'offline';
-    const updateLabel = updatePhases81[phase];
-    const releaseText = available ? fill('nodeUpdateAvailable', { version:latest })
-      : t(latest ? 'nodeUpdateCurrent' : 'nodeUpdateNoRelease');
-    const metric = (key,n,scope) => `<div><dt>${label(key)}</dt><dd>${scope
-      ? `<button type="button" class="gateway-online-link" data-node-scope="${scope}" aria-label="${label(key)} · ${name}">${e(n ?? '—')} ›</button>`
-      : e(n ?? '—')}</dd></div>`;
-    const mayRemove = !nodeRemovalReview(node).blocked;
-    return `<article class="node-card" data-node="${id}">
-      <header class="node-card-head">
-        <div class="node-identity">
-          <span class="status-dot ${node.status === 'ready' && !node.maintenance ? 'online' : ''}"></span>
-          <div>
-            <strong>${node.pinned ? `<span class="gateway-pin" role="img" aria-label="${label('cardPinned')}">${customerActionIcon('pin')}</span>` : ''}${name}</strong>
-            <p class="muted">${e(node.host)}:${e(node.port)}</p>
-          </div>
+  const id = e(node.id), name = e(node.name);
+  const role = nodeRouting.active === node.id ? t('active') : nodeRouting.standby === node.id ? t('backup') : '';
+  const certificate = node.certificate_expires ? dateText(node.certificate_expires,{dateStyle:'medium'}) : '—';
+  const lastSeen = node.last_seen ? dateText(node.last_seen,{dateStyle:'medium',timeStyle:'short'}) : '—';
+  const stats = node.telemetry;
+  const ramPercent = stats?.memory_used != null && stats.memory_total > 0 ? 100*stats.memory_used/stats.memory_total : null;
+  const keyLabel = node.can_recover_key ? 'nodeRecover' : node.has_key ? 'nodeReveal' : 'nodeKeyWaiting';
+  const latest = updateInfo?.latest;
+  const phase = node.update?.phase;
+  const queued = phase === 'queued' || phase === 'running' || phase === 'verifying';
+  const available = isNodeUpdateAvailable(node.version, latest);
+  const pending = node.status === 'pending';
+  const connected = !pending && node.status !== 'offline';
+  const updateLabel = updatePhases81[phase];
+  const releaseText = available ? fill('nodeUpdateAvailable', { version:latest })
+    : t(latest ? 'nodeUpdateCurrent' : 'nodeUpdateNoRelease');
+  const metric = (key,n,scope) => `<div><dt>${label(key)}</dt><dd>${scope
+    ? `<button type="button" class="gateway-online-link" data-node-scope="${scope}" aria-label="${label(key)} · ${name}">${e(n ?? '—')} ›</button>`
+    : e(n ?? '—')}</dd></div>`;
+  const mayRemove = !nodeRemovalReview(node).blocked;
+  const sample = node.capacity;
+  const current = node.status === 'ready' && !node.maintenance && !node.usage_pending && !node.change &&
+    nodeCapacityCurrent90(sample, 65);
+  return `<article class="node-card" data-node="${id}" data-server-key="node:${id}" aria-label="${e(nodeTitle(node))}">
+    <header class="node-card-head">
+      <div class="gateway-identity">
+        <div class="gateway-title">
+          ${node.pinned ? `<span class="gateway-pin" role="img" aria-label="${label('cardPinned')}">${customerActionIcon('pin')}</span>` : ''}
+          ${serverDot90(node.maintenance || pending ? 'unconfirmed' : node.status === 'ready' ? 'online' : 'offline',
+            node.maintenance ? t('nodeMaintenance') : nodeStatusText(node.status))}
+          <strong>${name}</strong>
+          <span class="server-type is-node">${label('newNodeType88')}</span>
         </div>
-        <div class="node-state">
+        <small class="gateway-domain">${e(node.host)}${node.port === 443 ? '' : ':' + e(node.port)}</small>
+        ${serverTime90(node)}
+      </div>
+      <button type="button" class="gateway-icon" data-node-options="${id}" aria-label="${label('nodeOptions')} · ${name}" title="${label('nodeOptions')}">${customerActionIcon('pencil')}</button>
+    </header>
+    ${node.status !== 'ready' || node.maintenance ? `<strong class="node-status">${e(node.maintenance ? t('nodeMaintenance') : nodeStatusText(node.status))}</strong>` : ''}
+    ${node.usage_pending ? `<p class="notice warning node-usage-pending">${label('nodeUsagePending')}</p>` : ''}
+    ${node.change ? `<p class="node-step">${e(node.change.host)} · ${e(nodeStatusText(node.change.status))}</p>` : ''}
+    ${node.status === 'certificate' ? `<p class="notice warning">${label('nodeTlsHelp')}</p>` : ''}
+    ${pending && !node.change ? `<p class="muted node-metrics-note">${label('nodeResume')}</p>` : ''}
+    ${!pending || node.count ? `<dl class="node-counts">
+      ${metric('tunnelAssignedCount',node.count,'assigned')}
+      ${metric('tunnelOnlineCount',node.online,'online')}
+      ${metric('tunnelSessionsCount',stats?.sessions)}
+    </dl>` : ''}
+    <details class="server-tools node-tools" data-tools="${id}">
+      ${serverTools90(name, current ? sample.used : null, current ? sample.limit : null, true)}
+      <div class="server-actions">
+        <div class="node-visibility">
+          <button type="button" class="text-button" data-node-scope="private">${label(node.private ? 'nodePrivate' : 'nodeShared')} ›</button>
           ${role ? `<span class="node-role">${e(role)}</span>` : ''}
-          <strong class="node-status">${e(nodeStatusText(node.status))}</strong>
+          <span class="node-status">${e(nodeStatusText(node.status))}</span>
         </div>
-        <button type="button" class="gateway-icon" data-node-options="${id}" aria-label="${label('nodeOptions')} · ${name}" title="${label('nodeOptions')}">${customerActionIcon('controls')}</button>
-      </header>
-      <div class="node-visibility">
-        <button type="button" class="text-button" data-node-scope="private">${label(node.private ? 'nodePrivate' : 'nodeShared')} ›</button>
-        ${node.maintenance ? `<strong class="node-muted">${label('nodeMaintenance')}</strong>` : ''}
-      </div>
-      ${node.usage_pending ? `<p class="notice warning node-usage-pending">${label('nodeUsagePending')}</p>` : ''}
-      ${node.change ? `<p class="node-step">${e(node.change.host)} · ${e(nodeStatusText(node.change.status))}</p>` : ''}
-      ${node.status === 'certificate' ? `<p class="notice warning">${label('nodeTlsHelp')}</p>` : ''}
-      ${pending && !node.change ? `<p class="muted node-metrics-note">${label('nodeResume')}</p>` : ''}
-      ${!pending || node.count ? `<dl class="node-counts">
-        ${metric('tunnelAssignedCount',node.count,'assigned')}
-        ${metric('tunnelOnlineCount',node.online,'online')}
-        ${metric('tunnelSessionsCount',stats?.sessions)}
-      </dl>` : ''}
-      <div class="node-actions node-main-actions">
-        ${node.status === 'ready' && !node.maintenance && !node.change ? `<button type="button" class="button ghost move-here" data-move-node="${id}" aria-haspopup="dialog">${label('moveHere86')}</button>` : ''}
-        ${conversionButton('node', node)}
-        ${pending || node.change ? `<button type="button" class="button primary" data-node-setup>${label('nodeContinue')}</button>` : ''}
-        ${!pending || node.count ? `<button type="button" class="button ghost" data-node-scope="assigned">${label('customers')}</button>
-          <button type="button" class="button primary" data-node-scope="${node.count ? 'transfer' : 'add'}">${label(node.count ? 'nodeBulk' : 'nodeAddMember')}</button>` : ''}
-      </div>
-      ${node.version ? `<div class="node-update-row">
-        <div><strong>${label('nodeVersion')} v${e(node.version)}</strong>
-          ${!connected || available || !updateLabel || phase === 'installed' ? `<small class="muted">${e(connected ? releaseText : t('nodeOffline'))}</small>` : ''}
-          ${updateLabel ? `<span class="node-update-status" data-phase="${e(phase)}" role="status">${label(updateLabel)} · v${e(node.update.version)}</span>` : ''}
+        <div class="node-actions node-main-actions">
+          ${node.status === 'ready' && !node.maintenance && !node.change ? `<button type="button" class="button ghost move-here" data-move-node="${id}" aria-haspopup="dialog">${label('moveHere86')}</button>` : ''}
+          ${conversionButton('node', node)}
+          ${pending || node.change ? `<button type="button" class="button primary" data-node-setup>${label('nodeContinue')}</button>` : ''}
+          ${!pending || node.count ? `<button type="button" class="button ghost" data-node-scope="assigned">${label('customers')}</button>
+            <button type="button" class="button primary" data-node-scope="${node.count ? 'transfer' : 'add'}">${label(node.count ? 'nodeBulk' : 'nodeAddMember')}</button>` : ''}
         </div>
-        ${available ? `<button type="button" class="button ghost" data-node-update="${id}" ${queued || !connected || activeNodeChange(node) || aligningEngine(node) ? 'disabled' : ''}>${label('nodeUpdate')}</button>` : ''}
-      </div>` : connected ? `<p class="muted node-metrics-note">${label('nodeUpdateBootstrap')}</p>` : ''}
-      ${pending ? '' : nodeEngineCard(node, connected)}
-      <details class="node-tools" data-tools="${id}" ${opened.has(node.id) ? 'open' : ''}>
-        <summary>${label('nodeMore')}</summary>
+        ${node.version ? `<div class="node-update-row">
+          <div><strong>${label('nodeVersion')} v${e(node.version)}</strong>
+            ${!connected || available || !updateLabel || phase === 'installed' ? `<small class="muted">${e(connected ? releaseText : t('nodeOffline'))}</small>` : ''}
+            ${updateLabel ? `<span class="node-update-status" data-phase="${e(phase)}" role="status">${label(updateLabel)} · v${e(node.update.version)}</span>` : ''}
+          </div>
+          ${available ? `<button type="button" class="button ghost" data-node-update="${id}" ${queued || !connected || activeNodeChange(node) || aligningEngine(node) ? 'disabled' : ''}>${label('nodeUpdate')}</button>` : ''}
+        </div>` : connected ? `<p class="muted node-metrics-note">${label('nodeUpdateBootstrap')}</p>` : ''}
+        ${pending ? '' : nodeEngineCard(node, connected)}
         ${pending ? '' : `<dl class="node-metrics">
           ${metric('monitorToday',bytes(node.daily))}${metric('monitorMonth',bytes(node.monthly))}
           ${metric('speedDownload',rate(node.down_bps))}${metric('speedUpload',rate(node.up_bps))}
@@ -9822,12 +9927,10 @@ function renderNodes(reset = false) {
             ${mayRemove ? `<button type="button" class="button danger" data-remove-node="${id}">${label('delete')}</button>` : `<small class="muted">${label('node_in_use')}</small>`}
           </div>
         </div>
-      </details>
-    </article>`;
-  }).join('') || `<p class="muted node-empty">${label('nodeEmpty')}</p>`;
-  if (list.innerHTML !== cards) list.innerHTML = cards;
+      </div>
+    </details>
+  </article>`;
 }
-
 
 let tunnel = null;
 let tunnelSaving = false;
@@ -10154,8 +10257,8 @@ async function selectTunnel(gateway, trigger = null) {
   const slot = trigger?.closest('.tunnel-card-slot');
   if (slot?.contains(settings) && settings.open) return closeInlineTunnel();
   const origin = trigger?.getBoundingClientRect().top;
-  setServerSetup(gateway === '' ? 'tunnel' : '');
   closeInlineTunnel(false);
+  setServerSetup(gateway === '' ? 'tunnel' : '');
   cancelTunnelRead();
   if (slot) {
     inlineOrigin = origin;
@@ -10194,8 +10297,12 @@ function setServerSetup(mode = '') {
   $('#add-node').setAttribute('aria-pressed', String(mode === 'node'));
   $('#add-tunnel').setAttribute('aria-pressed', String(mode === 'tunnel'));
   $('#node-add-form').hidden = mode !== 'node';
-  $('#tunnel-settings').hidden = mode === 'node';
-  if (mode === 'node' || mode === 'tunnel') selectServerGroup(mode === 'node' ? 'server-nodes' : 'server-tunnels');
+  const settings = $('#tunnel-settings');
+  settings.hidden = mode === 'node';
+  if (!settings.closest('.tunnel-card-slot')) {
+    if (mode === 'tunnel') $('#server-setup').after(settings);
+    else if (settings.previousSibling !== tunnelSettingsHome) tunnelSettingsHome.after(settings);
+  }
 }
 function finishServerSetup() {
   setServerSetup();
@@ -10280,10 +10387,11 @@ $('#tunnel-enroll').onsubmit = async (event) => {
     if (tunnelRequest) await tunnelRequest.catch(() => {});
     result = await api('/api/tunnel/enroll','POST',payload);
     cardSearch.value = '';
+    cardOrder.value = 'recent';
     tunnelGateway = result.domain;
     previousGateway = null;
     finishServerSetup();
-    selectServerGroup('server-tunnels');
+    serverPage = 1;
     tunnel = null;
     form.reset();
     toast(t('tunnelRegistered'));
@@ -10579,7 +10687,9 @@ $('#node-add-form').onsubmit = async (event) => {
     const payload = {...Object.fromEntries(new FormData(form)), private:form.elements.private.checked};
     const created = await api('/api/nodes', 'POST', payload);
     finishServerSetup();
-    selectServerGroup('server-nodes');
+    cardSearch.value = '';
+    cardOrder.value = 'recent';
+    serverPage = 1;
     toast(t('nodeSaved'));
     if (created.id) openNodeSetup({...payload,id:created.id,status:'pending'});
   });
@@ -10594,7 +10704,7 @@ $('#node-key-dialog form').onsubmit = (event) => {
   event.preventDefault();
   void closeModal($('#node-key-dialog'));
 };
-$('#node-list').onclick = async (event) => {
+$('#tunnel-access-list').addEventListener('click', async event => {
   const buttonTarget = event.target.closest('button');
   if (!buttonTarget) return;
   const item = registeredNode(buttonTarget.closest('[data-node]')?.dataset.node);
@@ -10672,7 +10782,7 @@ $('#node-list').onclick = async (event) => {
   const button = event.target.closest('[data-remove-node]');
   if (!button) return;
   return removeReviewedNode(item,button);
-};
+});
 setInterval(pollNodeView, 3000);
 
 $('#add-form').onsubmit = async (event) => {
@@ -10840,11 +10950,224 @@ $('#expiry-form').onsubmit = async (event) => {
   }
 };
 
-function customerMenuGeometry(card, anchor, viewport, menuHeight) {
+// Access uses one full snapshot, one preview and one commit for both server types.
+// Keep the original customer identity outside the DOM throughout the edit.
+const customerAccess90 = new WeakMap();
+
+function closeAccess90(menu) {
+  const close = customerAccess90.get(menu);
+  if (close) close();
+}
+
+function selectedAccess90(account) {
+  const count = (account.nodes || []).length + assignedIds(account).length;
+  return count || account.node_all || account.tunnel_all ? fill('accessCount90',{count}) : '';
+}
+
+async function editCustomerAccess90(row, button) {
+  const menu = button.closest('.customer-more-menu');
+  if (customerAccess90.has(menu)) return closeAccess90(menu);
+  const account = customerRows.get(row);
+  const username = account.username, expected = account.profile_token, favorite = account.favorite_id;
+  const policy = cachedState?.tunnel_policy, revision = policy?.revision;
+  const anchor = row.querySelector('[data-menu-toggle]');
+  const countLabel = button.querySelector('small');
+  const box = document.createElement('section');
+  box.className = 'customer-access';
+  box.setAttribute('aria-label', t('accessTitle90'));
+  box.textContent = t('loading');
+  const controller = new AbortController();
+  const {signal} = controller;
+  const isCurrent = () => !signal.aborted && row.open && box.isConnected && !menu.hidden &&
+    customerRows.get(row)?.profile_token === expected && cachedState?.tunnel_policy?.revision === revision;
+  const position = () => { if (!menu.hidden && menu.isConnected) positionCustomerMenu(menu,anchor); };
+  function close() {
+    controller.abort();
+    customerAccess90.delete(menu);
+    box.remove();
+    countLabel.textContent = selectedAccess90(account);
+    button.setAttribute('aria-expanded','false');
+    position();
+  }
+  customerAccess90.set(menu, close);
+  button.after(box);
+  button.setAttribute('aria-expanded','true');
+  position();
+  let view, customer;
+  try {
+    if (!expected || !validPin(favorite) || !revision) throw new Error(t('deleteRefresh'));
+    if (!policy.hook_ready) throw new Error(t('tunnel_hook'));
+    if (account.pending_move) throw new Error(t('move_pending'));
+    const snapshot = await api('/api/nodes/access','GET',undefined,{signal});
+    if (signal.aborted) return;
+    customer = snapshot.customers?.find(item => item.username === username);
+    // Keep only this customer's draft and the server directory in the open editor.
+    view = {revision:snapshot.revision, nodes:snapshot.nodes};
+    if (!isCurrent() || !view.revision || !Array.isArray(view.nodes) || customer?.favorite_id !== favorite ||
+        !Array.isArray(customer.nodes) || !Array.isArray(customer.tunnels)) throw new Error(t('node_changed'));
+  } catch (error) {
+    if (!signal.aborted) {
+      box.textContent = error.message;
+      box.setAttribute('role','alert');
+      position();
+    }
+    return;
+  }
+  const label = key => escapeHtml(t(key));
+  box.innerHTML = `
+    <div class="customer-access-tools">
+      <input type="search" autocomplete="off" placeholder="${label('accessSearch90')}" aria-label="${label('accessSearch90')}">
+      <select aria-label="${label('accessSort90')}"><option value="latest">${label('cardLatest')}</option><option value="name">${label('accessByName90')}</option></select>
+    </div>
+    <div class="customer-access-all">
+      <label><input type="checkbox" name="node_all">${label('accessNodes90')}</label>
+      <label><input type="checkbox" name="tunnel_all">${label('tunnelAll')}</label>
+    </div>
+    <small class="customer-access-hint"></small>
+    <div class="customer-access-list"></div>
+    <label class="customer-access-general"><input type="checkbox" name="general">${label('generalRouteHeading')}</label>
+    <small role="alert"></small>
+    <div class="customer-access-footer">
+      <button type="button" class="button ghost" data-access-cancel>${label('cancel')}</button>
+      <button type="button" class="button primary" data-access-save>${label('save')}</button>
+    </div>`;
+  const search = box.querySelector('input[type=search]');
+  const sort = box.querySelector('select');
+  const list = box.querySelector('.customer-access-list');
+  const submit = box.querySelector('[data-access-save]');
+  const error = box.querySelector('[role=alert]');
+  const hint = box.querySelector('.customer-access-hint');
+  const general = box.querySelector('[name=general]');
+  const all = {node:box.querySelector('[name=node_all]'), tunnel:box.querySelector('[name=tunnel_all]')};
+  all.node.checked = customer.node_all;
+  all.tunnel.checked = customer.tunnel_all;
+  general.checked = customer.general;
+  const local = customer.nodes.includes('local');
+  const selected = {
+    node:new Set(customer.node_all ? [] : customer.nodes.filter(id => id !== 'local')),
+    tunnel:new Set(customer.tunnel_all ? [] : customer.tunnels)
+  };
+  const servers = [
+    ...view.nodes.filter(node => node.id !== 'local').map(node => ({
+      ...node, kind:'node', title:node.name || node.host, domain:node.host, eligible:node.eligible ?? node.ready
+    })),
+    ...policy.gateways.map(gate => ({
+      ...gate, kind:'tunnel', title:gate.alias || gate.domain, ready:gate.managed && gate.ready
+    }))
+  ];
+  all.node.disabled = !customer.node_all && !servers.some(item => item.kind === 'node' && item.ready);
+  all.tunnel.disabled = !customer.tunnel_all && !policy.gateways.some(gate => gate.eligible && gate.ready);
+  const entries = servers.map(server => {
+    const {id,kind,title,domain,ready} = server;
+    const element = document.createElement('label');
+    const badge = kind === 'node' ? 'newNodeType88' : 'newTunnelType88';
+    const extra = [domain !== title && domain, !ready && t(server.managed === false ? 'tunnelNotManaged' : 'unavailable')].filter(Boolean).join(' · ');
+    element.innerHTML = `<input type="checkbox" data-kind="${kind}">
+      <span><strong>${escapeHtml(title)}</strong>${extra ? '<small>' + escapeHtml(extra) + '</small>' : ''}</span>
+      <b class="access-type-${kind}">${label(badge)}</b>`;
+    const input = element.querySelector('input');
+    input.value = id;
+    input.onchange = () => {
+      if (input.checked) selected[kind].add(id);
+      else selected[kind].delete(id);
+      update();
+    };
+    return {server,element,input,query:foldServer90([title,domain,t(badge)].join(' '))};
+  });
+  function filter() {
+    const query = foldServer90(search.value.trim());
+    const visible = entries.filter(entry => entry.query.includes(query));
+    visible.sort(({server:a},{server:b}) => sort.value === 'latest' ? byNewestServer90(a,b) :
+      a.title.localeCompare(b.title,locale(),{numeric:true}));
+    list.replaceChildren(...visible.map(entry => entry.element));
+    if (!visible.length) list.textContent = t('accessNone90');
+    list.scrollTop = 0;
+    position();
+  }
+  function update() {
+    error.textContent = '';
+    const explicit = selected.node.size || selected.tunnel.size || all.node.checked || all.tunnel.checked;
+    general.parentElement.hidden = Boolean(explicit);
+    if (explicit) general.checked = false;
+    let count = 0;
+    for (const {server,input} of entries) {
+      const covered = all[server.kind].checked;
+      input.checked = covered ? server.eligible : selected[server.kind].has(server.id);
+      input.disabled = covered || (!server.ready && !input.checked);
+      if (input.checked) ++count;
+    }
+    const keepLocal = local && !all.node.checked && !general.checked;
+    hint.textContent = [all.node.checked && t('newNodesAll88'), all.tunnel.checked && t('accessAllHint'),
+      keepLocal && t('accessLocal90')].filter(Boolean).join(' ');
+    countLabel.textContent = general.checked ? '' : fill('accessCount90',{count:count + Number(keepLocal)});
+    // Removing the final selection must never silently open general access.
+    submit.disabled = !explicit && !general.checked;
+    position();
+  }
+  search.oninput = sort.onchange = filter;
+  all.node.onchange = all.tunnel.onchange = general.onchange = update;
+  box.querySelector('[data-access-cancel]').onclick = () => {
+    close();
+    button.focus({preventScroll:true});
+  };
+  submit.onclick = async () => {
+    if (submit.disabled) return;
+    if (!isCurrent()) {
+      error.textContent = t('node_changed');
+      return;
+    }
+    const nodes = all.node.checked || general.checked ? [] : [...selected.node];
+    if (local && !all.node.checked && !general.checked) {
+      // Preserve the main server's prior position relative to surviving grants.
+      const index = customer.nodes.indexOf('local');
+      const next = customer.nodes.slice(index+1).find(id => nodes.includes(id));
+      nodes.splice(next ? nodes.indexOf(next) : index, 0, 'local');
+    }
+    const payload = {mode:'access', members:[{username, expected_profile:expected}],
+      revision, node_revision:view.revision, node_all:all.node.checked,
+      tunnel_all:all.tunnel.checked, general:general.checked, nodes,
+      tunnels:all.tunnel.checked || general.checked ? [] : [...selected.tunnel]};
+    setBusy(submit,true);
+    box.inert = true;
+    error.textContent = '';
+    try {
+      const result = await reviewServerMove(payload,view,policy,signal,isCurrent);
+      if (!result) return;
+      if (box.isConnected) {
+        hideCustomerMenu(menu);
+        anchor.focus({preventScroll:true});
+      }
+      toast(result.queued ? fill('moveQueued87',{count:result.queued}) : t('accessSaved90'));
+      if (customerSyncRequest) await customerSyncRequest;
+      await syncCustomers({force:true, reportError:true});
+      if (nodesVisible()) void reloadAfterNodeWrite();
+    } catch (failure) {
+      if (!signal.aborted) error.textContent = failure.message;
+    } finally {
+      if (box.isConnected) {
+        box.inert = false;
+        setBusy(submit,false);
+        position();
+      }
+    }
+  };
+  update();
+  filter();
+  if (compactCustomers.matches) box.scrollIntoView({block:'nearest'});
+  else menu.scrollTop = Math.max(0, button.offsetTop - 8);
+}
+
+function hideCustomerMenu(menu) {
+  menu.hidden = true;
+  closeAccess90(menu);
+  menu.parentElement.querySelector('[data-menu-toggle]')?.setAttribute('aria-expanded','false');
+}
+
+function customerMenuGeometry(card, anchor, viewport, menuHeight, maxWidth) {
   const pad = 8;
   const minLeft = Math.max(card.left+pad, viewport.left+pad);
   const maxRight = Math.min(card.right-pad, viewport.right-pad);
-  const width = Math.max(0, Math.min(244,maxRight-minLeft));
+  const width = Math.max(0, Math.min(maxWidth,maxRight-minLeft));
   const right = Math.max(minLeft+width,Math.min(anchor.right,maxRight));
   const left = right-width;
   const above = Math.max(0,anchor.top-viewport.top-pad);
@@ -10854,6 +11177,8 @@ function customerMenuGeometry(card, anchor, viewport, menuHeight) {
   return {width,left:left-card.left,top:(opensAbove?anchor.top-pad-height:anchor.bottom+pad)-card.top,height,side:opensAbove?'above':'below'};
 }
 function positionCustomerMenu(menu, anchor) {
+  if (compactCustomers.matches) return;
+  const maxWidth = menu.querySelector('.customer-access') ? 400 : 284;
   const card = anchor.closest('.customer-expanded').getBoundingClientRect();
   const button = anchor.getBoundingClientRect();
   const visual = window.visualViewport;
@@ -10861,11 +11186,11 @@ function positionCustomerMenu(menu, anchor) {
   const width = visual?.width || document.documentElement.clientWidth;
   const height = visual?.height || window.innerHeight;
   const sticky = $('#customer-sticky').getBoundingClientRect();
-  const topLimit = Math.max(top,Math.min(top+height,sticky.bottom));
+  const topLimit = menu.querySelector('.customer-access') ? top : Math.max(top,Math.min(top+height,sticky.bottom));
   const viewport = {left,top:topLimit,width,height:Math.max(0,top+height-topLimit),right:left+width,bottom:top+height};
   menu.style.maxHeight = 'none';
-  menu.style.width = customerMenuGeometry(card,button,viewport,0).width+'px';
-  const geometry = customerMenuGeometry(card,button,viewport,menu.scrollHeight+2);
+  menu.style.width = customerMenuGeometry(card,button,viewport,0,maxWidth).width+'px';
+  const geometry = customerMenuGeometry(card,button,viewport,menu.scrollHeight+2,maxWidth);
   menu.dataset.side = geometry.side;
   menu.style.left = geometry.left+'px';
   menu.style.right = 'auto';
@@ -10878,8 +11203,7 @@ $('#users-body').onclick = async (event) => {
   if (menuToggle) {
     const menu = $('#users-body').querySelector(`[data-menu-for="${CSS.escape(menuToggle.dataset.menuToggle)}"]`);
     const open = menuToggle.getAttribute('aria-expanded') !== 'true';
-    $('#users-body').querySelectorAll('.customer-more-menu').forEach(node => { node.hidden = true; });
-    $('#users-body').querySelectorAll('[data-menu-toggle]').forEach(node => node.setAttribute('aria-expanded', 'false'));
+    $('#users-body').querySelectorAll('.customer-more-menu:not([hidden])').forEach(hideCustomerMenu);
     if (menu) {
       menu.hidden = !open;
       menuToggle.setAttribute('aria-expanded', String(open));
@@ -10899,10 +11223,8 @@ $('#users-body').onclick = async (event) => {
   const menu = row?.querySelector('.customer-more-menu');
   const user = button.dataset.user;
   const action = button.dataset.action;
-  if (action !== 'account-switch') {
-    if (menu) menu.hidden = true;
-    openMenuButton?.setAttribute('aria-expanded', 'false');
-  }
+  if (action === 'server-access') return editCustomerAccess90(row,button);
+  if (menu && action !== 'account-switch') hideCustomerMenu(menu);
   const path = `/api/users/${encodeURIComponent(user)}`;
   if (action === 'inspect' || action === 'close-info') {
     if (!row.open || !compactCustomers.matches) return;
@@ -10931,12 +11253,6 @@ $('#users-body').onclick = async (event) => {
   if (action === 'qr') { openProfileQr(user, button.dataset.url); return; }
   if (action === 'clients') { void openClientHistory(user); return; }
   if (action === 'disconnects') { void toggleDisconnects(row, button); return; }
-  if (action === 'nodes') {
-    const accountId = customerRows.get(row)?.favorite_id;
-    if (!validPin(accountId)) return toast(t('deleteRefresh'), true);
-    return openNodeAccess({username:user, accountId});
-  }
-  if (action === 'tunnel') { openTunnelAccess(null, user); return; }
   // Capture before the first dialog or await. A refresh can replace a
   // customer with a different account using the same username.
   const expectedProfile = cachedState?.users?.find(item => item.username === user)?.profile_token;
@@ -10986,8 +11302,7 @@ $('#users-body').onclick = async (event) => {
   if (action === 'account-switch') {
     if (button.disabled) return;
     if (button.dataset.status === 'expired') {
-      if (menu) menu.hidden = true;
-      openMenuButton?.setAttribute('aria-expanded','false');
+      if (menu) hideCustomerMenu(menu);
       openExpiryDialog(user, Number(button.dataset.expires) || null, expectedProfile);
       return;
     }
@@ -11037,30 +11352,33 @@ $('#users-body').onclick = async (event) => {
 };
 
 document.addEventListener('click', event => {
-  if (event.target.closest('.customer-more-wrap')) return;
-  $('#users-body')?.querySelectorAll('.customer-more-menu').forEach(menu => { menu.hidden = true; });
-  $('#users-body')?.querySelectorAll('[data-menu-toggle]').forEach(button => button.setAttribute('aria-expanded', 'false'));
+  if (event.composedPath().some(node => node.matches?.('.customer-more-wrap, #action-dialog'))) return;
+  $('#users-body')?.querySelectorAll('.customer-more-menu:not([hidden])').forEach(hideCustomerMenu);
 });
 
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape') return;
+  if (event.key !== 'Escape' || $('#action-dialog').open) return;
   const menu = $('#users-body')?.querySelector('.customer-more-menu:not([hidden])');
   if (!menu) return;
-  menu.hidden = true;
-  const button = menu.parentElement.querySelector('[data-menu-toggle]');
-  button?.setAttribute('aria-expanded', 'false');
-  button?.focus();
+  if (customerAccess90.has(menu)) {
+    closeAccess90(menu);
+    menu.querySelector('[data-action=server-access]').focus();
+    return;
+  }
+  hideCustomerMenu(menu);
+  menu.parentElement.querySelector('[data-menu-toggle]')?.focus();
 });
 window.addEventListener('resize', () => {
-  $('#users-body')?.querySelectorAll('.customer-more-menu:not([hidden])').forEach(menu => { menu.hidden = true; });
-  $('#users-body')?.querySelectorAll('[data-menu-toggle]').forEach(button => button.setAttribute('aria-expanded', 'false'));
+  $('#users-body')?.querySelectorAll('.customer-more-menu:not([hidden])').forEach(menu => {
+    if (customerAccess90.has(menu)) positionCustomerMenu(menu,menu.parentElement.querySelector('[data-menu-toggle]'));
+    else hideCustomerMenu(menu);
+  });
 });
 window.addEventListener('scroll', (event) => {
-  if (event.target instanceof Element && event.target.closest('.customer-more-menu')) return;
+  if (compactCustomers.matches || (event.target instanceof Element && event.target.closest('.customer-more-menu, #action-dialog'))) return;
   const menu = $('#users-body')?.querySelector('.customer-more-menu:not([hidden])');
-  if (!menu || (event.target === document && Number(menu.dataset.openY) === window.scrollY)) return;
-  menu.hidden = true;
-  menu.parentElement.querySelector('[data-menu-toggle]')?.setAttribute('aria-expanded', 'false');
+  if (!menu || $('#action-dialog').open || (event.target === document && Number(menu.dataset.openY) === window.scrollY)) return;
+  hideCustomerMenu(menu);
 }, true);
 
 $('#save-dns').onclick = async (event) => {

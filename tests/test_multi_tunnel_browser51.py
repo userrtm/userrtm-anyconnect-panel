@@ -1,6 +1,7 @@
 """Offline v1.8.51 access picker against Chromium and isolated local panel files."""
 import time
 
+from test_server_access86 import with_inventory
 from test_tunnel_dashboard import dashboard15
 from test_tunnel_policy import ONE, TWO, assign, call, card, customer, hub, installed, publish
 from test_ui_browser import LABELS, browser, fits, panel, pw, tunnel_dashboard
@@ -41,6 +42,7 @@ def test_access_preview_apply_filter_and_revoke(dashboard15):
         assert card(h, TWO)['count'] == 2
 
         # A legacy group save must leave both grants in place.
+        page.click(f'[data-server-key="tunnel:{TWO}"] summary')
         page.click(f'[data-access-id="{TWO}"]')
         pw.expect(page.locator('#access-members input:checked')).to_have_count(2)
         page.click('#access-submit')
@@ -53,14 +55,16 @@ def test_access_preview_apply_filter_and_revoke(dashboard15):
         row = page.locator('details[data-user=paid02]')
         row.locator('summary').click()
         row.locator('[data-menu-toggle]').click()
-        row.locator('[data-action=tunnel]').click()
-        assert page.input_value('#access-target') == '@multi'
-        assert page.locator('#access-tunnels input:checked').count() == 2
-        page.select_option('#access-target', '@all')
-        page.click('#access-submit')
+        with_inventory(h)
+        row.locator('[data-action=server-access]').click()
+        pw.expect(row.locator('.customer-access-list input:checked')).to_have_count(2)
+        row.locator('.customer-access [name=tunnel_all]').check()
+        row.locator('[data-access-save]').click()
         pw.expect(changes).to_contain_text(page.evaluate("t('accessAll')"))
         page.click('#submit-action')
-        pw.expect(page.locator('#access-dialog')).to_be_hidden()
+        pw.expect(page.locator('#action-dialog')).to_be_hidden()
+        # The changed customer is no longer in the multiple-tunnels filter.
+        pw.expect(row).to_have_count(0)
         page.select_option('#tunnel-filter', '@all')
         pw.expect(row).to_be_visible()
         assert h.load_meta()['users']['paid02']['tunnel_all']

@@ -175,6 +175,7 @@ def test_dashboard_metrics_and_management_are_gateway_specific(dashboard15):
     assert not page.is_visible('#tunnel-enroll')
     pw.expect(page.locator('#tunnel-removal')).to_be_hidden()
     pw.expect(page.locator('#tunnel-locked')).to_be_visible()
+    cards.locator('.server-tools > summary').click()
     cards.locator(f'[data-access-id="{ONE}"]').click()
     pw.expect(page.locator('#access-dialog')).to_be_visible()
     assert page.inner_text('#access-title') == ONE
@@ -193,6 +194,8 @@ def test_bulk_move_five_then_move_back_keeps_personal_links_and_access(dashboard
     source = page.locator(f'[data-access-id="{ONE}"]')
     target = page.locator(f'[data-access-id="{TWO}"]')
     pw.expect(target).to_be_enabled()
+    for server in (ONE, TWO):
+        page.click(f'[data-server-key="tunnel:{server}"] .server-tools > summary')
     target.click()
     page.select_option('#access-filter', ONE)
     names = [f'paid{i:02d}' for i in range(2, 7)]
@@ -286,23 +289,19 @@ def test_public_probe_retries_and_recovers_without_losing_wireguard_sessions(das
         h.save_tunnels(registry)
 
 
-def test_server_tabs_and_shared_setup_keep_drafts_without_writes(dashboard15):
+def test_server_list_and_shared_setup_keep_drafts_without_writes(dashboard15):
     page = dashboard15.page
     page.fill('#gateway-search', ONE)
-    page.focus('#tab-tunnels')
-    for key, selected, other in [('ArrowRight', 'nodes', 'tunnels'), ('Home', 'tunnels', 'nodes'),
-                                 ('End', 'nodes', 'tunnels'), ('ArrowRight', 'tunnels', 'nodes')]:
-        page.keyboard.press(key)
-        tab = page.locator('#tab-' + selected)
-        pw.expect(tab).to_be_focused()
-        pw.expect(tab).to_have_attribute('aria-selected', 'true')
-        pw.expect(page.locator('#server-' + selected)).to_be_visible()
-        pw.expect(page.locator('#server-' + other)).to_be_hidden()
+    pw.expect(page.locator('#nodes [role=tab]')).to_have_count(0)
+    pw.expect(page.locator('#server-count')).to_have_text('1')
+    page.focus('#gateway-search')
+    page.keyboard.press('Tab')
+    pw.expect(page.locator('#gateway-sort')).to_be_focused()
     pw.expect(page.locator('#gateway-search')).to_have_value(ONE)
     page.click('#add-server')
     page.click('#add-node')
     pw.expect(page.locator('#node-add-form')).to_be_visible()
-    pw.expect(page.locator('#server-nodes')).to_be_visible()
+    pw.expect(page.locator('#tunnel-access-list .access-card')).to_be_visible()
     pw.expect(page.locator('#tunnel-settings')).to_be_hidden()
     page.fill('#node-add-form [name=name]', 'North')
     fits(page)

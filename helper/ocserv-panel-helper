@@ -3037,6 +3037,13 @@ def guard_node_sessions(registry, key, now):
         raise ValueError('node_in_use')
 
 
+def node_registration_time(node):
+    # Older agents never recorded the registration time. A heartbeat or a
+    # credential change must not move an existing server to the top of the list.
+    registered = node.get('registered_at')
+    return registered if type(registered) is int and registered > 0 else None
+
+
 def node_choices(registry, meta, gateways, now):
     """Keep availability out of the editor revision; a heartbeat is not a permission edit."""
     nodes = registry['nodes']
@@ -3051,6 +3058,7 @@ def node_choices(registry, meta, gateways, now):
         ready = bool(not node.get('converting') and node.get('admission') and not node.get('maintenance')
                      and node['host'].lower() not in reserved and node_status(node, revision, now) == 'ready')
         choices[key] = {'id': key, 'name': node['name'], 'host': node['host'], 'ready': ready,
+                        'registered_at': node_registration_time(node), 'eligible': bool(node.get('admission')),
                         'private': bool(node.get('private')), 'count': 0}
     return choices
 
@@ -3440,7 +3448,7 @@ def try_server_moves():
         return 0
 
 
-def server_access_counts(registry, names, now, secret, *, sources=None, reports=None, witness=None):
+def server_access_counts(registry, names, now, secret, *, sources=None, reports=None, witness=None, active=None):
     """Unknown inventories cannot establish that a customer's VPN is idle."""
     try:
         traffic, gates, state, rows, snapshots = limit_sources(registry)
@@ -3473,26 +3481,73 @@ def server_access_counts(registry, names, now, secret, *, sources=None, reports=
                 sources[name] = sorted({key for key, _, _ in choices.values()})
             if witness is not None and choices:
                 witness[name] = sorted(choices)
+            if active is not None and choices:
+                active[name] = (traffic, local.get(name, []), choices)
         return counts
     except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
         return {}
 
 
+def immediate_move_workers(grant, gateways, active, now):
+    """Pin only the workers that lose their current route. Never return their IDs to the panel."""
+    traffic, rows, choices = active
+    local, remote, evidence = [], 0, []
+    routes = selected_tunnels(grant)
+    nodes = selected_nodes(grant)
+    peers, hosts = ingress_maps(gateways)
+    for row in rows:
+        key = traffic['session_key'](row)
+        ingress = session_ingress(row, gateways, peers, hosts, utc=True)
+        # A local worker is always incompatible with a node-only grant.
+        # For a tunnel move we must know whether its current ingress survives.
+        if not key or (routes and ingress == 'unknown'):
+            raise ValueError('tunnel_sessions')
+        evidence.append((key, ingress))
+        if ingress not in routes:
+            # With only minute precision a reused worker number would be
+            # indistinguishable until the end of its first minute.
+            if not row.get('raw_connected_at') and int(key.partition(':')[2]) + 60 > now:
+                raise ValueError('tunnel_sessions')
+            local.append(key)
+    for source, _, _ in choices.values():
+        if source != 'local' and source not in nodes:
+            # The agent removes this account and its workers together when
+            # it applies the new credential snapshot. Never queue a raw ID.
+            remote += 1
+    return sorted(local), remote, sorted(evidence)
+
+
 def set_server_access(req):
-    """Change idle customers atomically. Active customers retain their full current access."""
+    """One atomic grant change. Waiting for logout is the default, including all bulk moves."""
     preview = req.get('preview')
     fields = {'op', 'revision', 'node_revision', 'mode', 'nodes', 'tunnels', 'members', 'preview'}
+    edit = req.get('mode') == 'access'
+    immediate = req.get('timing') == 'now'
+    if edit:
+        fields.update({'node_all', 'tunnel_all', 'general'})
+    elif 'timing' in req:
+        fields.add('timing')
     if preview is False:
         fields.add('preview_token')
     entries, nodes, tunnels = req.get('members'), req.get('nodes'), req.get('tunnels')
     if (set(req) != fields or type(preview) is not bool
             or not isinstance(entries, list) or not 1 <= len(entries) <= 100000
             or not isinstance(nodes, list) or not isinstance(tunnels, list)
-            or (req['mode'], len(nodes), bool(tunnels)) not in (('node', 1, False), ('tunnels', 0, True))
-            or any(not isinstance(key, str) or not NODE_ID.fullmatch(key) for key in nodes)
             or any(not isinstance(member, dict) or set(member) != {'username', 'expected_profile'}
                    or not isinstance(member['expected_profile'], str) or len(member['expected_profile']) > 128
                    or not PROFILE_TOKEN_RE.fullmatch(member['expected_profile']) for member in entries)):
+        raise ValueError('node_invalid')
+    if nodes:
+        selected_nodes({'nodes': nodes})
+    if edit:
+        if (len(entries) != 1
+                or any(type(req[key]) is not bool for key in ('node_all', 'tunnel_all', 'general'))
+                or (req['node_all'] and nodes) or (req['tunnel_all'] and tunnels)
+                or req['general'] == bool(nodes or tunnels or req['node_all'] or req['tunnel_all'])):
+            raise ValueError('node_invalid')
+    elif ('local' in nodes or req.get('timing', 'wait') not in ('wait', 'now')
+          or (immediate and len(entries) != 1)
+          or (req['mode'], len(nodes), bool(tunnels)) not in (('node', 1, False), ('tunnels', 0, True))):
         raise ValueError('node_invalid')
     with CONFIG_LOCK.open('a') as lock:
         try:
@@ -3511,24 +3566,34 @@ def set_server_access(req):
         if req['node_revision'] != view['revision']:
             raise ValueError('node_changed')
         check_tunnel_admission(policy)
-        if nodes:
-            if not any(item['id'] == nodes[0] and item['ready'] for item in view['nodes']):
+        # Every explicit destination is checked on preview and commit. The
+        # hidden main server can only be retained, never silently granted.
+        grant = {}
+        if 'local' in nodes and 'local' not in selected_nodes(meta['users'][names[0]]):
+            raise ValueError('node_invalid')
+        if nodes or req.get('node_all'):
+            choices = {item['id']: item for item in view['nodes']}
+            if any(not choices.get(key, {}).get('ready') for key in nodes):
                 raise ValueError('node_unavailable')
-            grant = {'nodes': nodes}
-        else:
-            # Validate every destination, including grants already held by
-            # some members. Never substitute a public or future gateway.
-            grant = access_fields(policy, {}, 'selected', tunnels)
+            grant.update(node_grant({}, 'all' if req.get('node_all') else 'selected',
+                                    nodes, choices, registry['nodes']))
+        if tunnels or req.get('tunnel_all'):
+            if req.get('tunnel_all') and not any(g['eligible'] and g['ready'] for g in policy['gateways']):
+                raise ValueError('tunnel_unavailable')
+            grant.update(access_fields(policy, {}, 'all' if req.get('tunnel_all') else 'selected', tunnels))
+        if not grant and not profile_endpoints(meta=meta, registry=routes, routing=registry):
+            raise ValueError('node_required')
         secret = SECRET_KEY.read_bytes().strip()
         if not secret:
             raise ValueError('node_changed')
-        grants = ('nodes', 'node_all', 'tunnel', 'tunnels', 'tunnel_all')
         changed = [name for name in names
-                   if {k: meta['users'][name][k] for k in grants if k in meta['users'][name]} != grant]
+                   if {k: meta['users'][name][k] for k in MANAGEMENT_GRANTS if k in meta['users'][name]} != grant]
         if any('pending_move' in meta['users'][name] for name in changed):
             raise ValueError('move_pending')
-        sources, witness = {}, {}
-        counts = server_access_counts(registry, changed, now, secret, sources=sources, witness=witness) if changed else {}
+        sources, witness, active = {}, {}, {}
+        counts = server_access_counts(registry, changed, now, secret, sources=sources, witness=witness,
+                                      active=active if immediate else None) if changed else {}
+        local, remote = [], 0
         originals = {item['username']: item for item in view['customers']}
         changes, pending, blocked = [], [], []
         for name in changed:
@@ -3541,7 +3606,14 @@ def set_server_access(req):
                             'before_nodes': before['nodes'], 'before_node_all': before['node_all'],
                             'before_tunnels': before['tunnels'], 'before_tunnel_all': before['tunnel_all'],
                             'after_nodes': nodes, 'after_tunnels': tunnels}
-            if count:
+            if edit:
+                change.update(after_node_all=req['node_all'], after_tunnel_all=req['tunnel_all'],
+                              after_general=req['general'])
+            if count and immediate:
+                local, remote, ingress = immediate_move_workers(grant, routes['gateways'], active[name], now)
+                witness[name] = (witness[name], local, remote, ingress)
+                changes.append(dict(change, sessions=count))
+            elif count:
                 pending.append(dict(change, sessions=count))
             else:
                 changes.append(change)
@@ -3557,8 +3629,9 @@ def set_server_access(req):
         intent = {k: v for k, v in req.items() if k not in ('preview', 'preview_token')}
         digest = limit_digest(secret, ['server-access-v2', expires, intent, changes, pending, blocked, witness])
         token = f'{expires:08x}' + digest
-        result = {'blocked': blocked, 'online_count': sum(r['sessions'] for r in pending),
-                  'disconnect_count': 0}
+        result = {'blocked': blocked, 'online_count': sum(counts.values()), 'disconnect_count': len(local) + remote}
+        if immediate:
+            result['remote_pending'] = bool(remote)
         if preview:
             return {**result, 'changes': changes, 'pending': pending, 'preview_token': token, 'expires_at': expires}
         if not (changes or pending) or not secrets.compare_digest(supplied, token) or int(time.time()) >= expires:
@@ -3569,7 +3642,17 @@ def set_server_access(req):
             name = change['username']
             queue_server_move(meta['users'][name], grant, now, registry, routes['gateways'], sources=sources[name])
         save_meta(meta, bulk=True)
-        return {**result, 'applied': len(changes), 'queued': len(pending)}
+    if local:
+        # The account lock still fences admissions. Re-read workers and match
+        # both username and session start rather than disconnecting by account.
+        name = names[0]
+        traffic = active[name][0]
+        try:
+            traffic['disconnect_sessions']({name: local}, budget=1.1)
+            result['_check_closed'] = {(name, key.split(':', 1)[0]) for key in local}
+        except (OSError, KeyError, TypeError, RuntimeError, ValueError, subprocess.SubprocessError):
+            result['sessions_pending'] = True
+    return {**result, 'applied': len(changes), 'queued': len(pending)}
 
 
 def node_access(req):
@@ -4802,7 +4885,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.89' and node.get('admission') is True
+    return (node.get('version') == '1.8.90' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -4860,7 +4943,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.89'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.90'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -5067,7 +5150,7 @@ def activate_node_replacement(registry, node_id, change, now):
             report['periods'] = previous['periods']
         write_config_file(node_usage_path(node_id), json.dumps(report).encode(), 0o600)
     registry['nodes'][node_id] = {
-        **{field: node[field] for field in ('private', 'maintenance', 'pinned') if field in node},
+        **{field: node[field] for field in ('private', 'maintenance', 'pinned', 'registered_at') if field in node},
         'name': node['name'], 'port': node['port'], 'host': change['host'], 'ip': change['ip'],
         'usage_epoch': secrets.token_hex(16), 'usage_pending': True,
         'admission': admission_state(registry) is not None,
@@ -5522,7 +5605,7 @@ def node_action(req):
             # Standalone sessions bypass this registry. Seed them on the first new agent sync.
             registry.pop('admission', None)
         node_id, token = secrets.token_hex(12), secrets.token_urlsafe(32)
-        nodes[node_id] = {'name': name.strip(), 'host': host, 'port': port}
+        nodes[node_id] = {'name': name.strip(), 'host': host, 'port': port, 'registered_at': now}
         if req.get('private'):
             nodes[node_id]['private'] = True
         if 'retired_usage' in registry:
@@ -5737,6 +5820,7 @@ def node_action(req):
             **({'local_route_blocked': True} if 'local' in blocked else {}),
             'tunnels': relays, 'nodes': [
         {'id': node_id, **{key: node.get(key) for key in fields}, 'status': node_status(node, revisions[node_id], now),
+         'registered_at': node_registration_time(node),
          'node_revision': node_editor_revision(node_id, node),
          'exit_count': node_exit_count(tunnels['gateways'], node_id),
          'route_reserved': node_id in (registry.get('active'), registry.get('standby')),
@@ -9018,7 +9102,7 @@ _RELAY_DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 _RELAY_HISTORY = Path('/var/lib/userrtm-ocserv-transition')
 _RELAY_HUB_LOCK = Path('/run/userrtm-hub.lock')
 _RELAY_MARK = b'iOS relay bounded DPD retry active'
-_RELAY_VERSION = '1.8.89'
+_RELAY_VERSION = '1.8.90'
 
 
 def _relay_require(condition, message='Ana sunucunun mevcut motoru bu geçişe uygun değil.'):
@@ -13497,7 +13581,7 @@ def conversion_switch(req, tx, registry, tunnels, address):
         display = gateway.get('display', {})
         old_name = gateway.get('conversion_name', '')
         name = old_name if old_name and old_name[:48] == display.get('alias') else display.get('alias')
-        node = {'name': name or host[:64], 'host': host, 'port': 443,
+        node = {'name': name or host[:64], 'host': host, 'port': 443, 'registered_at': now,
                 'private': key in members, 'conversion_default': default == key,
                 'conversion_display': display, 'pinned': bool(display.get('pinned'))}
         if not nodes:
@@ -13774,7 +13858,7 @@ def locked_action(req):
         # UFW, NAT, socket, systemd and journal checks can each take longer
         # than a VPN hook's two-second admission deadline.
         return add_service_state(result)
-    if req.get('op') in ('set_tunnel_policy', 'set_user_tunnel', 'set_tunnel_access', 'set_node_access'):
+    if req.get('op') in ('set_tunnel_policy', 'set_user_tunnel', 'set_tunnel_access', 'set_node_access', 'set_server_access'):
         # Never wait for disconnect hooks while holding the lock they need.
         old = result.pop('_check_closed', None)
         if old:

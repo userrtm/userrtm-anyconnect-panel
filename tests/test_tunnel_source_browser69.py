@@ -28,6 +28,7 @@ def source(dashboard15):
                 if req.method == 'POST' else None)
         page.click('#refresh-nodes')
         pw.expect(page.locator(f'[data-source-id="{TWO}"]')).to_be_enabled()
+        page.click(f'[data-server-key="tunnel:{TWO}"] .server-tools > summary')
         yield page, h, posts
     finally:
         for path, data in before.items():
@@ -182,6 +183,7 @@ def test_unavailable_source_only_offers_other_ready_managed_targets_in_all_langu
     registry['gateways'][0].update(ready=False, eligible=True)
     page.evaluate('load()')
     page.evaluate("showView('nodes')")
+    page.click('[data-server-key="tunnel:old"] .server-tools > summary')
     translations = set()
     for language in LABELS:
         page.click('#panel-menu > summary')

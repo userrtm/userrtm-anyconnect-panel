@@ -15,7 +15,7 @@ def open_cards(page):
     page.route(BASE + '/api/tunnel-metrics', lambda r: r.fulfill(json={'gateways': list(metrics.values())}))
     page.evaluate('syncCustomers({force:true})')
     page.evaluate("showView('nodes')")
-    page.wait_for_selector('.gateway-tls[data-status=up]')
+    page.wait_for_selector('.gateway-tls[data-status=up]', state='attached')
     return policy, metrics
 
 
@@ -35,11 +35,11 @@ def test_order_search_health_and_assigned_filter(panel):
     pw.expect(top.locator('.gateway-health')).to_have_attribute('data-status', 'up')
     pw.expect(top.locator('.gateway-tls')).to_have_attribute('data-status', 'down')
     pw.expect(top.locator('.gateway-unlinked')).to_contain_text('2')
-    pw.expect(top.locator('summary b')).to_have_text(['—', '4 GB'])
+    pw.expect(top.locator('.server-traffic b')).to_have_text(['—', '4 GB'])
     page.fill('#gateway-search', '  Fresh.EXAMPLE ')
     assert ids(page) == ['fresh']
     pw.expect(top.locator('.gateway-tls')).to_have_attribute('data-status', '')
-    pw.expect(top.locator('summary b')).to_have_text(['0 GB', '4 GB'])
+    pw.expect(top.locator('.server-traffic b')).to_have_text(['0 GB', '4 GB'])
     page.fill('#gateway-search', 'nonexistent')
     pw.expect(page.locator('#gateway-empty')).to_be_visible()
     page.fill('#gateway-search', 'published')
@@ -85,13 +85,17 @@ def test_edit_display_and_localized_layout(panel):
     pw.expect(form).to_be_hidden()
     assert edits == [('POST', dict(gateway='old', revision='rev-1', alias=name, capacity=15, pinned=True), 'mock')]
     top = page.locator('.access-card').first
+    # Pinned-first is now explicit, the default is strictly newest-first.
+    assert ids(page)[-1] == 'old'
+    page.select_option('#gateway-sort', 'pinned')
     pw.expect(top.locator('strong')).to_have_text(name)
     assert not top.locator('strong b').count()
     pw.expect(top.locator('.gateway-domain')).to_have_text('published.example.test')
     pw.expect(top.locator('.gateway-capacity')).to_have_attribute('data-level', 'busy')
     pw.expect(top.locator('.gateway-pin')).to_be_visible()
-    page.select_option('#gateway-sort', 'fewest')
     assert ids(page)[0] == 'old'
+    page.select_option('#gateway-sort', 'fewest')
+    assert ids(page)[0] == 'fresh'
     page.fill('#gateway-search', 'istanBUL')
     assert ids(page) == ['old']
     for language in LABELS:

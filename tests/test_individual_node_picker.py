@@ -40,7 +40,6 @@ def test_individual_picker_changes_only_remote_grants(nodes, local_position):
 
 def test_bulk_still_has_main_and_no_remote_cannot_grant_local(dashboard15):
     page = dashboard15.page
-    page.click('#tab-nodes')
     page.click('#node-access-bulk')
     pw.expect(page.locator('#node-access-targets input[value="local"]')).to_be_visible()
     page.click('#node-access [data-close]')
@@ -64,10 +63,10 @@ def test_reused_name_never_inherits_a_stale_row_action(nodes):
     h.save_meta(meta)
     before = h.META.read_bytes()
     with page.expect_response('**/api/nodes/access') as response:
-        row.locator('[data-action="nodes"]').click()
+        row.locator('[data-action="server-access"]').click()
     assert 'm' * 43 not in response.value.text()
-    pw.expect(page.locator('#node-access .modal-error')).to_contain_text(page.evaluate("t('node_changed')"))
-    pw.expect(page.locator('#node-submit')).to_be_hidden()
+    pw.expect(row.locator('.customer-access[role=alert]')).to_contain_text(page.evaluate("t('node_changed')"))
+    pw.expect(row.locator('[data-access-save]')).to_have_count(0)
     assert h.META.read_bytes() == before
 
 

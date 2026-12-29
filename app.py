@@ -647,7 +647,14 @@ def record_event(payload):
     if op == "set_server_access":
         if payload["preview"]:
             return
-        target = "Node" if payload["nodes"] else f"{len(payload['tunnels'])} tünel"
+        if payload["mode"] == "access":
+            nodes = "Tüm node’lar" if payload["node_all"] else f"{len(payload['nodes'])} node"
+            tunnels = "Tüm tüneller" if payload["tunnel_all"] else f"{len(payload['tunnels'])} tünel"
+            target = "Genel erişim" if payload["general"] else f"{nodes} · {tunnels}"
+        else:
+            target = "Node" if payload["nodes"] else f"{len(payload['tunnels'])} tünel"
+            if payload.get("timing") == "now":
+                target += " · Hemen taşı"
         detail = f"{target} · Seçilen müşteri sayısı {len(payload['members'])}"
     if op == "set_user_tunnel":
         detail += f" · {payload['tunnel'] or 'Atama kaldırıldı'}"
@@ -2925,6 +2932,11 @@ def api_server_access():
     try:
         body = node_admin_body(16 * 1024 * 1024)
         fields = {"revision", "node_revision", "members", "mode", "nodes", "tunnels", "preview"}
+        edit = body.get("mode") == "access"
+        if edit:
+            fields.update({"node_all", "tunnel_all", "general"})
+        elif "timing" in body:
+            fields.add("timing")
         if body.get("preview") is False:
             fields.add("preview_token")
             token = body.get("preview_token")
@@ -2932,11 +2944,20 @@ def api_server_access():
                 raise ValueError("node_invalid")
         if (set(body) != fields or type(body["preview"]) is not bool
                 or not valid_tunnel_revision(body["revision"]) or not valid_tunnel_revision(body["node_revision"])
-                or not valid_node_list(body["nodes"]) or "local" in body["nodes"]
+                or not valid_node_list(body["nodes"])
                 or not valid_tunnel_list(body["tunnels"])
-                or (body["mode"], len(body["nodes"]), bool(body["tunnels"])) not in
-                   (("node", 1, False), ("tunnels", 0, True))
                 or not isinstance(body["members"], list) or not 1 <= len(body["members"]) <= 100000):
+            raise ValueError("node_invalid")
+        if edit:
+            if (len(body["members"]) != 1
+                    or any(type(body[key]) is not bool for key in ("node_all", "tunnel_all", "general"))
+                    or (body["node_all"] and body["nodes"]) or (body["tunnel_all"] and body["tunnels"])
+                    or body["general"] == bool(body["nodes"] or body["tunnels"] or body["node_all"] or body["tunnel_all"])):
+                raise ValueError("node_invalid")
+        elif ("local" in body["nodes"] or body.get("timing", "wait") not in ("wait", "now")
+              or (body.get("timing") == "now" and len(body["members"]) != 1)
+              or (body["mode"], len(body["nodes"]), bool(body["tunnels"])) not in
+                 (("node", 1, False), ("tunnels", 0, True))):
             raise ValueError("node_invalid")
         names = set()
         for member in body["members"]:

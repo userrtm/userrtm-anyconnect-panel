@@ -138,8 +138,8 @@ def test_legacy_tunnel_review_includes_pending_only_changes(panel):
 
     page.route(BASE + '/api/users/member00/tunnel',tunnel)
     row.locator('summary').click()
-    row.locator('[data-menu-toggle]').click()
-    row.locator('[data-action=tunnel]').click()
+    # Exercise the legacy tunnel-only path independently of the mixed editor.
+    page.evaluate("openTunnelAccess(undefined,'member00')")
     page.select_option('#access-target','next')
     page.click('#access-submit')
     pw.expect(page.locator('#access-change-list .move-pending')).to_contain_text('next.example.test')

@@ -64,6 +64,7 @@ def assert_network_untouched(env):
     ('1.8.72', '19fb0b23f7cef1e43123f22a87a38e7a7e2d58dc'),
     ('1.8.73', '66f27038239710533c08e97593fbc6f1b618f634'),
     ('1.8.74', '19bf3395a296e6b0e9342f15f98f4e519845b34c'),
+    ('1.8.89', 'v1.8.89'),
 ])
 def test_four_ingress_online_update_and_recovery(installation, outcome, previous, revision):
     env = installation
