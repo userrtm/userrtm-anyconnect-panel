@@ -3662,9 +3662,10 @@ const tunnelDiagnosticWords = {
     'Активных сеансов, которые потеряют доступ: {count}.','Rugsady aýryljak açyk sessiýalaryň sany {count}.'],
   moveSync90:['Node değişikliği bir sonraki eşitlemede uygular.','The node applies the change at its next sync.',
     'Узел применит изменение при следующей синхронизации.','Üýtgeşme indiki sinhronlamada noda geçiriler.'],
-  moveOne88: ['Tek sunucuya taşı','Move to one server','Перенести на один сервер','Bir serwere geçir'],
+  moveOne88: ['Tek node veya tünel','One node or tunnel','Один узел или туннель','Bir nod ýa-da tunel'],
   moveEmpty88: ['Kullanılabilir sunucu yok','No servers available','Нет доступных серверов','Elýeterli serwer ýok'],
-  moveAny86: ['Seçtiğim tünellerden herhangi biri','Any of the selected tunnels','Любой из выбранных туннелей','Saýlan tunellerimiň islendigi'],
+  moveAny86: ['Çoklu seçim (node ve tünel)','Multiple nodes and tunnels','Несколько узлов и туннелей','Birnäçe nod we tunel'],
+  movePick91: ['En az bir node veya tünel seç.','Select at least one node or tunnel.','Выберите хотя бы один узел или туннель.','Iň azyndan bir nod ýa-da tunel saýlaň.'],
   moveHere86: ['Yalnız bu sunucuya taşı','Move to this server only','Перенести только сюда','Diňe şu serwere geçir'],
   moveHelp86: ['Seçilen sunucular önceki izinlerin yerini alır. Açık oturumlar korunur. Durumu doğrulanamayan hesaplar atlanır.',
     'These servers replace the previous grants. Open sessions stay connected. Accounts with unverified sessions are skipped.',
@@ -4877,6 +4878,12 @@ const managedNodeWords = {
   accessNone90: ['Sunucu bulunamadı.','No servers found.','Серверы не найдены.','Serwer tapylmady.'],
   accessLocal90: ['Mevcut ana sunucu izni korunur.','Existing main server access is kept.','Текущий доступ к основному серверу сохранится.','Esasy serwere bar bolan rugsat saklanar.'],
   accessSaved90: ['Sunucu erişimi kaydedildi.','Server access saved.','Доступ к серверам сохранён.','Serwerlere giriş ýatda saklandy.'],
+  accessAddTitle91: ['Erişim eklensin mi?','Add server access?','Добавить доступ?','Giriş rugsady goşulsynmy?'],
+  accessAdd91: ['Erişim ekle','Add access','Добавить доступ','Rugsat goş'],
+  accessKeep91: ['Mevcut izinler ve açık VPN bağlantıları korunur.','Existing access and active VPN connections are preserved.',
+    'Текущие права доступа и активные VPN-подключения сохранятся.','Öňki rugsatlar we işjeň VPN birikmeleri saklanar.'],
+  accessNow91: ['İzinler hemen kaydedilecek','Permissions will be saved immediately','Права будут сохранены сразу','Rugsatlar derrew ýatda saklanar'],
+  accessAdded91: ['Erişim eklendi.','Access added.','Доступ добавлен.','Giriş rugsady goşuldy.'],
   nodeAccess:['Node erişimi','Node access','Доступ к узлам','Node rugsady'],
   nodeBulk:['Toplu işlem','Bulk actions','Группа клиентов','Toparlaýyn amal'],
   nodeAssigned:['Atanan müşteriler','Assigned customers','Назначенные клиенты','Bellenen müşderiler'],
@@ -7211,7 +7218,7 @@ function openCustomerNote(account) {
   dialog.showModal();
 }
 
-function askAction({ title, message, confirmLabel = 'save', danger = false, field, copy, review }) {
+function askAction({ title, message, confirmLabel = 'save', approveLabel = 'approveAction', danger = false, field, copy, review }) {
   const dialog = $('#action-dialog');
   const form = $('#action-form');
   if (dialog.open || form.onsubmit) return Promise.resolve(null);
@@ -7229,7 +7236,7 @@ function askAction({ title, message, confirmLabel = 'save', danger = false, fiel
     review.hidden = false;
     dialog.setAttribute('aria-describedby', 'action-message ' + review.id);
   }
-  submit.textContent = t(field || isCopy ? confirmLabel : 'approveAction');
+  submit.textContent = t(field || isCopy ? confirmLabel : approveLabel);
   submit.classList.toggle('danger', danger);
   submit.classList.toggle('primary', !danger);
   cancel.hidden = isCopy;
@@ -7574,19 +7581,25 @@ function accessLabel(user, policy = cachedState?.tunnel_policy) {
   if (user.tunnel_all) labels.unshift(t('accessAll'));
   return labels.join(' · ') || selectedNodeLabels(user) || t('tunnelReleased');
 }
+function accessCheck(value, label, checked, disabled) {
+  const row = document.createElement('label');
+  row.className = 'access-check';
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.value = value;
+  input.checked = checked;
+  input.disabled = disabled;
+  const text = document.createElement('span');
+  text.textContent = label;
+  row.append(input, text);
+  return row;
+}
 function tunnelChecks(box, groups, checked, revoke = false) {
   box.replaceChildren(...groups.map(group => {
-    const row = document.createElement('label');
-    row.className = 'access-check';
-    const input = document.createElement('input');
-    input.type = 'checkbox';
-    input.value = group.id;
-    input.checked = checked.includes(group.id);
-    input.disabled = !revoke && !group.ready && !input.checked;
-    const text = document.createElement('span');
-    text.textContent = gatewayLabel(group) + (!revoke && !group.ready ? ' · ' + t('tunnel_unavailable') : '');
-    row.append(input, text);
-    return row;
+    const unavailable = !revoke && !group.ready;
+    const label = gatewayLabel(group) + (unavailable ? ' · ' + t('tunnel_unavailable') : '');
+    const selected = checked.includes(group.id);
+    return accessCheck(group.id, label, selected, unavailable && !selected);
   }));
 }
 function checkedGates(box) {
@@ -8421,15 +8434,29 @@ async function reviewServerMove(payload, view, policy, signal, isCurrent = () =>
   list.hidden = false;
   list.scrollTop = 0;
   $('#access-last-text').hidden = true;
-  $('#access-impact').textContent = fill('moveImpact86', {move:preview.changes.length, wait:pending.length,
-    skip:preview.blocked.length,live:preview.blocked.some(r => r.reason==='unknown') ? '≥ '+preview.online_count : preview.online_count});
-  const message = [now ? t('moveRisk90') : t('moveHelp86'),
-    now ? fill('moveLost90',{count:preview.disconnect_count}) : pending.length ? t('moveQueue87') : '',
-    preview.remote_pending ? t('moveSync90') : '',
-    t('nodeDeadline') + ' ' + dateText(preview.expires_at,{timeStyle:'medium'})].filter(Boolean).join('\n');
-  if (!await askAction({title:now ? 'moveNow90' : 'confirmAction',message,danger:now,review:$('#access-changes')})) return;
+  const deadline = t('nodeDeadline') + ' ' + dateText(preview.expires_at,{timeStyle:'medium'});
+  const review = $('#access-changes');
+  const change = preview.changes[0];
+  // Only the server can determine whether all previous grants survive.
+  const expanded = payload.mode === 'access' && !now && preview.changes.length === 1 &&
+    !pending.length && !preview.blocked.length && change.expanded === true;
+  if (expanded) {
+    const addsNode = (change.after_node_all && !change.before_node_all) ||
+      change.after_nodes.some(id => !change.before_nodes.includes(id));
+    $('#access-impact').textContent = t('accessNow91');
+    const message = [t('accessKeep91'), addsNode && t('moveSync90'), deadline].filter(Boolean).join('\n');
+    if (!await askAction({title:'accessAddTitle91',approveLabel:'accessAdd91',message,review})) return;
+  } else {
+    $('#access-impact').textContent = fill('moveImpact86', {move:preview.changes.length, wait:pending.length,
+      skip:preview.blocked.length,live:preview.blocked.some(r => r.reason==='unknown') ? '≥ '+preview.online_count : preview.online_count});
+    const message = [now ? t('moveRisk90') : t('moveHelp86'),
+      now ? fill('moveLost90',{count:preview.disconnect_count}) : pending.length ? t('moveQueue87') : '',
+      preview.remote_pending ? t('moveSync90') : '', deadline].filter(Boolean).join('\n');
+    if (!await askAction({title:now ? 'moveNow90' : 'confirmAction',message,danger:now,review})) return;
+  }
   checkCurrent();
-  return api(path,'POST',{...payload,preview:false,preview_token:preview.preview_token});
+  const result = await api(path,'POST',{...payload,preview:false,preview_token:preview.preview_token});
+  return expanded ? {...result,expanded:result.applied === 1 && !result.queued} : result;
 }
 
 function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
@@ -8471,28 +8498,66 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
   const isMove = () => bulk && !source && mode.value.startsWith('move-');
   const lifetime = new AbortController();
   let nodeView, readingNodes;
+  const destinations = new Map();
   function getNodeView() {
     if (!readingNodes) readingNodes = api('/api/nodes/access', 'GET', undefined, {signal:lifetime.signal})
       .then(data => {
         if (!data.revision || !Array.isArray(data.nodes)) throw new Error(t('node_changed'));
+        const targets = [
+          ...managedTunnels(policy).map(server => ({server, node:false})),
+          ...data.nodes.filter(n => n.id !== 'local').map(server => ({server, node:true}))
+        ];
+        targets.sort((a,b) => byNewestServer90(a.server,b.server));
+        for (const {server,node} of targets) {
+          const value = node ? '@node:' + server.id : server.id;
+          const name = node ? nodeTitle(server) : gatewayLabel(server);
+          const label = serverTargetLabel88(node ? 'newNodeType88' : 'newTunnelType88', name, server.count)
+            + (server.ready ? '' : ' · ' + t(node ? 'node_unavailable' : 'tunnel_unavailable'));
+          destinations.set(value, {server,node,name,label});
+        }
         nodeView = data;
         return data;
       }).catch(failure => { readingNodes = null; throw failure; });
     return readingNodes;
   }
-  function showServerTargets(view) {
-    if (lifetime.signal.aborted || !isMove() || mode.value !== 'move-server') return;
-    const nodes = view.nodes.filter(n => n.id !== 'local' && n.ready);
-    const tunnels = managedTunnels(policy).filter(g => g.ready);
-    const available = nodes.length + tunnels.length;
-    const targets = [...tunnels.map(g => ({server:g, type:'newTunnelType88', name:gatewayLabel(g), id:g.id})),
-      ...nodes.map(n => ({server:n, type:'newNodeType88', name:nodeTitle(n), id:'@node:' + n.id}))];
-    targets.sort((a,b) => byNewestServer90(a.server,b.server));
-    moveTarget.replaceChildren(new Option(t(available ? 'nodeChoose' : 'moveEmpty88'), ''),
-      ...targets.map(s => new Option(serverTargetLabel88(s.type,s.name,s.server.count), s.id)));
-    if (nodes.some(n => n.id === preset.node)) moveTarget.value = '@node:' + preset.node;
-    if (tunnels.some(g => g.id === preset.tunnel)) moveTarget.value = preset.tunnel;
-    moveTarget.disabled = !available;
+  async function showServerTargets(value) {
+    const one = value === 'move-server';
+    gates.replaceChildren();
+    gates.hidden = one;
+    moveField.hidden = !one;
+    const status = text => {
+      if (one) moveTarget.replaceChildren(new Option(text, ''));
+      else gates.textContent = text;
+    };
+    status(t('loading'));
+    try {
+      if (!nodeView) await getNodeView();
+      if (lifetime.signal.aborted || mode.value !== value) return;
+      if (cachedState?.tunnel_policy?.revision !== policy.revision) throw new Error(t('node_changed'));
+      const presetId = preset.node ? '@node:' + preset.node : preset.tunnel;
+      const initial = destinations.get(presetId)?.server.ready ? presetId : '';
+      if (!destinations.size) return status(t('moveEmpty88'));
+      if (one) {
+        const available = [...destinations.values()].some(item => item.server.ready);
+        status(t(available ? 'nodeChoose' : 'moveEmpty88'));
+        for (const [id, item] of destinations) {
+          const option = new Option(item.label, id);
+          option.disabled = !item.server.ready;
+          moveTarget.add(option);
+        }
+        moveTarget.value = initial;
+        moveTarget.disabled = false;
+      } else {
+        gates.replaceChildren(...Array.from(destinations, ([id,item]) =>
+          accessCheck(id, item.label, id === initial, !item.server.ready)));
+        gates.scrollTop = 0;
+      }
+    } catch {
+      if (lifetime.signal.aborted || mode.value !== value) return;
+      status(t('node_changed'));
+      error.textContent = t('node_changed');
+      error.hidden = false;
+    }
   }
   function resetMove() {
     $('#move-timing-field').hidden = timing.disabled = true;
@@ -8708,7 +8773,6 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
     for (const option of mode.options) {
       option.hidden = Boolean(singleMove && !option.value.startsWith('move-'));
       option.disabled = option.hidden || (option.value === 'all' ? !eligible
-        : option.value === 'move-permitted' ? !managed.some(g => g.ready)
         : ['add','selected'].includes(option.value) && !managed.length);
     }
     mode.value = preset.addTunnels && managed.length ? 'add' : 'move-server';
@@ -8736,18 +8800,7 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
           };
           timing.onchange();
         } else hint.textContent = t('moveHelp86') + ' ' + t('moveQueue87');
-        gates.hidden = value !== 'move-permitted';
-        moveField.hidden = !gates.hidden;
-        if (value === 'move-server') {
-          moveTarget.replaceChildren(new Option(t('loading'), ''));
-          if (nodeView) showServerTargets(nodeView);
-          else getNodeView().then(showServerTargets).catch(() => {
-            if (lifetime.signal.aborted || mode.value !== 'move-server') return;
-            moveTarget.replaceChildren(new Option(t('node_changed'), ''));
-            error.textContent = t('node_changed');
-            error.hidden = false;
-          });
-        } else tunnelChecks(gates, managed, preset.tunnel ? [preset.tunnel] : []);
+        void showServerTargets(value);
         return;
       }
       const revoke = bulk && value === 'remove';
@@ -8782,20 +8835,18 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
         const members = Array.from(additions, memberRef);
         if (!members.length) throw new Error(t('accessPickMember'));
         const one = mode.value === 'move-server';
-        const choice = moveTarget.value;
-        const node = one && choice.startsWith('@node:');
-        const ids = one ? [node ? choice.slice(6) : choice].filter(Boolean) : checkedGates(gates);
-        if (!ids.length) throw new Error(t(one ? 'nodeChoose' : 'accessPick'));
-        const view = await getNodeView();
-        if (lifetime.signal.aborted || !dialog.open) return;
-        const ready = node ? view.nodes.filter(n => n.id !== 'local') : managedTunnels(policy);
-        if (!ids.every(id => ready.some(item => item.id === id && item.ready))) throw new Error(t('node_changed'));
-        const result = await reviewServerMove({members, mode:node ? 'node' : 'tunnels',
+        const ids = one ? [moveTarget.value].filter(Boolean) : checkedGates(gates);
+        if (!ids.length) throw new Error(t(one ? 'nodeChoose' : 'movePick91'));
+        const selected = ids.map(id => destinations.get(id));
+        if (!nodeView || selected.some(item => !item?.server.ready)) throw new Error(t('node_changed'));
+        const nodes = selected.filter(item => item.node).map(item => item.server.id);
+        const tunnels = selected.filter(item => !item.node).map(item => item.server.id);
+        const moveMode = !nodes.length ? 'tunnels' : selected.length === 1 ? 'node' : 'servers';
+        const result = await reviewServerMove({members, mode:moveMode,
           ...(singleMove && timing.value === 'now' ? {timing:'now'} : {}),
-          nodes:node ? ids : [], tunnels:node ? [] : ids, revision, node_revision:view.revision},
-          view, policy, lifetime.signal);
+          nodes, tunnels, revision, node_revision:nodeView.revision}, nodeView, policy, lifetime.signal);
         if (!result) return;
-        const names = ids.map(id => ready.find(item => item.id === id)).map(node ? nodeTitle : gatewayLabel);
+        const names = selected.map(item => item.name);
         if (!lifetime.signal.aborted) await closeModal(dialog);
         toast([names.join(', '), fill('moved86',{count:result.applied, wait:result.queued || 0}),
           result.remote_pending ? t('moveSync90') : '', result.sessions_pending ? t('tunnelSessionsPending') : '']
@@ -11137,7 +11188,7 @@ async function editCustomerAccess90(row, button) {
         hideCustomerMenu(menu);
         anchor.focus({preventScroll:true});
       }
-      toast(result.queued ? fill('moveQueued87',{count:result.queued}) : t('accessSaved90'));
+      toast(result.queued ? fill('moveQueued87',{count:result.queued}) : t(result.expanded ? 'accessAdded91' : 'accessSaved90'));
       if (customerSyncRequest) await customerSyncRequest;
       await syncCustomers({force:true, reportError:true});
       if (nodesVisible()) void reloadAfterNodeWrite();

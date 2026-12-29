@@ -104,6 +104,69 @@ def test_explicit_legacy_local_grant_is_preserved_in_order_without_becoming_a_ta
     assert h.load_meta()['users']['paid02']['nodes'] == [west['id'],'local']
 
 
+def test_add_all_tunnels_then_a_second_node_while_connected(nodes):
+    page, h, east, west = nodes
+    registry = h.load_nodes()
+    registry['nodes'][east['id']]['name'] = '7'
+    registry['nodes'][west['id']]['name'] = '2'
+    h.save_nodes(registry)
+    meta = h.load_meta()
+    meta['users']['alice']['nodes'] = [east['id']]
+    h.save_meta(meta)
+    assert 'alice' in sync(h, east) and 'alice' not in sync(h, west)
+    sessions = h.read_tunnel_sessions()
+    assert any(row['Username'] == 'alice' for row in sessions)
+    inventory = with_inventory(h)
+    inventory.return_value = [dict(row, raw_connected_at=int(time.time())) for row in sessions]
+    page.route(BASE + '/api/telemetry', lambda route: route.fulfill(json=dict(
+        server_time=int(time.time()), available=True, recording=True,
+        users={'alice': {'sessions': sum(row['Username'] == 'alice' for row in sessions)}})))
+    page.evaluate("load()")
+    page.evaluate("showView('customers')")
+    page.evaluate("refreshTelemetry()")
+    row = page.locator('details[data-user="alice"] summary')
+
+    def add(selector, adding_node):
+        editor = open_editor(page, 'alice')
+        pw.expect(row).to_contain_text('Çevrimiçi')
+        pw.expect(editor.locator(f'input[value="{east["id"]}"]')).to_be_checked()
+        if adding_node:
+            pw.expect(editor.locator('input[name=tunnel_all]')).to_be_checked()
+        editor.locator(selector).check()
+        with page.expect_response('**/api/server-access') as preview:
+            editor.locator('[data-access-save]').click()
+        assert preview.value.ok and preview.value.json()['changes'][0]['expanded']
+        assert preview.value.json()['online_count'] is None
+        pw.expect(page.locator('#action-title')).to_have_text('Erişim eklensin mi?')
+        pw.expect(page.locator('#access-impact')).to_have_text('İzinler hemen kaydedilecek')
+        pw.expect(page.locator('#submit-action')).to_have_text('Erişim ekle')
+        message = page.inner_text('#action-message')
+        assert 'açık VPN bağlantıları korunur' in message
+        assert ('eşitleme' in message) == adding_node
+        review = page.inner_text('#access-changes')
+        assert 'Tüm tüneller' in review and '7 · east.example.test' in review
+        assert ('2 · west.example.test' in review) == adding_node
+        assert not any(word in message + review for word in ('Taşıma', 'Bekleyecek', 'kapatınca', 'null'))
+        fits(page)
+        with page.expect_response('**/api/server-access') as result:
+            page.click('#submit-action')
+        assert result.value.ok and result.value.json()['applied'] == 1 and not result.value.json()['queued']
+        pw.expect(page.locator('#toast')).to_have_text('Erişim eklendi.')
+        page.evaluate('async () => { if (customerSyncRequest) await customerSyncRequest; }')
+        assert 'pending_move' not in h.load_meta()['users']['alice']
+        assert h.read_tunnel_sessions() == sessions
+        pw.expect(row).to_contain_text('Çevrimiçi')
+
+    add('input[name=tunnel_all]', False)
+    sync(h, east)
+    sync(h, west)
+    add(f'input[value="{west["id"]}"]', True)
+    user = h.load_meta()['users']['alice']
+    assert user['tunnel_all'] and user['nodes'] == [east['id'], west['id']]
+    assert 'alice' in sync(h, east) and 'alice' in sync(h, west)
+    h.close_tunnel_sessions.assert_not_called()
+
+
 def sample(page):
     page.add_init_script("localStorage.setItem('oc-customer-refresh','0')")
     policy = tunnel_dashboard(page)

@@ -93,8 +93,14 @@ def test_exclusive_node_target_and_queue_in_use(nodes, width):
 
 def test_single_node_editor_shows_only_pending_assignment(nodes):
     page, h, east, west = nodes
-    before = h.load_meta()['users']
+    # Replace an existing grant. Merely adding east now applies immediately.
+    meta = h.load_meta()
+    before = meta['users']
+    before['alice']['nodes'] = [west['id']]
+    h.save_meta(meta)
+    sync(h, west)
     page.evaluate("openNodeAccess({username:'alice'})")
+    page.locator(f'#node-access-targets input[value="{west["id"]}"]').uncheck()
     page.locator(f'#node-access-targets input[value="{east["id"]}"]').check()
     page.click('#node-submit')
     pw.expect(page.locator('#node-changes .move-pending')).to_contain_text('alice')
