@@ -225,7 +225,7 @@ def test_unreadable_session_inventory_blocks_the_whole_drain(fleet, admin):
     assert snapshot(h) == before
 
 
-def test_source_session_cleanup_leaves_existing_destination_alive(fleet, admin):
+def test_source_transfer_leaves_both_source_and_destination_alive(fleet, admin):
     h = fleet
     access(h, 'selected', [ONE, TWO])
     rows = [{'ID': n, 'Username': name, 'State': 'connected', 'IP': IP[via], 'vhost': via}
@@ -234,18 +234,18 @@ def test_source_session_cleanup_leaves_existing_destination_alive(fleet, admin):
     def control(args, timeout):
         if args == ['occtl', '--json', 'show', 'users']:
             return SimpleNamespace(returncode=0, stdout=json.dumps(rows))
-        assert args == ['occtl', 'disconnect', 'id', '41']
-        assert h.load_meta()['users']['alice']['tunnel'] == TWO
-        assert rows.pop(0)['ID'] == 41
-        return SimpleNamespace(returncode=0)
+        pytest.fail('Transferring must never disconnect a worker')
 
     h.run = control
     request = request_for(h)
     preview = post(admin, dict(request, preview=True)).json
-    assert preview['disconnect_count'] == 1
+    assert preview['disconnect_count'] == 0 and not preview['changes']
+    assert preview['pending'][0]['after'] == [TWO] and preview['pending'][0]['sessions'] == 2
     assert len(rows) == 3
-    assert post(admin, dict(request, preview_token=preview['preview_token'])).status_code == 200
-    assert [r['ID'] for r in rows] == [42, 43]
+    result = post(admin, dict(request, preview_token=preview['preview_token']))
+    assert result.status_code == 200 and result.json['queued'] == 1
+    assert [r['ID'] for r in rows] == [41, 42, 43]
+    assert h.load_meta()['users']['alice']['tunnels'] == [ONE, TWO]
 
 
 def test_new_modes_audit_only_counts_after_confirmation(fleet, admin):

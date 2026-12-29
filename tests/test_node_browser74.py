@@ -13,8 +13,8 @@ def nodes(dashboard15):
     page, h = dashboard15.page, dashboard15.h
     before = {path: path.read_bytes() for path in (h.META, h.NODES)}
     try:
-        east = enroll(h, 'east', private=True)
-        west = enroll(h, 'west')
+        east = enroll(h, 'east', private=True, report=True)
+        west = enroll(h, 'west', report=True)
         page.click('#refresh-nodes')
         pw.expect(page.locator('.node-card')).to_have_count(2)
         yield page, h, east, west

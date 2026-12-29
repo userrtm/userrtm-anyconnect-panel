@@ -4,9 +4,13 @@
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
+## v1.8.87 · VPN kapandığında müşteri taşıma
+
+**Müşteriler → Diğer → Sunucuya taşı** veya **Toplu erişim** ile tek bir node, bir tünel veya birden fazla tünel seçin. Panel çevrimdışı hesapları hemen taşır. Bağlı müşterinin izinleri, VPN’i kapattığı ve tüm oturumların bittiği doğrulanana kadar korunur. **Taşıma bekleyenler** filtresinden hedefi inceleyebilir ve isteği iptal edebilirsiniz. Node üzerindeki çıkışları doğrulamak için ilgili node ajanını da v1.8.87’ye güncelleyin. [Taşıma adımları ve sınırlar](RELEASE-1.8.87.md)
+
 ## v1.8.86 · Node ve tünel yönetimi
 
-**Müşteriler → Toplu erişim** ekranından veya bir sunucunun kartından seçtiğiniz hesapları tek bir node’a, tek bir tünele veya seçtiğiniz tünel grubuna taşıyabilirsiniz. Açık oturumu olan veya durumu doğrulanamayan hesaplar yeni taşıma işleminde atlanır. [Yenilikler ve sınırlar](RELEASE-1.8.86.md)
+Node ve tünel kartları aynı bölümde yer alır. Müşterileri bir node’a, tek bir tünele veya seçtiğiniz tünel grubuna toplu taşıyabilirsiniz. [v1.8.86 sürüm notları](RELEASE-1.8.86.md)
 
 ## v1.8.85 · Test anahtarları ve süresi dolan profiller
 
@@ -623,10 +627,10 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 
 ## Tek komutla kurulum
 
-Önce [v1.8.86 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.86) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
+Önce [v1.8.87 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.87) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.86 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.86/install.sh)
+USERRTM_INSTALL_REF=v1.8.87 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.87/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.

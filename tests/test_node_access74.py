@@ -10,18 +10,23 @@ from test_tunnel_policy import ONE, TWO, IP, MAIN, call, hub, customer, installe
 from test_session_admission import gated, fleet, hook
 
 
-def enroll(h, name, private=False, port=443):
+def enroll(h, name, private=False, port=443, *, report=False):
     node = call(h, 'add_node', name=name, host=name + '.example.test', port=port, private=private)
     h.local_admission_inventory = lambda _: []
-    sync(h, node)
+    sync(h, node, report=report)
     return node
 
 
-def sync(h, node):
+def sync(h, node, *, report=True):
     opts = dict(key=node['key'], checks={'admission': True}, certificate_expires=int(time.time()) + 3600,
                 vpn_ready=True)
     data = call(h, 'sync_node', **opts)
-    assert call(h, 'sync_node', revision=data['revision'], **opts)['accounts'] is None
+    acknowledged = call(h, 'sync_node', revision=data['revision'], **opts)
+    assert acknowledged['accounts'] is None
+    if report:
+        usage = dict(usage_ticket=acknowledged['usage_ticket'], available=True, users={}, session_control=True,
+                     sampled_at=int(time.time()), sample_time=int(time.monotonic() * 1000))
+        assert call(h, 'node_usage', key=node['key'], usage=usage)['received']
     return data['accounts']
 
 
@@ -48,8 +53,8 @@ def details(h, name='alice'):
 def acl(hub):
     h = hub
     h.NETWORK.write_text(json.dumps({'primary_host': MAIN, 'subscription_base_url': BASE}))
-    east = enroll(h, 'east', private=True, port=9443)
-    west = enroll(h, 'west')
+    east = enroll(h, 'east', private=True, port=9443, report=True)
+    west = enroll(h, 'west', report=True)
     return h, east, west
 
 
@@ -154,7 +159,8 @@ def test_real_agent_rejects_stale_credentials_and_maintenance_preserves_workers(
     assert hook(west.traffic, 20)
     req = plan(h, 'selected', [east.id])
     preview = call(h, 'set_node_access', **req)
-    assert preview['disconnect_count'] == 1
+    assert preview['disconnect_count'] == 0 and not preview['changes']
+    assert [(r['username'], r['sessions']) for r in preview['pending']] == [('alice', 1)]
     assert hook(west.traffic, 20, event='disconnect')
     with pytest.raises(ValueError, match='node_changed'):
         call(h, 'set_node_access', **dict(req, preview=False, preview_token=preview['preview_token']))

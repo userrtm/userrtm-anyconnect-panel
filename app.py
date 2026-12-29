@@ -568,7 +568,8 @@ EVENT_LABELS = {
     "vpn_health_panel_watch": "Panel kurtarma ayarı güncellendi",
     "set_user_tunnel": "Müşterinin VPN tüneli değiştirildi",
     "set_tunnel_access": "Müşteri tünel izinleri güncellendi",
-    "set_server_access": "Müşterilerin sunucu erişimi değiştirildi",
+    "set_server_access": "Müşterilerin sunucu erişimi kaydedildi",
+    "cancel_server_move": "Bekleyen müşteri taşıması iptal edildi",
     "route_nodes": "Aktif ve yedek VPN sunucuları güncellendi",
     "set_node_access": "Müşteri node izinleri güncellendi",
     "node_settings": "Node ayarları güncellendi",
@@ -890,6 +891,8 @@ def operation_error(exc):
         return jsonify(error=code, code="expiry_changed"), 409
     if code == "Expiry date must be in the future and within 10 years.":
         return jsonify(error=code, code="expiry_range"), 400
+    if code in {"move_pending", "move_changed"}:
+        return jsonify(error=code, code=code), 409
     if code in {"limit_changed", "limit_selection", "limit_pending", "limit_unavailable"}:
         return jsonify(error=code, code=code), 400 if code == "limit_selection" else 409
     if code == "Customer changed. Refresh the customer list.":
@@ -2894,6 +2897,23 @@ def api_tunnel_access():
         return api_operation({"op": "set_tunnel_access", **body})
     except ValueError as exc:
         return operation_error(exc)
+
+
+@app.post("/api/server-access/cancel")
+@login_required
+def api_cancel_server_move():
+    if not request.is_secure:
+        return jsonify(error="HTTPS required."), 403
+    try:
+        body = node_admin_body(2048)
+        if (set(body) != {"username", "expected_profile", "move_id"}
+                or not valid_tunnel_member(body["username"], body["expected_profile"])
+                or not isinstance(body["move_id"], str)
+                or not re.fullmatch(r"[a-f0-9]{32}", body["move_id"])):
+            raise ValueError("node_invalid")
+    except ValueError as exc:
+        return operation_error(exc)
+    return api_operation({"op": "cancel_server_move", **body})
 
 
 @app.post("/api/server-access")

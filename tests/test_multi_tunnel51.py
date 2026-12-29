@@ -392,7 +392,7 @@ def test_read_failure_blocks_entire_bulk_edit(fleet):
     assert h.META.read_bytes() == before
 
 
-def test_all_to_general_keeps_unmanaged_public_worker_and_closes_private_one(fleet, monkeypatch):
+def test_all_to_general_waits_for_both_public_and_private_workers(fleet, monkeypatch):
     h = fleet
     enroll_third(h, monkeypatch)
     access(h, 'all')
@@ -402,16 +402,17 @@ def test_all_to_general_keeps_unmanaged_public_worker_and_closes_private_one(fle
     def control(args, timeout):
         if args == ['occtl', '--json', 'show', 'users']:
             return SimpleNamespace(returncode=0, stdout=json.dumps(rows))
-        assert args == ['occtl', 'disconnect', 'id', '32']
-        rows.pop()
-        return SimpleNamespace(returncode=0)
+        pytest.fail('A move must never issue an occtl disconnect')
 
     h.run = control
-    assert access(h, 'general', preview=True)['disconnect_count'] == 1
+    preview = access(h, 'general', preview=True)
+    assert preview['disconnect_count'] == 0 and not preview['changes']
+    assert preview['pending'][0]['sessions'] == 2
     assert len(rows) == 2
-    assert not access(h, 'general').get('sessions_pending')
-    assert [row['ID'] for row in rows] == [31]
-    assert connect(h, 'alice', THREE) and not connect(h, 'alice', ONE)
+    assert access(h, 'general')['queued'] == 1
+    assert [row['ID'] for row in rows] == [31, 32]
+    assert connect(h, 'alice', THREE) and connect(h, 'alice', ONE)
+    assert h.load_meta()['users']['alice']['tunnel_all']
 
 
 def test_backup_restore_preserves_all_selected_and_legacy_single_move(fleet, tmp_path):

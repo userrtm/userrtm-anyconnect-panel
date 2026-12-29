@@ -1901,3 +1901,16 @@ body[data-theme="dark"] #management81 .primary {color:#171023; background:var(--
   #server-groups .node-add-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
   #server-groups .node-add-fields label:nth-child(2){grid-column:1/-1;grid-row:1}
 }
+
+/* Only queued customers get a second line. Keep long destinations out of
+   the identity and traffic columns, with the full name in customer details. */
+.pending-move-summary{display:block;grid-column:1/-1;min-width:0;max-width:100%;margin-top:-2px;border-inline-start:2px solid currentColor;padding-inline-start:7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--accent);font-weight:600;font-size:12px}
+.pending-move-info{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 10px;padding:12px;margin:6px 0 12px;border:1px solid var(--border);background:var(--surface-2);border-radius:11px;overflow-wrap:anywhere}
+.pending-move-info strong{color:var(--accent);font-size:14px}
+.pending-move-info small{color:var(--muted);font-size:13px;line-height:1.4}
+.pending-move-info button{grid-area:1/2/3/3;min-height:44px}
+#action-form .move-pending b,.access-check .move-flag{display:block;line-height:1.4;font-size:12px;color:var(--accent);margin-top:4px;overflow-wrap:anywhere}
+@media(max-width:650px){
+  .pending-move-info{grid-template-columns:minmax(0,1fr)}
+  .pending-move-info button{grid-area:auto;margin-top:4px}
+}

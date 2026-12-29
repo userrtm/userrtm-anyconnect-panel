@@ -400,11 +400,200 @@ def check_admission(env):
         return False
 
 
+# The disconnect hook supplies byte counters, but no reason. Match these
+# against the main process only, away from admission and its database writes.
+_MOVE_AGE = 900
+_MOVE_EVENTS = Path("/run/ocserv-panel-moves")
+_MOVE_CLOSE = re.compile(
+    r"main\[(?:vhost:[a-zA-Z0-9._-]{1,253}: )?([A-Za-z0-9_-]{1,32})\]:"
+    r"(?:[0-9a-fA-F.:\[\]]{2,64}|\[unknown\]) user disconnected "
+    r"\(reason: ([a-zA-Z ()0-9-]{1,64}), rx: ([0-9]{1,20}), tx: ([0-9]{1,20})\)")
+_MOVE_EVENT = re.compile(
+    r"[a-zA-Z0-9._-]{1,253}: disconnect user '([A-Za-z0-9_-]{1,32})' \(([1-9][0-9]{0,9})\) "
+    r"from [0-9a-fA-F.:\[\]]{2,64} with IP [0-9a-fA-F.:\[\]]{2,64} "
+    r"\(reason: ([a-zA-Z ()0-9-]{1,64}), time: [0-9a-zA-Z :.-]{1,30}\)")
+
+
+def _move_reader_available():
+    # 1.2.4 may suppress clean logout journal lines. Do not start a live
+    # viewer if occtl's single listener slot or another query is active.
+    rows = [line.split() for line in Path("/proc/net/unix").read_text().splitlines()
+            if line.endswith((" /run/occtl.socket", " /var/run/occtl.socket"))]
+    return len(rows) == 1 and rows[0][3:6] == ["00010000", "0001", "01"]
+
+
+def watch_move_stops():
+    """Renew only while a move is pending. Other versions use journald."""
+    try:
+        if os.geteuid() or not Path("/run/ocserv.pid").is_file():
+            return
+        pid = Path("/run/ocserv.pid").read_text().strip()
+        if not pid.isdecimal() or not Path("/usr/sbin/ocserv").samefile(f"/proc/{pid}/exe"):
+            return
+        binary = subprocess.run(["/usr/sbin/ocserv", "--version"], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, timeout=1, check=True)
+        if not re.match(rb"^(?:OpenConnect VPN Server|ocserv) 1\.2\.4\s", binary.stdout):
+            return
+        _MOVE_EVENTS.mkdir(mode=0o700, exist_ok=True)
+        (_MOVE_EVENTS / "lease").touch(mode=0o600)
+        if _move_reader_available():
+            subprocess.run(["systemd-run", "--quiet", "--collect", "--no-block",
+                            "--unit=ocserv-panel-move-watch", "-p", "RuntimeMaxSec=24h",
+                            "-p", "RestrictAddressFamilies=AF_UNIX", "-p", "NoNewPrivileges=yes",
+                            "-p", "ProtectSystem=strict", "-p", "ReadWritePaths=" + str(_MOVE_EVENTS),
+                            "-p", "StandardOutput=null", "-p", "StandardError=null",
+                            HOOK, "--move-watch"], timeout=1, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass  # Missing evidence always keeps the existing grant.
+
+
+def _move_stream_events():
+    try:
+        raw = (_MOVE_EVENTS / "events").read_bytes()
+        rows = json.loads(raw) if len(raw) <= 65536 else []
+        if isinstance(rows, list) and all(
+                isinstance(row, list) and len(row) == 4 and type(row[0]) is int
+                and isinstance(row[1], str) and USER.fullmatch(row[1])
+                and isinstance(row[2], str) and re.fullmatch(r"[1-9][0-9]{0,9}", row[2])
+                and row[3] in ("user", "other") for row in rows):
+            return rows[-512:]
+    except (OSError, ValueError, RecursionError):
+        pass
+    return []
+
+
+def _watch_move_stops():
+    # The transient service stores no raw events, addresses or device names.
+    # A missing renewal releases the reader even if no events are arriving.
+    import select
+    lease = _MOVE_EVENTS / "lease"
+    if os.geteuid() or not lease.is_file() or not _move_reader_available():
+        return
+    recent = _move_stream_events()
+    with subprocess.Popen(["/usr/bin/stdbuf", "-oL", "/usr/bin/occtl", "show", "events"],
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          env={"LC_ALL": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}) as process:
+        try:
+            buffered = b""
+            while 0 <= time.time() - lease.stat().st_mtime < 360:
+                if not select.select([process.stdout], [], [], 5)[0]:
+                    continue
+                chunk = os.read(process.stdout.fileno(), 8192)
+                if not chunk:
+                    break
+                *lines, buffered = (buffered + chunk).split(b"\n")
+                if len(buffered) > 4096:
+                    break
+                now = int(time.time())
+                changed = False
+                for line in lines:
+                    match = _MOVE_EVENT.fullmatch(line.decode("ascii", "replace"))
+                    if match:
+                        reason = "user" if match[3] == "user disconnected" else "other"
+                        recent.append([now, match[1], match[2], reason])
+                        changed = True
+                if changed:
+                    recent = [row for row in recent[-512:] if now - _MOVE_AGE <= row[0] <= now]
+                    tmp = _MOVE_EVENTS / "events.tmp"
+                    tmp.write_text(json.dumps(recent))
+                    tmp.replace(_MOVE_EVENTS / "events")
+        finally:
+            process.kill()
+
+
+def _move_history(names, *, closes=False):
+    """Use indexed reads, never scan customer history or block a running hook."""
+    names = sorted({name for name in names if isinstance(name, str) and USER.fullmatch(name)})
+    if not names or not DB.is_file():
+        return []
+    query = ("SELECT c.username,c.connected_at,c.disconnected_at,c.session_id,e.at,e.rx,e.tx "
+             "FROM client_history c JOIN recent_closes e ON e.username=c.username "
+             if closes else "SELECT c.username,c.connected_at FROM client_history c ")
+    try:
+        with closing(sqlite3.connect(DB.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.05)) as db:
+            db.execute("PRAGMA trusted_schema = OFF")
+            rows = []
+            for start in range(0, len(names), 400):
+                batch = names[start:start + 400]
+                rows.extend(db.execute(query + "WHERE c.username IN (" + ",".join("?" * len(batch)) + ")", batch))
+            return rows
+    except (sqlite3.Error, OSError):
+        return []
+
+
+def move_connections(names):
+    return {user: started for user, started in _move_history(names) if type(started) is int and started > 0}
+
+
+def _move_journal(now):
+    records = {}
+    try:
+        result = subprocess.run(["journalctl", "--boot", "-u", "ocserv", "--quiet", "--no-pager",
+                                 "--since=@" + str(now - _MOVE_AGE - 5), "-n", "512", "-o", "json",
+                                 "--output-fields=MESSAGE,_COMM", "--grep=user disconnected [(]reason:"],
+                                timeout=0.8, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
+        for line in result.stdout.splitlines()[:512]:
+            row = json.loads(line)
+            if not isinstance(row, dict) or row.get("_COMM") != "ocserv-main":
+                continue
+            stamp = row.get("__REALTIME_TIMESTAMP")
+            text = row.get("MESSAGE")
+            if not isinstance(text, str) or not isinstance(stamp, str) or not re.fullmatch(r"[0-9]{1,17}", stamp):
+                continue
+            match = _MOVE_CLOSE.fullmatch(text)
+            if match:
+                records.setdefault(match[1], []).append((int(stamp) // 1000000, match[2], match[3], match[4]))
+    except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
+        return {}
+    return records
+
+
+def move_stops(names, now):
+    """Fail closed on ambiguous, stale or missing reasons, even at zero sessions."""
+    now = int(now)
+    hooks, latest = {}, {}
+    for user, connected, disconnected, worker, stamp, rx, tx in _move_history(names, closes=True):
+        if (type(disconnected) is int and now - _MOVE_AGE <= disconnected <= now
+                and type(stamp) is int and (connected is None or type(connected) is int and connected <= disconnected)):
+            latest[user] = disconnected, worker
+            hooks.setdefault(user, []).append((stamp, rx, tx))
+    if not latest:
+        return {}
+    logs = _move_journal(now)
+    stream = {}
+    for stamp, user, worker, reason in _move_stream_events():
+        stream.setdefault(user, []).append((stamp, worker, reason))
+    result = {}
+    for user, (at, worker) in latest.items():
+        result[user] = {"at": at, "reason": "other"}
+        rows = [(rx, tx) for stamp, rx, tx in hooks[user] if stamp == at]
+        if len(rows) != 1 or None in rows[0]:
+            continue
+        recent = [row for row in logs.get(user, ()) if row[0] >= at - 5]
+        if recent:
+            # A counter match must be one-to-one, including close hooks
+            # from parallel connections that carried the same byte totals.
+            matches = [(stamp, reason) for stamp, reason, rx, tx in recent if stamp <= at and (rx, tx) == rows[0]]
+            if len(matches) != 1 or matches[0][1] != "user disconnected":
+                continue
+            when = matches[0][0]
+            if (sum(when <= t <= when + 5 and (u, d) == rows[0] for t, u, d in hooks[user]) != 1
+                    or any(row[0] >= when and row[1] != "user disconnected" for row in recent)):
+                continue
+        else:
+            # Stock 1.2.4 reports the exact worker in occtl's event stream.
+            # The event can reach the reader just after the hook commits.
+            matches = [row for row in stream.get(user, ()) if row[0] >= at - 5]
+            if (len(matches) != 1 or matches[0][0] > at + 1 or matches[0][0] > now
+                    or matches[0][1:] != (worker, "user")):
+                continue
+        result[user]["reason"] = "user"
+    return result
+
+
 def remember_close(connection, username, now, seconds):
     # Local, bounded evidence only. No journal I/O, customer lock, remote
     # request or additional connection in the ocserv hook.
-    if NODE_CONFIG.is_file():
-        return
     connection.execute("""CREATE TABLE IF NOT EXISTS recent_closes (
         id INTEGER PRIMARY KEY, username TEXT NOT NULL, at INTEGER NOT NULL,
         duration INTEGER, rx TEXT, tx TEXT)""")
@@ -1004,7 +1193,9 @@ def node_report(include_users=False):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    if sys.argv[1:] == ["--live"]:
+    if sys.argv[1:] == ["--move-watch"]:
+        _watch_move_stops()
+    elif sys.argv[1:] == ["--live"]:
         print(json.dumps(usage_report(dashboard=True)))
     elif sys.argv[1:] in (["--node-summary"], ["--node-report"]):
         print(json.dumps(node_report(include_users=sys.argv[1:] == ["--node-report"])))

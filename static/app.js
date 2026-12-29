@@ -3649,13 +3649,39 @@ const tunnelDiagnosticWords = {
   moveTunnel86: ['Yalnızca seçtiğim tünel','One tunnel only','Только выбранный туннель','Diňe saýlan tunelim'],
   moveAny86: ['Seçtiğim tünellerden herhangi biri','Any of the selected tunnels','Любой из выбранных туннелей','Saýlan tunellerimiň islendigi'],
   moveHere86: ['Yalnız bu sunucuya taşı','Move to this server only','Перенести только сюда','Diňe şu serwere geçir'],
-  moveHelp86: ['Diğer node ve tünel izinleri kaldırılır. Açık oturumu olan veya durumu doğrulanamayan hesaplar atlanır.',
-    'Replaces other node and tunnel access. Accounts with open or unverified sessions are skipped.',
-    'Заменит другие разрешения на узлы и туннели. Аккаунты с активными или непроверенными сеансами пропускаются.',
-    'Beýleki nod we tunel rugsatlary aýrylýar. Açyk sessiýaly ýa-da ýagdaýy barlanmadyk hasaplar geçirilmeýär.'],
-  moveImpact86:['Taşınacak {move} · Atlanan {skip} · Açık oturum {live}','Moving {move} · Skipping {skip} · Open sessions {live}',
-    'К переносу {move} · Пропущено {skip} · Сеансов {live}','Geçiriljek {move} · Geçirilmejek {skip} · Açyk sessiýa {live}'],
-  moved86:['Taşınan hesap sayısı {count}.','Accounts moved {count}.','Перенесено аккаунтов {count}.','Geçirilen hasap sany {count}.'],
+  moveHelp86: ['Seçilen sunucular önceki izinlerin yerini alır. Açık oturumlar korunur. Durumu doğrulanamayan hesaplar atlanır.',
+    'These servers replace the previous grants. Open sessions stay connected. Accounts with unverified sessions are skipped.',
+    'Выбранные серверы заменят текущие разрешения. Активные подключения сохранятся. Аккаунты с непроверенными сеансами пропускаются.',
+    'Saýlanan serwerler öňki rugsatlaryň ýerini alar. Açyk birikmeler saklanar. Ýagdaýy tassyklanmadyk hasaplar geçirilmez.'],
+  moveImpact86:['Şimdi {move} · Bekleyecek {wait} · Atlanan {skip} · Açık oturum {live}','Now {move} · Pending {wait} · Skipped {skip} · Open sessions {live}',
+    'Сразу {move} · В ожидании {wait} · Пропущено {skip} · Сеансов {live}','Häzir {move} · Garaşjak {wait} · Geçirilmejek {skip} · Açyk sessiýa {live}'],
+  moved86:['Taşınan {count} · Bekleyen {wait}','Moved {count} · Pending {wait}','Перенесено {count} · В ожидании {wait}','Geçirilen {count} · Garaşýan {wait}'],
+  moveCustomer87:['Sunucuya taşı','Move to server','Перенести на сервер','Serwere geçir'],
+  movePending87:['Taşıma bekliyor','Move pending','Перенос ожидается','Geçiriş garaşýar'],
+  moveFilter87:['Taşıma bekleyenler','Pending moves','Ожидающие переноса','Geçirişe garaşýanlar'],
+  moveQueue87:['Müşteri tüm VPN oturumlarını kapatınca taşınır. Kısa kopmalarda işlem bekler.',
+    'The move waits for all VPN sessions to close. Brief interruptions keep it pending.',
+    'Перенос произойдёт после закрытия всех сеансов VPN. При кратких обрывах он останется в ожидании.',
+    'Ähli VPN birikmeleri ýapylanda geçiriler. Gysga wagtlyk kesilse, garaşmak dowam eder.'],
+  moveCheck87:['Bağlantının kapandığı doğrulanıyor.','Checking that the session has ended.','Проверяем завершение сеанса.','Birikmäniň ýapylandygy barlanýar.'],
+  moveUnavailable87:['Bağlantının kapandığı veya hedefin hazır olduğu henüz doğrulanamadı. Node ajanını ve bağlantıyı kontrol et.',
+    'Waiting for a confirmed disconnect or a ready destination. Check the node agent and connection.',
+    'Ожидается подтверждение отключения или готовности сервера. Проверьте агент узла и соединение.',
+    'Birikmäniň ýapylandygy ýa-da serweriň taýýardygy entek tassyklanmady. Nod agentini we birikmäni barlaň.'],
+  moveChanged87:['Kayıt değişti. İsteği iptal edip hedefi yeniden seç.','Details changed. Cancel and select the destination again.',
+    'Данные изменились. Отмените перенос и выберите сервер заново.','Maglumat üýtgedi. Geçirişi ýatyryp, serweri täzeden saýlaň.'],
+  moveCancel87:['Taşımayı iptal et','Cancel move','Отменить перенос','Geçirişi ýatyr'],
+  moveAccessEvent87:['Müşterilerin sunucu erişimi kaydedildi.','Customer server access saved.','Доступ клиентов к серверам сохранён.','Müşderileriň serwer rugsatlary ýatda saklandy.'],
+  moveRevoke87:['Bekleyen taşıma iptal edilecek.','The pending move will be cancelled.','Ожидающий перенос будет отменён.','Garaşýan geçiriş ýatyrylar.'],
+  moveCancelled87:['Bekleyen taşıma iptal edildi.','Pending move cancelled.','Ожидающий перенос отменён.','Garaşýan geçiriş ýatyryldy.'],
+  moveCount87:['Şimdi {now} · Bekleyecek {wait}','Now {now} · Pending {wait}','Сразу {now} · В ожидании {wait}','Häzir {now} · Garaşjak {wait}'],
+  moveQueued87:['Bekleyen taşıma sayısı {count}.','Pending moves {count}.','Ожидают переноса {count}.','Garaşýan geçirişler {count}.'],
+  move_pending:['Bekleyen bir taşıma var. Önce müşterinin bekleyen isteğini iptal et.',
+    'There is a pending move. Cancel it from the customer menu first.',
+    'Уже есть перенос в ожидании. Сначала отмените его в меню клиента.',
+    'Garaşýan geçiriş bar. Ilki müşderi menýusyndan ony ýatyryň.'],
+  move_changed:['Taşıma isteği değişti. Listeyi yenile.','The pending move has changed. Refresh the list.',
+    'Запрос переноса изменился. Обновите список.','Geçiriş haýyşy üýtgedi. Sanawy täzeläň.'],
   moveUnavailable86:['Oturum doğrulanamadı','Session unverified','Сеанс не проверен','Sessiýa barlanmady'],
   moveSkipped86:['Atlandı','Skipped','Пропущено','Geçirilmedi'],
   moveNoNode86:['Hazır node yok','No ready nodes','Нет готовых узлов','Taýýar nod ýok'],
@@ -4988,7 +5014,7 @@ async function api(path, method = 'GET', body, {customerRef, signal, snapshot} =
   if (!response.ok && typeof reason === 'string' && reason.startsWith('limit_') && Object.hasOwn(sessionWords, reason)) {
     throw Object.assign(new Error(t(reason)), {code:reason});
   }
-  if (!response.ok && typeof reason === 'string' && /^(tunnel|capacity)_/.test(reason) && Object.hasOwn(tunnelDiagnosticWords, reason)) {
+  if (!response.ok && typeof reason === 'string' && /^(tunnel|capacity|move)_/.test(reason) && Object.hasOwn(tunnelDiagnosticWords, reason)) {
     throw Object.assign(new Error(t(reason)), {code:reason});
   }
   if (!response.ok) throw new Error(data.code === 'subscription_not_configured' ? t('subscriptionRequired') : data.error || 'Request failed.');
@@ -5000,6 +5026,8 @@ function escapeHtml(value) {
 }
 
 const customerActionIcons = {
+  'server-move':'<path d="M3 7h17m-5-5 5 5-5 5m6 5H4m5 5-5-5 5-5"/>',
+  'cancel-move':'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m-6 0 6-6"/>',
   nodes:'<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h1M7 17.5h1M12 6.5h5M12 17.5h5"/>',
   pin:'<path d="M14 3l7 7-3 1-4 4-1 5-9-9 5-1 4-4zM8 16l-5 5"/>',
   pencil:'<path d="M16 4a3 3 0 0 1 4 4L8 20l-5 1 1-5zM14 6l4 4"/>',
@@ -5100,6 +5128,7 @@ const eventLabels = {
   'Müşteri notu güncellendi':'noteEdited', 'Tünel görünümü güncellendi':'gatewayDisplayEdited',
   'Tünel giriş ayarları güncellendi':'gatewaySettingsEvent',
   'Tünel müşteri listesi güncellendi':'tunnelListSaved', 'Müşterinin VPN tüneli değiştirildi':'tunnelMoved',
+  'Müşterilerin sunucu erişimi kaydedildi':'moveAccessEvent87', 'Bekleyen müşteri taşıması iptal edildi':'moveCancelled87',
   'Müşteri node izinleri güncellendi':'nodeAccessSaved', 'Node ayarları güncellendi':'nodeSettingsEvent',
   'Otomatik yedeğe geçiş ayarı güncellendi':'nodeFailoverEvent', 'Node kurulum işlemi':'nodeSetupEvent',
   'Müşteri tünel izinleri güncellendi':'tunnelListSaved',
@@ -5431,6 +5460,7 @@ function matchingCustomers(users, search, filter, tunnel, now = new Date(Date.no
         && !(user.group || '').toLowerCase().includes(query) && !(user.dealer || '').toLowerCase().includes(query)) return false;
     if (!matchesTunnel(user, tunnel)) return false;
     if (filter === 'favorites') return customerStarred(user);
+    if (filter === 'moving') return Boolean(user.pending_move);
     if (filter === 'inactive7') return offlineForWeek(user, now.getTime() / 1000);
     if (days) return customerAccountStatus(user) === 'active' && user.expires_at * 1000 > now.getTime() && user.expires_at * 1000 < end.getTime();
     if (filter === 'closing') return customerAccountStatus(user) !== 'active' && liveTelemetry() && telemetryFor(user)?.sessions > 0;
@@ -5529,6 +5559,29 @@ function rememberCustomerPosition() {
     if (shift) window.scrollBy({top:shift,behavior:'instant'});
   };
 }
+function pendingDestination(move) {
+  if (move.general) return t('generalRouteHeading');
+  const nodes = move.node_all ? [t('nodeAll')] :
+    (move.node_names || []).map(name => name === 'local' ? t('tunnelLocal') : name);
+  const tunnels = move.tunnel_all ? [t('accessAll')] : move.tunnel_names || [];
+  return [...nodes, ...tunnels].join(' · ') || move.target;
+}
+
+function pendingMoveLabel(move) {
+  return t('movePending87') + ' → ' + pendingDestination(move);
+}
+
+function pendingMoveInfo(user) {
+  const move = user.pending_move;
+  if (!move) return '';
+  const message = {online:'moveQueue87', waiting:'moveCheck87', changed:'moveChanged87'}[move.status] || 'moveUnavailable87';
+  return `<section class="pending-move-info">
+    <strong>${escapeHtml(pendingMoveLabel(move))}</strong>
+    <small>${escapeHtml(t(message))}</small>
+    <button class="button ghost" type="button" data-action="cancel-move" data-user="${escapeHtml(user.username)}">${escapeHtml(t('moveCancel87'))}</button>
+  </section>`;
+}
+
 function renderUsers(users = [], info = null, keepPosition = false) {
   const restore = keepPosition ? rememberCustomerPosition() : null;
   $('#user-count').textContent = users.length;
@@ -5581,6 +5634,7 @@ function renderUsers(users = [], info = null, keepPosition = false) {
             <span class="customer-status"><span class="connection-state${status === 'disabled' ? ' customer-paused' : ''}"></span><small class="customer-term"></small></span>
             <span class="traffic-summary"><strong class="traffic-number">—</strong><small class="traffic-rate" hidden></small></span>
             <i class="customer-chevron" aria-hidden="true"></i>
+            ${user.pending_move ? `<small class="pending-move-summary" title="${escapeHtml(pendingDestination(user.pending_move))}">${escapeHtml(pendingMoveLabel(user.pending_move))}</small>` : ''}
           </summary>`;
       if (history) {
         row.insertAdjacentHTML('beforeend',customerDetails(user, true));
@@ -5607,6 +5661,7 @@ function customerInformation(user) {
   const pinned = customerStarred(user);
   return `<div class="customer-information">
             ${compactCustomers.matches ? `<div class="customer-information-title"><strong>${label('customerInfo')}</strong><button type="button" data-action="close-info" aria-label="${label('closeModal')}">×</button></div>` : ''}
+            ${pendingMoveInfo(user)}
             <dl class="customer-facts">
               <div><dt>${label('remaining')}</dt><dd><strong class="time-left"></strong>${expiry ? `<small>${escapeHtml(dateText(expiry))}</small><progress class="expiry-meter" aria-label="${label('remaining')}" max="100"></progress>` : ''}</dd></div>
               <div><dt>${label('traffic')}</dt><dd class="traffic-detail">—</dd></div>
@@ -5661,6 +5716,8 @@ function customerDetails(user, inspecting = false) {
                   ${compact ? actionButton('inspect', 'customerInfo', `aria-expanded="${inspecting}"`, true) : ''}
                   ${compact && renew ? actionButton('renew-month', 'renewMonth', `data-expires="${expiry}"`, true) : ''}
                   ${actionButton('limit', 'deviceLimitAction', `data-limit="${Number(user.max_same_clients) || 1}"`, true)}
+                  ${user.pending_move ? actionButton('cancel-move', 'moveCancel87', 'aria-haspopup="dialog"', true)
+                    : cachedState?.tunnel_policy?.hook_ready ? actionButton('server-move', 'moveCustomer87', 'aria-haspopup="dialog"', true) : ''}
                   ${actionButton('nodes', 'nodeAccess', '', true)}
                   ${user.tunnel || user.tunnel_all || user.tunnels?.length || accessGates().length ? actionButton('tunnel', 'customerTunnel', '', true) : ''}
                   ${actionButton('password', 'password', '', true)}
@@ -6140,6 +6197,7 @@ function sameCustomerRecords(previous, next) {
     for (const key of keys) {
       if (!Object.hasOwn(before, key)) return false;
       const a = before[key], b = after[key];
+      if (key === 'pending_move' && a && b && JSON.stringify(a) === JSON.stringify(b)) continue;
       if (a !== b && !(Array.isArray(a) && Array.isArray(b) && a.length === b.length &&
           a.every((value,index) => value === b[index]))) return false;
     }
@@ -8045,14 +8103,34 @@ $('#tunnel-access-list').onclick = event => {
 $('#access-cancel').onclick = () => closeModal($('#access-dialog'));
 $('#gateway-bulk-access').onclick = $('#customer-bulk-access').onclick = () => openTunnelAccess();
 
+function permissionImpact(result) {
+  const wait = result.pending?.length || 0;
+  if (result.disconnect_count !== 0) {
+    return fill('accessImpact', {count:(result.changes?.length || 0) + wait, sessions:result.disconnect_count ?? '—'});
+  }
+  return fill('moveCount87',{now:result.changes?.length || 0,wait}) + (wait ? ' · ' + t('moveQueue87') : '');
+}
+
+function moveBadge(item, change, queued = true) {
+  if (!queued && !change.cancel_pending) return;
+  item.classList.add('move-pending');
+  const tag = document.createElement('b');
+  tag.textContent = queued
+    ? t('movePending87') + (change.sessions > 0 ? ' · ' + t('tunnelSessionsCount') + ' ' + change.sessions : '')
+    : t('moveRevoke87');
+  item.append(tag);
+}
+
 function renderAccessChanges(result, policy) {
-  $('#access-change-list').hidden = !result.changes.length;
-  const impact = fill('accessImpact', {count:result.changes.length, sessions:result.disconnect_count});
+  const pending = result.pending || [];
+  const changes = pending.concat(result.changes);
+  $('#access-change-list').hidden = !changes.length;
+  const impact = permissionImpact(result);
   $('#access-impact').textContent = [impact, t('nodeDeadline') + ' ' + dateText(result.expires_at,{timeStyle:'medium'}),
     result.unconfirmed?.length ? t('nodeUnconfirmed') : '', result.remote_pending ? t('nodeRemotePending') : '']
     .filter(Boolean).join(' · ');
   const accounts = new Map((cachedState?.users || []).map(user => [user.username,user]));
-  $('#access-change-list').replaceChildren(...result.changes.map(change => {
+  $('#access-change-list').replaceChildren(...changes.map((change,index) => {
     const item = document.createElement('li');
     const name = document.createElement('strong');
     name.textContent = change.username;
@@ -8061,6 +8139,7 @@ function renderAccessChanges(result, policy) {
     const access = document.createElement('span');
     access.textContent = label('before') + ' → ' + label('after');
     item.append(name, access);
+    moveBadge(item, change, index < pending.length);
     return item;
   }));
 }
@@ -8088,7 +8167,8 @@ async function reviewServerMove(payload, view, policy, signal) {
     return [...nodeNames, ...tunnels].join(' · ');
   }
   const skipped = row => row.reason === 'online' ? t('tunnelSessionsCount') + ' · ' + row.sessions : t('moveUnavailable86');
-  if (!preview.changes.length) {
+  const pending = preview.pending || [];
+  if (!preview.changes.length && !pending.length) {
     if (!preview.blocked.length) throw new Error(t('accessNoChanges'));
     throw new Error(t('moveSkipped86') + ' · ' + preview.blocked.length + '\n' +
       preview.blocked.map(row => row.username + ' — ' + skipped(row)).join('\n'));
@@ -8103,14 +8183,19 @@ async function reviewServerMove(payload, view, policy, signal) {
     item.append(name,summary);
     return item;
   };
+  const transition = row => entry(row,label(row,'before')+' → '+label(row,'after'),false);
   list.replaceChildren(...preview.blocked.map(row => entry(row,t('moveSkipped86')+' · '+skipped(row),true)),
-    ...preview.changes.map(row => entry(row,label(row,'before')+' → '+label(row,'after'),false)));
+    ...pending.map(row => {
+      const item = transition(row);
+      moveBadge(item,row);
+      return item;
+    }), ...preview.changes.map(transition));
   list.hidden = false;
   list.scrollTop = 0;
   $('#access-last-text').hidden = true;
-  $('#access-impact').textContent = fill('moveImpact86', {move:preview.changes.length,
+  $('#access-impact').textContent = fill('moveImpact86', {move:preview.changes.length, wait:pending.length,
     skip:preview.blocked.length,live:preview.blocked.some(r => r.reason==='unknown') ? '≥ '+preview.online_count : preview.online_count});
-  const message = t('moveHelp86') + '\n' + t('nodeDeadline') + ' ' + dateText(preview.expires_at,{timeStyle:'medium'});
+  const message = t('moveHelp86') + (pending.length ? ' ' + t('moveQueue87') : '') + '\n' + t('nodeDeadline') + ' ' + dateText(preview.expires_at,{timeStyle:'medium'});
   if (!await askAction({title:'confirmAction',message,review:$('#access-changes')})) return;
   checkCurrent();
   return api(path,'POST',{...payload,preview:false,preview_token:preview.preview_token});
@@ -8129,6 +8214,11 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
   const group = policy?.gateways?.find(g => g.id === gatewayId);
   const user = users.find(member => member.username === username);
   const bulk = gatewayId === undefined && username === undefined;
+  const singleMove = bulk && !source && preset.customer;
+  if (singleMove && (!singleMove.profile_token || !policy?.hook_ready ||
+      !users.some(item => item.username === singleMove.username && item.profile_token === singleMove.profile_token))) {
+    return toast(t('deleteRefresh'),true);
+  }
   if (!policy?.revision || (!bulk && !group && !user?.profile_token)) return toast(t('tunnel_changed'), true);
   const form = $('#access-form');
   const current = $('#access-default');
@@ -8183,10 +8273,14 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
   destination.required = false;
   submit.textContent = t('save');
   gates.hidden = hint.hidden = changed.hidden = error.hidden = true;
-  $('#access-group').hidden = Boolean(user);
+  $('#access-group').hidden = Boolean(user || singleMove);
   $('#access-customer').hidden = !user;
   $('#access-mode-field').hidden = !bulk || Boolean(source);
   $('#access-move-hint').hidden = current.closest('label').hidden = !group;
+  function accessWarning(revocation) {
+    $('#access-reconnect').textContent = t(revocation ? 'tunnelReconnect' : 'moveQueue87');
+  }
+  accessWarning(false);
   function clearError() {
     error.hidden = true;
   }
@@ -8197,7 +8291,7 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
         || !Number.isInteger(preview.expires_at) || cachedState?.tunnel_policy?.revision !== policy.revision) {
       throw new Error(t('tunnel_changed'));
     }
-    if (!preview.changes.length && !group) throw new Error(t('accessNoChanges'));
+    if (!preview.changes.length && !preview.pending?.length && !group) throw new Error(t('accessNoChanges'));
     if (!dialog.open) return;
     renderAccessChanges(preview, policy);
     lastWarning.hidden = !lastCount;
@@ -8211,7 +8305,10 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
   }
   const existing = new Set(group ? users.filter(member => assignedIds(member).includes(group.id)) : []);
   const additions = new Set();
-  if (group || bulk) {
+  if (singleMove) {
+    additions.add(singleMove);
+    $('#access-title').textContent = t('moveCustomer87') + ' · ' + singleMove.username;
+  } else if (group || bulk) {
     if (group && (existing.size !== group.count || [...existing].some(member => !member.profile_token))) {
       return toast(t('tunnel_changed'), true);
     }
@@ -8259,6 +8356,7 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
       unlock.hidden = bulk || !group.managed || additions.size > 0 || [...existing].some(member => !member.tunnel_all);
       if (source) {
         const detach = sourceMode.value === 'detach';
+        accessWarning(detach);
         const selected = [...additions];
         lastCount = detach ? selected.filter(m => assignedIds(m).length === 1 && !selectedNodeLabels(m)).length : 0;
         const wildcards = selected.filter(m => m.tunnel_all).length;
@@ -8329,6 +8427,12 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
         source.textContent = [accessLabel(member, policy),
           (member.tunnel_all || assignedIds(member).length) ? selectedNodeLabels(member) : ''].filter(Boolean).join(' · ');
         text.append(source);
+        if (member.pending_move) {
+          const pending = document.createElement('small');
+          pending.className = 'move-flag';
+          pending.textContent = pendingMoveLabel(member.pending_move);
+          text.append(pending);
+        }
         row.append(input, text);
         return row;
       }));
@@ -8361,11 +8465,13 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
     if (currentIds.length) managed.sort((a, b) => order(a) - order(b));
     const eligible = policy.gateways.some(g => g.eligible);
     for (const option of mode.options) {
-      option.disabled = option.value === 'all' ? !eligible
+      option.hidden = Boolean(singleMove && !option.value.startsWith('move-'));
+      option.disabled = option.hidden || (option.value === 'all' ? !eligible
         : ['move-tunnel','move-permitted'].includes(option.value) ? !managed.some(g => g.ready)
-        : ['add','selected'].includes(option.value) && !managed.length;
+        : ['add','selected'].includes(option.value) && !managed.length);
     }
-    mode.value = preset.tunnel ? 'move-tunnel' : preset.node ? 'move-node'
+    mode.value = preset.tunnel || (singleMove && managed.some(g => g.ready)) ? 'move-tunnel'
+      : preset.node || singleMove ? 'move-node'
       : managed.length ? 'add' : eligible ? 'all' : 'move-node';
     if (user) {
       $('#access-title').textContent = user.username;
@@ -8380,7 +8486,7 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
       if (isMove()) {
         $('#access-reconnect').hidden = true;
         hint.hidden = false;
-        hint.textContent = t('moveHelp86');
+        hint.textContent = t('moveHelp86') + ' ' + t('moveQueue87');
         gates.hidden = value !== 'move-permitted';
         moveField.hidden = !gates.hidden;
         if (value === 'move-node') {
@@ -8402,6 +8508,7 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
         return;
       }
       const revoke = bulk && value === 'remove';
+      accessWarning(revoke);
       gates.hidden = bulk ? ['general','all'].includes(value) : value !== '@multi';
       if (!gates.hidden) tunnelChecks(gates, revoke ? accessGates(policy) : managed, currentIds, revoke);
       const explain = value === '@all' || value === 'all' ? 'accessAllHint' : revoke ? 'accessRemoveHint'
@@ -8427,6 +8534,7 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
     try {
       const useAccess = advanced();
       let path, payload;
+      if (singleMove && !isMove()) throw new Error(t('node_changed'));
       if (isMove()) {
         const members = Array.from(additions, memberRef);
         if (!members.length) throw new Error(t('accessPickMember'));
@@ -8440,7 +8548,7 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
           view, policy, lifetime.signal);
         if (!result) return;
         if (!lifetime.signal.aborted) await closeModal(dialog);
-        toast(fill('moved86',{count:result.applied}));
+        toast(fill('moved86',{count:result.applied, wait:result.queued || 0}));
         await load();
         if (nodesVisible()) void loadNodes();
         return;
@@ -8472,7 +8580,8 @@ function openTunnelAccess(gatewayId, username, sourceId, preset = {}) {
       }
       const result = await api(path, 'POST', payload);
       await closeModal(dialog);
-      if (result?.sessions_pending === true) toast(t('tunnelSessionsPending'), true);
+      if (result?.queued) toast(fill('moveQueued87',{count:result.queued}));
+      else if (result?.sessions_pending === true) toast(t('tunnelSessionsPending'), true);
       else toast(t(group || bulk ? 'tunnelListSaved' : 'tunnelMoved'));
       await load();
       if (source && tunnel?.domain === source.id) renderTunnel();
@@ -9020,6 +9129,8 @@ async function openNodeAccess({id, username, start, accountId} = {}) {
     }
     return next;
   }
+  const pendingMembers = new Map((cachedState?.users || []).filter(u => u.pending_move)
+    .map(u => [u.username, u.pending_move]));
   const readOnly = () => ['assigned','online'].includes(mode.value);
   const choices = source ?
     {assigned:'nodeAssigned',online:'onlineNow',add:'nodeAddMember',transfer:'nodeMoveMember',remove:'nodeRemoveMember',private:privateLabel} :
@@ -9068,6 +9179,12 @@ async function openNodeAccess({id, username, start, accountId} = {}) {
       const detail = document.createElement('small');
       detail.textContent = summary(user);
       label.append(detail);
+      if (pendingMembers.has(user.username)) {
+        const queue = document.createElement('small');
+        queue.className = 'move-flag';
+        queue.textContent = pendingMoveLabel(pendingMembers.get(user.username));
+        label.append(queue);
+      }
       row.append(label);
       return row;
     }));
@@ -9092,30 +9209,35 @@ async function openNodeAccess({id, username, start, accountId} = {}) {
     $('#node-customers').hidden = Boolean(username || operation === 'private');
     $('#node-selectors').hidden = readOnly();
     const hint = {private:privateHint,all:'nodeAllHint',selected:'nodeSelectHint',general:'nodeResetHint',
-      transfer:'nodeTransferHint',remove:'nodeRemoveHint',add:'nodeSelectHint',assigned:source?.private ? 'nodePrivate' : 'nodeShared'};
-    $('#node-access-hint').textContent = hint[operation] ? t(hint[operation]) : '';
+      transfer:'moveQueue87',remove:'nodeRemoveHint',add:'nodeSelectHint',assigned:source?.private ? 'nodePrivate' : 'nodeShared'};
+    $('#node-access-hint').textContent = [
+      hint[operation] ? t(hint[operation]) : '',
+      ['selected','general','all'].includes(operation) ? t('moveQueue87') : ''
+    ].filter(Boolean).join(' ');
     if (!$('#node-customers').hidden) displayCustomers();
   }
   function showPreview(payload,result) {
-    if (!result.preview_token || !result.changes?.length && payload.mode !== 'private') throw new Error(t('accessNoChanges'));
+    if (!result.preview_token || !result.changes?.length && !result.pending?.length && payload.mode !== 'private') throw new Error(t('accessNoChanges'));
     if (!/^[0-9a-f]{72}$/.test(result.preview_token)) throw new Error(t('node_changed'));
-    const changes = result.changes || [];
+    const pending = result.pending || [];
+    const changes = pending.concat(result.changes || []);
     const detail = (row,step) => {
       const ids = row[step] || [];
       if (row[step+'_all']) return t('nodeAll');
       if (row[step+'_general']) return t('tunnelReleased') + (ids.length ? ' · ' + describe(ids) : '');
       return describe(ids) || t('nodeNoGrant');
     };
-    $('#node-impact').textContent = fill('accessImpact',{count:changes.length,sessions:result.disconnect_count ?? '—'}) +
+    $('#node-impact').textContent = permissionImpact(result) +
       (result.expires_at ? ' · ' + t('nodeDeadline') + ' ' + dateText(result.expires_at,{timeStyle:'medium'}) : '');
     const items = $('#node-changes');
     items.hidden = changes.length === 0;
-    items.replaceChildren(...changes.map(row => {
+    items.replaceChildren(...changes.map((row,index) => {
       const item = document.createElement('li');
       const path = document.createElement('small');
       item.textContent = row.username;
       path.textContent = detail(row,'before') + ' → ' + detail(row,'after');
       item.append(path);
+      moveBadge(item, row, index < pending.length);
       return item;
     }));
     const warnings = [];
@@ -9158,7 +9280,8 @@ async function openNodeAccess({id, username, start, accountId} = {}) {
       const response = await api('/api/nodes/access','POST',
         {...payload, preview:false, preview_token:preview.preview_token});
       await closeModal(dialog);
-      toast(t(response.sessions_pending ? 'tunnelSessionsPending' : response.remote_pending ? 'nodeRemotePending' : 'nodeAccessSaved'),
+      if (response.queued) toast(fill('moveQueued87',{count:response.queued}));
+      else toast(t(response.sessions_pending ? 'tunnelSessionsPending' : response.remote_pending ? 'nodeRemotePending' : 'nodeAccessSaved'),
         Boolean(response.sessions_pending));
       if (nodesVisible()) await reloadAfterNodeWrite();
       else await syncCustomers({force:true});
@@ -10567,6 +10690,23 @@ $('#users-body').onclick = async (event) => {
   // customer with a different account using the same username.
   const expectedProfile = cachedState?.users?.find(item => item.username === user)?.profile_token;
   if (typeof expectedProfile !== 'string' || !expectedProfile) return toast(t('deleteRefresh'), true);
+  if (action === 'server-move' || action === 'cancel-move') {
+    const account = customerRows.get(row);
+    if (account?.profile_token !== expectedProfile) return toast(t('deleteRefresh'), true);
+    if (action === 'server-move') return openTunnelAccess(undefined, undefined, undefined, {customer:account});
+    const move = account.pending_move;
+    if (!move?.id) return toast(t('move_changed'),true);
+    if (!await askAction({title:'moveCancel87',message:user + ' → ' + pendingDestination(move)})) return;
+    try {
+      await api('/api/server-access/cancel','POST',{username:user,expected_profile:expectedProfile,move_id:move.id});
+      toast(t('moveCancelled87'));
+    } catch (error) {
+      toast(error.message,true);
+    }
+    if (customerSyncRequest) await customerSyncRequest;
+    await syncCustomers({force:true});
+    return;
+  }
   if (action === 'favorite') {
     const account = customerRows.get(row);
     if (account?.profile_token !== expectedProfile) return toast(t('deleteRefresh'), true);

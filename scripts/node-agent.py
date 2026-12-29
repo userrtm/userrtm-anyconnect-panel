@@ -368,6 +368,26 @@ def collect_node_report():
         return {}
 
 
+def add_move_evidence(usage):
+    """Only newer panels with pending transfers request optional stop evidence."""
+    try:
+        traffic = runpy.run_path(TRAFFIC)
+        traffic['watch_move_stops']()
+        now = int(time.time())
+        users = usage['users']
+        sampled = usage['sampled_at']
+        # A previous device may have closed while others are still active.
+        # The panel independently requires a fresh, empty inventory to move.
+        names = [name for name, row in users.items() if type(row.get('disconnected_at')) is int
+                 and now - 900 <= row['disconnected_at'] <= sampled]
+        for name, event in traffic['move_stops'](names, now).items():
+            if event['at'] == users[name]['disconnected_at']:
+                users[name]['move_stop'] = event
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error, subprocess.SubprocessError):
+        # A partial upgrade or missing optional telemetry must not stop sync.
+        pass
+
+
 def collect_connectivity():
     path = RUNTIME / 'connectivity.json'
     try:
@@ -672,7 +692,7 @@ def accept_engine(job, config):
             or job['build'] not in ENGINE_BUILDS or type(job['deadline']) is not int
             or not 0 < job['deadline'] - time.time() <= 180 or config.get('admission') is not True
             or config.get('next_host') or config.get('staged') or not has_admission_hooks()
-            or NODE_VERSION.read_text().strip() != '1.8.86'):
+            or NODE_VERSION.read_text().strip() != '1.8.87'):
         return
     run_id = job['id']
     if engine_state().get('engine_status', {}).get('id') == run_id:
@@ -754,7 +774,7 @@ def prepare_and_align(build, directory, deadline):
     try:
         updater = runpy.run_path(str(NODE_VERSION.with_name('update_panel.py')))
         version, revision = updater['update_candidate']()
-        if version != '1.8.86' or NODE_VERSION.read_text().strip() != version:
+        if version != '1.8.87' or NODE_VERSION.read_text().strip() != version:
             raise ValueError('Node release changed.')
         updater['fetch_release'](version, revision, directory, files=ENGINE_FILES)
         scripts = directory / 'scripts'
@@ -905,6 +925,8 @@ def synchronize():
                 usage = dict(sample['usage'])
                 if reply.get('usage_ticket'):
                     usage['usage_ticket'] = reply['usage_ticket']
+                if reply.get('move_evidence') is True:
+                    add_move_evidence(usage)
                 fetch(config, usage, action='usage')
             except (OSError, ValueError) as error:
                 print(f'Customer usage report failed: {error}', file=sys.stderr)
