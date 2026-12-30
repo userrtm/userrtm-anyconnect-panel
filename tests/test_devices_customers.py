@@ -297,6 +297,22 @@ class CustomerTests(unittest.TestCase):
             self.assertEqual(panel.expiry_from_request({'expires_at': 5050}), 5050)
 
     @unittest.skipUnless(os.environ.get('USERRTM_REAL_OCPASSWD') == '1', 'requires ocserv package')
+    def test_real_ocpasswd_expiry_matches_native_lock_and_unlock(self):
+        with patch.object(panel, 'revoke_local_sessions', return_value=set()):
+            self.action('add_user', password='expiry-fixture')
+            original = panel.PASSWD.read_bytes()
+            native = panel.PASSWD.with_name('native')
+            native.write_bytes(original)
+            panel.lock_password('client', True, native)
+            meta = panel.load_meta()
+            meta['users']['client']['expires_at'] = 1
+            panel.save_meta(meta)
+            self.assertEqual(panel.expire_users(), ['client'])
+            self.assertEqual(panel.PASSWD.read_bytes(), native.read_bytes())
+            panel.lock_password('client', False)
+            self.assertEqual(panel.PASSWD.read_bytes(), original)
+
+    @unittest.skipUnless(os.environ.get('USERRTM_REAL_OCPASSWD') == '1', 'requires ocserv package')
     def test_real_ocpasswd_customer_lifecycle(self):
         self.assertIsNotNone(shutil.which('ocpasswd'))
         # No daemon, production credential file or service controls are used.

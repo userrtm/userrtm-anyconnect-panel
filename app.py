@@ -727,13 +727,38 @@ def csrf_token():
     return token
 
 
+def admin_session_tag(row):
+    # Bind the signed cookie to the credentials that were actually verified.
+    # The panel secret also protects backups and VPN data. Never rotate it here.
+    key = app.secret_key.encode() if isinstance(app.secret_key, str) else app.secret_key
+    identity = json.dumps(["admin-session-v1", row["rowid"], row["username"], row["password_hash"]])
+    return hmac.new(key, identity.encode(), sha256).hexdigest()
+
+
+def current_admin_session():
+    tag = session.get("admin_tag")
+    if not isinstance(tag, str) or not tag.isascii():
+        return False
+    # Recheck on each request, across all workers, without creating an empty
+    # database or running migrations when a backup is being restored.
+    try:
+        with closing(sqlite3.connect(DB_PATH.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as con:
+            con.row_factory = sqlite3.Row
+            row = con.execute("SELECT rowid, username, password_hash FROM admins WHERE username=?",
+                              (session["admin"],)).fetchone()
+        return bool(row and row["password_hash"] and secrets.compare_digest(tag, admin_session_tag(row)))
+    except (OSError, sqlite3.Error):
+        return False
+
+
 @app.before_request
 def expire_admin_session():
     # Count from sign-in even if a later dashboard request writes another cookie.
     if session.get("admin"):
         started = session.get("login_at")
         now = time.time()
-        if type(started) not in (int, float) or not 0 <= now - started < app.permanent_session_lifetime.total_seconds():
+        if (type(started) not in (int, float) or not 0 <= now - started < app.permanent_session_lifetime.total_seconds()
+                or not current_admin_session()):
             session.clear()
 
 
@@ -1539,13 +1564,14 @@ def login_post():
         return login_form("Çok fazla deneme. 15 dakika sonra tekrar deneyin.", 429)
     username = request.form.get("username", "")[:32]
     password = request.form.get("password", "")[:256]
-    row = con.execute("SELECT username,password_hash FROM admins WHERE username=?", (username,)).fetchone()
+    row = con.execute("SELECT rowid, username, password_hash FROM admins WHERE username=?", (username,)).fetchone()
     if row and check_password_hash(row["password_hash"], password):
         con.execute("DELETE FROM login_attempts WHERE ip=?", (ip,))
         con.commit()
         con.close()
         session.clear()
         session["admin"] = username
+        session["admin_tag"] = admin_session_tag(row)
         session["login_at"] = now
         session["csrf"] = secrets.token_urlsafe(32)
         session.permanent = True
@@ -2854,10 +2880,15 @@ def api_admin_password():
             raise ValueError("Yeni panel şifresi boş olamaz; en fazla 256 karakter olabilir.")
         con = db()
         try:
-            row = con.execute("SELECT password_hash FROM admins WHERE username=?", (session["admin"],)).fetchone()
-            if not row or not check_password_hash(row["password_hash"], current):
+            row = con.execute("SELECT rowid, username, password_hash FROM admins WHERE username=?",
+                              (session["admin"],)).fetchone()
+            if (not row or not secrets.compare_digest(session["admin_tag"], admin_session_tag(row))
+                    or not check_password_hash(row["password_hash"], current)):
                 raise ValueError("Mevcut panel şifresi hatalı.")
-            con.execute("UPDATE admins SET password_hash=? WHERE username=?", (generate_password_hash(new), session["admin"]))
+            changed = con.execute("UPDATE admins SET password_hash=? WHERE rowid=? AND username=? AND password_hash=?",
+                                  (generate_password_hash(new), row["rowid"], row["username"], row["password_hash"]))
+            if changed.rowcount != 1:
+                raise ValueError("Yönetici hesabı değişti. Yeniden giriş yapın.")
             con.commit()
         finally:
             con.close()

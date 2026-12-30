@@ -37,27 +37,23 @@ PY
 }
 admin_python() {
   "$APP_DIR/.venv/bin/python" /dev/fd/3 "$DB_PATH" "$@" 3<<'PY'
-import getpass, grp, os, re, secrets, sqlite3, sys
+import getpass, re, secrets, sqlite3, sys
 from werkzeug.security import generate_password_hash
-from pathlib import Path
 db=sys.argv[1]
 mode=sys.argv[2]
 con=sqlite3.connect(db)
-def invalidate_sessions():
-    p=Path('/etc/ocserv-panel/secret_key')
-    p.write_text(secrets.token_hex(48)+'\n',encoding='utf-8')
-    os.chown(p,0,grp.getgrnam('ocserv-panel').gr_gid)
-    os.chmod(p,0o640)
 if mode == 'username':
     old=input('Mevcut yönetici kullanıcı adı: ').strip()
     new=input('Yeni yönetici kullanıcı adı: ').strip()
     if not re.fullmatch(r'[A-Za-z0-9_-]{3,32}', new):
         raise SystemExit('Kullanıcı adı 3–32 karakter olmalı; harf, rakam, _ veya - kullan.')
-    cur=con.execute('UPDATE admins SET username=? WHERE username=?', (new, old))
+    # Renew the SQLite row identity in the same transaction. Restoring an old
+    # username must not revive its cookies, even when the password is unchanged.
+    cur=con.execute('UPDATE admins SET username=?, rowid=? WHERE username=?',
+                    (new, -1-secrets.randbits(63), old))
     if cur.rowcount != 1:
         raise SystemExit('Yönetici hesabı bulunamadı.')
     con.commit()
-    invalidate_sessions()
     print('Yönetici kullanıcı adı güncellendi.')
 elif mode == 'password':
     username=input('Yönetici kullanıcı adı: ').strip()
@@ -71,7 +67,6 @@ elif mode == 'password':
     if cur.rowcount != 1:
         raise SystemExit('Yönetici hesabı bulunamadı.')
     con.commit()
-    invalidate_sessions()
     print('Panel şifresi güncellendi.')
 else:
     raise SystemExit('Bilinmeyen işlem.')

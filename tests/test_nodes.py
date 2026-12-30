@@ -8,6 +8,7 @@ import time
 import unittest
 from contextlib import ExitStack
 from contextlib import ExitStack
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -844,7 +845,8 @@ class NodeTests(unittest.TestCase):
         def poll(config, payload):
             reply = self.node_sync(config['key'], **payload)
             if reply is None:
-                raise HTTPError('https://panel.example.test', 401, 'Revoked', {}, None)
+                raise HTTPError('https://panel.example.test', 401, 'Revoked', {},
+                                BytesIO(b'{"error":"Invalid node credentials."}'))
             return reply
 
         with ExitStack() as stack:

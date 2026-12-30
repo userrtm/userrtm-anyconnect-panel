@@ -4,6 +4,7 @@ import argparse
 import fcntl
 import getpass
 import hashlib
+import http.client
 import ipaddress
 import json
 import os
@@ -17,7 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from functools import lru_cache
 from pathlib import Path
 from urllib.error import HTTPError
@@ -696,7 +697,7 @@ def accept_engine(job, config):
             or job['build'] not in ENGINE_BUILDS or type(job['deadline']) is not int
             or not 0 < job['deadline'] - time.time() <= 180 or config.get('admission') is not True
             or config.get('next_host') or config.get('staged') or not has_admission_hooks()
-            or NODE_VERSION.read_text().strip() != '1.8.93'):
+            or NODE_VERSION.read_text().strip() != '1.8.94'):
         return
     run_id = job['id']
     if engine_state().get('engine_status', {}).get('id') == run_id:
@@ -778,7 +779,7 @@ def prepare_and_align(build, directory, deadline):
     try:
         updater = runpy.run_path(str(NODE_VERSION.with_name('update_panel.py')))
         version, revision = updater['update_candidate']()
-        if version != '1.8.93' or NODE_VERSION.read_text().strip() != version:
+        if version != '1.8.94' or NODE_VERSION.read_text().strip() != version:
             raise ValueError('Node release changed.')
         updater['fetch_release'](version, revision, directory, files=ENGINE_FILES)
         scripts = directory / 'scripts'
@@ -828,9 +829,38 @@ def align_engine(run_id, build, deadline):
         engine_progress(run_id, result)
 
 
-def synchronize():
+def node_key_rejected(error):
+    """Only the panel's explicit rejection revokes an unexpired lease."""
+    if error.code != 401:
+        return False
+    try:
+        data = error.read(1025)
+        return len(data) <= 1024 and json.loads(data) == {'error': 'Invalid node credentials.'}
+    except (OSError, ValueError, TypeError, RecursionError, http.client.HTTPException):
+        return False
+
+
+def discard_snapshot():
+    SNAPSHOT.unlink(missing_ok=True)
+    apply_accounts({})
+
+
+@contextmanager
+def sync_lock():
     with (RUNTIME / 'sync.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        except Exception:
+            # Include deadlines crossed during a request or validation failure.
+            cached = read_json(SNAPSHOT, {})
+            if cached and cached.get('deadline', 0) <= boot_seconds():
+                discard_snapshot()
+            raise
+
+
+def synchronize():
+    with sync_lock():
         if OCSERV.is_file():
             try:
                 repair_transport(if_needed=True)
@@ -838,10 +868,19 @@ def synchronize():
                 print(f'VPN recovery settings could not be applied: {error}', file=sys.stderr)
         config = read_json(CONFIG, {})
         snapshot = read_json(SNAPSHOT, {})
+        guarded_refresh = False
         if snapshot.get('deadline', 0) <= boot_seconds():
-            SNAPSHOT.unlink(missing_ok=True)
-            snapshot = {}
-        apply_accounts(snapshot.get('accounts', {}))
+            # The online gate refuses every new login against an expired
+            # snapshot. Only there can we refresh before disconnecting users.
+            if snapshot.get('accounts') and config.get('admission') is True and has_admission_hooks():
+                # If this process is killed, the next sync must revoke first.
+                write_json(SNAPSHOT, {'deadline': 0})
+                guarded_refresh = True
+            else:
+                discard_snapshot()
+            snapshot = {}  # Never renew from a cached revision after expiry.
+        else:
+            apply_accounts(snapshot.get('accounts', {}))
         try:
             health = local_health(config)
         except (OSError, ValueError, subprocess.SubprocessError):
@@ -877,21 +916,20 @@ def synchronize():
         try:
             reply = fetch(config, report)
         except HTTPError as exc:
-            if exc.code == 401:
-                SNAPSHOT.unlink(missing_ok=True)
-                apply_accounts({})
+            with exc:
+                rejected = node_key_rejected(exc)
+            if rejected:
+                discard_snapshot()
                 if config.get('staged') and not config.get('reenroll'):
                     write_json(CONFIG, {**config, 'reenroll': True})
             raise
+        if not isinstance(reply, dict) or (guarded_refresh and reply.get('admission') is not True):
+            raise ValueError('Invalid node sync response.')
         if (reply['host'], reply['port']) != (config['host'], config['port']):
             if reply['host'] != config.get('next_host') or reply['port'] != config['port']:
                 raise ValueError('The panel node address changed. Re-enroll this server.')
             config['host'] = config.pop('next_host')
             config.pop('previous_pair', None)
-            write_json(CONFIG, config)
-        if config.get('staged') and reply.get('staged') is not True:
-            config.pop('staged')
-            config.pop('reenroll', None)
             write_json(CONFIG, config)
         revision, accounts = reply['revision'], reply['accounts']
         if not isinstance(revision, str) or not REVISION.fullmatch(revision):
@@ -902,8 +940,12 @@ def synchronize():
             accounts = snapshot['accounts']
         else:
             validate_accounts(accounts, revision)
-        if reconcile_usage(reply, accounts, started + LEASE_SECONDS):
+        if reconcile_usage(reply, accounts, 0 if guarded_refresh else started + LEASE_SECONDS):
             sample = {}  # Collected before this reset. Wait for the next clean sample.
+        if config.get('staged') and reply.get('staged') is not True:
+            config.pop('staged')
+            config.pop('reenroll', None)
+            write_json(CONFIG, config)
         # A panel can still remember an earlier enrollment after local recovery.
         # Only enable the gate after sending a complete bootstrap inventory.
         if reply.get('admission') is True and report['checks']['admission'] and not config.get('admission'):
@@ -914,9 +956,13 @@ def synchronize():
             # transport failure never reaches this point or disables the gate.
             config.pop('admission')
             write_json(CONFIG, config)
+        if guarded_refresh:
+            # Keep the gate closed until old credentials and limits are replaced.
+            apply_accounts(accounts)
         write_json(SNAPSHOT, {'revision': revision, 'accounts': accounts, 'deadline': started + LEASE_SECONDS,
                               'usage_epoch': reply.get('usage_epoch', ''), 'usage_resets': reply.get('usage_resets', {})})
-        apply_accounts(accounts)
+        if not guarded_refresh:
+            apply_accounts(accounts)
         requested = reply.get('disconnect_sessions')
         if isinstance(requested, dict) and requested and all(isinstance(keys, list) for keys in requested.values()):
             try:

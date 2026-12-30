@@ -53,7 +53,7 @@ def test_reject_stale_action(hub):
 def test_release_is_pinned(hub, fault, os_version):
     hub['host_platform'] = lambda: dict(os='ubuntu', release=os_version, arch='amd64')
     revision = 'e'*40
-    version = '1.8.93'
+    version = '1.8.94'
     repo = 'example/test'
     name = f'ios-relay-ubuntu{os_version[:2]}-amd64-{revision}'
     url = f'https://github.com/{repo}/releases/download/v{version}/{name}'

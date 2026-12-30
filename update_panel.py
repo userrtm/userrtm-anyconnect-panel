@@ -1000,11 +1000,15 @@ def data_backup(helper_path):
     """The CLI holds CONFIG_LOCK. Snapshot customer data before replacing any code."""
     helper = runpy.run_path(str(helper_path))
     destination = helper['BACKUP_DIR'] / f'userrtm-panel-pre-update-{time.time_ns()}.zip'
-    with helper['CUSTOMER_LOCK'].open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        path, contents = helper['create_backup'](destination)
-        if path.read_bytes() != contents:
-            raise RuntimeError('The customer safety backup failed read-back verification.')
+    if 'live_backup_sources' in helper:
+        path, contents = helper['create_backup'](destination, live=True)
+    else:
+        # A local rollback can supply a helper from before snapshot support.
+        with helper['CUSTOMER_LOCK'].open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            path, contents = helper['create_backup'](destination)
+    if path.read_bytes() != contents:
+        raise RuntimeError('The customer safety backup failed read-back verification.')
     print(f"Customer backup: {path}", flush=True)
 
 

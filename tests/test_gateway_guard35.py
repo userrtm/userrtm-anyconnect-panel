@@ -1,8 +1,8 @@
 """Protect tunnel administration from stale forms, ambiguous selection and duplicate entry servers."""
-import time
 
 import pytest
 
+from admin_fixture import bind_admin_session
 from test_restore_integration import load_module
 from test_tunnel_policy import MAIN, ONE, TWO, call, customer, hub, installed
 
@@ -21,7 +21,7 @@ def admin(hub, monkeypatch):
     client = web.app.test_client()
     assert client.get('/api/tunnel', base_url=BASE).status_code == 401
     with client.session_transaction(base_url=BASE) as session:
-        session.update(admin='test', csrf='test-token', login_at=time.time())
+        bind_admin_session(web, session, 'test', 'test-token')
     return client
 
 

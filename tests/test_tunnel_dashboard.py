@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from admin_fixture import bind_admin_session
 from test_restore_integration import load_module
 from test_tunnel_policy import (
     IP, MAIN, ONE, TWO, assert_only, assign, call, card, connect, customer, hub, installed, publish,
@@ -52,7 +53,7 @@ def dashboard15(panel, hub, monkeypatch):
     assert client.get('/api/tunnel-metrics', base_url=BASE).status_code == 401
     with client.session_transaction(base_url=BASE) as session:
         # Match the token in the browser fixture's rendered template and forward the browser's real header.
-        session.update(admin='alice', csrf='mock', login_at=time.time())
+        bind_admin_session(web, session, 'alice', 'mock')
     requests = []
 
     def intercept(route):

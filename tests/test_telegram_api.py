@@ -2,11 +2,12 @@
 import base64
 import io
 import json
-import time
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+
+from admin_fixture import bind_admin_session
 
 pytest.importorskip("flask")
 BASE = "https://panel.example.test"
@@ -24,7 +25,7 @@ def admin(tmp_path, monkeypatch):
     monkeypatch.setattr(panel, "DB_PATH", tmp_path / "panel.db")
     client = panel.app.test_client()
     with client.session_transaction(base_url=BASE) as session:
-        session.update(admin="test", csrf="csrf-test", login_at=time.time())
+        bind_admin_session(panel, session, "test", "csrf-test")
     return panel, client
 
 

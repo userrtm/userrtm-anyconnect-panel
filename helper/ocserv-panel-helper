@@ -472,6 +472,28 @@ def fast_expiry_sweep():
         return {'expired': expire_users(meta, retry_inactive=True, fast=True)}
 
 
+def lock_expired_passwords(names):
+    """Apply the ocpasswd lock prefix in one atomic pass under CUSTOMER_LOCK."""
+    try:
+        info = PASSWD.lstat()
+    except FileNotFoundError:
+        return  # Profiles without credentials still need to expire.
+    if not filemode.S_ISREG(info.st_mode):
+        raise RuntimeError('Expected a regular customer password file.')
+    logins = {name.encode('ascii') for name in names}
+    lines = PASSWD.read_bytes().splitlines(keepends=True)
+    dirty = False
+    for index, line in enumerate(lines):
+        login, sep, _ = line.partition(b':')
+        if sep and login in logins:
+            prefix, _, digest = line.rpartition(b':')
+            if not digest.startswith((b'!', b'*')):
+                lines[index] = prefix + b':!' + digest
+                dirty = True
+    if dirty:
+        write_config_file(PASSWD, b''.join(lines), 0o600, owner=(info.st_uid, info.st_gid))
+
+
 def expire_users(meta=None, *, retry_inactive=False, fast=False):
     meta = meta or load_meta()
     now = int(time.time())
@@ -485,23 +507,27 @@ def expire_users(meta=None, *, retry_inactive=False, fast=False):
             expires = record.get('expires_at')
             if record.get('status', 'active') != 'active' or not expires or int(expires) > now:
                 continue
-            remaining = 0.35 - (time.monotonic() - started) if fast else 30
-            if remaining <= 0:
+            if fast and time.monotonic() - started >= 0.35:
                 break
-            revoked.add(username)
-            if username not in users_list():
-                # No credential exists to lock, but the expired profile and any old sessions must still be revoked.
-                record['status'] = 'expired'
-                record.pop('pending_move', None)
-                record.pop('web_login_codes', None)
-                record['updated_at'] = now
-            else:
-                disable_entry(username, meta, 'expired', timeout=remaining)
             changed.append(username)
-        except (OSError, RuntimeError, ValueError, TypeError, subprocess.SubprocessError):
+        except (ValueError, TypeError):
             print(f'Could not expire VPN account {username}; will retry.', file=sys.stderr)
     if changed:
-        save_meta(meta)
+        revoked.update(changed)
+        try:
+            with customer_file_change(PASSWD):
+                lock_expired_passwords(changed)
+                for username in changed:
+                    record = meta['users'][username]
+                    record['status'] = 'expired'
+                    record.pop('pending_move', None)
+                    record.pop('web_login_codes', None)
+                    record['updated_at'] = now
+                save_meta(meta, bulk=True)
+        except (OSError, RuntimeError):
+            # A failed disk commit must not skip the session revocation attempt.
+            revoke_local_sessions(revoked, invalidate=changed, budget=0.85 if fast else 1.2)
+            raise
     pending = pending_revocations(meta)
     if retry_inactive:
         if not fast and (meta.get('tunnel_policy') or any(
@@ -5074,7 +5100,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.93' and node.get('admission') is True
+    return (node.get('version') == '1.8.94' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -5146,7 +5172,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.93'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.94'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -7175,9 +7201,9 @@ def runtime_backup_path(name):
             or name.startswith('etc/ocserv/userrtm-panel-update-backup-'))
 
 
-def backup_database_bytes(path):
+def backup_database_bytes(path, *, source=None):
     # SQLite's backup API includes committed frames even if the source is still in WAL mode.
-    # Explicitly close the two handles before reading the destination or replacing live files.
+    # Release the source transaction before reading the destination file.
     deadline = time.monotonic() + 30
 
     def progress(status, remaining, total):
@@ -7186,13 +7212,38 @@ def backup_database_bytes(path):
 
     with tempfile.TemporaryDirectory(prefix='userrtm-db-backup-') as directory:
         target = Path(directory) / path.name
-        with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=15)) as source_db, \
-                closing(sqlite3.connect(target)) as target_db:
-            source_db.backup(target_db, pages=512, progress=progress)
+        if source is None:
+            source = sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=15)
+        with closing(source), closing(sqlite3.connect(target)) as target_db:
+            source.backup(target_db, pages=512, progress=progress)
         return target.read_bytes()
 
 
-def backup_sources(*, raw_databases=False):
+def live_backup_sources():
+    # Pin each SQLite read transaction alongside the file snapshot. A plain
+    # BEGIN is deferred until the first read, even for WAL databases.
+    with ExitStack() as snapshots:
+        deferred, readers = {}, {}
+        with CUSTOMER_LOCK.open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            files, links = backup_sources(deferred=deferred)
+            # Start reads after the file walk. Release the traffic DB first
+            # so disconnect counter writes need not wait for the panel DB.
+            for path in sorted(deferred, key=lambda p: p == PANEL_DATABASE):
+                db = snapshots.enter_context(closing(sqlite3.connect(
+                    path.resolve().as_uri() + '?mode=ro', uri=True, timeout=0.1)))
+                db.execute('BEGIN')
+                db.execute('SELECT count(*) FROM sqlite_master').fetchone()
+                readers[path] = db
+        # Admission can now take its exclusive lock during SQLite copies,
+        # archive validation, compression, encryption and retention.
+        for path, db in readers.items():
+            name = deferred[path]
+            files[name] = (backup_database_bytes(path, source=db), *files[name][1:])
+        return files, links
+
+
+def backup_sources(*, raw_databases=False, deferred=None):
     roots = (CONFIG, PASSWD, USER_CONFIG_DIR, META, SECRET_KEY, NETWORK, VPN_DOMAIN, NODES,
              TUNNEL, HUB_CONFIG, PANEL_DATABASE, Path('/etc/ocserv-panel'), Path('/var/lib/ocserv-panel'),
              Path('/etc/ocserv'), Path('/etc/letsencrypt'), Path('/etc/sysctl.d/90-userrtm-speed.conf'))
@@ -7254,7 +7305,11 @@ def backup_sources(*, raw_databases=False):
                 elif path.is_file():
                     stat = path.stat()
                     if path in databases and not raw_databases:
-                        content = backup_database_bytes(path)
+                        if deferred is None:
+                            content = backup_database_bytes(path)
+                        else:
+                            deferred[path] = rel
+                            content = None
                     else:
                         content = path.read_bytes()
                     files[rel] = (content, stat.st_mode & 0o777, stat.st_uid, stat.st_gid)
@@ -7673,8 +7728,13 @@ def pack_backup(files, links, *, quarantine=False, migration=False):
     return content
 
 
-def create_backup(destination=None, *, telegram_encryption=None):
-    content = pack_backup(*backup_sources())
+def create_backup(destination=None, *, telegram_encryption=None, live=False):
+    try:
+        sources = live_backup_sources() if live else backup_sources()
+    except sqlite3.Error as exc:
+        raise RuntimeError('Could not snapshot the backup databases.') from exc
+    content = pack_backup(*sources)
+    del sources
     extension = '.zip'
     if telegram_encryption is not None:
         # Telegram jobs only persist encrypted output. Local update/rollback snapshots remain ZIPs.
@@ -8400,9 +8460,10 @@ def send_panel_backup(settings=None):
     encryption = telegram_key(settings)
     if encryption is None:
         raise RuntimeError(ENCRYPTION_REQUIRED)
-    with CUSTOMER_LOCK.open('a', encoding='utf-8') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        path, content = create_backup(telegram_encryption=encryption)
+    # Exclude an update/restore without blocking its Telegram job lock.
+    with CONFIG_LOCK.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        path, content = create_backup(telegram_encryption=encryption, live=True)
     # Both manual and scheduled jobs reach this worker. Verify the copy on
     # disk outside the customer lock. Local staging and Telegram delivery have
     # independent results: the in-memory archive already passed create_backup.
@@ -9335,7 +9396,7 @@ _RELAY_DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 _RELAY_HISTORY = Path('/var/lib/userrtm-ocserv-transition')
 _RELAY_HUB_LOCK = Path('/run/userrtm-hub.lock')
 _RELAY_MARK = b'iOS relay bounded DPD retry active'
-_RELAY_VERSION = '1.8.93'
+_RELAY_VERSION = '1.8.94'
 
 
 def _relay_require(condition, message='Ana sunucunun mevcut motoru bu geçişe uygun değil.'):
