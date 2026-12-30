@@ -2388,11 +2388,17 @@ def api_update_status():
     if request.args.get("refresh") == "1":
         available_release.cache_clear()
     latest, checked_at = available_release(int(time.time() // RELEASE_CACHE_SECONDS))
+    status = read_status()
+    # A previous updater could write VERSION before the rest of the package.
+    # Retry only a verified release, never a downgrade or an unverified tag.
+    retry = status.get("phase") in ("interrupted", "failed") and status.get("stage") != "rollback"
     return jsonify(
         current=PANEL_VERSION,
         latest=latest,
-        available=bool(latest and VERSION_FILE.is_file() and version_number(latest) > version_number(PANEL_VERSION)),
-        status=read_status(),
+        available=bool(latest and VERSION_FILE.is_file() and (
+            version_number(latest) > version_number(PANEL_VERSION) or (latest == PANEL_VERSION and retry)
+        )),
+        status=status,
         checked_at=checked_at,
     )
 

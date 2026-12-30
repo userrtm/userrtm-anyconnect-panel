@@ -53,8 +53,14 @@ def test_automatic_prune_only_after_success(installation):
     env.retained[db] = data
     (u.APP / 'app.py').write_bytes(b'# prior copy')
     env.cli('--local', str(ROOT))
-    assert len(u.list_snapshots()) == 3
-    assert u.CONFIG.with_name(json.loads(u.recovery_marker().read_bytes())['file']).exists()
+    # A same-version repair must not designate the damaged copy as the
+    # offline fallback. Retain the three newest snapshots and the known-good
+    # one, consistent with test_retention_opt_in_and_verified_rollback_protected.
+    assert len(u.list_snapshots()) == 4
+    assert [p.exists() for p in paths] == [True, False, False, True, True]
+    assert u.CONFIG.with_name(json.loads(u.recovery_marker().read_bytes())['file']) == paths[0]
+    env.cli('--recover')
+    assert all(path.read_bytes() == data for path, data in env.original.items())
 
 
 def test_malformed_or_unverified_policy_never_prunes(installation):

@@ -609,6 +609,7 @@ class HelperTests(unittest.TestCase):
         def write(path, content, mode, owner=(0, 0)):
             path.write_bytes(content)
         with patch.object(helper, "CONFIG", live), \
+                self.restore_preview({name: b"old"}), \
                 patch.object(helper, "create_backup", return_value=(root / "safety.zip", previous)), \
                 patch.object(helper, "run", side_effect=run), \
                 patch.object(helper, "write_config_file", side_effect=write), \
@@ -697,6 +698,7 @@ class HelperTests(unittest.TestCase):
         def write(path, content, mode, owner=(0, 0)):
             path.write_bytes(content)
         with patch.object(helper, "CONFIG", live), \
+                self.restore_preview({name: b"old"}), \
                 patch.object(helper, "create_backup", side_effect=backup), \
                 patch.object(helper, "run", side_effect=run), \
                 patch.object(helper, "write_config_file", side_effect=write), \
@@ -709,6 +711,7 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(live.read_bytes(), b"latest")
         self.assertEqual(active, {"ocserv-panel.service"})
         with patch.object(helper, "CONFIG", live), \
+                self.restore_preview({name: b"latest"}), \
                 patch.object(helper, "create_backup", side_effect=backup), \
                 patch.object(helper, "run", side_effect=run), \
                 patch.object(helper, "write_config_file", side_effect=write), \
@@ -742,6 +745,10 @@ class HelperTests(unittest.TestCase):
                 manifest["files"][name] = {"sha256": helper.hashlib.sha256(raw).hexdigest(), "mode": 0o600}
             bundle.writestr("manifest.json", json.dumps(manifest))
         return out.getvalue()
+
+    def restore_preview(self, files):
+        return patch.object(helper, "live_backup_sources", return_value=(
+            {name: (data, 0o600, 0, 0) for name, data in files.items()}, {}))
 
     def test_complete_backup_validation_rejects_corruption_and_missing_metadata(self):
         files = self.complete_backup_files(("bob",))
@@ -797,7 +804,8 @@ class HelperTests(unittest.TestCase):
             return SimpleNamespace(returncode=0)
         def write(path, content, mode, owner=(0, 0)):
             path.write_bytes(content)
-        with patch.object(helper, "create_backup", return_value=(root / "safety.zip", self.pack_complete_backup(old))), \
+        with self.restore_preview(old), \
+                patch.object(helper, "create_backup", return_value=(root / "safety.zip", self.pack_complete_backup(old))), \
                 patch.object(helper, "run", side_effect=run), \
                 patch.object(helper, "write_config_file", side_effect=write), \
                 patch.object(helper, "verify_restored_panel"):
@@ -868,7 +876,8 @@ class HelperTests(unittest.TestCase):
             return SimpleNamespace(returncode=0)
         def write(path, content, mode, owner=(0, 0)):
             path.write_bytes(content)
-        with patch.object(helper, "create_backup", return_value=(root / "safety.zip", self.pack_complete_backup(old))), \
+        with self.restore_preview(old), \
+                patch.object(helper, "create_backup", return_value=(root / "safety.zip", self.pack_complete_backup(old))), \
                 patch.object(helper, "run", side_effect=run), \
                 patch.object(helper, "write_config_file", side_effect=write), \
                 patch.object(helper, "verify_restored_panel", side_effect=[RuntimeError("HTTP failure"), None]):
@@ -876,7 +885,8 @@ class HelperTests(unittest.TestCase):
                 helper.apply_backup_archive(self.pack_complete_backup(new), root=root)
         self.assertEqual((root / helper.BACKUP_NODES).read_bytes(), old[helper.BACKUP_NODES])
         self.assertEqual((root / usage_path).read_bytes(), old[usage_path])
-        with patch.object(helper, "create_backup", return_value=(root / "safety.zip", self.pack_complete_backup(old))), \
+        with self.restore_preview(old), \
+                patch.object(helper, "create_backup", return_value=(root / "safety.zip", self.pack_complete_backup(old))), \
                 patch.object(helper, "run", side_effect=run), \
                 patch.object(helper, "write_config_file", side_effect=write), \
                 patch.object(helper, "verify_restored_panel"):

@@ -2410,6 +2410,7 @@ const words = {
     checkingUpdate: "Sürüm kontrol ediliyor…",
     checkUpdate: "Sürümü kontrol et",
     installUpdate: "Güncellemeyi yükle",
+    retryUpdate: "Güncellemeyi yeniden dene",
     updateBanner: "↑ v{version} hazır",
     updateRunning: "Güncelleme yükleniyor. Panel kısa süreliğine yeniden başlayabilir.",
     updateFailed: "v{version} güncellemesi tamamlanamadı.",
@@ -2534,6 +2535,7 @@ const words = {
     checkingUpdate: "Проверка обновлений…",
     checkUpdate: "Проверить версию",
     installUpdate: "Установить обновление",
+    retryUpdate: "Повторить обновление",
     updateBanner: "↑ Доступна v{version}",
     updateRunning: "Установка обновления. Панель может ненадолго перезапуститься.",
     updateFailed: "Не удалось завершить обновление до v{version}.",
@@ -2658,6 +2660,7 @@ const words = {
     checkingUpdate: "Checking for updates…",
     checkUpdate: "Check version",
     installUpdate: "Install update",
+    retryUpdate: "Retry update",
     updateBanner: "↑ v{version} available",
     updateRunning: "Installing the update. The panel may briefly restart.",
     updateFailed: "The update to v{version} did not complete.",
@@ -3116,6 +3119,7 @@ words.tk = {
   checkingUpdate: "Täzelenmeler barlanýar…",
   checkUpdate: "Wersiýany barla",
   installUpdate: "Täzelenmäni gurna",
+  retryUpdate: "Täzelenmäni gaýtadan synap gör",
   updateBanner: "↑ v{version} elýeterli",
   updateRunning: "Täzelenme gurnalýar. Panel gysga wagtlyk gaýtadan işe girizilip biler.",
   updateFailed: "v{version} wersiýasyna täzelenme tamamlanmady.",
@@ -3914,6 +3918,7 @@ const tunnelDiagnosticWords = {
   restoreKeyLabel: ['Bu yedeğin parolası', 'Passphrase for this backup', 'Пароль этой копии', 'Şu nusganyň paroly'],
   restoreKeyHint: ['Aynı anahtar bu sunucuda kayıtlıysa boş bırakabilirsin. Buraya girdiğin parola yalnızca bu geri yüklemede kullanılır.', 'Leave blank if this server still has the matching key. A passphrase entered here is used for this restore only.', 'Если на сервере есть подходящий ключ, оставьте поле пустым. Введённый здесь пароль используется только для этого восстановления.', 'Şu serwerde degişli açar bar bolsa, boş goýup bilersiňiz. Bu ýere girizilen parol diňe şu dikeldiş üçin ulanylar.'],
   restoreLegacyHint: ['Eski ZIP dosyaları şifrelenmemiş olabilir. Yalnızca kaynağına güvendiğin yedekleri geri yükle.', 'Older ZIP files may be unencrypted. Restore only trusted archives.', 'Старые ZIP-файлы могут быть незашифрованными. Используйте только копии из надёжного источника.', 'Öňki ZIP nusgalary şifrlenmedik bolup biler. Diňe ygtybarly nusgalary dikeldiň.'],
+  restoreCapacity: ['Yedek sınırı aşıldı. Geri yükleme, servisler durdurulmadan iptal edildi.', 'Backup limit exceeded. Restore was cancelled before stopping services.', 'Превышен лимит резервной копии. Восстановление отменено до остановки служб.', 'Ätiýaçlyk nusgasynyň çäginden geçildi. Hyzmatlar duruzylmazdan öň dikeldiş ýatyryldy.'],
   restoreRolledBack: ['Geri yükleme başarısız oldu. Önceki dosyalar ve servis durumları geri alındı.', 'Restore failed. Previous files and service states were recovered.', 'Восстановление не удалось. Возвращены прежние файлы и состояния служб.', 'Dikeldiş başa barmady. Öňki faýllar we hyzmat ýagdaýlary dikeldildi.'],
   restoreNeedsHelp: ['Otomatik geri alma tamamlanamadı. Yeniden denemeden önce VPS’teki emniyet yedeğini ve servisleri kontrol et.', 'Automatic rollback did not finish. Check the safety backup and services on the VPS before retrying.', 'Автоматический откат не завершён. Проверьте страховочную копию и службы на VPS перед повтором.', 'Awtomatik yzyna gaýtarmak tamamlanmady. Täzeden synanyşmazdan öň VPS-däki ätiýaçlyk nusgasyny we hyzmatlary barlaň.'],
   restoreRejected: ['Yedek doğrulanamadı. Dosyayı ve yedek oluşturulurken kullanılan parolayı kontrol et.', 'Backup validation failed. Check the file and the original passphrase.', 'Не удалось проверить копию. Проверьте файл и исходный пароль.', 'Nusgany barlap bolmady. Faýly we öňki paroly barlaň.'],
@@ -12199,7 +12204,7 @@ async function pollBackupJob(kind, id, resultElement) {
       if (status?.id !== id) continue;  // Ignore a different worker's result.
       if (status.phase === 'failed') {
         display.dataset.tone = 'bad';
-        const reason = { restore_rolled_back:'restoreRolledBack', rollback_failed:'restoreNeedsHelp',
+        const reason = { restore_capacity:'restoreCapacity', restore_rolled_back:'restoreRolledBack', rollback_failed:'restoreNeedsHelp',
           encryption_required:'backupKeyNeeded' }[status.error_code] || backupErrors.get(status.error_code);
         display.textContent = t(reason || (restore ? 'backupRestoreFailed' : 'backupFailed'));
         toast(display.textContent, true);
@@ -12455,24 +12460,35 @@ function renderUpdateJob() {
   $('#update-reconnecting').textContent = updateConnection ? t(updateConnection) : '';
 }
 
+function updateWarning(status) {
+  if (status?.stage === 'rollback' && status.phase === 'failed') return t('rollbackFailed');
+  if (status?.phase === 'interrupted') return t('updateInterrupted');
+  if (status?.phase === 'failed') return t('updateFailedGeneric');
+  return '';
+}
+
 function renderUpdate() {
   const running = requestingUpdate || updateJob?.phase === 'running';
   $('#refresh-customers').classList.toggle('panel-updating', running && updateConnection !== 'updateTimeout');
   const available = updateInfo?.available && !running && !checkingRelease;
   const banner = $('#update-banner');
   const install = $('#install-update');
+  const warning = updateWarning(updateJob);
   banner.classList.toggle('hidden', !available);
-  banner.textContent = available ? fill('updateBanner', { version:updateInfo.latest }) : '';
+  const retry = warning && updateJob.stage !== 'rollback';
+  banner.textContent = available ? (retry ? t('retryUpdate') : fill('updateBanner', { version:updateInfo.latest })) : '';
+  install.textContent = t(retry ? 'retryUpdate' : 'installUpdate');
   install.classList.toggle('hidden', !available);
   setBusy($('#check-update'), checkingRelease);
   $('#check-update').disabled = running || checkingRelease;
   let message = t('checkingUpdate');
   if (running) message = fill('installedVersion', { version:shownVersion });
   else if (checkingRelease) message = t('checkingUpdate');
+  else if (warning) message = warning + (available ? ' ' + fill('releaseInfo', { current:updateInfo.current, latest:updateInfo.latest }) : '');
   else if (available) message = fill('releaseInfo', { current:updateInfo.current, latest:updateInfo.latest });
   else if (updateInfo?.latest) message = fill('upToDate', { version:updateInfo.current });
   else if (updateInfo) message = fill('releaseUnavailable', { version:updateInfo.current || shownVersion });
-  settingStatus('settings-update', available ? banner.textContent : running ? t('updateRunning') : 'v'+shownVersion, available ? 'good' : '');
+  settingStatus('settings-update', available ? banner.textContent : running ? t('updateRunning') : 'v'+shownVersion, warning ? 'warn' : available ? 'good' : '');
   $('#update-details').textContent = message;
   $('#update-checked-at').textContent = updateInfo?.checked_at
     ? fill('checkedAt', { time:new Date(updateInfo.checked_at * 1000).toLocaleTimeString(locale()) }) : '';
@@ -12496,8 +12512,9 @@ async function refreshUpdate(manual = false, showResult = true) {
       if (updateJob.phase === 'running') void watchUpdate();
     }
     if (manual && showResult) {
+      const warning = updateWarning(result.status);
       const key = result.available ? 'releaseInfo' : result.latest ? 'upToDate' : 'releaseUnavailable';
-      toast(fill(key, { current:result.current, latest:result.latest, version:result.current }), !result.latest);
+      toast(warning || fill(key, { current:result.current, latest:result.latest, version:result.current }), Boolean(warning) || !result.latest);
     }
   } catch (failure) {
     // A previous offer is stale after a failed verification.
