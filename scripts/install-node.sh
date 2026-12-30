@@ -65,7 +65,7 @@ echo "[1/4] Checking node registration, DNS and VPN ports..."
 install_node_packages() {
   export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
   apt-get -o Acquire::Retries=3 -o Acquire::ForceIPv4=true update
-  packages=(ocserv certbot iptables iproute2 ca-certificates openssl)
+  packages=(ocserv certbot iptables iproute2 ca-certificates openssl python3-cryptography)
   apt-get --simulate --no-remove install "${packages[@]}"
   # Never persist temporary masks across a reboot. Even a partially completed
   # mask, interrupted apt process or failed unmask must clean up both units.

@@ -1,0 +1,297 @@
+"""Install a device-only trust set alongside a managed ocserv password login.
+
+No private CA data is distributed. A sync may change the public trust set but
+never opts a gateway in, restarts an active service or replaces custom auth.
+The caller holds the role's configuration lock. The online admission hook
+still checks the device generation and account on every connection.
+"""
+import contextlib
+import datetime
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import tempfile
+
+SERVICE = 'ocserv.service'
+HOOK = '/usr/local/sbin/ocserv-panel-traffic'
+CA_FILE = 'device-ca.pem'
+# The TLS authorities vector has a 16-bit length. Bound the total names as
+# well as the response, even if a future certificate template changes.
+MAX_DEVICES = 640
+MAX_PEM_BYTES = 2 * 1024 * 1024
+PEM = re.compile(r'-----BEGIN CERTIFICATE-----\n(?:[A-Za-z0-9+/=]+\n)+-----END CERTIFICATE-----\n')
+AUTH = {'"plain[passwd=/run/ocserv-node/ocpasswd]"', '"plain[passwd=/etc/ocserv/ocpasswd]"'}
+POLICY = ('enable-auth', 'ca-cert', 'cert-user-oid', 'cert-group-oid')
+UNMANAGED = {'config-per-group', 'default-group-config', 'select-group', 'default-select-group',
+             'auto-select-group', 'select-group-by-url', 'acct', 'include', 'crl'}
+
+
+def require(condition):
+    if not condition:
+        raise ValueError('Unsafe or unsupported VPN device gateway configuration.')
+
+
+def validated_groups(bundle):
+    """Validate every trust anchor, including boundaries between PEM records."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+    from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
+    require(isinstance(bundle, dict) and set(bundle) == {'ca', 'count'})
+    data, count = bundle['ca'], bundle['count']
+    require(isinstance(data, str) and len(data) <= MAX_PEM_BYTES and data.isascii()
+            and type(count) is int and 0 <= count <= MAX_DEVICES)
+    names, groups = set(), set()
+    offset = name_size = 0
+    now = datetime.datetime.now(datetime.timezone.utc)
+    for _ in range(count):
+        match = PEM.match(data, offset)
+        require(match and len(match[0]) <= 3072)
+        offset = match.end()
+        raw = match[0].encode('ascii')
+        try:
+            cert = x509.load_pem_x509_certificate(raw)
+            require(cert.public_bytes(serialization.Encoding.PEM) == raw and cert.subject == cert.issuer)
+            cn, = cert.subject.get_attributes_for_oid(x509.NameOID.COMMON_NAME)
+            group = f'ac98-{cert.serial_number:040x}'
+            require(len(cert.subject) == 1 and re.fullmatch(r'UserrTM-[A-Za-z0-9_-]{24}', cn.value)
+                    and cn.value not in names and 0 < cert.serial_number < 2**159 and group not in groups)
+            name_size += 2 + len(cert.subject.public_bytes())
+            require(name_size <= 48 * 1024)
+            names.add(cn.value)
+            groups.add(group)
+            basic = cert.extensions.get_extension_for_class(x509.BasicConstraints).value
+            key_use = cert.extensions.get_extension_for_class(x509.KeyUsage).value
+            require(basic.ca and basic.path_length == 0 and key_use.key_cert_sign)
+            if hasattr(cert, 'not_valid_before_utc'):
+                start, end = cert.not_valid_before_utc, cert.not_valid_after_utc
+            else:
+                start = cert.not_valid_before.replace(tzinfo=datetime.timezone.utc)
+                end = cert.not_valid_after.replace(tzinfo=datetime.timezone.utc)
+            key = cert.public_key()
+            require(start <= now < end and isinstance(key, rsa.RSAPublicKey) and key.key_size == 2048
+                    and isinstance(cert.signature_hash_algorithm, hashes.SHA256))
+            key.verify(cert.signature, cert.tbs_certificate_bytes, padding.PKCS1v15(), hashes.SHA256())
+        except (x509.ExtensionNotFound, x509.DuplicateExtension, InvalidSignature, UnsupportedAlgorithm) as error:
+            raise ValueError('Invalid device trust certificate.') from error
+    require(offset == len(data))
+    return groups
+
+
+def _inert_ca():
+    """An empty CA file is not loadable by all ocserv versions. Discard its
+    only signing key without ever issuing a client certificate."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, 'UserrTM-Disabled')])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(minutes=5))
+            .not_valid_after(now + datetime.timedelta(days=3650))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+            .sign(key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM))
+
+
+def _settings(directory):
+    require(directory.is_absolute() and '..' not in directory.parts
+            and re.fullmatch(r'/[A-Za-z0-9_./-]+', str(directory)))
+    return {'enable-auth': '"certificate"', 'ca-cert': str(directory / CA_FILE),
+            'cert-user-oid': '2.5.4.3', 'cert-group-oid': '2.5.4.11'}
+
+
+def prepare_config(text, directory, *, enabled):
+    """Update the global policy and only the hub's managed copies of it."""
+    policy = _settings(directory)
+    lines = text.splitlines(keepends=True)
+    sections = [{}]
+    managed = False
+    remove = set()
+    for i, line in enumerate(lines):
+        if line.strip() == '# BEGIN UserrTM ingress vhosts':
+            require(not managed and len(sections) == 1)
+            managed = True
+        if line.strip() == '# END UserrTM ingress vhosts':
+            require(managed)
+            managed = False
+        stripped = line.partition('#')[0].strip()
+        if stripped.startswith('['):
+            require(managed and re.fullmatch(r'\[vhost:[a-zA-Z0-9.-]+\]', stripped))
+            sections.append({})
+            continue
+        if not stripped or stripped.startswith(';'):
+            continue
+        key, sep, value = stripped.partition('=')
+        key = key.strip().lower()
+        require(sep and key not in UNMANAGED)
+        if key in {*POLICY, 'auth', 'connect-script', 'disconnect-script'}:
+            require(key not in sections[-1])
+            sections[-1][key] = (i, value.strip())
+            if key in policy:
+                remove.add(i)
+    require(not managed)
+    original = sections[0]
+    for hook in ('connect-script', 'disconnect-script'):
+        require(original.get(hook, (None, None))[1] == HOOK)
+    active = original.get('ca-cert', (None, None))[1] == policy['ca-cert']
+    insert = set()
+    for section in sections:
+        auth_index, auth = section.get('auth', (None, None))
+        require(auth in AUTH and auth == original['auth'][1])
+        if section is not original:
+            require('connect-script' not in section and 'disconnect-script' not in section)
+        present = {key: pair[1] for key, pair in section.items() if key in policy}
+        require(present == (policy if active else {}))
+        insert.add(auth_index)
+    if active == enabled:
+        return text
+    block = ''.join(f'{key} = {value}\n' for key, value in policy.items()) if enabled else ''
+    result = []
+    for i, line in enumerate(lines):
+        if i not in remove:
+            result.append(line)
+            if i in insert and block:
+                require(line.endswith('\n'))
+                result.append(block)
+    return ''.join(result)
+
+
+def _trusted(path, *, folder=False):
+    info = path.lstat()
+    require((stat.S_ISDIR(info.st_mode) if folder else stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
+            and info.st_uid == os.geteuid() and not info.st_mode & 0o022)
+    return stat.S_IMODE(info.st_mode)
+
+
+def _replace(path, data, mode=0o600):
+    if data is None:
+        path.unlink(missing_ok=True)
+    else:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+            tmp = Path(out.name)
+            try:
+                os.fchmod(out.fileno(), mode)
+                out.write(data)
+                out.flush()
+                # ocserv compares integral mtime with the last TLS load using
+                # strict >. Cover two issuer changes in the same second,
+                # including a rollback, without sleeping in the login path.
+                if path.name == CA_FILE:
+                    stamp = os.fstat(out.fileno()).st_mtime_ns + 1_000_000_000
+                    os.utime(out.fileno(), ns=(stamp, stamp))
+                os.fsync(out.fileno())
+                os.replace(tmp, path)
+            finally:
+                tmp.unlink(missing_ok=True)
+    fd = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _idle(command):
+    result = command('occtl', '--json', 'show', 'users', timeout=3)
+    if result.returncode or json.loads(result.stdout) != []:
+        raise RuntimeError('VPN sessions still active. Wait for an empty session list.')
+
+
+def apply_gateway(bundle, *, config_path, directory, command, admission,
+                  allow_restart=False, gate=None, health=None):
+    """None withdraws all authorities. Only an explicit idle-time transition
+    can add/remove enable-auth. Timer calls can replace public CAs using HUP.
+    A revoked group is also refused by the online gate, even for cached TLS."""
+    directory, config_path = Path(directory), Path(config_path)
+    require(directory.parent == config_path.parent)
+    _trusted(config_path.parent, folder=True)
+    mode = _trusted(config_path)
+    old = config_path.read_bytes()
+    text = old.decode()
+    target = directory / CA_FILE
+    active = str(target) in text
+    want = bundle is not None
+    if not active and not want:
+        return 'disabled'
+    if want:
+        require(admission is True)
+        validated_groups(bundle)
+    if not active and not allow_restart:
+        return 'pending'
+    enabled = want or not allow_restart
+    candidate = prepare_config(text, directory, enabled=enabled).encode()
+    transition = candidate != old
+    if transition:
+        require(allow_restart is True and gate is not None)
+    if not directory.exists():
+        directory.mkdir(mode=0o700)
+    require(not _trusted(directory, folder=True) & 0o077)
+    for item in (target, directory / 'disabled.pem'):
+        if os.path.lexists(item):
+            _trusted(item)
+            require(item.stat().st_size <= MAX_PEM_BYTES)
+    previous = target.read_bytes() if target.exists() else None
+    data = None
+    if enabled:
+        if want and bundle['count']:
+            data = bundle['ca'].encode('ascii')
+        else:
+            inert = directory / 'disabled.pem'
+            if not inert.exists():
+                _replace(inert, _inert_ca())
+            data = inert.read_bytes()
+    state = 'ready' if want else 'disabled'
+    if not transition and data == previous:
+        return state
+    with contextlib.ExitStack() as stack:
+        if transition:
+            lock = stack.enter_context(Path(gate).open('a'))
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _idle(command)
+        command('systemctl', 'is-active', '--quiet', SERVICE, timeout=3)
+        require(config_path.read_bytes() == old)
+        with tempfile.TemporaryDirectory(dir=directory) as folder:
+            scratch = Path(folder)
+            staged = scratch / 'candidate.conf'
+            if data is not None:
+                (scratch / CA_FILE).write_bytes(data)
+            staged.write_bytes(candidate.replace(str(target).encode(), str(scratch / CA_FILE).encode()))
+            command('ocserv', '-t', '-c', str(staged), timeout=8)
+        if transition:
+            _idle(command)
+        require(config_path.read_bytes() == old)
+
+        def activate():
+            if transition:
+                command('systemctl', 'restart', SERVICE, timeout=45)
+            else:
+                command('systemctl', 'kill', '--kill-who=main', '--signal=HUP', SERVICE, timeout=5)
+            command('systemctl', 'is-active', '--quiet', SERVICE, timeout=3)
+            if health is not None and health() is not True:
+                raise RuntimeError('VPN service did not pass the post-change health check.')
+
+        launched = False
+        try:
+            if enabled:
+                _replace(target, data)
+            if transition:
+                _replace(config_path, candidate, mode)
+            command('ocserv', '-t', '-c', str(config_path), timeout=8)
+            launched = True
+            activate()
+            if not enabled:
+                _replace(target, None)
+        except BaseException:
+            try:
+                if transition:
+                    _replace(config_path, old, mode)
+                _replace(target, previous)
+                if launched:
+                    activate()
+            except Exception as error:
+                raise RuntimeError('VPN device login rollback requires inspection.') from error
+            raise
+    return state

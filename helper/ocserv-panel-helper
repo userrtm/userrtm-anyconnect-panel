@@ -4501,6 +4501,8 @@ def node_report(req):
     if isinstance(checks, dict):
         clean.update(node_listener_report(req))
         clean.update(node_pool_report(checks))
+        if checks.get('device_gateway') in ('off', 'pending', 'ready', 'error'):
+            clean['device_gateway'] = checks['device_gateway']
         if checks.get('video_return') is True:
             clean['video_return'] = True
         if 'engine_platform' in checks or 'host_platform' in checks:
@@ -5055,6 +5057,7 @@ def session_admission(registry, source, request):
     """Serialized by CUSTOMER_LOCK, including competing local and remote connects."""
     if not isinstance(request, dict):
         return {'allowed': False}
+    approval = {}
     if request.get('event') == 'connect':
         try:
             change = registry.get('conversion')
@@ -5072,13 +5075,24 @@ def session_admission(registry, source, request):
                     return {'allowed': False}
             if not tunnel_allows(meta, source, request):
                 return {'allowed': False}
-        except (ValueError, TypeError, KeyError, OSError, RuntimeError):
+            if 'device_group' in request:
+                name = request['username']
+                if source == 'local':
+                    if not local_device_enabled():
+                        return {'allowed': False}
+                elif ((node.get('checks') or {}).get('device_gateway') != 'ready'
+                      or not fresh_node_check(node, int(time.time()))):
+                    return {'allowed': False}
+                if not device_admitted(name, meta['users'][name], request['device_group']):
+                    return {'allowed': False}
+                approval['device_allowed'] = True
+        except (ValueError, TypeError, KeyError, OSError, RuntimeError, sqlite3.Error):
             return {'allowed': False}
     state = admission_state(registry)
     if source == 'local' and (not registry['nodes'] or state is None):
         # Native ocserv limits do not reserve a shared slot. Tell the local
         # hook it can skip reloading the helper and locking on disconnect.
-        return {'allowed': True, 'release_required': False}
+        return {'allowed': True, 'release_required': False, **approval}
     if state is None or not isinstance(request, dict):
         return {'allowed': False}
     name = request.get('username')
@@ -5114,7 +5128,7 @@ def session_admission(registry, source, request):
                 or not re.fullmatch(r'[0-9a-f]{64}', supplied) or not secrets.compare_digest(proof, supplied)):
             return {'allowed': False}
     if existing and existing['grant'] == grant:
-        return {'allowed': not existing.get('released')}  # Idempotent retry.
+        return {'allowed': not existing.get('released'), **approval}  # Idempotent retry.
     if existing and not existing.get('released'):
         return {'allowed': False}
     count = sum(not entry.get('released') for sid, users in slots.items()
@@ -5124,7 +5138,7 @@ def session_admission(registry, source, request):
         return {'allowed': False}
     current[worker] = {'at': now, 'grant': grant}
     save_nodes(registry)  # Durable reservation before acknowledging the hook.
-    return {'allowed': True}
+    return {'allowed': True, **approval}
 
 
 def limit_digest(secret, value):
@@ -5526,7 +5540,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.97' and node.get('admission') is True
+    return (node.get('version') == '1.8.98' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -5598,7 +5612,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.97'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.98'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -6555,6 +6569,8 @@ def node_action(req):
         return {'host': node['host'], 'port': node['port'], 'revision': revision, 'customer_usage': True,
                 **({'pending_host': pending_host} if isinstance(req.get('setup'), dict) else {}),
                 'accounts': None if reported == revision else accounts,
+                **node_device_trust(checks, records, accounts, node.get('admission') is True
+                                    and admission_state(registry) is not None and not node.get('maintenance')),
                 **({'move_evidence': True} if observe_moves else {}),
                 'usage_ticket': node['usage_ticket'], 'usage_epoch': epoch, 'usage_resets': resets,
                 'admission': bool(node.get('admission') and admission_state(registry) is not None),
@@ -7051,11 +7067,811 @@ def active_customer(token, field, meta=None):
     return username, record, entry
 
 
+# BEGIN bundled device modules
+def device_identity_module():
+    """Issue one mobile VPN identity per enrollment. Only public issuers persist.
+
+    The caller authenticates the account and checks its current generation under
+    the customer lock. It must supply a fresh grant map for EACH gateway and
+    replace its entire trust bundle on synchronization, including empty bundles.
+    Never install these issuers as system-wide trust anchors.
+    """
+    import base64
+    import hashlib
+    import os
+    import re
+    import sqlite3
+    import stat
+    import time
+    import unicodedata
+    from contextlib import contextmanager
+    from datetime import datetime, timezone
+    from pathlib import Path
+
+    from cryptography import x509
+    from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+    from cryptography.hazmat.primitives.serialization import pkcs12
+    from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+
+    class DeviceError(ValueError):
+        """Public error without credential, device label or database details."""
+
+
+    def _account(username, generation):
+        if not (isinstance(username, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,32}', username)
+                and isinstance(generation, str) and re.fullmatch(r'[0-9a-f]{64}', generation)):
+            raise DeviceError('Invalid device account.')
+
+
+    def _label(value):
+        if not isinstance(value, str) or len(value) > 64 or any(
+                unicodedata.category(c).startswith('C') for c in value):
+            raise DeviceError('Invalid device name.')
+        value = unicodedata.normalize('NFC', value.strip())
+        if not value:
+            raise DeviceError('Invalid device name.')
+        return value
+
+
+    def _issuer(username, generation, device_id, issued, expires):
+        # Keep CA names short for TLS CertificateRequest and avoid disclosing
+        # usernames or account generations in gateways' public acceptable-CA lists.
+        fields = f'{username}:{generation}:{device_id}:{issued}:{expires}'.encode('ascii')
+        suffix = base64.urlsafe_b64encode(hashlib.sha256(fields).digest()[:18]).decode('ascii')
+        return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'UserrTM-' + suffix)])
+
+
+    def _credential(username, generation, label, password, now, expires):
+        serial = x509.random_serial_number()
+        device_id = f'{serial:040x}'
+        issuer = _issuer(username, generation, device_id, now, expires)
+        subject = x509.Name([
+            x509.NameAttribute(NameOID.COMMON_NAME, username),
+            x509.NameAttribute(NameOID.ORGANIZATIONAL_UNIT_NAME, 'ac98-' + device_id),
+        ])
+        ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        client_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        authority = x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key())
+
+        def sign(name, key, number, is_ca):
+            public = key.public_key()
+            usage = x509.KeyUsage(digital_signature=not is_ca, content_commitment=False,
+                                  key_encipherment=False, data_encipherment=False, key_agreement=False,
+                                  key_cert_sign=is_ca, crl_sign=is_ca, encipher_only=False, decipher_only=False)
+            return (x509.CertificateBuilder().subject_name(name).issuer_name(issuer)
+                    .public_key(public).serial_number(number)
+                    .not_valid_before(datetime.fromtimestamp(now - 300, timezone.utc))
+                    .not_valid_after(datetime.fromtimestamp(expires, timezone.utc))
+                    .add_extension(x509.BasicConstraints(ca=is_ca, path_length=0 if is_ca else None), critical=True)
+                    .add_extension(usage, critical=True)
+                    .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
+                    .add_extension(x509.SubjectKeyIdentifier.from_public_key(public), critical=False)
+                    .add_extension(authority, critical=False)
+                    .sign(ca_key, hashes.SHA256()))
+
+        issuer_cert = sign(issuer, ca_key, serial, True)
+        client_cert = sign(subject, client_key, x509.random_serial_number(), False)
+        # The PKCS#12 friendlyName is a BMPString. Preserve the full UI label
+        # in the database even when it contains a non-BMP glyph.
+        friendly = ''.join(c for c in label if ord(c) <= 0xffff).strip() or 'UserrTM'
+        package = pkcs12.serialize_key_and_certificates(
+            friendly.encode('utf-8'), client_key, client_cert, [issuer_cert],
+            serialization.BestAvailableEncryption(password.encode('ascii')))
+        return device_id, issuer_cert.public_bytes(serialization.Encoding.DER), base64.b64encode(package).decode('ascii')
+
+
+    def _safe_file(info):
+        return (stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                and info.st_nlink == 1 and stat.S_IMODE(info.st_mode) == 0o600)
+
+
+    class DeviceStore:
+        """A private directory with one transactional public-issuer inventory."""
+
+        def __init__(self, root):
+            self.root = Path(root)
+            self.path = self.root / 'devices.sqlite3'
+
+        def _ready(self, create):
+            if create:
+                self.root.mkdir(mode=0o700, exist_ok=True)
+            try:
+                info = self.root.lstat()
+            except FileNotFoundError:
+                return False
+            if not (stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
+                    and stat.S_IMODE(info.st_mode) == 0o700):
+                raise DeviceError('Unsafe device directory.')
+            if create:
+                try:
+                    fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_WRONLY, 0o600)
+                except FileExistsError:
+                    pass
+                else:
+                    os.close(fd)
+            try:
+                info = self.path.lstat()
+            except FileNotFoundError:
+                return False
+            if not _safe_file(info):
+                raise DeviceError('Unsafe device inventory.')
+            for suffix in ('-wal', '-shm', '-journal'):
+                try:
+                    side = self.path.with_name(self.path.name + suffix).lstat()
+                except FileNotFoundError:
+                    continue
+                if not _safe_file(side):
+                    raise DeviceError('Unsafe device inventory.')
+            return True
+
+        @contextmanager
+        def _connection(self, *, write=False, create=False):
+            db = None
+            try:
+                if not self._ready(create):
+                    yield None
+                    return
+                db = sqlite3.connect(self.path.absolute().as_uri() + '?mode=rw', uri=True, timeout=5)
+                db.row_factory = sqlite3.Row
+                db.text_factory = lambda raw: raw.decode('utf-8', 'surrogateescape')
+                db.execute('PRAGMA trusted_schema = OFF')
+                db.execute('PRAGMA synchronous = FULL')
+                with db:
+                    if write:
+                        db.execute('BEGIN IMMEDIATE')
+                    if create:
+                        db.execute('CREATE TABLE IF NOT EXISTS devices ('
+                                   'id TEXT PRIMARY KEY NOT NULL, username TEXT NOT NULL, generation TEXT NOT NULL, '
+                                   'label TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, '
+                                   'issuer BLOB NOT NULL)')
+                        db.execute('CREATE INDEX IF NOT EXISTS by_user ON devices(username, generation)')
+                    yield db
+            except (sqlite3.Error, OSError):
+                raise DeviceError('Device inventory unavailable.') from None
+            finally:
+                if db is not None:
+                    db.close()
+
+        @staticmethod
+        def _records(db, accounts, now, username=None):
+            if db is None or not accounts:
+                return
+            sql = 'SELECT * FROM devices WHERE expires_at > ?'
+            params = [now]
+            if username is not None:
+                sql += ' AND username = ?'
+                params.append(username)
+            for row in db.execute(sql + ' ORDER BY id', params):
+                name, generation = row['username'], row['generation']
+                if accounts.get(name) != generation:
+                    continue
+                try:
+                    _account(name, generation)
+                    identifier = row['id']
+                    created, expires = row['created_at'], row['expires_at']
+                    if (not re.fullmatch(r'[0-9a-f]{40}', identifier) or type(created) is not int
+                            or type(expires) is not int or not 0 < expires - created <= 365 * 86400
+                            or created > now + 300 or not isinstance(row['issuer'], bytes)
+                            or len(row['issuer']) > 4096):
+                        continue
+                    issuer = x509.load_der_x509_certificate(row['issuer'])
+                    if (issuer.serial_number != int(identifier, 16)
+                            or issuer.subject != _issuer(name, generation, identifier, created, expires)
+                            or issuer.subject != issuer.issuer):
+                        continue
+                    public = issuer.public_key()
+                    if not isinstance(public, rsa.RSAPublicKey) or public.key_size != 2048:
+                        continue
+                    # Even a damaged but parseable DER value must not poison
+                    # the entire trust update when it reaches a remote gateway.
+                    public.verify(issuer.signature, issuer.tbs_certificate_bytes, padding.PKCS1v15(), hashes.SHA256())
+                    item = {'id': identifier, 'label': _label(row['label']),
+                            'created_at': created, 'expires_at': expires}
+                except (TypeError, ValueError, InvalidSignature, UnsupportedAlgorithm):
+                    # Broken rows are neither trusted nor counted against other devices.
+                    continue
+                yield item, issuer
+
+        def list_devices(self, username, generation):
+            _account(username, generation)
+            with self._connection() as db:
+                return [d for d, _ in self._records(db, {username: generation}, int(time.time()), username)]
+
+        def issue(self, username, generation, label, password, limit, *, days=90):
+            _account(username, generation)
+            label = _label(label)
+            if not isinstance(password, str) or not re.fullmatch(r'[!-~]{16,128}', password):
+                raise DeviceError('Invalid device import password.')
+            if type(limit) is not int or not 1 <= limit <= 10 or type(days) is not int or not 1 <= days <= 365:
+                raise DeviceError('Invalid device limit or lifetime.')
+            # Initialize under the writer lock so competing first enrollments
+            # cannot observe an empty schema. Do not hold it during key generation.
+            with self._connection(write=True, create=True) as db:
+                if sum(1 for _ in self._records(db, {username: generation}, int(time.time()), username)) >= limit:
+                    raise DeviceError('Device limit reached.')
+            now = int(time.time())
+            expires = now + days * 86400
+            identifier, issuer, package = _credential(username, generation, label, password, now, expires)
+            with self._connection(write=True, create=True) as db:
+                db.execute('DELETE FROM devices WHERE username = ? AND (generation <> ? OR expires_at <= ?)',
+                           (username, generation, now))
+                if sum(1 for _ in self._records(db, {username: generation}, now, username)) >= limit:
+                    raise DeviceError('Device limit reached.')
+                # A later reassignment can place every registered device on one
+                # gateway. Never commit an inventory above its TLS CA name budget.
+                if db.execute('SELECT COUNT(*) FROM devices WHERE expires_at > ?', (now,)).fetchone()[0] >= 640:
+                    raise DeviceError('Device gateway capacity reached.')
+                db.execute('INSERT INTO devices(id, username, generation, label, created_at, expires_at, issuer)'
+                           ' VALUES (?, ?, ?, ?, ?, ?, ?)',
+                           (identifier, username, generation, label, now, expires, issuer))
+            return {'id': identifier, 'label': label, 'created_at': now, 'expires_at': expires, 'pkcs12': package}
+
+        def revoke(self, username, generation, device_id):
+            _account(username, generation)
+            if not isinstance(device_id, str) or not re.fullmatch(r'[0-9a-f]{40}', device_id):
+                raise DeviceError('Invalid device identifier.')
+            with self._connection(write=True) as db:
+                return db is not None and db.execute(
+                    'DELETE FROM devices WHERE username = ? AND generation = ? AND id = ?',
+                    (username, generation, device_id)).rowcount == 1
+
+        def revoke_account(self, username, generation):
+            _account(username, generation)
+            with self._connection(write=True) as db:
+                return 0 if db is None else db.execute(
+                    'DELETE FROM devices WHERE username = ? AND generation = ?',
+                    (username, generation)).rowcount
+
+        def access_bundle(self, accounts):
+            if not isinstance(accounts, dict):
+                raise DeviceError('Invalid gateway grants.')
+            with self._connection() as db:
+                entries = [ca.public_bytes(serialization.Encoding.PEM).decode('ascii')
+                           for _, ca in self._records(db, accounts, int(time.time()))]
+            return {'ca': ''.join(entries), 'count': len(entries)}
+    return locals()
+
+
+def device_gateway_module():
+    """Install a device-only trust set alongside a managed ocserv password login.
+
+    No private CA data is distributed. A sync may change the public trust set but
+    never opts a gateway in, restarts an active service or replaces custom auth.
+    The caller holds the role's configuration lock. The online admission hook
+    still checks the device generation and account on every connection.
+    """
+    import contextlib
+    import datetime
+    import fcntl
+    import json
+    import os
+    from pathlib import Path
+    import re
+    import stat
+    import tempfile
+
+    SERVICE = 'ocserv.service'
+    HOOK = '/usr/local/sbin/ocserv-panel-traffic'
+    CA_FILE = 'device-ca.pem'
+    # The TLS authorities vector has a 16-bit length. Bound the total names as
+    # well as the response, even if a future certificate template changes.
+    MAX_DEVICES = 640
+    MAX_PEM_BYTES = 2 * 1024 * 1024
+    PEM = re.compile(r'-----BEGIN CERTIFICATE-----\n(?:[A-Za-z0-9+/=]+\n)+-----END CERTIFICATE-----\n')
+    AUTH = {'"plain[passwd=/run/ocserv-node/ocpasswd]"', '"plain[passwd=/etc/ocserv/ocpasswd]"'}
+    POLICY = ('enable-auth', 'ca-cert', 'cert-user-oid', 'cert-group-oid')
+    UNMANAGED = {'config-per-group', 'default-group-config', 'select-group', 'default-select-group',
+                 'auto-select-group', 'select-group-by-url', 'acct', 'include', 'crl'}
+
+
+    def require(condition):
+        if not condition:
+            raise ValueError('Unsafe or unsupported VPN device gateway configuration.')
+
+
+    def validated_groups(bundle):
+        """Validate every trust anchor, including boundaries between PEM records."""
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import padding, rsa
+        from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
+        require(isinstance(bundle, dict) and set(bundle) == {'ca', 'count'})
+        data, count = bundle['ca'], bundle['count']
+        require(isinstance(data, str) and len(data) <= MAX_PEM_BYTES and data.isascii()
+                and type(count) is int and 0 <= count <= MAX_DEVICES)
+        names, groups = set(), set()
+        offset = name_size = 0
+        now = datetime.datetime.now(datetime.timezone.utc)
+        for _ in range(count):
+            match = PEM.match(data, offset)
+            require(match and len(match[0]) <= 3072)
+            offset = match.end()
+            raw = match[0].encode('ascii')
+            try:
+                cert = x509.load_pem_x509_certificate(raw)
+                require(cert.public_bytes(serialization.Encoding.PEM) == raw and cert.subject == cert.issuer)
+                cn, = cert.subject.get_attributes_for_oid(x509.NameOID.COMMON_NAME)
+                group = f'ac98-{cert.serial_number:040x}'
+                require(len(cert.subject) == 1 and re.fullmatch(r'UserrTM-[A-Za-z0-9_-]{24}', cn.value)
+                        and cn.value not in names and 0 < cert.serial_number < 2**159 and group not in groups)
+                name_size += 2 + len(cert.subject.public_bytes())
+                require(name_size <= 48 * 1024)
+                names.add(cn.value)
+                groups.add(group)
+                basic = cert.extensions.get_extension_for_class(x509.BasicConstraints).value
+                key_use = cert.extensions.get_extension_for_class(x509.KeyUsage).value
+                require(basic.ca and basic.path_length == 0 and key_use.key_cert_sign)
+                if hasattr(cert, 'not_valid_before_utc'):
+                    start, end = cert.not_valid_before_utc, cert.not_valid_after_utc
+                else:
+                    start = cert.not_valid_before.replace(tzinfo=datetime.timezone.utc)
+                    end = cert.not_valid_after.replace(tzinfo=datetime.timezone.utc)
+                key = cert.public_key()
+                require(start <= now < end and isinstance(key, rsa.RSAPublicKey) and key.key_size == 2048
+                        and isinstance(cert.signature_hash_algorithm, hashes.SHA256))
+                key.verify(cert.signature, cert.tbs_certificate_bytes, padding.PKCS1v15(), hashes.SHA256())
+            except (x509.ExtensionNotFound, x509.DuplicateExtension, InvalidSignature, UnsupportedAlgorithm) as error:
+                raise ValueError('Invalid device trust certificate.') from error
+        require(offset == len(data))
+        return groups
+
+
+    def _inert_ca():
+        """An empty CA file is not loadable by all ocserv versions. Discard its
+        only signing key without ever issuing a client certificate."""
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, 'UserrTM-Disabled')])
+        now = datetime.datetime.now(datetime.timezone.utc)
+        return (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+                .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(minutes=5))
+                .not_valid_after(now + datetime.timedelta(days=3650))
+                .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+                .sign(key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM))
+
+
+    def _settings(directory):
+        require(directory.is_absolute() and '..' not in directory.parts
+                and re.fullmatch(r'/[A-Za-z0-9_./-]+', str(directory)))
+        return {'enable-auth': '"certificate"', 'ca-cert': str(directory / CA_FILE),
+                'cert-user-oid': '2.5.4.3', 'cert-group-oid': '2.5.4.11'}
+
+
+    def prepare_config(text, directory, *, enabled):
+        """Update the global policy and only the hub's managed copies of it."""
+        policy = _settings(directory)
+        lines = text.splitlines(keepends=True)
+        sections = [{}]
+        managed = False
+        remove = set()
+        for i, line in enumerate(lines):
+            if line.strip() == '# BEGIN UserrTM ingress vhosts':
+                require(not managed and len(sections) == 1)
+                managed = True
+            if line.strip() == '# END UserrTM ingress vhosts':
+                require(managed)
+                managed = False
+            stripped = line.partition('#')[0].strip()
+            if stripped.startswith('['):
+                require(managed and re.fullmatch(r'\[vhost:[a-zA-Z0-9.-]+\]', stripped))
+                sections.append({})
+                continue
+            if not stripped or stripped.startswith(';'):
+                continue
+            key, sep, value = stripped.partition('=')
+            key = key.strip().lower()
+            require(sep and key not in UNMANAGED)
+            if key in {*POLICY, 'auth', 'connect-script', 'disconnect-script'}:
+                require(key not in sections[-1])
+                sections[-1][key] = (i, value.strip())
+                if key in policy:
+                    remove.add(i)
+        require(not managed)
+        original = sections[0]
+        for hook in ('connect-script', 'disconnect-script'):
+            require(original.get(hook, (None, None))[1] == HOOK)
+        active = original.get('ca-cert', (None, None))[1] == policy['ca-cert']
+        insert = set()
+        for section in sections:
+            auth_index, auth = section.get('auth', (None, None))
+            require(auth in AUTH and auth == original['auth'][1])
+            if section is not original:
+                require('connect-script' not in section and 'disconnect-script' not in section)
+            present = {key: pair[1] for key, pair in section.items() if key in policy}
+            require(present == (policy if active else {}))
+            insert.add(auth_index)
+        if active == enabled:
+            return text
+        block = ''.join(f'{key} = {value}\n' for key, value in policy.items()) if enabled else ''
+        result = []
+        for i, line in enumerate(lines):
+            if i not in remove:
+                result.append(line)
+                if i in insert and block:
+                    require(line.endswith('\n'))
+                    result.append(block)
+        return ''.join(result)
+
+
+    def _trusted(path, *, folder=False):
+        info = path.lstat()
+        require((stat.S_ISDIR(info.st_mode) if folder else stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
+                and info.st_uid == os.geteuid() and not info.st_mode & 0o022)
+        return stat.S_IMODE(info.st_mode)
+
+
+    def _replace(path, data, mode=0o600):
+        if data is None:
+            path.unlink(missing_ok=True)
+        else:
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+                tmp = Path(out.name)
+                try:
+                    os.fchmod(out.fileno(), mode)
+                    out.write(data)
+                    out.flush()
+                    # ocserv compares integral mtime with the last TLS load using
+                    # strict >. Cover two issuer changes in the same second,
+                    # including a rollback, without sleeping in the login path.
+                    if path.name == CA_FILE:
+                        stamp = os.fstat(out.fileno()).st_mtime_ns + 1_000_000_000
+                        os.utime(out.fileno(), ns=(stamp, stamp))
+                    os.fsync(out.fileno())
+                    os.replace(tmp, path)
+                finally:
+                    tmp.unlink(missing_ok=True)
+        fd = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+    def _idle(command):
+        result = command('occtl', '--json', 'show', 'users', timeout=3)
+        if result.returncode or json.loads(result.stdout) != []:
+            raise RuntimeError('VPN sessions still active. Wait for an empty session list.')
+
+
+    def apply_gateway(bundle, *, config_path, directory, command, admission,
+                      allow_restart=False, gate=None, health=None):
+        """None withdraws all authorities. Only an explicit idle-time transition
+        can add/remove enable-auth. Timer calls can replace public CAs using HUP.
+        A revoked group is also refused by the online gate, even for cached TLS."""
+        directory, config_path = Path(directory), Path(config_path)
+        require(directory.parent == config_path.parent)
+        _trusted(config_path.parent, folder=True)
+        mode = _trusted(config_path)
+        old = config_path.read_bytes()
+        text = old.decode()
+        target = directory / CA_FILE
+        active = str(target) in text
+        want = bundle is not None
+        if not active and not want:
+            return 'disabled'
+        if want:
+            require(admission is True)
+            validated_groups(bundle)
+        if not active and not allow_restart:
+            return 'pending'
+        enabled = want or not allow_restart
+        candidate = prepare_config(text, directory, enabled=enabled).encode()
+        transition = candidate != old
+        if transition:
+            require(allow_restart is True and gate is not None)
+        if not directory.exists():
+            directory.mkdir(mode=0o700)
+        require(not _trusted(directory, folder=True) & 0o077)
+        for item in (target, directory / 'disabled.pem'):
+            if os.path.lexists(item):
+                _trusted(item)
+                require(item.stat().st_size <= MAX_PEM_BYTES)
+        previous = target.read_bytes() if target.exists() else None
+        data = None
+        if enabled:
+            if want and bundle['count']:
+                data = bundle['ca'].encode('ascii')
+            else:
+                inert = directory / 'disabled.pem'
+                if not inert.exists():
+                    _replace(inert, _inert_ca())
+                data = inert.read_bytes()
+        state = 'ready' if want else 'disabled'
+        if not transition and data == previous:
+            return state
+        with contextlib.ExitStack() as stack:
+            if transition:
+                lock = stack.enter_context(Path(gate).open('a'))
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                _idle(command)
+            command('systemctl', 'is-active', '--quiet', SERVICE, timeout=3)
+            require(config_path.read_bytes() == old)
+            with tempfile.TemporaryDirectory(dir=directory) as folder:
+                scratch = Path(folder)
+                staged = scratch / 'candidate.conf'
+                if data is not None:
+                    (scratch / CA_FILE).write_bytes(data)
+                staged.write_bytes(candidate.replace(str(target).encode(), str(scratch / CA_FILE).encode()))
+                command('ocserv', '-t', '-c', str(staged), timeout=8)
+            if transition:
+                _idle(command)
+            require(config_path.read_bytes() == old)
+
+            def activate():
+                if transition:
+                    command('systemctl', 'restart', SERVICE, timeout=45)
+                else:
+                    command('systemctl', 'kill', '--kill-who=main', '--signal=HUP', SERVICE, timeout=5)
+                command('systemctl', 'is-active', '--quiet', SERVICE, timeout=3)
+                if health is not None and health() is not True:
+                    raise RuntimeError('VPN service did not pass the post-change health check.')
+
+            launched = False
+            try:
+                if enabled:
+                    _replace(target, data)
+                if transition:
+                    _replace(config_path, candidate, mode)
+                command('ocserv', '-t', '-c', str(config_path), timeout=8)
+                launched = True
+                activate()
+                if not enabled:
+                    _replace(target, None)
+            except BaseException:
+                try:
+                    if transition:
+                        _replace(config_path, old, mode)
+                    _replace(target, previous)
+                    if launched:
+                        activate()
+                except Exception as error:
+                    raise RuntimeError('VPN device login rollback requires inspection.') from error
+                raise
+        return state
+    return locals()
+
+
+# END bundled device modules
+
+# Device enrollment policy belongs to the root helper. No private device key,
+# account password or setup URL is stored in this registry. The allowlists in
+# v1.8.98 fetch the existing helper only, including for the dedicated Node.
+DEVICE_OPERATIONS = {'device_list', 'device_allow', 'device_cancel', 'device_revoke', 'device_issue'}
+CUSTOMER_OPERATIONS.update(DEVICE_OPERATIONS)
+DEVICE_GROUP = re.compile(r'ac98-([0-9a-f]{40})')
+DEVICE_GATE = Path('/run/ocserv-panel-device-admission.lock')
+
+
+def device_store():
+    return device_identity_module()['DeviceStore'](META.parent / 'device-login')
+
+
+def device_generation(row, entry):
+    # Pins the profile AND the password version. Expiry extensions, temporarily
+    # locking a user, assignment changes and server moves do not rotate it.
+    token = row.get('profile_token')
+    digest = entry.rsplit(':', 1)[-1].lstrip('!*')
+    if not isinstance(token, str) or not PROFILE_TOKEN_RE.fullmatch(token) or not digest:
+        raise ValueError('Invalid device owner.')
+    return hashlib.sha256((token + '\0' + digest).encode()).hexdigest()
+
+
+def device_active(row, entry):
+    now = int(time.time())
+    expires = row.get('expires_at')
+    return (row.get('status', 'active') == 'active' and bool(entry.rsplit(':', 1)[-1])
+            and not entry.rsplit(':', 1)[-1].startswith(('!', '*'))
+            and (expires is None or type(expires) is int and (not expires or expires > now)))
+
+
+def device_window(username, row, entry, *, set_until=None):
+    """The marker persists after consumption: never re-expose the VPN password
+    via an old subscription link after a customer opts in."""
+    # Legacy ocpasswd accounts can still read their original personal links.
+    # An unmanaged name is never used in a filesystem path or enrolled.
+    if set_until is None and (not isinstance(username, str) or not USERNAME_RE.fullmatch(username)):
+        return None
+    validate_username(username)
+    root = META.parent / 'device-login'
+    if set_until is not None:
+        root.mkdir(mode=0o700, exist_ok=True)
+    try:
+        info = root.lstat()
+    except FileNotFoundError:
+        return None
+    if not filemode.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise ValueError('Invalid device registry.')
+    marker = root / ('enroll-' + username)
+    owner = hashlib.sha256(row.get('profile_token', '').encode()).hexdigest()
+    if set_until is not None:
+        data = {'generation': device_generation(row, entry), 'profile': owner, 'until': set_until}
+        write_config_file(marker, json.dumps(data).encode(), 0o600, owner=(os.geteuid(), os.getegid()))
+    try:
+        info = marker.lstat()
+    except FileNotFoundError:
+        return None
+    if not filemode.S_ISREG(info.st_mode) or info.st_size > 256 or info.st_mode & 0o077:
+        raise ValueError('Invalid device registration.')
+    doc = json.loads(marker.read_bytes())
+    if doc.get('profile') != owner:
+        return None  # A reused name never inherits the previous customer's opt-in.
+    until = doc.get('until')
+    if (entry and doc.get('generation') == device_generation(row, entry) and type(until) is int
+            and 0 < until - int(time.time()) <= 600):
+        return until
+    return 0
+
+
+def device_setup_flags(username, row, entry):
+    until = device_window(username, row, entry)
+    if until is None:
+        return {}
+    return {'device_login': True, 'device_enrollment': bool(until)}
+
+
+def local_device_enabled():
+    target = CONFIG.parent / 'userrtm-devices' / 'device-ca.pem'
+    return target.is_file() and CONFIG.is_file() and str(target) in CONFIG.read_text()
+
+
+def local_device_access(row):
+    return bool(general_access(row) or row.get('tunnel_all') or selected_tunnels(row)
+                or 'local' in selected_nodes(row))
+
+
+def device_routes_ready(row):
+    # Do not advertise one-tap use on a route with only a legacy agent.
+    local = local_device_access(row)
+    if local and not local_device_enabled():
+        return False
+    if not has_node_access(row) and not general_access(row):
+        return local
+    registry = load_nodes()
+    nodes = registry['nodes']
+    required = ([key for key, node in nodes.items() if not node.get('private')] if general_access(row)
+                else [key for key in assigned_node_ids(row, nodes) if key != 'local'])
+    if not required:
+        return local
+    return admission_state(registry) is not None and all(
+        key in nodes and nodes[key].get('admission') is True
+        and (nodes[key].get('checks') or {}).get('device_gateway') == 'ready'
+        and not nodes[key].get('maintenance') and fresh_node_check(nodes[key], int(time.time()))
+        for key in required)
+
+
+def device_trust(records, accounts=None):
+    """A missing or stale grant can never add its issuer to the new snapshot."""
+    if not (META.parent / 'device-login' / 'devices.sqlite3').exists():
+        return {'ca': '', 'count': 0}
+    grants = {}
+    local = accounts is None
+    for name, value in (users_list() if local else accounts).items():
+        row = records.get(name)
+        entry = value if local else value[0]
+        if not (isinstance(row, dict) and device_active(row, entry)):
+            continue
+        try:
+            if not local or local_device_access(row):
+                grants[name] = device_generation(row, entry)
+        except (ValueError, TypeError):
+            continue
+    return device_store().access_bundle(grants)
+
+
+def node_device_trust(checks, records, accounts, admission):
+    if not admission or checks.get('device_gateway') not in ('pending', 'ready', 'error'):
+        return {}
+    try:
+        return {'device_trust': device_trust(records, accounts)}
+    except (ValueError, OSError, RuntimeError, sqlite3.Error):
+        # Password sync must continue if the optional device inventory is unavailable.
+        return {'device_trust': {'ca': '', 'count': 0}}
+
+
+def device_admitted(name, row, group):
+    if not isinstance(group, str) or not (match := DEVICE_GROUP.fullmatch(group)):
+        return False
+    entry = users_list().get(name, '')
+    if not device_active(row, entry):
+        return False
+    version = device_generation(row, entry)
+    return any(secrets.compare_digest(match[1], item['id'])
+               for item in device_store().list_devices(name, version))
+
+
+def device_action(req):
+    op = req['op']
+    name = req.get('username')
+    validate_username(name)
+    if op == 'device_issue':
+        if set(req) != {'op', 'token', 'username', 'password', 'label', 'export_password'}:
+            raise ValueError('Invalid device enrollment.')
+        owner, row, entry = active_customer(req['token'], 'setup_token')
+        validate_password(req['password'])
+        if (owner != name or not device_window(name, row, entry) or not device_routes_ready(row)
+                or req['password'] == req['export_password']
+                or not verify_vpn_password(req['password'].encode(), entry.rsplit(':', 1)[-1])):
+            raise ValueError('Cannot enroll this device.')
+        # All checks and consumption run under the same exclusive customer lock.
+        # A failed export is never retried with the same window.
+        device_window(name, row, entry, set_until=0)
+        limit = min(10, validate_connection_limit(row.get('max_same_clients', 1)))
+        return device_store().issue(name, device_generation(row, entry), req['label'],
+                                    req['export_password'], limit, days=365)
+
+    expected_keys = {'op', 'username', 'expected_profile'}
+    if op == 'device_revoke':
+        expected_keys.add('device_id')
+    if set(req) != expected_keys:
+        raise ValueError('Invalid device operation.')
+    row = customer_edit_meta(req)['users'][name]
+    entry = users_list().get(name, '')
+    version = device_generation(row, entry)
+    store = device_store()
+    ready = device_active(row, entry) and device_routes_ready(row)
+    limit = min(10, validate_connection_limit(row.get('max_same_clients', 1)))
+    if op == 'device_allow':
+        if not ready or len(store.list_devices(name, version)) >= limit:
+            raise ValueError('Device gateway unavailable or limit reached.')
+        device_window(name, row, entry, set_until=int(time.time()) + 600)
+    elif op == 'device_cancel':
+        device_window(name, row, entry, set_until=0)
+    elif op == 'device_revoke':
+        if not store.revoke(name, version, req['device_id']):
+            raise ValueError('Device no longer registered.')
+        device_window(name, row, entry, set_until=0)
+    return {'ready': bool(ready), 'limit': limit, 'devices': store.list_devices(name, version),
+            'until': device_window(name, row, entry) or 0}
+
+
+def device_gateway_command(*args, check=True, timeout=10):
+    return subprocess.run(args, check=check, timeout=timeout, text=True, capture_output=True)
+
+
+def sync_local_devices(mode='sync'):
+    """Only explicit owner CLI activation may restart an idle service.
+    Automatic synchronization may reload public issuers, never restart."""
+    if mode == 'sync' and not local_device_enabled():
+        return 'off'
+    with CONFIG_LOCK.open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if mode == 'sync' and not local_device_enabled():
+            return 'off'
+        if mode != 'disable':
+            if not tunnel_hook_ready() or 'DEVICE_ADMISSION = 1' not in Path(TRAFFIC).read_text().splitlines():
+                raise RuntimeError('Install the current admission hook first.')
+            with CUSTOMER_LOCK.open('a') as accounts:
+                fcntl.flock(accounts, fcntl.LOCK_SH)
+                bundle = device_trust(load_meta()['users'])
+        else:
+            bundle = None
+        return device_gateway_module()['apply_gateway'](
+            bundle, config_path=CONFIG, directory=CONFIG.parent / 'userrtm-devices',
+            command=device_gateway_command, admission=True,
+            allow_restart=mode in ('enable', 'disable'), gate=DEVICE_GATE)
+
+
+def refresh_local_devices():
+    try:
+        sync_local_devices()
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, sqlite3.Error):
+        # Every device still needs online admission. Never discard the only
+        # download for a committed credential because a reload needs retrying.
+        print('Device issuer refresh pending. Will retry on expiry sweep.', file=sys.stderr)
+
+
 def customer_profile(token, *, prefer_stable_ios=False):
     meta = load_meta()
-    username, record, _ = active_customer(token, 'profile_token', meta)
+    username, record, entry = active_customer(token, 'profile_token', meta)
     details = profile_details(meta, record, prefer_stable_ios=prefer_stable_ios)
     details.pop('ios_reordered', None)
+    if device_window(username, record, entry) is not None:
+        details['device_login'] = True
     return {'username': username, **details}
 
 
@@ -7289,7 +8105,8 @@ def customer_setup(token, *, include_usage=False, skip_web_login=False, prefer_s
         # Allow HEAD to verify a pinned endpoint without handling credentials.
         return details
     password = None
-    if has_setup_password(record, entry):
+    details.update(device_setup_flags(username, record, entry))
+    if not details.get('device_login') and has_setup_password(record, entry):
         cipher = setup_cipher()
         from cryptography.fernet import InvalidToken
         try:
@@ -7486,6 +8303,8 @@ def configure_web_login(enabled):
         except BlockingIOError:
             raise RuntimeError('Another panel operation is updating the VPN configuration.') from None
         original = CONFIG.read_bytes()
+        if enabled and b'/userrtm-devices/device-ca.pem' in original:
+            raise RuntimeError('Disable device login before switching to PAM web login.')
         global_lines, vhosts = global_config_lines(original.decode())
         plain_auth = f'auth = "plain[passwd={PASSWD}]"'
         auth_lines = [i for i, line in enumerate(global_lines) if re.match(r'^\s*auth\s*=', line)]
@@ -8014,7 +8833,10 @@ BACKUP_STAGING = re.compile(
 
 def runtime_backup_path(name):
     # Runtime coordination files and prior update archives are not customer data.
-    return (name.startswith('etc/ocserv-panel/role-changes/')
+    # Issuers and short-lived approvals belong to this installation. A data
+    # restore must never undo a device revocation or replay an enrollment.
+    return (name.startswith(('etc/ocserv-panel/device-login/', 'etc/ocserv/userrtm-devices/'))
+            or name.startswith('etc/ocserv-panel/role-changes/')
             or name.startswith('etc/ocserv-panel/traffic-pending/')
             or name.startswith('etc/ocserv-panel/vpn-health.sqlite3')
             or name in ('etc/ocserv-panel/users.lock', 'etc/ocserv-panel/telegram-backup.lock',
@@ -8171,6 +8993,36 @@ def live_backup_sources(*, migration=False):
         return files, links
 
 
+def device_backup_metadata(content):
+    """Never re-expose a hidden VPN password on a restore without the local markers.
+    Keep the login verifier, the original customer file and all grants untouched.
+    """
+    folder = META.parent / 'device-login'
+    if not folder.exists():
+        return content
+    info = folder.lstat()
+    if not filemode.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise ValueError('Unsafe device registry.')
+    protected = {p.name[7:] for p in folder.iterdir() if p.name.startswith('enroll-')}
+    if not protected:
+        return content
+    meta = backup_json(content)
+    changed = False
+    for name in protected:
+        row = meta['users'].get(name)
+        if not isinstance(row, dict):
+            continue
+        if device_window(name, row, '') is None:
+            continue
+        for field in ('setup_password', 'setup_password_revision', 'web_login_codes'):
+            if field in row:
+                del row[field]
+                changed = True
+    if not changed:
+        return content
+    return (json.dumps(meta, ensure_ascii=False, separators=(',', ':')) + '\n').encode()
+
+
 def backup_sources(*, raw_databases=False, deferred=None, migration=False):
     roots = (CONFIG, PASSWD, USER_CONFIG_DIR, META, SECRET_KEY, NETWORK, VPN_DOMAIN, NODES,
              TUNNEL, HUB_CONFIG, PANEL_DATABASE, Path('/etc/ocserv-panel'), Path('/var/lib/ocserv-panel'),
@@ -8207,6 +9059,12 @@ def backup_sources(*, raw_databases=False, deferred=None, migration=False):
             content = path.read_bytes()
             if len(content) != stat.st_size:
                 raise RuntimeError(f'Backup file changed during capture: {path}')
+            if not raw_databases:
+                if path == META:
+                    content = device_backup_metadata(content)
+                elif path == CONFIG and b'/userrtm-devices/device-ca.pem' in content:
+                    content = device_gateway_module()['prepare_config'](
+                        content.decode(), CONFIG.parent / 'userrtm-devices', enabled=False).encode()
         files[rel] = (content, stat.st_mode & 0o777, stat.st_uid, stat.st_gid)
 
     def walk_error(exc):
@@ -10218,7 +11076,13 @@ def apply_backup_archive(content, *, root=Path('/'), migration=False, preview=Fa
         for name, metadata in incoming_files.items():
             destination = staged / name
             destination.parent.mkdir(parents=True, exist_ok=True)
-            if name in BACKUP_DATABASES and name + '-wal' in manifest['files']:
+            if name == BACKUP_CONFIG and b'/userrtm-devices/device-ca.pem' in read(name):
+                # Trust is not portable. Always restore the normal password path
+                # on a new VPS, never an old set of issuers or a missing CA.
+                config = device_gateway_module()['prepare_config'](
+                    read(name).decode(), Path('/etc/ocserv/userrtm-devices'), enabled=False)
+                destination.write_text(config)
+            elif name in BACKUP_DATABASES and name + '-wal' in manifest['files']:
                 destination.write_bytes(checked_backup_database(name, manifest['files'], read))
             else:
                 destination.write_bytes(read(name))
@@ -10606,7 +11470,7 @@ _RELAY_DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 _RELAY_HISTORY = Path('/var/lib/userrtm-ocserv-transition')
 _RELAY_HUB_LOCK = Path('/run/userrtm-hub.lock')
 _RELAY_MARK = b'iOS relay bounded DPD retry active'
-_RELAY_VERSION = '1.8.97'
+_RELAY_VERSION = '1.8.98'
 
 
 def _relay_require(condition, message='Ana sunucunun mevcut motoru bu geçişe uygun değil.'):
@@ -14480,6 +15344,8 @@ def action(req, *, include_service=True, status_lock=None):
     if req.get('op') == 'conversion_code':
         return issue_conversion(req)
     op = req.get('op')
+    if op in DEVICE_OPERATIONS:
+        return device_action(req)
     if op == 'youtube_sync':
         return legacy_agent_stop(req)
     if op == 'server_presence':
@@ -15474,6 +16340,8 @@ def locked_action(req):
             if req['op'] == 'customer_status':
                 return action(req, include_service=False, status_lock=lock)
             result = action(req, include_service=False)
+    if req.get('op') in ('device_revoke', 'device_issue'):
+        refresh_local_devices()
     if req.get('op') in ('node_usage', 'expire'):
         try_server_moves()
     if (req['op'] in ('set_server_access', 'set_node_access', 'set_user_tunnel', 'set_tunnel_access', 'set_tunnel_policy')
@@ -15593,8 +16461,12 @@ def main():
     if sys.argv[1:] == ['--vpn-connectivity']:
         print(json.dumps(check_connectivity(CONFIG.read_text(encoding='utf-8'))))
         return
+    if sys.argv[1:] in (['--device-login', 'enable'], ['--device-login', 'disable'], ['--device-login', 'sync']):
+        print(json.dumps({'device_gateway': sync_local_devices(sys.argv[2])}))
+        return
     if sys.argv[1:] == ['--expire']:
         result = locked_action({'op': 'expire'})
+        refresh_local_devices()
         try:
             result['recycled'] = sweep_expired_profiles()
         except (OSError, ValueError, KeyError, TypeError, RuntimeError, sqlite3.Error, subprocess.SubprocessError):

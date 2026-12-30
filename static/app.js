@@ -5289,6 +5289,7 @@ function escapeHtml(value) {
 }
 
 const customerActionIcons = {
+  'device-login':'<path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6"/>',
   'server-move':'<path d="M3 7h17m-5-5 5 5-5 5m6 5H4m5 5-5-5 5-5"/>',
   'cancel-move':'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m-6 0 6-6"/>',
   nodes:'<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h1M7 17.5h1M12 6.5h5M12 17.5h5"/>',
@@ -5326,6 +5327,17 @@ function dateText(value, options = { dateStyle: 'medium' }) {
 }
 
 const accountWords = {
+  deviceTitle98:['Parolasız giriş','Passwordless access','Вход без пароля','Parolsyz giriş'],
+  deviceHow98:['Yalnızca müşteri hazırken aç. Kişisel Cisco kurulum sayfasında 10 dakika içinde bir cihaz kaydedilebilir. Sayfa artık VPN parolasını göstermez.','Open only when the customer is ready. Register one device on the personal Cisco setup page within 10 minutes. The page will stop showing the VPN password.','Откройте доступ, когда клиент готов. На личной странице Cisco можно зарегистрировать одно устройство за 10 минут. Пароль VPN больше не будет отображаться.','Müşderi taýýar bolanda açyň. Şahsy Cisco sahypasynda 10 minutda bir enjam bellige alnyp bilner. VPN paroly mundan beýläk görkezilmez.'],
+  deviceAllow98:['10 dakikalık izin ver','Allow for 10 minutes','Разрешить на 10 минут','10 minut rugsat ber'],
+  deviceWait98:['Hesap ve atanmış sunucular cihaz kaydına hazır olmalı. Mevcut giriş yöntemi korunur.','The account and assigned gateways must be ready for enrollment. Current sign-in stays available.','Учётная запись и назначенные серверы должны быть готовы. Текущий способ входа сохраняется.','Hasap we bellenen serwerler taýýar bolmaly. Öňki giriş usuly saklanýar.'],
+  deviceAllowed98:['Tek kayıt için son saat','One registration allowed until','Одна регистрация до','Bir enjam üçin soňky wagt'],
+  deviceCancel98:['İzni kapat','Close enrollment','Закрыть регистрацию','Rugsady ýap'],
+  deviceUntil98:['Geçerlilik sonu','Valid until','Действует до','Möhleti'],
+  deviceRevoke98:['Sertifikayı iptal et','Revoke certificate','Отозвать сертификат','Sertifikaty ýatyr'],
+  deviceRevInfo98:['İptal, bu sertifikayla yeni girişleri engeller. Açık oturumlar ve parola ile giriş korunur.','Revocation blocks new sign-ins with this certificate. Existing sessions and password access remain available.','Отзыв блокирует новые входы с этим сертификатом. Текущие сеансы и вход по паролю сохраняются.','Ýatyrmak bu sertifikat bilen täze girişi saklaýar. Açyk sessiýalar we parolly giriş saklanýar.'],
+  deviceReadFailed98:['İşlem doğrulanamadı. Cihaz listesini yeniden aç.','Could not confirm. Reopen the device list.','Не удалось подтвердить. Откройте список заново.','Tassyklap bolmady. Sanawy täzeden açyň.'],
+
   accountRestoredG1:['Müşteri geri yüklendi','Customer restored','Клиент восстановлен','Müşderi dikeldildi'],
   accountPurgedG1:['Müşteri kaydı kalıcı olarak silindi','Customer record permanently deleted','Запись клиента удалена навсегда','Müşderiniň ýazgysy hemişelik pozuldy'],
   accountBatchG1:['Toplu müşteri işlemi','Bulk customer action','Групповая операция с клиентами','Müşderiler bilen köpçülikleýin amal'],
@@ -6036,6 +6048,7 @@ function customerDetails(user, inspecting = false) {
                     data-action="server-access" data-user="${name}" aria-expanded="false">
                     ${customerActionIcon('nodes')}<span>${label('accessTitle90')}</span><small aria-live="polite">${escapeHtml(selectedAccess90(user))}</small>
                   </button>
+                  ${actionButton('device-login','deviceTitle98','aria-haspopup="dialog"',true)}
                   ${actionButton('password', 'password', '', true)}
                   <button type="button" class="button ghost customer-account-switch" role="switch" ${user.password_missing && status === 'disabled' ? 'disabled' : ''} aria-checked="${status === 'active'}" aria-label="${label('accountSwitch')}" data-action="account-switch" data-user="${name}" data-status="${escapeHtml(status)}" data-expires="${expiry}"><span class="account-switch-copy"><strong>${label('accountSwitch')}</strong><small>${label(status === 'disabled' ? 'accountPaused' : status)}</small></span><i class="account-switch-track" aria-hidden="true"></i></button>
                   ${actionButton('delete', 'delete', '', true)}
@@ -7484,6 +7497,88 @@ presenceDialog.addEventListener('close', () => {
   if (expiryDueOnReturn) onCustomerExpiry();
   else if (customerRefreshSeconds) void refreshTelemetry();
 });
+
+function openDeviceLogin98(account) {
+  const dialog = $('#device-login-dialog');
+  if (dialog.open) return;
+  const {username, profile_token:expected_profile} = account;
+  const form = dialog.querySelector('form');
+  const panel = $('#device-login-panel');
+  const error = $('#device-login-error');
+  const cancel = $('#device-login-close');
+  const signal = new AbortController();
+  const path = '/api/users/' + encodeURIComponent(username) + '/device-login';
+  let busy = false;
+  function show(data) {
+    panel.replaceChildren();
+    function line(parent, text, tag = 'p') {
+      const row = document.createElement(tag);
+      row.textContent = text;
+      parent.append(row);
+      return row;
+    }
+    function button(parent, label, action, id) {
+      const item = line(parent,t(label),'button');
+      item.className = 'button ' + (id ? 'ghost danger' : action === 'allow' ? 'primary' : 'ghost');
+      item.type = 'button';
+      item.onclick = () => update(action,id);
+    }
+    line(panel, username + ' · ' + data.devices.length + ' / ' + data.limit, 'strong');
+    for (const device of data.devices) {
+      const row = line(panel,'','div');
+      row.className = 'cert-device-row';
+      const cell = line(row,'','div');
+      line(cell,device.label,'strong');
+      line(cell,t('deviceUntil98') + ' ' + dateText(device.expires_at),'small');
+      button(row, 'deviceRevoke98', 'revoke', device.id);
+    }
+    if (data.devices.length) line(panel,t('deviceRevInfo98')).className = 'muted';
+    if (!data.ready) line(panel,t('deviceWait98')).className = 'muted';
+    if (data.until) {
+      line(panel,t('deviceAllowed98') + ' ' + dateText(data.until, {hour:'2-digit', minute:'2-digit'}));
+      button(panel,'deviceCancel98','cancel');
+    } else if (data.ready && data.devices.length < data.limit) {
+      line(panel,t('deviceHow98')).className = 'muted';
+      button(panel,'deviceAllow98','allow');
+    }
+    button(panel,'refresh','list');
+  }
+  async function update(action, device_id) {
+    if (busy || signal.signal.aborted) return;
+    if (action === 'revoke' && !await askAction({title:'deviceRevoke98',message:t('deviceRevInfo98'),danger:true})) return;
+    if (signal.signal.aborted) return;
+    busy = true;
+    error.hidden = true;
+    form.setAttribute('aria-busy','true');
+    for (const el of panel.querySelectorAll('button')) el.disabled = true;
+    try {
+      const result = await api(path,'POST',{action, expected_profile, ...(device_id ? {device_id} : {})},{signal:signal.signal});
+      if (!signal.signal.aborted) show(result);
+    } catch (e) {
+      if (!signal.signal.aborted) {
+        error.textContent = e.code === 'customer_changed' ? t('deleteRefresh') : t('deviceReadFailed98');
+        error.hidden = false;
+      }
+    } finally {
+      if (!signal.signal.aborted) {
+        busy = false;
+        form.removeAttribute('aria-busy');
+        for (const el of panel.querySelectorAll('button')) el.disabled = false;
+      }
+    }
+  }
+  error.hidden = true;
+  panel.textContent = username;
+  cancel.onclick = () => closeModal(dialog);
+  dialog.addEventListener('close', () => {
+    signal.abort();
+    cancel.onclick = null;
+    panel.replaceChildren();
+    form.removeAttribute('aria-busy');
+  }, {once:true});
+  dialog.showModal();
+  void update('list');
+}
 
 function openCustomerNote(account) {
   const dialog = $('#customer-note-dialog'), form = $('#customer-note-form');
@@ -11923,6 +12018,11 @@ $('#users-body').onclick = async (event) => {
     const account = customerRows.get(row);
     if (account?.profile_token !== expectedProfile) return toast(t('deleteRefresh'), true);
     return toggleCustomerStar(account);
+  }
+  if (action === 'device-login') {
+    const original = customerRows.get(row);
+    if (original?.profile_token !== expectedProfile) return toast(t('deleteRefresh'), true);
+    return openDeviceLogin98(original);
   }
   if (action === 'note') {
     const original = customerRows.get(row);

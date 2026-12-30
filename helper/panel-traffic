@@ -22,6 +22,8 @@ NODE_CONFIG = Path("/etc/ocserv-node/node.json")
 NODE_AGENT = "/usr/local/sbin/any-node"
 NODE_REGISTRY = Path("/etc/ocserv-panel/nodes.json")
 TUNNEL_POLICY_VERSION = 1
+DEVICE_ADMISSION = 1
+DEVICE_GATE = Path("/run/ocserv-panel-device-admission.lock")
 PANEL_HELPER = "/usr/local/sbin/ocserv-panel-helper"
 GRANTS = Path("/run/userrtm-ocserv-admission")
 DB = (Path("/etc/ocserv-node") if NODE_CONFIG.is_file()
@@ -345,11 +347,15 @@ def admit_session(env):
     event = env.get("REASON")
     if event not in ("connect", "disconnect"):
         return True
+    group = env.get("GROUPNAME", "") if event == "connect" else ""
+    device = group.startswith("ac98-")
+    if device and not re.fullmatch(r"ac98-[a-f0-9]{40}", group):
+        return False
     remote = NODE_CONFIG.is_file()
     if remote:
         if not json.loads(NODE_CONFIG.read_bytes()).get("admission"):
-            return True
-    elif event == "connect" and not local_admission_required(env.get("USERNAME", "")):
+            return not device
+    elif event == "connect" and not device and not local_admission_required(env.get("USERNAME", "")):
         return True
     worker, user = env.get("ID", ""), env.get("USERNAME", "")
     if not USER.fullmatch(user) or not re.fullmatch(r"[1-9][0-9]{0,9}", worker):
@@ -370,6 +376,8 @@ def admit_session(env):
         if re.fullmatch(r"[0-9]{1,12}", duration) and int(time.time()) - int(duration) < int(issued) - 5:
             return True  # Do not release a newer worker on a delayed disconnect callback.
     body = {"event": event, "username": user, "worker": worker, "grant": grant}
+    if device:
+        body["device_group"] = group
     allowed = False
     release_required = True
     try:
@@ -381,7 +389,7 @@ def admit_session(env):
                 body["vhost"] = env.get("VHOST", "").lower()
             respond = runpy.run_path(PANEL_HELPER)["locked_action"]
             reply = respond({"op": "session_admission", "admission": body})
-            allowed = reply.get("allowed") is True
+            allowed = reply.get("allowed") is True and (not device or reply.get("device_allowed") is True)
             # Old helpers and shared slots always keep the release marker.
             release_required = reply.get("release_required") is not False
         if event == "connect" and allowed and release_required:
@@ -400,6 +408,11 @@ def admission_timeout(signum, frame):
 
 def check_admission(env):
     try:
+        # Fence only the idle-time installation/removal of certificate auth.
+        if env.get("REASON") == "connect" and not NODE_CONFIG.is_file() and DEVICE_GATE.exists():
+            with DEVICE_GATE.open("a") as gate:
+                fcntl.flock(gate, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                return admit_session(env)
         return admit_session(env)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError):
         # A failed release is recovered by the next complete inventory.

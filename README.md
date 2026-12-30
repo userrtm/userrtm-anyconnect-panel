@@ -4,6 +4,12 @@
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
+## v1.8.98 · Telefonda sertifikayla giriş
+
+İsteğe bağlıdır ve ilk kurulumda kapalıdır. Uyumlu sunucuları oturum yokken hazırladıktan sonra **Müşteriler → Parolasız giriş** üzerinden bir telefon için 10 dakikalık kayıt izni verebilirsiniz. Müşteri kendi Cisco kurulum bağlantısında kullanıcı adını ve VPN parolasını doğrular. İndirdiği şifreli sertifikayı dosya parolasıyla Cisco’ya bir kez aktarır. Ardından kişisel profilini içe aktarır. Panel, sonradan eklenen yetkili sunucularda da otomatik sertifika seçimini ister. Cisco uygulamasının davranışı telefon ve sunucu sürümüne göre değişebilir. Manuel sunucu ekleme bu ayarı taşımayabilir.
+
+Önce [etkinleştirme koşullarını, iptali ve geri dönüşü](RELEASE-1.8.98.md) okuyun. Sertifika bir yıl geçerlidir. Dosya ile açma parolasının kopyasını alan birisi sertifikayı kullanabileceğinden bunları paylaşmayın. Aktarımdan sonra indirilen kopyayı silin.
+
 ## v1.8.97 · Kişisel yedek sunucular ve yerel yedekleme
 
 **Müşteriler → Tek sabit sunucu** filtresinden bir hesap seçin. **Sunucu erişimi → Yedek ekle** ile mevcut birincil sunucuyu koruyarak ikinci bir sunucuya erişim verebilirsiniz. Onay vermediğiniz hesaplara erişim eklenmez. Arıza doğrulandığında yedek, kişisel profil yeniden alındığında öne çıkar. Açık oturumlar taşınmaz. Node kapasitesi, izleme ekranları ve güncelleme öncesi yedeklemeyle ilgili ayrıntılar için [sürüm notlarını](RELEASE-1.8.97.md) inceleyin.
@@ -669,10 +675,10 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 
 ## Tek komutla kurulum
 
-Önce [v1.8.97 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.97) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
+Önce [v1.8.98 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.98) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.97 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.97/install.sh)
+USERRTM_INSTALL_REF=v1.8.98 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.98/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.

@@ -164,7 +164,54 @@
       <span>{{ tunnel_copy.target }}</span><strong dir="ltr">{{ setup.server }}</strong>
     </p>
     {% endif %}
-    {% if is_cisco %}<p class="setup-steps muted">{{ setup_copy.steps_web_login if setup.web_login_refresh_seconds else card_copy.paste if combined else setup_copy.steps }}</p>{% endif %}
+    {% if setup.device_csrf %}
+    <section class="setup-account" aria-labelledby="device-title" id="device-enrollment">
+      <h2 id="device-title">{{ device_copy.title }}</h2>
+      <form method="post" id="device-form" autocomplete="off">
+        <p>{{ device_copy.intro }}</p>
+        <label>{{ setup_copy.username }}
+          <input id="device-user" maxlength="32" required autocapitalize="none" autocorrect="off" spellcheck="false">
+        </label>
+        <label>{{ setup_copy.password }}
+          <input id="device-password" type="password" maxlength="128" required autocomplete="off" autocapitalize="none" spellcheck="false">
+        </label>
+        <label>{{ device_copy.label }}
+          <input id="device-label" maxlength="64" required value="{{ 'iPhone / iPad' if setup_platform == 'ios' else 'Android' if setup_platform == 'android' else device_copy.phone }}">
+        </label>
+        <button type="submit" class="button primary" disabled>{{ device_copy.issue }}</button>
+      </form>
+      <div id="device-result" hidden>
+        <p>{{ device_copy.keep }}</p>
+        <a class="button setup-import" id="device-download" download="UserrTM.p12">{{ device_copy.download }}</a>
+        <label for="device-export">{{ device_copy.import_password }}</label>
+        <div class="setup-copy-row">
+          <input id="device-export" readonly autocomplete="off" spellcheck="false" dir="ltr">
+          <button type="button" class="button ghost" data-copy="device-export" data-copied="{{ device_copy.copied }}" data-selected="{{ setup_copy.copy_manually }}">{{ setup_copy.copy_username }}</button>
+        </div>
+        <p class="setup-copy-status muted" role="status"></p>
+        {% if setup_platform != 'android' %}<p>{{ device_copy.ios }}</p>{% endif %}
+        {% if setup_platform != 'ios' %}<p>{{ device_copy.android }}</p>{% endif %}
+        <p>{{ device_copy.import }}</p>
+        <button type="button" class="button ghost full" id="device-done">{{ device_copy.done }}</button>
+      </div>
+      <p role="status" id="device-status"></p>
+    </section>
+    {% endif %}
+    {% if is_cisco %}<p class="setup-steps muted">{{ device_copy.after if setup.device_login else setup_copy.steps_web_login if setup.web_login_refresh_seconds else card_copy.paste if combined else setup_copy.steps }}</p>{% endif %}
+    {% macro personal_profile() %}
+    {% if is_cisco and page_token %}
+    <div class="setup-bundle">
+      <a class="button ghost setup-import" id="{{ 'ios-reconnect-profile' if setup.ios_cisco else 'setup-import' }}"
+         href="{{ setup.import_uri }}" rel="noreferrer" aria-describedby="setup-import-info">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+        <span>{{ tunnel_copy.all if setup.alternates else portal.ios_reconnect }}</span>
+        {% if setup.alternates %}<b>{{ setup.alternates|length + 1 }}</b>{% endif %}
+      </a>
+      <p class="muted" id="setup-import-info">{{ tunnel_copy.cisco }}</p>
+    </div>
+    {% endif %}
+    {% endmacro %}
+    {% if setup.device_login %}{{ personal_profile() }}{% endif %}
     {% if setup_selected_client == 'openconnect' %}
     <p class="setup-openconnect-note muted" id="setup-openconnect-target">
       <span lang="en">Connect → Selected server</span>
@@ -181,17 +228,7 @@
       <span>{{ setup_copy.connect }}</span>
     </a>
     {% endif %}
-    {% if is_cisco and page_token %}
-    <div class="setup-bundle">
-      <a class="button ghost setup-import" id="{{ 'ios-reconnect-profile' if setup.ios_cisco else 'setup-import' }}"
-         href="{{ setup.import_uri }}" rel="noreferrer" aria-describedby="setup-import-info">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
-        <span>{{ tunnel_copy.all if setup.alternates else portal.ios_reconnect }}</span>
-        {% if setup.alternates %}<b>{{ setup.alternates|length + 1 }}</b>{% endif %}
-      </a>
-      <p class="muted" id="setup-import-info">{{ tunnel_copy.cisco }}</p>
-    </div>
-    {% endif %}
+    {% if not setup.device_login %}{{ personal_profile() }}{% endif %}
     {% if setup.alternates %}
     <details class="setup-guide setup-tunnels"{% if setup.alternates|length <= 2 %} open{% endif %}>
       <summary id="setup-backups-title">{{ tunnel_copy.others if is_cisco else setup_client_copy.backup_servers }} · {{ setup.alternates|length }}</summary>
@@ -224,6 +261,7 @@
         <input id="setup-username" value="{{ setup.username }}" readonly autocomplete="off" spellcheck="false">
         <button type="button" class="button ghost" data-copy="setup-username" data-copied="{{ setup_copy.username_copied }}" data-selected="{{ setup_copy.username_selected }}" aria-label="{{ setup_copy.copy_username_aria }}">{{ setup_copy.copy_username }}</button>
       </div>
+      {% if not setup.device_login %}
       <label for="setup-password">{{ setup_copy.password }}</label>
       <div class="setup-copy-row">
         <input id="setup-password" value="{{ setup.password if has_password else '' }}" type="text" readonly autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"{% if not has_password %} placeholder="{{ setup_copy.password_not_saved }}" aria-describedby="setup-missing-password"{% endif %}>
@@ -232,6 +270,9 @@
       <p class="setup-copy-status muted" role="status"></p>
       {% if not has_password %}
       <p id="setup-missing-password" class="muted">{{ setup_copy.missing_password }}</p>
+      {% endif %}
+      {% else %}
+      <p class="setup-copy-status muted" role="status"></p>
       {% endif %}
     </section>
     {% endif %}
@@ -479,6 +520,73 @@
     const initialSubscription = {{ setup.summary|tojson }};
     showSubscription(initialSubscription);
     {% endif %}
+    {% if setup.device_csrf %}
+    // The certificate and its independent import password only live in the
+    // current page. No bearer download URL, local storage or retry on timeout.
+    const registration = document.getElementById('device-form');
+    const issueButton = registration.querySelector('button');
+    const vpnPassword = document.getElementById('device-password');
+    const deviceStatus = document.getElementById('device-status');
+    const deviceResult = document.getElementById('device-result');
+    const fileLink = document.getElementById('device-download');
+    const filePassword = document.getElementById('device-export');
+    let downloadUrl, clearTimer, clearAt, issuing = false;
+    function clearDeviceFile() {
+      vpnPassword.value = '';
+      if (!downloadUrl) return;
+      window.clearTimeout(clearTimer);
+      URL.revokeObjectURL(downloadUrl);
+      downloadUrl = null;
+      fileLink.removeAttribute('href');
+      filePassword.value = '';
+      deviceResult.hidden = true;
+      deviceStatus.textContent = {{ device_copy.expired|tojson }};
+    }
+    document.getElementById('device-done').addEventListener('click', clearDeviceFile);
+    window.addEventListener('pagehide', clearDeviceFile);
+    issueButton.disabled = false;
+    registration.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (issuing || subscriptionRevoked || !registration.isConnected) return;
+      issuing = true;
+      issueButton.disabled = true;
+      registration.setAttribute('aria-busy', 'true');
+      deviceStatus.textContent = '';
+      try {
+        const request = fetch(window.location.pathname, {
+          method:'POST', cache:'no-store', credentials:'same-origin', redirect:'error',
+          headers:{'Content-Type':'application/json', 'X-CSRF-Token':{{ setup.device_csrf|tojson }}},
+          body:JSON.stringify({username:document.getElementById('device-user').value.trim(),
+                               password:vpnPassword.value, label:document.getElementById('device-label').value.trim()})
+        });
+        vpnPassword.value = '';
+        const response = await request;
+        if (response.status === 429) {
+          deviceStatus.textContent = {{ device_copy.retry|tojson }};
+          return;
+        }
+        if (!response.ok) throw new Error();
+        const result = await response.json();
+        if (subscriptionRevoked || !registration.isConnected) return;
+        const bytes = Uint8Array.from(atob(result.pkcs12), c => c.charCodeAt(0));
+        downloadUrl = URL.createObjectURL(new Blob([bytes], {type:'application/x-pkcs12'}));
+        fileLink.href = downloadUrl;
+        filePassword.value = result.export_password;
+        clearAt = Date.now() + 300000;
+        clearTimer = window.setTimeout(clearDeviceFile, 300000);
+        registration.remove();
+        deviceResult.hidden = false;
+        fileLink.focus();
+      } catch {
+        deviceStatus.textContent = {{ device_copy.error|tojson }};
+      } finally {
+        vpnPassword.value = '';
+        issuing = false;
+        registration.removeAttribute('aria-busy');
+        issueButton.disabled = false;
+      }
+    });
+    {% endif %}
     {% if setup.summary or (setup_selected_client and setup.username) %}
     let subscriptionTimer, checkingSubscription = false, subscriptionRevoked = false;
     async function refreshSubscription(initial = false) {
@@ -494,6 +602,7 @@
         });
         if (response.status === 404) {
           subscriptionRevoked = true;
+          {% if setup.device_csrf %}clearDeviceFile();{% endif %}
           {% if setup.username %}
           const field = document.getElementById('setup-password');
           if (field) field.value = field.defaultValue = '';
@@ -561,7 +670,13 @@
     });
     {% endif %}
     document.addEventListener('visibilitychange', () => {
-      {% if setup.summary %}
+      {% if setup.device_csrf %}
+      // Returning from Files or Cisco should not discard the import password.
+      if (document.visibilityState === 'visible') {
+        if (downloadUrl && Date.now() >= clearAt) clearDeviceFile();
+        refreshSubscription();
+      }
+      {% elif setup.summary %}
       // Refresh only the card. The chooser contains no credentials or selected destination.
       if (document.visibilityState === 'visible') refreshSubscription();
       {% else %}
