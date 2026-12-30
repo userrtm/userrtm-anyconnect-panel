@@ -14,6 +14,7 @@ import runpy
 import socket
 import sqlite3
 import ssl
+import stat
 import subprocess
 import sys
 import tempfile
@@ -855,7 +856,7 @@ def accept_engine(job, config):
             or job['build'] not in ENGINE_BUILDS or type(job['deadline']) is not int
             or not 0 < job['deadline'] - time.time() <= 180 or config.get('admission') is not True
             or config.get('next_host') or config.get('staged') or not has_admission_hooks()
-            or NODE_VERSION.read_text().strip() != '1.8.98'):
+            or NODE_VERSION.read_text().strip() != '1.8.99'):
         return
     run_id = job['id']
     if engine_state().get('engine_status', {}).get('id') == run_id:
@@ -937,7 +938,7 @@ def prepare_and_align(build, directory, deadline):
     try:
         updater = runpy.run_path(str(NODE_VERSION.with_name('update_panel.py')))
         version, revision = updater['update_candidate']()
-        if version != '1.8.98' or NODE_VERSION.read_text().strip() != version:
+        if version != '1.8.99' or NODE_VERSION.read_text().strip() != version:
             raise ValueError('Node release changed.')
         updater['fetch_release'](version, revision, directory, files=ENGINE_FILES)
         scripts = directory / 'scripts'
@@ -1004,11 +1005,21 @@ def discard_snapshot():
 
 
 @contextmanager
-def sync_lock():
+def sync_lock(*, defer_activation=False):
     with (RUNTIME / 'sync.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            yield
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            # A slow restart or rollback can outlast the timer's 40s watchdog.
+            # Only the ordinary timer may skip a tick; admission still checks
+            # the unmodified lease and a new sync follows in 15 seconds.
+            attempt = device_attempt() if defer_activation else {}
+            if attempt.get('phase') == 'running' and attempt.get('retry_after', 0) > boot_seconds():
+                yield False
+                return
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield True
         except Exception:
             # Include deadlines crossed during a request or validation failure.
             cached = read_json(SNAPSHOT, {})
@@ -1051,7 +1062,7 @@ def device_enabled():
     return OCSERV.is_file() and str(OCSERV.parent / 'userrtm-devices/device-ca.pem') in OCSERV.read_text()
 
 
-def apply_device_trust(config, bundle, *, manual=False):
+def apply_device_trust(config, bundle, *, manual=False, gateway_command=None):
     """The sync lock is held. Do not wait behind ACME or a domain change."""
     with CONFIG.with_suffix('.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1059,16 +1070,42 @@ def apply_device_trust(config, bundle, *, manual=False):
             return {}
         if config != read_json(CONFIG, {}):
             raise RuntimeError('Node registration changed during device update.')
+        if gateway_command is not None and not re.search(
+                r'(?m)^[ \t]*auth[ \t]*=[ \t]*"plain\[passwd=/run/ocserv-node/ocpasswd\]"[ \t]*(?:#.*)?$',
+                OCSERV.read_text()):
+            # The shared gateway accepts both roles. Never opt a panel or a
+            # custom password store into a detached node transition.
+            raise ValueError('Device login requires the managed node password store.')
         admission = config.get('admission') is True and has_admission_hooks()
         if bundle is not None and (not admission or config.get('staged') or config.get('reenroll')
                                    or config.get('next_host')
                                    or 'DEVICE_ADMISSION = 1' not in Path(TRAFFIC).read_text().splitlines()):
             raise ValueError('Device login requires a stable node and online account checks.')
         module = device_gateway_module()
+
+        def healthy():
+            if gateway_command is None:
+                return local_health(config).get('vpn_ready') is True
+            # A newly started service can be active just before its sockets
+            # listen. Retry quick failures only on the detached, idle path.
+            stop = time.monotonic() + 3
+            for delay in (0, 0.4, 0.8):
+                if delay:
+                    if time.monotonic() + delay >= stop:
+                        break
+                    time.sleep(delay)
+                try:
+                    if local_health(config).get('vpn_ready') is True:
+                        return True
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            return False
+
         state = module['apply_gateway'](
-            bundle, config_path=OCSERV, directory=OCSERV.parent / 'userrtm-devices', command=command,
+            bundle, config_path=OCSERV, directory=OCSERV.parent / 'userrtm-devices',
+            command=gateway_command or command,
             admission=admission, allow_restart=manual, gate=RUNTIME / 'engine-admission.lock',
-            health=lambda: local_health(config).get('vpn_ready') is True)
+            health=healthy)
         if state != 'ready':
             return {}
         return {'device_gateway': 'ready', 'device_groups': sorted(module['validated_groups'](bundle))}
@@ -1077,6 +1114,7 @@ def apply_device_trust(config, bundle, *, manual=False):
 def disable_device_login():
     """Withdrawal is local and remains available if the panel is unavailable."""
     with sync_lock():
+        (RUNTIME / 'device-idle.json').unlink(missing_ok=True)
         if not device_enabled():
             return
         snapshot = read_json(SNAPSHOT, {})
@@ -1087,14 +1125,208 @@ def disable_device_login():
         apply_device_trust(read_json(CONFIG, {}), None, manual=True)
 
 
+def valid_device_order(order, config):
+    """Only an authenticated heartbeat for this exact, established endpoint."""
+    now = time.time()
+    return (isinstance(order, dict) and set(order) == {'id', 'expires', 'host', 'port'}
+            and isinstance(order['id'], str) and re.fullmatch('[a-f0-9]{32}', order['id'])
+            and type(order['expires']) is int and now < order['expires'] <= now + 86400
+            and isinstance(order['host'], str) and NAME.fullmatch(order['host']) and '.' in order['host']
+            and type(order['port']) is int and 1 <= order['port'] <= 65535
+            and (order['host'], order['port']) == (config.get('host'), config.get('port'))
+            and config.get('admission') is True and not any(
+                config.get(key) for key in ('staged', 'reenroll', 'next_host', 'previous_pair'))
+            and KEY.fullmatch(config.get('key', '')) and panel_origin(config['panel']) == config['panel'])
+
+
+def device_idle_binding(config, *, staged=False):
+    # Bind the short-lived order to the credentials, exact sync, software and
+    # VPN settings without copying the node key or customer data to the job.
+    if read_json(CONFIG, {}) != config:
+        raise ValueError('Node registration changed.')
+    paths = (CONFIG, SNAPSHOT, NODE_VERSION)
+    if not staged:
+        paths += (OCSERV,)
+    return [hashlib.sha256(path.read_bytes()).hexdigest() for path in paths]
+
+
+def device_private(path, *, folder=False):
+    info = path.lstat()
+    return (info.st_uid == os.geteuid() and not info.st_mode & 0o077
+            and (stat.S_ISDIR(info.st_mode) if folder else stat.S_ISREG(info.st_mode) and info.st_nlink == 1))
+
+
+def device_idle():
+    result = command('occtl', '--json', 'show', 'users', timeout=3)
+    return result.returncode == 0 and json.loads(result.stdout) == []
+
+
+def device_attempt():
+    path = RUNTIME / 'device-attempt.json'
+    try:
+        if device_private(path) and path.stat().st_size <= 4096:
+            attempt = read_json(path, {})
+            if (isinstance(attempt, dict) and attempt.get('phase') in ('running', 'failed', 'done')
+                    and isinstance(attempt.get('order'), dict)
+                    and isinstance(attempt['order'].get('id'), str)
+                    and re.fullmatch('[a-f0-9]{32}', attempt['order']['id'])
+                    and type(attempt.get('retry_after')) in (int, float)
+                    and 0 <= attempt['retry_after'] < float('inf')):
+                return attempt
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, RecursionError):
+        pass
+    # A damaged attempt record is not a license to retry a restart. Never
+    # let it break ordinary account synchronization or admission, either.
+    return {'phase': 'invalid'}
+
+
+def device_attempt_blocked(order):
+    prior = device_attempt()
+    return (prior.get('phase') == 'invalid' or prior.get('order', {}).get('id') == order['id']
+            or boot_seconds() < prior.get('retry_after', 0))
+
+
+def save_device_attempt(order, phase):
+    write_json(RUNTIME / 'device-attempt.json', {
+        'order': order, 'phase': phase, 'retry_after': boot_seconds() + 300,
+        'registration': hashlib.sha256(CONFIG.read_bytes()).hexdigest(),
+    })
+
+
+def report_device_failure(config, checks):
+    # A worker killed mid-transition can only be observed here once the sync
+    # lock is released. Report just the order ID, never credentials or logs.
+    attempt = device_attempt()
+    try:
+        if (attempt.get('phase') in ('running', 'failed') and valid_device_order(attempt['order'], config)
+                and hashlib.sha256(CONFIG.read_bytes()).hexdigest() == attempt['registration']):
+            checks['device_activation_failed'] = attempt['order']['id']
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+
+
+def queue_idle_device(config, report, reply, snapshot, refreshed):
+    """Run only at the end of an ordinary, stable sync, under its lock."""
+    order = reply.get('device_activation')
+    sessions = (report.get('telemetry') or {}).get('sessions')
+    if (not valid_device_order(order, config) or not device_private(RUNTIME, folder=True)
+            or report.get('vpn_ready') is not True or report['checks'].get('admission') is not True
+            or type(sessions) is not int or sessions != 0 or reply.get('admission') is not True
+            or reply.get('accounts') is not None or any(reply.get(key) for key in (
+                'staged', 'pending_host', 'disconnect_sessions', 'node_update', 'engine_job', 'move_evidence'))
+            or not all(snapshot.get(key) == refreshed[key] for key in ('revision', 'usage_epoch', 'usage_resets'))
+            or snapshot.get('deadline', 0) <= boot_seconds() or device_enabled()
+            or not has_admission_hooks() or read_json(REVOCATIONS, [])):
+        return
+    if device_attempt_blocked(order):
+        return
+    if not device_idle():
+        return
+    # Require the normal panel authorization, even though the first start
+    # trusts no device. Real issuers arrive on the next authenticated sync.
+    device_gateway_module()['validated_groups'](reply['device_trust'])
+    ticket = RUNTIME / 'device-idle.json'
+    write_json(ticket, {'order': order, 'at': boot_seconds(), 'binding': device_idle_binding(config)})
+    try:
+        command('systemd-run', '--quiet', '--collect', '--no-block', '--unit=userrtm-device-node',
+                '--property=UMask=0077', '--property=RuntimeMaxSec=300', '--property=Restart=no',
+                '/usr/bin/python3', '-I', '/usr/local/sbin/any-node', 'activate-idle-device', timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        ticket.unlink(missing_ok=True)
+        save_device_attempt(order, 'failed')
+        raise
+
+
+class DeviceDeferred(Exception):
+    """The gateway can restore its staged files without restarting."""
+
+
+def activate_idle_device():
+    """Separate from sync's watchdog. No account, network or update actions."""
+    ticket = RUNTIME / 'device-idle.json'
+    if not device_private(RUNTIME, folder=True):
+        return
+    with ENGINE_LOCK.open('a') as install, (RUNTIME / 'sync.lock').open('a') as lock:
+        fcntl.flock(install, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # systemd-run is asynchronous. Let the scheduling heartbeat exit.
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not ticket.exists() or not device_private(ticket) or ticket.stat().st_size > 4096:
+            return
+        try:
+            job = read_json(ticket, {})
+        except (ValueError, RecursionError):
+            return
+        finally:
+            ticket.unlink(missing_ok=True)
+        if (not isinstance(job, dict) or set(job) != {'order', 'at', 'binding'}
+                or type(job['at']) not in (int, float)):
+            return
+        config = read_json(CONFIG, {})
+        order = job.get('order')
+
+        def fresh():
+            now = boot_seconds()
+            return valid_device_order(order, config) and now - 45 < job['at'] <= now
+
+        if (not fresh() or device_attempt_blocked(order)
+                or job['binding'] != device_idle_binding(config) or device_enabled() or not device_idle()
+                or local_health(config).get('vpn_ready') is not True or read_json(REVOCATIONS, [])
+                or not fresh()
+                or read_json(SNAPSHOT, {}).get('deadline', 0) - boot_seconds() < 330):
+            return
+        fenced = False
+
+        def guarded(*args, **kwargs):
+            nonlocal fenced
+            fenced = True
+            result = command(*args, **kwargs)
+            # Recheck under both configuration and admission locks, after
+            # potentially slow health checks and before writing the policy.
+            if args[0] == 'occtl' and (json.loads(result.stdout) != [] or not fresh()
+                                      or job['binding'] != device_idle_binding(config)
+                                      or read_json(REVOCATIONS, [])):
+                raise DeviceDeferred
+            # Last staged test under the admission fence. A refusal here
+            # rolls back the files, before the gateway attempts a restart.
+            if args == ('ocserv', '-t', '-c', str(OCSERV)) and (
+                    not device_idle() or not fresh() or read_json(REVOCATIONS, [])
+                    or job['binding'][:-1] != device_idle_binding(config, staged=True)):
+                raise DeviceDeferred
+            return result
+
+        # A failed restart/rollback must never loop on subsequent heartbeats.
+        # The existing gateway also locks admission and checks twice for idle.
+        save_device_attempt(order, 'running')
+        try:
+            apply_device_trust(config, {'ca': '', 'count': 0}, manual=True, gateway_command=guarded)
+        except (BlockingIOError, DeviceDeferred) as error:
+            if fenced and isinstance(error, BlockingIOError):
+                save_device_attempt(order, 'failed')
+                raise
+            (RUNTIME / 'device-attempt.json').unlink(missing_ok=True)
+            return
+        except (OSError, ValueError, RuntimeError, TypeError, KeyError, ImportError,
+                subprocess.SubprocessError):
+            save_device_attempt(order, 'failed')
+            raise
+        save_device_attempt(order, 'done')
+
+
 def synchronize(*, enable_devices=False):
-    with sync_lock():
+    with sync_lock(defer_activation=not enable_devices) as acquired:
+        if not acquired:
+            return
+        # A newer heartbeat (even a failed one) invalidates an unclaimed job.
+        (RUNTIME / 'device-idle.json').unlink(missing_ok=True)
         if OCSERV.is_file():
             try:
                 repair_transport(if_needed=True)
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 print(f'VPN recovery settings could not be applied: {error}', file=sys.stderr)
         config = read_json(CONFIG, {})
+        registration = config.copy()
         snapshot = read_json(SNAPSHOT, {})
         guarded_refresh = False
         if snapshot.get('deadline', 0) <= boot_seconds():
@@ -1120,12 +1352,22 @@ def synchronize(*, enable_devices=False):
                   'checks': {**report_checks(config, health), **collect_connectivity(),
                              'host_platform': host, 'engine_platform': engine_platform(host),
                              'admission': has_admission_hooks()}}
+        # If the detached worker died between staging and restart, a file on
+        # disk is not evidence that the daemon accepted the new auth policy.
+        # Keep password synchronization active and require an idle withdrawal
+        # before opting in again, without automatically restarting anything.
+        enabled = device_enabled()
+        interrupted = enabled and device_attempt().get('phase') in ('running', 'failed', 'invalid')
         device_status = 'off'
         if enable_devices:
+            if interrupted:
+                raise RuntimeError('Inspect the interrupted activation and disable device login before retrying.')
             device_status = 'pending'
-        elif device_enabled():
-            device_status = 'ready' if snapshot.get('device_gateway') == 'ready' else 'error'
+        elif enabled:
+            device_status = 'ready' if not interrupted and snapshot.get('device_gateway') == 'ready' else 'error'
         report['checks']['device_gateway'] = device_status
+        if device_status == 'off' or interrupted:
+            report_device_failure(config, report['checks'])
         listeners = [report['checks'].get(key) for key in ('tcp', 'udp')]
         if False in listeners or (report['checks'].get('listener_probe') is True and not all(listeners)):
             report['vpn_ready'] = False
@@ -1209,7 +1451,7 @@ def synchronize(*, enable_devices=False):
             write_json(SNAPSHOT, refreshed)
         if not guarded_refresh:
             apply_accounts(accounts)
-        if device_status != 'off':
+        if device_status != 'off' and not interrupted:
             # A missing manifest (including panel rollback) withdraws all
             # device grants. Publish fresh grants only after ocserv validation.
             # A failed device update must never prevent revocations, password
@@ -1221,6 +1463,8 @@ def synchronize(*, enable_devices=False):
                 devices = apply_device_trust(config, bundle, manual=enable_devices)
                 if not devices and enable_devices:
                     raise RuntimeError('Device login is not active.')
+                if enable_devices and not enabled:
+                    (RUNTIME / 'device-attempt.json').unlink(missing_ok=True)
             except (OSError, ValueError, RuntimeError, TypeError, KeyError, ImportError,
                     subprocess.SubprocessError) as error:
                 devices = {}
@@ -1260,6 +1504,13 @@ def synchronize(*, enable_devices=False):
                 rollback_domain(config)
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                 print(f'Could not restore the previous node certificate: {error}', file=sys.stderr)
+        if (reply.get('device_activation') and device_status == 'off' and not guarded_refresh
+                and config == registration):
+            try:
+                queue_idle_device(config, report, reply, snapshot, refreshed)
+            except (OSError, ValueError, RuntimeError, TypeError, KeyError, ImportError,
+                    subprocess.SubprocessError) as error:
+                print(f'Device login deferred ({type(error).__name__}).', file=sys.stderr)
 
 
 def initial_certificate_config(cert, key, port):
@@ -1489,7 +1740,8 @@ def main():
     enroll = sub.add_parser('enroll')
     enroll.add_argument('--preflight', action='store_true')
     enroll.add_argument('origin', nargs='?')
-    for action in ('prepare', 'sync', 'enable-telemetry', 'repair-transport', 'observe-video'):
+    for action in ('prepare', 'sync', 'enable-telemetry', 'repair-transport', 'observe-video',
+                   'activate-idle-device'):
         sub.add_parser(action)
     devices = sub.add_parser('device-login', help='Opt in or out of device login. Requires zero VPN sessions.')
     mode = devices.add_mutually_exclusive_group(required=True)
@@ -1517,6 +1769,8 @@ def main():
         synchronize()
         if sys.stdout.isatty():
             print('Node sync succeeded. Check the node status in the panel.')
+    elif args.action == 'activate-idle-device':
+        activate_idle_device()
     elif args.action == 'device-login':
         prepare_runtime()
         if args.enable:
