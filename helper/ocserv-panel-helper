@@ -7672,6 +7672,10 @@ def device_active(row, entry):
 def device_window(username, row, entry, *, set_until=None):
     """The marker persists after consumption: never re-expose the VPN password
     via an old subscription link after a customer opts in."""
+    # Legacy ocpasswd accounts can still read their original personal links.
+    # An unmanaged name is never used in a filesystem path or enrolled.
+    if set_until is None and (not isinstance(username, str) or not USERNAME_RE.fullmatch(username)):
+        return None
     validate_username(username)
     root = META.parent / 'device-login'
     if set_until is not None:

@@ -263,3 +263,24 @@ def test_restore_never_reexposes_password_for_opted_in_link(personal, monkeypatc
     h.CONFIG.write_bytes(plain)
     assert h.customer_setup(token)['password'] is None
     assert not h.customer_setup(token).get('device_enrollment')
+
+
+def test_legacy_dotted_login_keeps_private_profile_without_enrollment(personal, monkeypatch):
+    h, _, token = personal
+    monkeypatch.setattr(h.os, 'geteuid', os.geteuid)
+    meta = h.load_meta()
+    row = meta['users'].pop('sam')
+    meta['users']['sam.lab'] = row
+    h.PASSWD.write_text(h.PASSWD.read_text().replace('sam:', 'sam.lab:'))
+    h.save_meta(meta)
+    before = h.META.read_bytes(), h.PASSWD.read_bytes()
+    for created in (False, True):
+        if created:
+            (h.META.parent / 'device-login').mkdir(mode=0o700, exist_ok=True)
+        for details in (h.customer_profile(row['profile_token']), h.customer_setup(token)):
+            assert details['username'] == 'sam.lab'
+            assert not details.get('device_login')
+            assert not details.get('device_enrollment')
+        with pytest.raises(ValueError):
+            h.device_window('sam.lab', row, h.users_list()['sam.lab'], set_until=123)
+    assert (h.META.read_bytes(), h.PASSWD.read_bytes()) == before
