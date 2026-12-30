@@ -23,6 +23,8 @@ class HelperTests(unittest.TestCase):
         root = Path(self.temp.name)
         helper.CONFIG = root / "ocserv.conf"
         helper.CONFIG_LOCK = root / "configuration.lock"
+        # Recovery uses the backup settings lock even with no configured key.
+        helper.TELEGRAM_BACKUP = root / "telegram-backup.json"
         helper.PASSWD = root / "ocpasswd"
         helper.USER_CONFIG_DIR = root / "config-per-user"
         helper.NETWORK = root / "panel" / "network.json"

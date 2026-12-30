@@ -4130,6 +4130,41 @@ const migrationWords = {
   storageTitle:['Disk ve sürüm yedekleri','Disk and software backups','Диск и копии версий','Disk we wersiýa nusgalary'],
   storageSpace:['{free} boş · Toplam {total}', '{free} free of {total}', 'Свободно {free} из {total}', '{total} ýerden {free} boş'],
   storageSummary:['{count} geri dönüş kopyası · {size}', 'Rollback copies · {count} · {size}', 'Копии для отката · {count} · {size}', 'Yza gaýdyş nusgalary · {count} · {size}'],
+  storageMain:['Ana disk','Main disk','Основной диск','Esasy disk'],
+  storageData:['Müşteri verileri','Customer data','Данные клиентов','Müşderi maglumatlary'],
+  storageBackup:['Yerel yedekler','Local backups','Локальные копии','Ýerli nusgalar'],
+  storageStaging:['Geçici alan','Temporary space','Временное хранилище','Wagtlaýyn ýer'],
+  storageEncrypted:['{count} şifreli','{count} encrypted','Зашифровано · {count}','{count} şifrlenen'],
+  storageKeyReady:[
+    'Güncelleme ve geri yükleme öncesi yeni veri yedekleri, yedek parolanla şifrelenir. Eski parolaları sakla.',
+    'New data backups before updates and restores use your backup passphrase. Keep previous passphrases.',
+    'Новые копии данных перед обновлением и восстановлением шифруются паролем резервных копий. Сохраните прежние пароли.',
+    'Täzelemezden we dikeltmezden öň täze maglumat nusgalary ätiýaçlyk parolyň bilen şifrlenýär. Öňki parollary sakla.'
+  ],
+  storageKeyMissing:[
+    'Güncelleme ve geri yükleme öncesi veri yedekleri şifresiz ZIP olarak saklanır. Yeni kopyaları korumak için yedek parolası ayarla.',
+    'Data backups before updates and restores are unencrypted ZIPs. Set a backup passphrase to protect future copies.',
+    'Перед обновлением и восстановлением данные сохраняются в ZIP без шифрования. Задайте пароль для защиты новых копий.',
+    'Täzelemezden we dikeltmezden öň maglumatlar şifrlenmedik ZIP görnüşinde saklanýar. Täze nusgalary goramak üçin parol belle.'
+  ],
+  storageKeyUnavailable:[
+    'Yedek anahtarı doğrulanamadı. Yerel güvenlik kopyaları şifresiz ZIP olarak saklanır. Yedekleme ayarlarını kontrol et.',
+    'The backup key could not be verified. Local safety copies are unencrypted ZIPs. Check backup settings.',
+    'Ключ не удалось проверить. Локальные страховочные копии сохраняются в ZIP без шифрования. Проверьте настройки.',
+    'Nusga açary barlanmady. Ýerli ätiýaçlyk nusgalary şifrlenmedik ZIP görnüşinde saklanýar. Sazlamalary barla.'
+  ],
+  storageQuarantine:[
+    'Ek olarak {count} şifresiz kurtarma dosyası var. Bu dosyaları yalnızca sunucu yöneticisi açmalı.',
+    'There are also {count} unencrypted recovery files. Limit access to the server administrator.',
+    'Незашифрованные файлы аварийного восстановления · {count}. Доступ нужен только администратору сервера.',
+    'Şifrlenmedik dikeldiş faýllary · {count}. Diňe serwer dolandyryjysyna giriş rugsadyny ber.'
+  ],
+  storageExistingZip:[
+    'Mevcut ZIP’ler otomatik şifrelenmez. Erişimi sınırla ve şifreli bir kopyayı doğrula.',
+    'Existing ZIPs are not encrypted automatically. Restrict access and verify an encrypted copy.',
+    'Существующие ZIP не шифруются автоматически. Ограничьте доступ и проверьте зашифрованную копию.',
+    'Öňki ZIP faýllary awtomatiki şifrlenmeýär. Girişi çäklendir we şifrlenen nusgany barla.'
+  ],
   storageLocal:[
     'Yerel veri yedekleri · {count} adet · {size} · {zip} şifresiz ZIP',
     'Local data backups · {count} copies · {size} · {zip} unencrypted ZIPs',
@@ -4164,10 +4199,10 @@ const migrationWords = {
   storageKeep:['Saklanacak son sürüm yedeği sayısı','Most recent software copies to keep','Сколько последних копий хранить','Saklanjak soňky wersiýa nusgalarynyň sany'],
   storageOff:['Otomatik temizleme kapalı','Automatic cleanup off','Автоочистка отключена','Awtomatiki arassalamak öçük'],
   storageHint:[
-    'Kaydettiğinde dosya silinmez. Temizlik sonraki başarılı güncellemelerde yalnızca eski yazılım kopyalarına uygulanır. Doğrulanmış geri dönüş kopyası ve müşteri yedekleri korunur.',
-    'Saving deletes nothing. Cleanup removes only older software copies after future successful updates. The verified rollback copy and customer backups are kept.',
-    'При сохранении файлы не удаляются. После следующих успешных обновлений очищаются только старые копии ПО. Проверенная копия для отката и копии данных клиентов сохраняются.',
-    'Saklanyňda faýl pozulmaz. Indiki üstünlikli täzelemelerden soň diňe köne programma nusgalary aýrylar. Barlanan yza gaýdyş nusgasy we müşderi nusgalary saklanar.'
+    'Kaydetmek dosya silmez. Seçtiğin sayı yalnızca başarılı güncellemeden sonra temizlenen yazılım kopyaları içindir. Doğrulanmış geri dönüş kopyası ve eski biçimli arşivler korunur. Veri yedekleri için her biçimde son 30 kopya saklanır.',
+    'Saving deletes nothing. The limit applies only to software copies after successful updates. The verified rollback copy and legacy formats are kept. Data backups retain the last 30 copies per format.',
+    'При сохранении файлы не удаляются. Лимит действует только для копий ПО после успешного обновления. Проверенная копия для отката и старые форматы сохраняются. Для данных хранятся последние 30 копий каждого формата.',
+    'Saklanyňda faýl pozulmaz. Çäk diňe üstünlikli täzelenmeden soň programma nusgalaryna degişlidir. Barlanan yza gaýdyş nusgasy we köne görnüşler saklanar. Maglumatlaryň her görnüşi üçin soňky 30 nusga saklanýar.'
   ],
   storageSaved:['Saklama ayarı kaydedildi.', 'Retention setting saved.', 'Настройки хранения сохранены.', 'Saklama sazlamasy ýazyldy.'],
   storageFailed:['Disk ve saklama ayarları doğrulanamadı. Yenile.', 'Could not verify disk and retention settings. Refresh to retry.', 'Не удалось проверить диск и настройки хранения. Обновите данные.', 'Disk we saklama sazlamalary tassyklanmady. Täzele.']
@@ -4748,6 +4783,15 @@ const managedNodeWords = {
   nodeTcpCheck:['VPN TCP dinleyicisi','VPN TCP listener','TCP-порт VPN','VPN TCP diňleýjisi'],
   nodeOnlyTcp:['Yalnız TCP','TCP only','Только TCP','Diňe TCP'],
   nodeUnknownPorts:['TCP/UDP doğrulanamadı','TCP/UDP unconfirmed','TCP/UDP не подтверждены','TCP/UDP tassyklanmady'],
+  nodeLimitedReport:['Eski ajan · eksik ölçüm','Older agent · partial report','Старый агент · неполные данные','Köne agent · doly däl maglumat'],
+  nodeReportHelp:[
+    'Eksik TCP/UDP veya IPv4 havuzu bilgisi tek başına kesinti göstermez. Ayrıntılar için node yönetim ajanını güncelle.',
+    'Missing TCP/UDP or IPv4 pool data alone does not indicate an outage. Update the node management agent for more details.',
+    'Отсутствие данных о TCP/UDP или пуле IPv4 само по себе не означает сбой. Обновите агент управления узлом для получения подробностей.',
+    'TCP/UDP ýa-da IPv4 salgylary barada maglumatyň ýetmezçiligi özbaşyna näsazlygy aňlatmaýar. Jikme-jik maglumat üçin noduň dolandyryş agentini täzele.'
+  ],
+  nodePreviousUpdate:['Önceki işlem','Previous update','Предыдущее обновление','Öňki täzelenme'],
+  nodeRemovalUnavailable:['Silme kapalı. Nedeni için node ayarlarını aç.','Removal unavailable. See node settings for details.','Удаление недоступно. Причина указана в настройках узла.','Pozmak mümkin däl. Sebäbini noduň sazlamalarynda gör.'],
   nodeLoginForm:['Kullanıcı adı ve parola','Username and password','Логин и пароль','Ulanyjy ady we parol'],
   nodeSplitForm:['İki ayrı adım','Two separate steps','В два этапа','Iki aýratyn ädim'],
   nodeSingleForm:['Cisco ve OpenConnect tek form','Cisco and OpenConnect use one form','Cisco и OpenConnect используют одну форму','Cisco we OpenConnect bir görnüşi ulanýar'],
@@ -4914,6 +4958,15 @@ const managedNodeWords = {
     'Diňe häzirki maglumatly azyndan iki giriş bar bolsa tertip üýtgär. Elde saýlanan serwer, umumy salgylanma we öň gurlan profiller üýtgemez.'
   ],
   profileBalanceOff:['Kişisel profillerde yük dağıtımı kapatılsın mı?','Turn off load balancing for personal profiles?','Отключить балансировку для личных профилей?','Şahsy profillerde ýük paýlanyşyny ýapmalymy?'],
+  profileBackup97:['Ortak profildeki ikinci adres','Second address in the shared profile',
+    'Второй адрес в общем профиле','Umumy profildäki ikinji salgy'],
+  profileNoBackup97:['Yedek adres yok','No backup address','Нет резервного адреса','Ätiýaçlyk salgy ýok'],
+  endpointChecks97:['Bu adres için DNS, TCP ve TLS ölçülür. Yerel denetimler için ilgili sunucuyu seç.',
+    'This address is checked for DNS, TCP and TLS. Select the corresponding server for local checks.',
+    'Для этого адреса проверяются DNS, TCP и TLS. Для локальных проверок выберите сам сервер.',
+    'Bu salgy üçin DNS, TCP we TLS barlanýar. Ýerli barlaglar üçin degişli serweri saýla.'],
+  nodeAutoReady97:['İki Node hazır. Otomatik geçiş kapalı.','Both nodes are ready. Automatic failover is off.',
+    'Оба узла готовы. Автопереход выключен.','Iki nod hem taýýar. Awtomatiki geçiş öçürilen.'],
   nodeAutoHint:['{from} çevrimdışı kalırsa genel erişim adresi {to} olarak değişebilir. Özel atamalar korunur. Kayıtlı profilin yeniden içe aktarılması gerekebilir.',
     'If {from} stays offline, general access may switch to {to}. Explicit assignments stay unchanged. Saved profiles may need to be imported again.',
     'Если {from} остаётся недоступным, общий адрес может смениться на {to}. Личные назначения сохранятся. Может потребоваться повторный импорт профиля.',
@@ -4934,6 +4987,23 @@ const managedNodeWords = {
   newNodesError88:['Node listesi alınamadı. Formu yeniden aç.','Could not load nodes. Reopen the form.','Не удалось загрузить узлы. Откройте форму заново.','Nodlaryň sanawy alynmady. Formany täzeden aç.'],
   nodeSelectAll:['Tümünü seç','Select all','Выбрать все','Ählisini saýla'],
   nodeMore:['Durum ve araçlar','Status and tools','Состояние и инструменты','Ýagdaý we gurallar'],
+  singleServer97: ['Tek sabit sunucu','One fixed server','Один назначенный сервер','Bir bellenen serwer'],
+  backupPair97: ['Ana ve yedek','Primary + backup','Основной и резерв','Esasy we ätiýaçlyk'],
+  backupAdd97: ['Yedek ekle','Add backup','Добавить резерв','Ätiýaçlyk goş'],
+  backupAsk97: ['Yedek sunucu eklensin mi?','Add this backup server?','Добавить резервный сервер?','Ätiýaçlyk serwer goşmalymy?'],
+  backupSaved97: ['Yedek eklendi. Kişisel profili yenile.','Backup added. Refresh the personal profile.','Резерв добавлен. Обновите личный профиль.','Ätiýaçlyk goşuldy. Şahsy profili täzeläň.'],
+  backupPick97: ['Ana sunucu sabit. Hazır bir yedek seç.','The primary is locked. Choose one ready backup.','Основной сервер закреплён. Выберите один готовый резерв.','Esasy serwer üýtgemeýär. Taýýar ätiýaçlyk serweri saýlaň.'],
+  backupNone97: ['Hazır yedek yok. Node eşitlemesini veya tünel durumunu kontrol et.','No backup is ready. Check node sync or tunnel status.','Нет готового резерва. Проверьте синхронизацию узла или туннель.','Taýýar ätiýaçlyk ýok. Nod sinhronlaşygyny ýa-da tuneli barlaň.'],
+  backupReview97: [
+    'Ana sunucu · {primary}\nYedek · {backup}',
+    'Primary · {primary}\nBackup · {backup}',
+    'Основной · {primary}\nРезерв · {backup}',
+    'Esasy · {primary}\nÄtiýaçlyk · {backup}'],
+  backupEffect97: [
+    'Müşteri iki sunucuya da erişebilir. Açık oturumlar taşınmaz. Kesinti doğrulanırsa kişisel profil yenilendiğinde hazır yedek öne çıkar. Yük dengeleme bu seçimi değiştirmez.',
+    'The customer can use both servers. Live sessions stay in place. On a confirmed outage, refreshing the personal profile puts a ready backup first. Load balancing respects this priority.',
+    'Клиент получит доступ к обоим серверам. Текущие сеансы не переносятся. При подтверждённом сбое после обновления личного профиля готовый резерв будет первым. Балансировка сохраняет этот приоритет.',
+    'Müşderi iki serweri hem ulanyp biler. Açyk sessiýalar geçirilmeýär. Bökdençlik tassyklansa, şahsy profil täzelenende taýýar ätiýaçlyk birinji görkezilýär. Ýük paýlanyşy bu ileri tutulmany üýtgetmeýär.'],
   accessTitle90: ['Sunucu erişimi','Server access','Доступ к серверам','Serwerlere giriş'],
   accessSearch90: ['Ad veya domain ara','Name or domain','Имя или домен','At ýa-da domen gözle'],
   accessSort90: ['Sunucuları sırala','Sort servers','Порядок серверов','Serwerleri tertiple'],
@@ -5696,6 +5766,7 @@ function matchingCustomers(users, search, filter, tunnel, now = new Date(Date.no
         && !(user.group || '').toLowerCase().includes(query) && !(user.dealer || '').toLowerCase().includes(query)) return false;
     if (!matchesTunnel(user, tunnel)) return false;
     if (filter === 'favorites') return customerStarred(user);
+    if (filter === 'single') return singleServer97(user);
     if (filter === 'moving') return Boolean(user.pending_move);
     if (filter === 'inactive7') return offlineForWeek(user, now.getTime() / 1000);
     if (days) return customerAccountStatus(user) === 'active' && user.expires_at * 1000 > now.getTime() && user.expires_at * 1000 < end.getTime();
@@ -6427,7 +6498,6 @@ function renderState(data) {
   const authMissing = !settings.auth_file_exists;
   $('#auth-warning').classList.toggle('hidden', !authMissing);
   $('#auth-path').textContent = settings.auth_passwd || 'ocserv';
-  $('#dns-input').value = (settings.dns || []).join('\n');
   const routing = settings.dns_routing || {};
   settingStatus('settings-network', t(routing.enabled ? 'smartDnsEnabled':'smartDnsDisabled'));
   let subscription = '—';
@@ -6437,27 +6507,32 @@ function renderState(data) {
   settingStatus('settings-sub', subscription);
   renderRetention(data.expiry_retention);
   $('#repair-whatsapp-dns').classList.toggle('hidden', Boolean(routing.enabled));
-  $('#dns-routing-defaults').value = (routing.default_upstreams || []).join('\n');
-  $('#dns-routing-rules').value = JSON.stringify(routing.rules || [], null, 2);
   $('#smart-dns-status').textContent = routing.enabled ? `${t('smartDnsEnabled')} · ${routing.client_dns || ''}` : t('smartDnsDisabled');
   renderBackupSettings(settings.telegram_backup || {}, fresh);
-  $('#subscription-base').value = settings.subscription_base_url || '';
   $('#subscription-warning').classList.toggle('hidden', Boolean(settings.subscription_base_url));
   $('#shared-profile').hidden = !data.shared_setup_url;
-  $('#primary-host').value = settings.primary_host || settings.domain || '';
-  $('#primary-port').value = settings.primary_port || settings.port || 443;
-  $('#backup-host').value = settings.backup_host || '';
-  $('#backup-port').value = settings.backup_port || settings.port || 443;
-  $('#active-endpoint').value = settings.active_endpoint || 'primary';
-  $('#active-endpoint').disabled = !settings.backup_host;
-  const endpoint = settings.endpoints?.[0];
-  const address = $('#node-published-address');
-  if (endpoint) {
-    const host = endpoint.host.includes(':') ? `[${endpoint.host}]` : endpoint.host;
-    const value = Number(endpoint.port) === 443 ? host : `${host}:${endpoint.port}`;
-    if (address.textContent !== value) address.textContent = value;
+  // A language change repaints translated labels from the existing snapshot.
+  // Leave the actual inputs alone, including incomplete DNS rules and ports.
+  if (fresh) {
+    $('#dns-input').value = (settings.dns || []).join('\n');
+    $('#dns-routing-defaults').value = (routing.default_upstreams || []).join('\n');
+    $('#dns-routing-rules').value = JSON.stringify(routing.rules || [], null, 2);
+    $('#subscription-base').value = settings.subscription_base_url || '';
+    $('#primary-host').value = settings.primary_host || settings.domain || '';
+    $('#primary-port').value = settings.primary_port || settings.port || 443;
+    $('#backup-host').value = settings.backup_host || '';
+    $('#backup-port').value = settings.backup_port || settings.port || 443;
+    $('#active-endpoint').value = settings.active_endpoint || 'primary';
+    updateEndpointChoice();
   }
-  $('#node-published-endpoint').hidden = !endpoint;
+  const endpoints = settings.endpoints || [];
+  const format = endpoint => {
+    const host = endpoint.host.includes(':') ? `[${endpoint.host}]` : endpoint.host;
+    return Number(endpoint.port) === 443 ? host : `${host}:${endpoint.port}`;
+  };
+  $('#node-published-address').textContent = endpoints[0] ? format(endpoints[0]) : '';
+  $('#node-published-backup').textContent = endpoints[1] ? format(endpoints[1]) : t('profileNoBackup97');
+  $('#node-published-endpoint').hidden = !endpoints[0];
 }
 
 async function load({ waitForTelemetry = false } = {}) {
@@ -8370,7 +8445,7 @@ function serverTools90(name, count, limit, isNode = false) {
     const capacity = escapeHtml(t(isNode ? 'serverSessions90' : 'cardTarget'));
     description += ' · ' + capacity + ' ' + count + ' / ' + limit;
     bar = `<span class="gateway-capacity" data-level="${level}" title="${capacity}">
-      <span>${isNode ? escapeHtml(t('tunnelSessionsCount')) + ' ' : ''}${count} / ${limit}</span>
+      <span>${isNode ? escapeHtml(t('tunnelSessionsCount')) : capacity} ${count} / ${limit}</span>
       <progress max="${limit}" value="${Math.min(count,limit)}" aria-label="${capacity}"></progress>
       <span>${customerFormats().percent.format(fraction)}</span>
     </span>`;
@@ -8663,7 +8738,25 @@ async function reviewServerMove(payload, view, policy, signal, isCurrent = () =>
     item.append(name,summary);
     return item;
   };
-  const transition = row => entry(row,label(row,'before')+' → '+label(row,'after'),false);
+  const backup = payload.mode === 'backup';
+  if (backup) {
+    const row = preview.changes[0];
+    if (preview.changes.length !== 1 || pending.length || preview.blocked.length ||
+        !row.backup || !row.expanded || row.username !== payload.members[0].username ||
+        row.before_general || row.before_node_all || row.before_tunnel_all ||
+        row.after_general || row.after_node_all || row.after_tunnel_all ||
+        row.before_nodes.length + row.before_tunnels.length !== 1 ||
+        row.after_nodes.length + row.after_tunnels.length !== 2 ||
+        !['nodes','tunnels'].every(kind => JSON.stringify(payload[kind]) === JSON.stringify(row['after_'+kind]) &&
+          row['before_'+kind].every((id,i) => id === payload[kind][i]))) throw new Error(t('node_changed'));
+  }
+  const transition = row => {
+    if (!backup) return entry(row,label(row,'before')+' → '+label(row,'after'),false);
+    const added = row.after_nodes.length > row.before_nodes.length ?
+      nodes.get(row.after_nodes.at(-1)) : gateways.get(row.after_tunnels.at(-1));
+    if (!added) throw new Error(t('node_changed'));
+    return entry(row,fill('backupReview97',{primary:label(row,'before'),backup:added}),false);
+  };
   list.replaceChildren(...preview.blocked.map(row => entry(row,t('moveSkipped86')+' · '+skipped(row),true)),
     ...pending.map(row => {
       const item = transition(row);
@@ -8677,14 +8770,15 @@ async function reviewServerMove(payload, view, policy, signal, isCurrent = () =>
   const review = $('#access-changes');
   const change = preview.changes[0];
   // Only the server can determine whether all previous grants survive.
-  const expanded = payload.mode === 'access' && !now && preview.changes.length === 1 &&
+  const expanded = (backup || payload.mode === 'access') && !now && preview.changes.length === 1 &&
     !pending.length && !preview.blocked.length && change.expanded === true;
   if (expanded) {
     const addsNode = (change.after_node_all && !change.before_node_all) ||
       change.after_nodes.some(id => !change.before_nodes.includes(id));
     $('#access-impact').textContent = t('accessNow91');
-    const message = [t('accessKeep91'), addsNode && t('moveSync90'), deadline].filter(Boolean).join('\n');
-    if (!await askAction({title:'accessAddTitle91',approveLabel:'accessAdd91',message,review})) return;
+    const message = [t(backup ? 'backupEffect97' : 'accessKeep91'), addsNode && t('moveSync90'), deadline].filter(Boolean).join('\n');
+    if (!await askAction({title:backup ? 'backupAsk97' : 'accessAddTitle91',
+      approveLabel:backup ? 'backupAdd97' : 'accessAdd91',message,review})) return;
   } else {
     $('#access-impact').textContent = fill('moveImpact86', {move:preview.changes.length, wait:pending.length,
       skip:preview.blocked.length,live:preview.blocked.some(r => r.reason==='unknown') ? '≥ '+preview.online_count : preview.online_count});
@@ -9178,6 +9272,12 @@ const activeNodeChange = n => Boolean(n.change && n.change.status !== 'expired')
 const nodeEligible = (n, latest) => n.status !== 'pending' && n.status !== 'offline' &&
   !['queued','running','verifying'].includes(n.update?.phase) && !activeNodeChange(n) && !aligningEngine(n) && isNodeUpdateAvailable(n.version, latest);
 
+function sameNodeUpdateTarget(before, current, version) {
+  return before && current && current.node_revision === before.node_revision &&
+    current.host === before.host && current.port === before.port && current.ip === before.ip &&
+    current.version === before.version && updateInfo?.latest === version && nodeEligible(current, version);
+}
+
 function nodeError(dialog, message = '') {
   const box = dialog.querySelector('.modal-error');
   box.hidden = !message;
@@ -9439,6 +9539,7 @@ $('#node-auto').onchange = async event => {
   const check = event.currentTarget;
   const enabled = check.checked;
   check.checked = !enabled;
+  const {routing_revision} = nodeRouting;
   const primary = registeredNode(nodeRouting.active), backup = registeredNode(nodeRouting.standby);
   if (enabled && (!primary || !backup || primary === backup ||
       [primary,backup].some(n => n.status !== 'ready' || n.maintenance || n.private || n.route_blocked || activeNodeChange(n)))) {
@@ -9448,7 +9549,7 @@ $('#node-auto').onchange = async event => {
     ? fill('nodeAutoHint',{from:nodeTitle(primary),to:nodeTitle(backup)}) + ' ' + t('nodeAutoOnce') : t('nodeAutoOff')})) return;
   if (enabled && (nodeRouting.active !== primary.id || nodeRouting.standby !== backup.id)) return toast(t('node_changed'),true);
   await updateNodes(check, async () => {
-    await api('/api/nodes/failover','POST',{enabled});
+    await api('/api/nodes/failover','POST',{enabled, routing_revision});
     toast(t('serversSaved'));
   });
 };
@@ -9493,10 +9594,8 @@ $('#node-batch-open').onclick = () => {
         try {
           const before = choices.find(n => n.id === input.value);
           const current = registeredNode(input.value);
-          if (!current || !before || current.host !== before.host || current.port !== before.port ||
-              current.version !== before.version || current.ip !== before.ip || updateInfo?.latest !== version ||
-              !nodeEligible(current,version)) throw new Error(t('node_changed'));
-          const job = await api(nodeRequestPath(input.value,'update'),'POST',{version});
+          if (!sameNodeUpdateTarget(before, current, version)) throw new Error(t('node_changed'));
+          const job = await api(nodeRequestPath(input.value,'update'),'POST',{version, node_revision:before.node_revision});
           input.disabled = true;
           label.textContent = nodeTitle(choices.find(n => n.id === input.value)) + ' · ' +
             t(job.phase === 'running' ? 'nodeUpdateRunning' : 'nodeUpdateQueued');
@@ -10141,6 +10240,14 @@ function nodeEngineCard(node, connected) {
 
 const updatePhases81 = { queued:'nodeUpdateQueued', running:'nodeUpdateRunning', verifying:'nodeUpdateVerifying',
   installed:'nodeUpdateInstalled', failed:'nodeUpdateFailed', expired:'nodeUpdateExpired' };
+function nodeUpdateReport(node) {
+  const {phase, version} = node.update || {};
+  if (!Object.hasOwn(updatePhases81, phase)) return {};
+  const historical = version && node.version && (phase === 'installed' && version !== node.version ||
+    (['expired','failed'].includes(phase) && isNodeUpdateAvailable(version, node.version)));
+  const text = [historical && t('nodePreviousUpdate'), t(updatePhases81[phase]), version && 'v'+version].filter(Boolean).join(' · ');
+  return {phase:historical ? 'historical' : phase, text};
+}
 let fleetReadAt = 0;
 function nodeSampleFresh(at, ttl = 65) {
   const measured = nodeRouting.measured_at;
@@ -10151,14 +10258,20 @@ function nodeCapacityCurrent90(sample, ttl) {
   return sample && nodeSampleFresh(sample.at, ttl)
     && Number.isSafeInteger(sample.used) && sample.used >= 0 && Number.isSafeInteger(sample.limit) && sample.limit > 0;
 }
-function nodeDisplayStatus(node) {
-  if (!['ready','vpn'].includes(node.status)) return nodeStatusText(node.status);
-  if (!nodeSampleFresh(node.last_seen)) return t('nodeUnknownPorts');
+function nodeReportKey(node) {
+  if (!['ready','vpn'].includes(node.status)) return Object.hasOwn(nodeLabels,node.status) ? nodeLabels[node.status] : 'unknown';
+  if (!nodeSampleFresh(node.last_seen)) return 'nodeUnknownPorts';
   const {tcp, udp} = node.listeners || {};
-  if (tcp === true && udp === false) return t('nodeOnlyTcp');
-  if (tcp === false || udp === false) return t('nodeVpn');
-  if (tcp !== true || udp !== true) return t('nodeUnknownPorts');
-  return nodeStatusText(node.status);
+  if (tcp === true && udp === false) return 'nodeOnlyTcp';
+  if (node.status === 'vpn' || tcp === false || udp === false) return 'nodeVpn';
+  // Older agents can report a healthy VPN without probing both listeners or the address pool.
+  const unconfirmed = tcp !== true || udp !== true;
+  if (isNodeUpdateAvailable(node.version, '1.8.96') &&
+      (unconfirmed || ['unknown','configured'].includes(node.capacity_basis))) return 'nodeLimitedReport';
+  return unconfirmed ? 'nodeUnknownPorts' : 'nodeReady';
+}
+function nodeDisplayStatus(node) {
+  return t(nodeReportKey(node));
 }
 function nodeFormText(node) {
   if (node.login_form === 'split') return t('nodeSplitForm');
@@ -10166,11 +10279,18 @@ function nodeFormText(node) {
   if (node.login_form === 'single_oneconnect_split') return t('nodeSingleForm') + ' · ' + t('nodeOneSplit');
   return t('unknown');
 }
+function legacyNodeCapacity(node) {
+  return node.capacity_basis === undefined && node.status === 'ready' &&
+    !node.maintenance && !node.usage_pending && !activeNodeChange(node) &&
+    node.listeners?.tcp !== false && node.listeners?.udp !== false &&
+    (!Object.hasOwn(node,'last_seen') || nodeSampleFresh(node.last_seen));
+}
 function nodeFreeSlots(node) {
   const sample = node.capacity;
   return node.capacity_basis === 'pool' && node.listeners?.tcp === true && node.listeners?.udp === true &&
     node.status === 'ready' && !node.maintenance && !node.usage_pending &&
-    !node.change && nodeSampleFresh(node.last_seen) && nodeCapacityCurrent90(sample, 65) &&
+    !activeNodeChange(node) && nodeSampleFresh(node.last_seen) && nodeCapacityCurrent90(sample, 65) &&
+    sample.at === node.last_seen && Number.isSafeInteger(node.client_limit) && Number.isSafeInteger(node.pool_slots) &&
     sample.limit === Math.min(node.client_limit, node.pool_slots) &&
     sample.free === Math.max(0, sample.limit - sample.used) ? sample.free : null;
 }
@@ -10186,14 +10306,15 @@ function renderFleet81() {
   const e = escapeHtml;
   function row(name, sub, version, status, phase, sample, ttl, node = null) {
     const free = node && nodeFreeSlots(node);
-    const legacy = node && node.capacity_basis === undefined;
+    const legacy = node && legacyNodeCapacity(node);
     const current = nodeCapacityCurrent90(sample, ttl) && (!node || legacy || free !== null);
     const configured = node && nodeSampleFresh(node.last_seen) && Number.isSafeInteger(node.client_limit);
-    const noPool = configured && !Number.isSafeInteger(node.pool_slots);
+    const noPool = node && nodeSampleFresh(node.last_seen) && !Number.isSafeInteger(node.pool_slots) &&
+      (configured || node.capacity_basis === 'unknown');
     const reserve = current && Number.isSafeInteger(sample.spare) && sample.spare >= 0 && sample.spare <= sample.limit;
     const peak = current && fill('fleetAt',{count:sample.samples,peak:sample.peak});
     const stamp = current && dateText(sample.at,{dateStyle:'short',timeStyle:'medium'});
-    const tone = ['failed','expired','offline'].includes(phase) ? 'warn' : phase === 'installed' ? 'ok' : '';
+    const tone = ['failed','expired','warning'].includes(phase) ? 'warn' : phase === 'installed' ? 'ok' : '';
     rows.push(`<li class="fleet-row">
       <div><b>${e(name)}</b><small>${e(sub)}</small></div>
       <div><b>${e(version ? 'v'+version : t('fleetMissing'))}</b><small data-tone="${tone}">${e(status)}</small></div>
@@ -10211,18 +10332,17 @@ function renderFleet81() {
     if (query && ![n.name,n.host].some(x => x?.toLowerCase().includes(query))) continue;
     const behind = isNodeUpdateAvailable(n.version,latest);
     if (outdated && !behind) continue;
-    const phase = n.update?.phase;
-    const state = n.status === 'offline' ? 'nodeOffline' : n.status === 'pending' ? 'nodePending' : '';
+    const {phase, text} = nodeUpdateReport(n);
     const status = [];
-    if (state) status.push(t(state));
-    if (Object.hasOwn(updatePhases81,phase)) {
-      status.push([t(updatePhases81[phase]),n.update.version && 'v'+n.update.version].filter(Boolean).join(' · '));
-    }
+    const state = nodeReportKey(n);
+    if (state !== 'nodeReady') status.push(t(state));
+    if (text) status.push(text);
     if (behind && !['queued','running','verifying'].includes(phase)) status.push(fill('nodeUpdateAvailable',{version:latest}));
     if (activeNodeChange(n) || aligningEngine(n)) status.push(t('fleetBusy'));
     if (n.maintenance) status.push(t('nodeMaintenance'));
     if (!status.length && n.version) status.push(t(latest ? 'nodeUpdateCurrent' : 'nodeUpdateNoRelease'));
-    row(n.name,n.host,n.version,status.join(' · '),state ? n.status : phase,n.status === 'ready' ? n.capacity : null,65,n);
+    const fault = ['nodeOffline','nodeVpn','nodeOnlyTcp','nodeCertificate'].includes(state);
+    row(n.name,n.host,n.version,status.join(' · '),fault ? 'warning' : phase,n.status === 'ready' ? n.capacity : null,65,n);
   }
   const list = $('#fleet81-list');
   const html = rows.join('') || `<li class="muted">${e(t('nodeEmpty'))}</li>`;
@@ -10262,6 +10382,12 @@ function renderNodes(reset = false) {
   const auto = $('#node-auto');
   $('#node-failover').hidden = !nodeRouting.nodes.length;
   auto.checked = Boolean(nodeRouting.auto_failover);
+  const guide = $('#node-auto-guide');
+  const pair = [nodeRouting.active,nodeRouting.standby].map(registeredNode);
+  guide.hidden = !nodeRouting.nodes.length;
+  guide.textContent = t(auto.checked ? 'nodeAutoOnce' : pair[0] && pair[1] && pair[0] !== pair[1] &&
+    pair.every(n => n.status === 'ready' && !n.maintenance && !n.private && !n.route_blocked && !activeNodeChange(n))
+      ? 'nodeAutoReady97' : 'node_failover_required');
   const routeName = slot => Array.from(form.elements[slot].options)
     .find(option => option.value === (nodeRouting[slot] || ''))?.textContent || '—';
   $('#general-summary').textContent = [
@@ -10291,12 +10417,11 @@ function nodeCard90(node) {
   const ramPercent = stats?.memory_used != null && stats.memory_total > 0 ? 100*stats.memory_used/stats.memory_total : null;
   const keyLabel = node.can_recover_key ? 'nodeRecover' : node.has_key ? 'nodeReveal' : 'nodeKeyWaiting';
   const latest = updateInfo?.latest;
-  const phase = node.update?.phase;
+  const {phase, text:updateLabel} = nodeUpdateReport(node);
   const queued = phase === 'queued' || phase === 'running' || phase === 'verifying';
   const available = isNodeUpdateAvailable(node.version, latest);
   const pending = node.status === 'pending';
   const connected = !pending && node.status !== 'offline';
-  const updateLabel = updatePhases81[phase];
   const releaseText = available ? fill('nodeUpdateAvailable', { version:latest })
     : t(latest ? 'nodeUpdateCurrent' : 'nodeUpdateNoRelease');
   const metric = (key,n,scope) => `<div><dt>${label(key)}</dt><dd>${scope
@@ -10306,15 +10431,14 @@ function nodeCard90(node) {
   const sample = node.capacity;
   const fresh = connected && nodeSampleFresh(node.last_seen);
   const free = nodeFreeSlots(node);
-  const current = free !== null || (node.capacity_basis === undefined && node.status === 'ready' &&
-    !node.maintenance && !node.usage_pending && !node.change && nodeCapacityCurrent90(sample, 65));
+  const current = free !== null || (legacyNodeCapacity(node) && nodeCapacityCurrent90(sample, 65));
+  const reportKey = nodeReportKey(node);
   const listener = key => !fresh || typeof node.listeners?.[key] !== 'boolean' ? t('unknown') :
     t(node.listeners[key] ? 'testOk' : 'testFail');
-  const statusText = nodeDisplayStatus(node);
-  const confirmed = fresh && node.listeners?.tcp === true && node.listeners?.udp === true && node.status === 'ready';
-  const dot = node.maintenance || pending || (connected && !fresh) || (node.status === 'ready' && !confirmed) ||
-    (node.status === 'vpn' && node.listeners?.tcp !== false && node.listeners?.udp !== false &&
-     (node.listeners?.tcp !== true || node.listeners?.udp !== true))
+  const statusText = t(reportKey);
+  const confirmed = reportKey === 'nodeReady';
+  const missing = reportKey === 'nodeLimitedReport' || reportKey === 'nodeUnknownPorts';
+  const dot = node.maintenance || pending || (connected && !fresh) || missing
     ? 'unconfirmed' : confirmed ? 'online' : 'offline';
   return `<article class="node-card" data-node="${id}" data-server-key="node:${id}" aria-label="${e(nodeTitle(node))}">
     <header class="node-card-head">
@@ -10331,6 +10455,7 @@ function nodeCard90(node) {
       <button type="button" class="gateway-icon" data-node-options="${id}" aria-label="${label('nodeOptions')} · ${name}" title="${label('nodeOptions')}">${customerActionIcon('pencil')}</button>
     </header>
     ${!confirmed || node.maintenance ? `<strong class="node-status">${e(node.maintenance ? t('nodeMaintenance') : statusText)}</strong>` : ''}
+    ${reportKey === 'nodeLimitedReport' && !node.maintenance ? `<small class="node-report-help muted">${label('nodeReportHelp')}</small>` : ''}
     ${node.usage_pending ? `<p class="notice warning node-usage-pending">${label('nodeUsagePending')}</p>` : ''}
     ${node.change ? `<p class="node-step">${e(node.change.host)} · ${e(nodeStatusText(node.change.status))}</p>` : ''}
     ${node.status === 'certificate' ? `<p class="notice warning">${label('nodeTlsHelp')}</p>` : ''}
@@ -10349,7 +10474,7 @@ function nodeCard90(node) {
           <span class="node-status">${e(statusText)}</span>
         </div>
         <div class="node-actions node-main-actions">
-          ${node.status === 'ready' && !node.maintenance && !node.change ? `<button type="button" class="button ghost move-here" data-move-node="${id}" aria-haspopup="dialog">${label('moveHere86')}</button>` : ''}
+          ${node.status === 'ready' && !node.maintenance && !activeNodeChange(node) ? `<button type="button" class="button ghost move-here" data-move-node="${id}" aria-haspopup="dialog">${label('moveHere86')}</button>` : ''}
           ${conversionButton('node', node)}
           ${pending || node.change ? `<button type="button" class="button primary" data-node-setup>${label('nodeContinue')}</button>` : ''}
           ${!pending || node.count ? `<button type="button" class="button ghost" data-node-scope="assigned">${label('customers')}</button>
@@ -10357,8 +10482,8 @@ function nodeCard90(node) {
         </div>
         ${node.version ? `<div class="node-update-row">
           <div><strong>${label('nodeVersion')} v${e(node.version)}</strong>
-            ${!connected || available || !updateLabel || phase === 'installed' ? `<small class="muted">${e(connected ? releaseText : t('nodeOffline'))}</small>` : ''}
-            ${updateLabel ? `<span class="node-update-status" data-phase="${e(phase)}" role="status">${label(updateLabel)} · v${e(node.update.version)}</span>` : ''}
+            ${!connected || available || !updateLabel || phase === 'installed' || phase === 'historical' ? `<small class="muted">${e(connected ? releaseText : t('nodeOffline'))}</small>` : ''}
+            ${updateLabel ? `<span class="node-update-status" data-phase="${e(phase)}" role="status">${e(updateLabel)}</span>` : ''}
           </div>
           ${available ? `<button type="button" class="button ghost" data-node-update="${id}" ${queued || !connected || activeNodeChange(node) || aligningEngine(node) ? 'disabled' : ''}>${label('nodeUpdate')}</button>` : ''}
         </div>` : connected ? `<p class="muted node-metrics-note">${label('nodeUpdateBootstrap')}</p>` : ''}
@@ -10366,7 +10491,7 @@ function nodeCard90(node) {
         ${pending ? '' : `<small class="node-form-status muted">${label('nodeLoginForm')} · ${e(fresh ? nodeFormText(node) : t('unknown'))}</small>`}
         ${pending ? '' : `<dl class="node-metrics">
           ${metric('nodeTcpCheck',listener('tcp'))}${metric('testUdp',listener('udp'))}
-          ${metric('nodeConfigured',fresh ? node.client_limit : null)}${metric('nodePool',fresh ? node.pool_slots : null)}
+          ${metric('nodeConfigured',fresh ? node.client_limit : null)}${metric('nodePool',fresh ? node.pool_slots ?? t('unknown') : null)}
           ${metric('nodeFreeNow',free)}${metric('nodePeakFree',free !== null ? sample.spare : null)}
           ${metric('monitorToday',bytes(node.daily))}${metric('monitorMonth',bytes(node.monthly))}
           ${metric('speedDownload',rate(node.down_bps))}${metric('speedUpload',rate(node.up_bps))}
@@ -10388,7 +10513,7 @@ function nodeCard90(node) {
             <button type="button" class="button ghost node-eye" data-node-key="${id}" title="${label(keyLabel)}" aria-label="${label(keyLabel)}" ${node.has_key || node.can_recover_key ? '' : 'disabled'}>
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>
             </button>
-            ${mayRemove ? `<button type="button" class="button danger" data-remove-node="${id}">${label('delete')}</button>` : `<small class="muted">${label('node_in_use')}</small>`}
+            ${mayRemove ? `<button type="button" class="button danger" data-remove-node="${id}">${label('delete')}</button>` : `<small class="muted">${label('nodeRemovalUnavailable')}</small>`}
           </div>
         </div>
       </div>
@@ -11056,9 +11181,11 @@ async function refreshNodeView() {
     const result = await api('/api/nodes');
     const fields = $('#node-route-form').elements;
     const savedSelection = nodeRouting && fields.active.value === nodeRouting.active && fields.standby.value === nodeRouting.standby;
+    const changed = nodeRouting && nodeRouting.routing_revision !== result.routing_revision;
+    if (changed && !savedSelection && $('#general-access').open) toast(t('node_changed'), true);
     nodeRouting = result;
     fleetReadAt = performance.now();
-    renderNodes(savedSelection);
+    renderNodes(savedSelection || changed);
   } catch (error) { toast(error.message, true); }
   if (!nodesVisible() || nodeMutation) return;
   if (syncAccounts && !presenceDialog.open) await syncCustomers();
@@ -11111,9 +11238,9 @@ async function updateNodes(button, action) {
   await loadNodes();
 }
 
-async function saveNodeRouting(button, routing) {
+async function saveNodeRouting(button, routing, routing_revision = nodeRouting?.routing_revision) {
   await updateNodes(button, async () => {
-    nodeRouting = await api('/api/nodes/routing', 'POST', routing);
+    nodeRouting = await api('/api/nodes/routing', 'POST', {...routing, routing_revision});
     fleetReadAt = performance.now();
     renderNodes(true);
     toast(t('nodeRoutingSaved'));
@@ -11138,10 +11265,12 @@ function availableStandby(id) {
 
 $('#promote-node').onclick = async (event) => {
   const button = event.currentTarget;
+  const reviewed = nodeRouting?.routing_revision;
   const standby = availableStandby(nodeRouting?.standby);
   if (standby && await askAction({ title:'nodeFailover', message:fill('nodeConfirmFailover', { name:standby.name }), confirmLabel:'nodeFailover' })) {
+    if (reviewed !== nodeRouting?.routing_revision || standby.id !== nodeRouting?.standby) return toast(t('node_changed'),true);
     const previous = availableStandby(nodeRouting.active);
-    await saveNodeRouting(button, { active:standby.id, standby:previous?.id || '' });
+    await saveNodeRouting(button, { active:standby.id, standby:previous?.id || '' }, reviewed);
   }
 };
 $('#node-add-form').onsubmit = async (event) => {
@@ -11214,7 +11343,8 @@ $('#tunnel-access-list').addEventListener('click', async event => {
     if (!node || !isNodeUpdateAvailable(node.version, version)) return;
     if (!await askAction({ title:'nodeUpdate', message:fill('nodeUpdateConfirm', { name:nodeTitle(node), version }), confirmLabel:'nodeUpdate' })) return;
     await updateNodes(update, async () => {
-      const job = await api(`/api/nodes/${encodeURIComponent(node.id)}/update`, 'POST', { version });
+      if (!sameNodeUpdateTarget(node, registeredNode(node.id), version)) throw new Error(t('node_changed'));
+      const job = await api(nodeRequestPath(node.id,'update'), 'POST', {version, node_revision:node.node_revision});
       toast(t(job.phase === 'running' ? 'nodeUpdateRunning' : 'nodeUpdateQueued'));
     });
     return;
@@ -11424,7 +11554,13 @@ function closeAccess90(menu) {
   if (close) close();
 }
 
+function singleServer97(account) {
+  return !account.general && !account.node_all && !account.tunnel_all &&
+    (account.nodes || []).length + assignedIds(account).length === 1;
+}
+
 function selectedAccess90(account) {
+  if (account.backup_order) return t('backupPair97');
   const count = (account.nodes || []).length + assignedIds(account).length;
   return count || account.node_all || account.tunnel_all ? fill('accessCount90',{count}) : '';
 }
@@ -11471,6 +11607,9 @@ async function editCustomerAccess90(row, button) {
       <input type="search" autocomplete="off" placeholder="${label('accessSearch90')}" aria-label="${label('accessSearch90')}">
       <select aria-label="${label('accessSort90')}"><option value="latest">${label('cardLatest')}</option><option value="name">${label('accessByName90')}</option></select>
     </div>
+    <label class="customer-access-general" hidden><input type="checkbox" data-access-backup>
+      <span>${label('singleServer97')} · <strong>${label('backupAdd97')}</strong></span>
+    </label>
     <div class="customer-access-all">
       <label><input type="checkbox" name="node_all">${label('accessNodes90')}</label>
       <label><input type="checkbox" name="tunnel_all">${label('tunnelAll')}</label>
@@ -11487,6 +11626,7 @@ async function editCustomerAccess90(row, button) {
   const sort = box.querySelector('select');
   const list = box.querySelector('.customer-access-list');
   const submit = box.querySelector('[data-access-save]');
+  const backup = box.querySelector('[data-access-backup]');
   const error = box.querySelector('[role=alert]');
   const hint = box.querySelector('.customer-access-hint');
   const general = box.querySelector('[name=general]');
@@ -11513,6 +11653,7 @@ async function editCustomerAccess90(row, button) {
     ];
     all.node.disabled = !view || (!customer.node_all && !servers.some(item => item.kind === 'node' && item.ready));
     all.tunnel.disabled = !view || (!customer.tunnel_all && !policy.gateways.some(gate => gate.eligible && gate.ready));
+    backup.parentElement.hidden = !view || local || !singleServer97(customer);
     entries = servers.map(makeEntry);
     const top = list.scrollTop;
     update(false);
@@ -11548,6 +11689,12 @@ async function editCustomerAccess90(row, button) {
   }
   function update(reposition = true) {
     error.textContent = '';
+    const isPrimary = server => customer[server.kind === 'node' ? 'nodes' : 'tunnels'].includes(server.id);
+    const sole = selected.node.size + selected.tunnel.size + Number(local) === 1 &&
+      !all.node.checked && !all.tunnel.checked && !general.checked &&
+      (local || entries.some(({server}) => isPrimary(server) && selected[server.kind].has(server.id)));
+    backup.disabled = !backup.checked && !sole;
+    box.querySelector('.customer-access-all').hidden = backup.checked;
     const explicit = selected.node.size || selected.tunnel.size || all.node.checked || all.tunnel.checked;
     general.parentElement.hidden = Boolean(explicit);
     if (explicit) general.checked = false;
@@ -11555,19 +11702,35 @@ async function editCustomerAccess90(row, button) {
     for (const {server,input} of entries) {
       const covered = all[server.kind].checked;
       input.checked = covered ? server.eligible : selected[server.kind].has(server.id);
-      input.disabled = !view || covered || (!server.ready && !input.checked);
+      input.disabled = !view || covered || (!server.ready && !input.checked) ||
+        (backup.checked && (isPrimary(server) || (!input.checked && (!sole || !server.backup_ready))));
       if (input.checked) ++count;
     }
     const keepLocal = local && !all.node.checked && !general.checked;
     hint.textContent = [!view && t('loading'), all.node.checked && t('newNodesAll88'), all.tunnel.checked && t('accessAllHint'),
       keepLocal && t('accessLocal90')].filter(Boolean).join(' ');
+    if (backup.checked) {
+      const ready = entries.some(({server}) => !isPrimary(server) && server.ready && server.backup_ready);
+      hint.textContent = t(ready ? 'backupPick97' : 'backupNone97');
+    } else if (view && customer.backup_order?.length === 2) {
+      const choices = {node:customer.nodes.slice(),tunnel:customer.tunnels.slice()};
+      const pair = customer.backup_order.map(kind => {
+        const id = choices[kind].shift();
+        const item = entries.find(({server}) => server.id === id && server.kind === kind);
+        if (!item || !item.input.checked || all[kind].checked) return '';
+        return kind === 'node' ? nodeTitle(item.server) : gatewayLabel(item.server);
+      });
+      if (pair.every(Boolean)) hint.textContent = fill('backupReview97',{primary:pair[0],backup:pair[1]}).replace('\n',' / ');
+    }
     if (view) countLabel.textContent = general.checked ? '' : fill('accessCount90',{count:count + Number(keepLocal)});
     // Removing the final selection must never silently open general access.
-    submit.disabled = !view || (!explicit && !general.checked);
+    submit.textContent = t(backup.checked ? 'backupAdd97' : 'save');
+    submit.disabled = !view || (!explicit && !general.checked) ||
+      (backup.checked && count + Number(keepLocal) !== 2);
     if (reposition) position();
   }
   search.oninput = sort.onchange = filter;
-  all.node.onchange = all.tunnel.onchange = general.onchange = update;
+  backup.onchange = all.node.onchange = all.tunnel.onchange = general.onchange = update;
   box.querySelector('[data-access-cancel]').onclick = () => {
     close();
     button.focus({preventScroll:true});
@@ -11585,7 +11748,7 @@ async function editCustomerAccess90(row, button) {
       const next = customer.nodes.slice(index+1).find(id => nodes.includes(id));
       nodes.splice(next ? nodes.indexOf(next) : index, 0, 'local');
     }
-    const payload = {mode:'access', members:[{username, expected_profile:expected}],
+    const payload = {mode:backup.checked ? 'backup' : 'access', members:[{username, expected_profile:expected}],
       revision, node_revision:view.revision, node_all:all.node.checked,
       tunnel_all:all.tunnel.checked, general:general.checked, nodes,
       tunnels:all.tunnel.checked || general.checked ? [] : [...selected.tunnel]};
@@ -11599,7 +11762,8 @@ async function editCustomerAccess90(row, button) {
         hideCustomerMenu(menu);
         anchor.focus({preventScroll:true});
       }
-      toast(result.queued ? fill('moveQueued87',{count:result.queued}) : t(result.expanded ? 'accessAdded91' : 'accessSaved90'));
+      toast(result.queued ? fill('moveQueued87',{count:result.queued}) :
+        t(payload.mode === 'backup' ? 'backupSaved97' : result.expanded ? 'accessAdded91' : 'accessSaved90'));
       if (customerSyncRequest) await customerSyncRequest;
       await syncCustomers({force:true, reportError:true});
       if (nodesVisible()) void reloadAfterNodeWrite();
@@ -12072,7 +12236,7 @@ function validBackupPassphrase(value) {
   const length = Array.from(value).length;
   return length >= 8 && length <= 256 && value.trim() === value && !/[\p{C}\p{Z}]/u.test(value.replaceAll(' ', ''));
 }
-$('#open-backup-settings').onclick = () => {
+$('#storage-key').onclick = $('#open-backup-settings').onclick = () => {
   openSetting('telegram-backups');
   $('#backup-passphrase').focus();
 };
@@ -12102,6 +12266,7 @@ $('#save-backup-settings').onclick = async (event) => {
     const settings = { configured:true, chat_id, interval_hours:interval, encryption_ready:saved.encryption_ready === true };
     cachedState.settings.telegram_backup = settings;
     renderBackupSettings({...settings, summary:saved.summary}, true);
+    if (storage && Number($('#storage-keep').value) === storage.keep) void loadStorage();
     if (reportVisible()) void loadHealth();
     $('#backup-status').textContent = t('backupSettingsSaved');
     toast(t('backupSettingsSaved'));
@@ -12366,24 +12531,58 @@ let storage = null;
 let storageBusy = false;
 function renderStorage() {
   if (!storage) return;
-  $('#storage-space').textContent = fill('storageSpace',{free:trafficText(storage.free_bytes),total:trafficText(storage.total_bytes)});
+  const diskText = prefix => fill('storageSpace',{free:trafficText(storage[prefix+'free_bytes']),
+    total:trafficText(storage[prefix+'total_bytes'])});
+  const hasDisk = prefix => ['free_bytes','total_bytes','used_bytes'].every(k => nonnegativeCount(storage[prefix+k])) &&
+    storage[prefix+'total_bytes'] > 0 && typeof storage[prefix+'warning'] === 'boolean';
+  const main = hasDisk('main_') ? 'main_' : '';
+  $('#storage-space').textContent = (main ? t('storageMain')+' · ' : '') + diskText(main);
+  const volumes = $('#storage-volumes');
+  volumes.replaceChildren();
+  const low = main && storage.main_warning ? [t('storageMain')] : [];
+  for (const [prefix, label] of [['data_','storageData'],['backup_','storageBackup'],['staging_','storageStaging']]) {
+    if (!hasDisk(prefix)) continue;
+    const row = document.createElement('div');
+    row.textContent = t(label)+' · '+diskText(prefix);
+    if (storage[prefix+'warning']) {
+      row.dataset.tone = 'bad';
+      low.push(t(label));
+    }
+    volumes.append(row);
+  }
+  volumes.hidden = !volumes.childElementCount;
   $('#storage-summary').textContent = fill('storageSummary',{count:customerFormats().integer.format(storage.snapshot_count),
     size:trafficText(storage.snapshot_bytes)});
   const meter = $('#storage-meter');
-  meter.max = storage.total_bytes;
-  meter.value = storage.used_bytes;
+  meter.max = storage[main+'total_bytes'];
+  meter.value = storage[main+'used_bytes'];
+  meter.dataset.tone = storage[main+'warning'] ? 'bad' : '';
   $('#storage-usage').hidden = false;
   const local = $('#storage-local');
   local.hidden = !['local_count','local_bytes','local_zip_count'].every(k => nonnegativeCount(storage[k]));
   local.textContent = local.hidden ? '' : fill('storageLocal', {count:storage.local_count,
     size:trafficText(storage.local_bytes),zip:storage.local_zip_count});
+  if (!local.hidden && nonnegativeCount(storage.local_encrypted_count)) {
+    local.textContent += ' · ' + fill('storageEncrypted',{count:storage.local_encrypted_count});
+  }
+  const protection = $('#storage-protection');
+  const policies = {encrypted:'storageKeyReady',private:'storageKeyMissing',unavailable:'storageKeyUnavailable'};
+  const policy = storage.local_protection;
+  protection.hidden = !Object.hasOwn(policies,policy);
+  protection.dataset.tone = policy === 'unavailable' ? 'bad' : '';
+  protection.textContent = protection.hidden ? '' : t(policies[policy]) +
+    (!local.hidden && storage.local_zip_count ? ' '+t('storageExistingZip') : '');
+  if (!protection.hidden && nonnegativeCount(storage.local_quarantine_count) && storage.local_quarantine_count > 0) {
+    protection.textContent += ' '+fill('storageQuarantine',{count:storage.local_quarantine_count});
+  }
+  $('#storage-key').hidden = protection.hidden || (policy === 'encrypted' && !storage.local_zip_count);
   const kinds = {customer:'capacityCustomer', ordinary:'capacityOrdinary', links:'capacityLinks',
     file:'capacityFile', expanded:'capacityExpanded', zip:'capacityZip'};
   const key = storage.capacity_kind;
   const estimate = $('#storage-capacity');
   estimate.hidden = !Object.hasOwn(kinds,key) || !nonnegativeCount(storage.capacity_percent) ||
     !nonnegativeCount(storage.capacity_remaining);
-  const warnings = storage.warning ? [t('storageWarning')] : [];
+  const warnings = storage.warning ? [[...low, t('storageWarning')].join(' · ')] : [];
   estimate.textContent = '';
   if (!estimate.hidden) {
     const kind = t(kinds[key]);
@@ -12541,10 +12740,18 @@ async function pollBackupJob(kind, id, resultElement) {
   toast(display.textContent, true);
 }
 
+function updateEndpointChoice() {
+  const choice = $('#active-endpoint');
+  choice.disabled = !$('#backup-host').value.trim();
+  if (choice.disabled) choice.value = 'primary';
+}
+$('#backup-host').oninput = $('#backup-host').onchange = updateEndpointChoice;
+
 $('#save-profile-settings').onclick = async (event) => {
   const button = event.currentTarget;
   const subscriptionBase = $('#subscription-base');
   if (!subscriptionBase.reportValidity()) return;
+  updateEndpointChoice();
   setBusy(button, true);
   const body = {
     subscription_base_url:subscriptionBase.value.trim(),
@@ -13826,11 +14033,63 @@ function healthAction(action,mode) {
   return null;
 }
 
+// Auto-refresh the existing measurements only while an operator is using
+// them. Keep the last snapshot on screen until its own freshness limits pass.
+// A manual action always wins a race against a pending background GET.
+let healthPolling = null;
+let healthRetryAfter = 0;
+function validHealthSnapshot(data) {
+  return healthStamp(data?.now) && typeof data.enabled === 'boolean' && typeof data.configured === 'boolean' &&
+    [data.gateways, data.alerts, data.events].every(rows => Array.isArray(rows) &&
+      rows.every(item => item && typeof item === 'object'));
+}
+function healthPollContext() {
+  if (document.hidden || healthRefresh.disabled || document.querySelector('dialog[open]')) return null;
+  if (document.body.dataset.view === 'overview') return 'overview';
+  if (document.body.dataset.view !== 'settings') return null;
+  const id = reportGroup()?.id;
+  if (id === 'vpn-health' || (id === 'settings-speed' && !slowdownHistory.open)) return id;
+  return null;
+}
+async function refreshVisibleHealth() {
+  const view = healthPollContext();
+  if (!view || healthPolling || Date.now() < healthRetryAfter) return;
+  const before = healthReport;
+  const interval = view === 'settings-speed' ? 30000 : 60000;
+  if (before && Date.now() - healthLoadedAt < interval) return;
+  if (!before) {
+    // Following an initial error reuse the normal loader and form defaults.
+    healthRetryAfter = Date.now() + 60000;
+    return loadHealth();
+  }
+  const controller = healthPolling = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const data = await api('/api/diagnostics/health', 'GET', undefined, {signal:controller.signal});
+    if (controller.signal.aborted || before !== healthReport || view !== healthPollContext()) return;
+    if (!validHealthSnapshot(data)) throw new Error();
+    healthLoadedAt = Date.now();
+    healthRetryAfter = 0;
+    healthReport = data;
+    renderHealth();
+  } catch {
+    // Report expiry is driven by the previous server sample, not the failed fetch.
+    if (healthPolling === controller) healthRetryAfter = Date.now() + 60000;
+  } finally {
+    clearTimeout(timer);
+    if (healthPolling === controller) healthPolling = null;
+  }
+}
+setInterval(refreshVisibleHealth, 15000);
+document.addEventListener('visibilitychange', refreshVisibleHealth);
+
 async function loadHealth(action = '',mode) {
   if (healthRefresh.disabled || !reportVisible()) return;
   const group = reportGroup();
   const change = healthAction(action,mode);
   if (action && (!change || change.button.disabled || !group?.contains(change.button) || document.body.dataset.view !== 'settings')) return;
+  healthPolling?.abort();
+  healthPolling = null;
   setBusy(healthRefresh, true);
   renderHealthActions(healthReport);
   try {
@@ -13846,9 +14105,8 @@ async function loadHealth(action = '',mode) {
     }
     const data = change ? await api('/api/diagnostics/health/' + action, 'POST', change.body)
       : await api('/api/diagnostics/health');
-    if (!healthStamp(data?.now) || typeof data.enabled !== 'boolean' || typeof data.configured !== 'boolean'
-        || ![data.gateways, data.alerts, data.events].every(rows => Array.isArray(rows) && rows.every(item => item && typeof item === 'object'))
-        || (change && !change.valid(data))) throw new Error();
+    if (!validHealthSnapshot(data) || (change && !change.valid(data))) throw new Error();
+    healthRetryAfter = 0;
     healthError = '';
     healthPageSize = 6;
     healthLoadedAt = Date.now();
@@ -13863,6 +14121,7 @@ async function loadHealth(action = '',mode) {
   } catch (error) {
     if (error.code === 'health_cooldown' && change) return toast(t(error.code), true);
     healthReport = null;
+    healthRetryAfter = Date.now() + 60000;
     healthError = ['health_invalid','health_telegram_required'].includes(error.code) ? error.code : 'health_unavailable';
   } finally {
     setBusy(healthRefresh, false);
@@ -13902,8 +14161,9 @@ function renderDiagnostics() {
   $('#raise-capacity-100').classList.toggle('hidden', !capacityConfirmation(100));
   const note = $('#diagnostic-note');
   const nodeTarget = /^[0-9a-f]{24}$/.test(selectedDiagnosticTarget);
-  note.hidden = !diagnosticsReport || !(nodeTarget || selectedDiagnosticTarget.startsWith('tunnel:'));
-  note.textContent = t('testExternal');
+  const publicOnly = ['primary','backup'].includes(selectedDiagnosticTarget);
+  note.hidden = !diagnosticsReport || !(publicOnly || nodeTarget || selectedDiagnosticTarget.startsWith('tunnel:'));
+  note.textContent = t(publicOnly ? 'endpointChecks97' : 'testExternal');
   if (!diagnosticsReport) {
     $('#diagnostic-list').replaceChildren();
     $('#resolver-list').replaceChildren();
@@ -13917,6 +14177,8 @@ function renderDiagnostics() {
     ['mobile_dpd', 'testMobileDpd'], ['tcp_fallback', 'testTcpFallback'], ['keepalive', 'testKeepalive'],
     ['dns', 'testDns'], ['https', 'testHttps'], ['udp', 'testUdp'], ['endpoint_dns', 'testEndpointDns'],
     ['endpoint_tcp', 'testEndpointTcp'], ['endpoint_tls', 'testEndpointTls']];
+  // Shared subscription hosts only have externally observed endpoint checks.
+  if (publicOnly) fields = fields.filter(([key]) => key.startsWith('endpoint_'));
   if (nodeTarget) fields.splice(fields.findIndex(([key]) => key === 'udp'), 0, ['tcp', 'nodeTcpCheck']);
   if (selectedDiagnosticTarget.startsWith('tunnel:')) {
     note.textContent = t('speedHint');
@@ -13932,7 +14194,9 @@ function renderDiagnostics() {
   const info = engineDetails(result.engine, result.local_engine, result.engine_comparison);
   const engines = [];
   if (nodeTarget || selectedDiagnosticTarget === 'local' || Object.hasOwn(result, 'engine')) {
-    engines.push(diagnosticRow('vpnEngine', info.running));
+    const local = selectedDiagnosticTarget === 'local' ||
+      (selectedDiagnosticTarget.startsWith('tunnel:') && result.local_exit === true);
+    engines.push(diagnosticRow('vpnEngine', local ? engineLabel(result.engine, true) || t('unknown') : info.running));
   }
   if (nodeTarget) {
     engines.push(diagnosticRow('mainEngine', info.main), diagnosticRow('engineFiles', t(info.state)));

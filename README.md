@@ -4,6 +4,10 @@
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
+## v1.8.97 · Kişisel yedek sunucular ve yerel yedekleme
+
+**Müşteriler → Tek sabit sunucu** filtresinden bir hesap seçin. **Sunucu erişimi → Yedek ekle** ile mevcut birincil sunucuyu koruyarak ikinci bir sunucuya erişim verebilirsiniz. Onay vermediğiniz hesaplara erişim eklenmez. Arıza doğrulandığında yedek, kişisel profil yeniden alındığında öne çıkar. Açık oturumlar taşınmaz. Node kapasitesi, izleme ekranları ve güncelleme öncesi yedeklemeyle ilgili ayrıntılar için [sürüm notlarını](RELEASE-1.8.97.md) inceleyin.
+
 ## v1.8.96 · Node geçişi, panel performansı ve güvenli kurtarma
 
 Kapalı bir VPS’in yerine yeni sunucu eklerken mevcut Node kaydını kullanın. Atamalar korunur. Kayıt kodunu yenileme, eski güncelleyicilerle yedekleme, bağlantı denetimi ve yoğun müşteri listelerinde performans iyileştirildi. Bayi entegrasyonları için silme ve ağ ayarı yetkilerindeki değişiklikleri [sürüm notlarında](RELEASE-1.8.96.md) inceleyin.
@@ -665,10 +669,10 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 
 ## Tek komutla kurulum
 
-Önce [v1.8.96 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.96) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
+Önce [v1.8.97 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.97) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.96 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.96/install.sh)
+USERRTM_INSTALL_REF=v1.8.97 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.97/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.
@@ -975,6 +979,10 @@ API, HTTPS üzerinden Bearer kimlik doğrulaması kullanır. Erişim anahtarın�
 
 Müşteri oluştururken JSON gövdesinde `username`, `password`, `days` ve `max_same_clients` alanlarını gönderin. Her hesap için benzersiz bir parola belirleyin. Yanıttaki `profile_url` kişiye özeldir.
 
+Bayiyi yönetici notuna eklemek için Seller sunucusu, oturumunda doğruladığı bayi bilgilerini yalnızca müşteri oluşturma isteğine ekleyebilir. Örnek alan `"dealer": {"name": "Örnek Bayi", "username": "ornek_bayi"}` şeklindedir. Ad tek satırda en fazla 48 yazdırılabilir karakter, kullanıcı adı 1–32 Latin harfi (A–Z, a–z), rakam, alt çizgi veya kısa çizgi içerebilir. Her iki alan zorunludur. Bayi parolası veya başka alan göndermeyin. Bayi bilgisi yoksa `dealer` alanını tamamen çıkarın.
+
+Panel API anahtarını ve alan biçimini denetler. Bayi oturumunun doğruluğundan Seller sunucusu sorumludur. Panel, müşteri kaydına yalnızca yöneticinin görebildiği `Oluşturan bayi — Örnek Bayi (ornek_bayi) · 28.12.2026 17.18 UTC` biçiminde, sunucunun oluşturma zamanını taşıyan düzenlenebilir bir not ekler. Bu bilgi yetki vermez. Süre uzatmak veya diğer müşteri ayarlarını değiştirmek notu yenilemez. Not, bayi API’sinde ve müşteri profilinde gösterilmez.
+
 **v1.8.96 geçişi** · Silme işlemi için müşteri oluşturma yanıtındaki `profile_token` değerini gizli tutun. `DELETE /api/v1/customers/{username}` çağrısında JSON gövdesi olarak `{"expected_profile":"<oluşturma sırasında saklanan değer>"}` gönderin. Kimlik eksikse 428, hesap değişmişse 409 döner. Başarısız bir silme işinde yeni hesabın kimliğini otomatik olarak alıp yeniden denemeyin.
 
 Ortak anahtarla müşteri işlemleri ve ağ ayarlarını okuma desteklenir. `POST /api/v1/network` için ayrı anahtar gerekir. Panel servisinin `PANEL_API_POLICY` ortam değişkeninde entegrasyon adına göre `sha256` ve `scopes` alanlarını içeren bir JSON nesnesi tanımlayın. Örneğin `{"network_editor":{"sha256":"<64 küçük onaltılık karakter>","scopes":["network.write"]}}`. Özeti en az 32 karakterlik bağımsız, rastgele bir anahtardan hesaplayın. Anahtarın kendisini ayara yazmayın. Hatalı yetki tanımı API erişimini durdurur.
@@ -994,6 +1002,15 @@ Kurulum sayfasındaki düğmelerle Cisco Secure Client’ı aç. Uygulama izin i
 ## Güvenlik
 
 Web servisi ayrı, yetkileri sınırlı kullanıcıyla çalışır; root işlemleri sabit izinli helper üzerinden yapılır. Bayi erişim anahtarı kısıtlı dosya izinleriyle korunur. Paneli yalnızca güvendiğin yöneticiler ve bayi sistemleriyle kullan. Mümkünse 8443/TCP'yi sağlayıcı güvenlik duvarında yönetici IP'lerine sınırla.
+
+## Yerel veri yedekleri ve geri dönüş kopyaları
+
+**Ayarlar → Panel güncellemesi → Disk ve sürüm yedekleri** bölümünde ana disk, müşteri verileri, yedek dizini ve geçici alan ayrı gösterilir. Aynı disk birden çok satırda görünebilir. Boş alanları toplamayın. Geçici alan uyarısı varsa yalnızca ana diskte yer açmak yeterli olmayabilir.
+
+- Telegram yedekleme ayarlarında bir yedek parolası tanımlayın ve sunucu dışında saklayın. Zamanlama kapalıyken de doğrulanmış anahtar, güncelleme ve normal geri yükleme öncesi alınan yeni yerel veri kopyalarını şifreler. Bu işlem Telegram’a dosya göndermez. Eski bir `.ugbackup` dosyasını başka bir sunucuda açmak için oluşturulduğu tarihteki parola gerekir.
+- **İlk geçişte** v1.8.96 veya daha eski bir panelin güncelleme düğmesi kendi güncelleyicisini kullanır ve ZIP isteyebilir. Bu ilk kopyayı da şifrelemek için yedek anahtarını doğrulayıp yeni sürümün doğrulanmış kurucusunu `--panel` seçeneğiyle çalıştırın. Eski ZIP dosyaları dönüştürülmez.
+- Anahtar yoksa veya doğrulanamıyorsa kurtarma için yalnızca sunucu yöneticisine açık bir ZIP oluşturulur. Geçerli anahtarla şifreleme başarısız olursa işlem durur. Bozuk veriler için alınan `.quarantine` dosyası ayrı bir şifresiz kurtarma kopyasıdır. Panelden geri yüklenemez. `/var/lib/ocserv-panel/backups/` dizinine erişimi sınırlayın.
+- ZIP ve şifreli veri yedekleri ayrı ayrı saklanır. Her biçim için en son 30 kopya tutulur. Yeni güvenlik kopyaları son düzenli şifreli yedeği silmez. Yazılım kopyalarının otomatik temizliği başlangıçta kapalıdır. 3, 5, 10, 20 veya 30 seçildiğinde temizlik bir sonraki başarılı güncellemeden itibaren uygulanır. Doğrulanmış geri dönüş kopyası ve eski biçimli yazılım arşivleri korunur.
 
 ## Geliştirme
 

@@ -330,7 +330,14 @@ def test_restore_two_nodes_rejects_replayed_legacy_usage_for_same_username(insta
     for i, key in enumerate(keys, 1):
         h.action({"op": "sync_node", "key": key})
         assert legacy(key, i)
+    live_nodes = h.NODES.read_bytes()
+    registry = json.loads(live_nodes)
+    for node in registry["nodes"].values():
+        node["slot_samples"] = {"at": int(time.time()), "used": 25}
+        node.update(awaiting_endpoint_sync=True, path_down=True, path_since=1, at_client_limit=True)
+    h.NODES.write_text(json.dumps(registry))
     _, archive = h.create_backup(tmp_path / "before.zip")
+    h.NODES.write_bytes(live_nodes)
     # These are counters from a different account using the same login on the same nodes.
     h.PASSWD.write_text("alice:*:different-credentials\n")
     for i, key in enumerate(keys, 1):
@@ -338,6 +345,10 @@ def test_restore_two_nodes_rejects_replayed_legacy_usage_for_same_username(insta
     assert h.fleet_usage()["users"]["alice"]["upload"] == 3000
     assert h.apply_backup_archive(archive)["restored"]
     assert h.PASSWD.read_text() == "alice:*:test-alice\n"
+    restored = json.loads(h.NODES.read_bytes())
+    assert restored["nodes"].keys() == registry["nodes"].keys()
+    for node in restored["nodes"].values():
+        assert {"slot_samples", "awaiting_endpoint_sync", "path_down", "path_since", "at_client_limit"}.isdisjoint(node)
     results = []
     for i, key in enumerate(keys, 1):
         h.action({"op": "sync_node", "key": key})

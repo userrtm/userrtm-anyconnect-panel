@@ -2135,9 +2135,12 @@ def api_version_storage():
         except ValueError:
             return jsonify(error="Invalid retention setting."), 400
         payload = {"op": "set_snapshot_retention", "keep": keep}
+    disk_fields = [f"{location}_{field}" for location in ("main", "data", "backup", "staging")
+                   for field in ("total_bytes", "free_bytes", "used_bytes", "warning")]
     return backup_operation(payload, "free_bytes", "total_bytes", "used_bytes", "snapshot_count",
                             "snapshot_bytes", "keep", "warning", "local_count", "local_bytes", "local_zip_count",
-                            "capacity_kind", "capacity_percent", "capacity_remaining", "capacity_warning")
+                            "local_encrypted_count", "local_quarantine_count", "local_protection", "capacity_kind",
+                            "capacity_percent", "capacity_remaining", "capacity_warning", *disk_fields)
 
 
 @app.get("/api/versions/snapshots")
@@ -2689,11 +2692,35 @@ def customer_tunnel_options(body):
                                         "nodes", "node_all") if key in body}
 
 
+def seller_customer_body():
+    # Reject ambiguous identities, including duplicate fields inside dealer.
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError
+        return obj
+
+    try:
+        body = app.json.loads(request.get_data(), object_pairs_hook=unique) if request.is_json else None
+    except (ValueError, RecursionError):
+        raise ValueError("Invalid customer options.") from None
+    if not isinstance(body, dict):
+        raise ValueError("Request body must be a JSON object.")
+    if "dealer" in body:
+        dealer = body["dealer"]
+        if (not isinstance(dealer, dict) or set(dealer) != {"name", "username"}
+                or not isinstance(dealer["name"], str) or len(dealer["name"]) > 48
+                or not dealer["name"].isprintable() or not dealer["name"].strip()
+                or not isinstance(dealer["username"], str) or not USERNAME_RE.fullmatch(dealer["username"])):
+            raise ValueError("Invalid dealer name or username.")
+    return body
+
+
 @app.post("/api/v1/customers")
 @api_token_required
 def api_v1_add_customer():
     try:
-        body = json_body()
+        body = seller_customer_body()
         username = body.get("username", "")
         password = body.get("password", "")
         if not isinstance(username, str) or not USERNAME_RE.fullmatch(username):
@@ -2701,10 +2728,14 @@ def api_v1_add_customer():
         if not isinstance(password, str) or not password or len(password) > 128 or "\n" in password or "\r" in password:
             raise ValueError("VPN password must be non-empty and at most 128 characters.")
         if (set(body) - {"username", "password", "days", "expires_at", "max_same_clients", "tunnel",
-                        "tunnels", "tunnel_all", "tunnel_revision", "nodes", "node_all"}
+                        "tunnels", "tunnel_all", "tunnel_revision", "nodes", "node_all", "dealer"}
                 or ("days" in body and "expires_at" in body) or body.get("days") == ""):
             raise ValueError("Invalid customer options. Use days or expires_at.")
         options = customer_tunnel_options(body)
+        if "dealer" in body:
+            # Supplied by the authenticated Seller integration for display
+            # only. Never changes the API principal or account permissions.
+            options["dealer"] = body["dealer"]
         base = required_subscription_base()
         created = helper({
             "op": "add_user", "username": username, "password": password,
@@ -3233,7 +3264,7 @@ def api_server_access():
     try:
         body = node_admin_body(16 * 1024 * 1024)
         fields = {"revision", "node_revision", "members", "mode", "nodes", "tunnels", "preview"}
-        edit = body.get("mode") == "access"
+        edit = body.get("mode") in ("access", "backup")
         if edit:
             fields.update({"node_all", "tunnel_all", "general"})
         elif "timing" in body:
@@ -3252,6 +3283,8 @@ def api_server_access():
         if edit:
             if (len(body["members"]) != 1
                     or any(type(body[key]) is not bool for key in ("node_all", "tunnel_all", "general"))
+                    or (body["mode"] == "backup" and (body["node_all"] or body["tunnel_all"]
+                                                        or len(body["nodes"]) + len(body["tunnels"]) != 2))
                     or (body["node_all"] and body["nodes"]) or (body["tunnel_all"] and body["tunnels"])
                     or body["general"] == bool(body["nodes"] or body["tunnels"] or body["node_all"] or body["tunnel_all"])):
                 raise ValueError("node_invalid")
@@ -3483,6 +3516,9 @@ def node_admin_command(operation, keys, node_id=None):
                 raise ValueError("node_invalid")
         elif "offline_revision" in body:
             raise ValueError("node_invalid")
+        if "routing_revision" in body and (not isinstance(body["routing_revision"], str)
+                                             or not re.fullmatch(r"[a-f0-9]{64}", body["routing_revision"])):
+            raise ValueError("node_invalid")
         if operation == "profile_balance" and type(body.get("enabled")) is not bool:
             raise ValueError("node_invalid")
         if "node_revision" in body and (not isinstance(body["node_revision"], str)
@@ -3543,7 +3579,7 @@ def api_node_settings(node_id):
 @app.post("/api/nodes/failover")
 @login_required
 def api_node_failover():
-    return node_admin_command("node_failover", {"enabled"})
+    return node_admin_command("node_failover", {"enabled", "routing_revision"})
 
 
 @app.post("/api/nodes/profile-balance")
@@ -3640,7 +3676,11 @@ def api_queue_node_update(node_id):
     if not request.is_secure:
         return jsonify(error="Node updates require HTTPS."), 403
     try:
-        target = json_body().get("version")
+        body = json_body()
+        target = body.get("version")
+        if "node_revision" in body and (not isinstance(body["node_revision"], str)
+                                        or not re.fullmatch(r"[a-f0-9]{64}", body["node_revision"])):
+            raise ValueError("node_setup_invalid")
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
     version, _ = available_release(int(time.time() // RELEASE_CACHE_SECONDS))
@@ -3648,7 +3688,10 @@ def api_queue_node_update(node_id):
         return jsonify(error="The published node release could not be checked. Try again from Panel update."), 503
     if target != version:
         return jsonify(error="The published release has changed. Check for updates again."), 409
-    return api_operation({"op": "queue_node_update", "id": node_id, "version": version})
+    command = {"op": "queue_node_update", "id": node_id, "version": version}
+    if "node_revision" in body:
+        command["node_revision"] = body["node_revision"]
+    return api_operation(command)
 
 
 @app.post("/api/nodes/routing")
@@ -3658,7 +3701,12 @@ def api_route_nodes():
         body = json_body()
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
-    return api_operation({"op": "route_nodes", "active": body.get("active"), "standby": body.get("standby")})
+    payload = {"op": "route_nodes", "active": body.get("active"), "standby": body.get("standby")}
+    if "routing_revision" in body:
+        if not isinstance(body["routing_revision"], str) or not re.fullmatch(r"[a-f0-9]{64}", body["routing_revision"]):
+            return operation_error(ValueError("node_invalid"))
+        payload["routing_revision"] = body["routing_revision"]
+    return api_operation(payload)
 
 
 @app.post("/api/nodes/enroll")

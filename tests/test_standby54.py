@@ -35,7 +35,7 @@ def test_staging_uses_latest_local_encrypted_archive_and_survives_rotation(local
     old, _ = h.create_backup(telegram_encryption=h.key)
     os.utime(old, (10, 10))
     newest, ciphertext = h.create_backup(telegram_encryption=h.key)
-    h.create_backup()  # A newer plain rollback ZIP must never win.
+    plain, original = h.create_backup()  # A newer plain rollback ZIP must never win.
     live = {p: p.read_bytes() for p in (h.PANEL_DATABASE, h.CONFIG, h.PASSWD, h.TELEGRAM_BACKUP, h.HUB_CONFIG)}
     request = {'op': 'vpn_health_verify', 'confirm': 'verify_backup'}
     response = h.locked_action(request)['standby']['verify']
@@ -50,11 +50,16 @@ def test_staging_uses_latest_local_encrypted_archive_and_survives_rotation(local
     for private in (SECRET, TOKEN, HUB, 'alice', h.key[1].hex(), h.key[0].hex(), '-77'):
         assert private not in h.status.read_text() + json.dumps(h.standby_status())
     for i in range(31):
-        path = h.BACKUP_DIR / f'userrtm-panel-{i}.zip'
-        path.touch()
+        path = h.BACKUP_DIR / f'userrtm-panel-20261015-112233-{i:08x}.ugbackup'
+        path.write_bytes(ciphertext)
+        path.chmod(0o600)
         os.utime(path, (2000000000, 2000000000))
-    _, raw = h.create_backup()
+    # Rotate encrypted history independently. The older ZIP and the verified
+    # standby copy must both survive eviction of the original source.
+    _, sealed = h.create_backup(telegram_encryption=h.key)
+    raw = h.open_backup_upload(sealed, encrypted=True)
     assert not newest.exists() and h.stage.read_bytes() == ciphertext
+    assert plain.read_bytes() == original
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         assert all('standby' not in name and '/backups/' not in name for name in archive.namelist())
     assert h.standby_status()['armed']

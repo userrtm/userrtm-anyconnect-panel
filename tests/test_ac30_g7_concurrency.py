@@ -121,9 +121,9 @@ def test_encrypted_snapshot_during_admin_rotation_and_node_outage(installation, 
 
     monkeypatch.setattr(updater, "runpy", SimpleNamespace(run_path=load))
     crash_on(installation, "app.py", "--local", str(ROOT))
-    safety, = h.BACKUP_DIR.glob("userrtm-panel-pre-update-*.zip")
+    safety, = h.BACKUP_DIR.glob("userrtm-panel-pre-update-*.ugbackup")
     backup = safety.read_bytes()
-    checked, metadata = h.validate_backup_archive(backup)
+    checked, metadata = h.validate_backup_archive(h.open_backup_upload(backup, encrypted=True))
     with checked:
         h.validate_backup_payload(checked, metadata)
     boot()
