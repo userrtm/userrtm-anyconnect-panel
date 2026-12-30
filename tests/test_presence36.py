@@ -6,6 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from admin_fixture import bind_admin_session
 from test_gateway_metrics import inventory, session
 from test_restore_integration import load_module
 from test_tunnel_policy import IP, MAIN, ONE, TWO, assign, call, customer, hub, installed, policy, publish
@@ -168,7 +169,7 @@ def test_server_presence_is_https_admin_only_and_never_redirects_or_caches_secre
     inventory(h, [session('alice', IP[ONE])])
     assert client.get(path, base_url=base).status_code == 401
     with client.session_transaction(base_url=base) as session_data:
-        session_data.update(admin='test', login_at=time.time())
+        bind_admin_session(web, session_data, 'test')
     assert client.get(path, base_url='http://panel.example.test').status_code == 403
     h.run.assert_not_called()
     response = client.get(path, base_url=base)

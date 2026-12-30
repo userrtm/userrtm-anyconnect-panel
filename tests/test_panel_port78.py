@@ -24,6 +24,7 @@ def test_admin_menu_on_interactive_terminal(tmp_path):
     db = tmp_path / 'panel.db'
     secret = tmp_path / 'secret'
     secret.write_text('before')
+    secret.chmod(0o640)
     with sqlite3.connect(db) as con:
         con.execute('CREATE TABLE admins (username TEXT PRIMARY KEY, password_hash TEXT)')
         con.execute("INSERT INTO admins VALUES ('original', 'old')")
@@ -31,8 +32,7 @@ def test_admin_menu_on_interactive_terminal(tmp_path):
     menu = tmp_path / 'menu.sh'
     test = original.replace('if [[ $EUID -ne 0 ]]', 'if false').replace(
         '/var/lib/ocserv-panel/panel.db', str(db)).replace('/etc/ocserv-panel/secret_key', str(secret))
-    test = test.replace('$APP_DIR/.venv/bin/python', sys.executable).replace(
-        "os.chown(p,0,grp.getgrnam('ocserv-panel').gr_gid)", 'pass')
+    test = test.replace('$APP_DIR/.venv/bin/python', sys.executable)
     menu.write_text("systemctl() { echo mock-service \"$@\"; }\nclear() { :; }\n" + test)
     pid, fd = pty.fork()
     if pid == 0:
@@ -53,7 +53,7 @@ def test_admin_menu_on_interactive_terminal(tmp_path):
         send('Yeni yönetici kullanıcı adı: ', 'renamed')
         send('Enter...', '')
         prior = secret.read_text()
-        assert prior != 'before'
+        assert prior == 'before'
         send('Seçim: ', '4')
         send('Yönetici kullanıcı adı: ', 'renamed')
         send('Yeni panel şifresi: ', 'temporary-78')
@@ -65,7 +65,7 @@ def test_admin_menu_on_interactive_terminal(tmp_path):
         os.close(fd)
     assert b'temporary-78' not in output and b'EOFError' not in output
     assert output.count(b'mock-service restart ocserv-panel.service') == 2
-    assert secret.read_text() != prior and secret.stat().st_mode & 0o777 == 0o640
+    assert secret.read_text() == prior and secret.stat().st_mode & 0o777 == 0o640
     with sqlite3.connect(db) as con:
         name, hashed = con.execute('SELECT * FROM admins').fetchone()
     assert name == 'renamed' and check_password_hash(hashed, 'temporary-78')

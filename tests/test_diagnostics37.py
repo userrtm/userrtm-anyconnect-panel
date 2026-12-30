@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from admin_fixture import bind_admin_session
 from test_restore_integration import load_module
 
 
@@ -46,7 +47,7 @@ def web(tmp_path, monkeypatch):
 def login(web, name='admin'):
     client = web.app.test_client()
     with client.session_transaction(base_url=BASE) as session:
-        session.update(admin=name, login_at=web.time.time(), csrf='fixture')
+        bind_admin_session(web, session, name, 'fixture')
     return client
 
 

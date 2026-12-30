@@ -5,10 +5,10 @@ import importlib
 import json
 from pathlib import Path
 import runpy
-import time
 
 import pytest
 
+from admin_fixture import bind_admin_session
 from test_restore_integration import installed, seed
 from test_yt_backup import EXIT, topology
 
@@ -30,7 +30,7 @@ def api(installed, monkeypatch):
     monkeypatch.setattr(module, 'helper', h.locked_action)
     client = module.app.test_client()
     with client.session_transaction(base_url=ORIGIN) as sess:
-        sess.update(csrf=AUTH['X-CSRF-Token'], admin='tester', login_at=time.time())
+        bind_admin_session(module, sess, 'tester', AUTH['X-CSRF-Token'])
     return client
 
 

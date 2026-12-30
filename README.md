@@ -4,6 +4,10 @@
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
+## v1.8.94 · Yönetici oturumları, Node eşitlemesi ve yedekleme sırasında VPN erişimi
+
+Yönetici adı veya parolası değiştiğinde o hesaba ait eski oturumlar kapanır. Kalıcı şifreleme anahtarı korunur. Node geçici HTTP hatasıyla açık yetki reddini ayırır. Yedekleme ve toplu süre bitişi sırasında yeni VPN girişlerinin bekleme süresi azaltılır. Güncellemeden sonra yöneticiler yeniden giriş yapmalıdır. [Sürüm notları](RELEASE-1.8.94.md)
+
 ## v1.8.93 · Panel ve abonelik açılışı, sunucu listesi ve node girişi
 
 Müşteri listesi açılırken servis kontrolleri, kişisel bağlantı açılırken trafik bilgileri beklenmez. **Sunucu erişimi** mevcut listeyi hemen gösterir. Düzenleme güncel izinler doğrulanınca açılır. Uygun eski node’larda kullanıcı adı ve parola için tek forma geçiş yönetici onayı gerektirir. [Sürüm notları](RELEASE-1.8.93.md)
@@ -653,10 +657,10 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 
 ## Tek komutla kurulum
 
-Önce [v1.8.93 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.93) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
+Önce [v1.8.94 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.94) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.93 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.93/install.sh)
+USERRTM_INSTALL_REF=v1.8.94 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.94/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.

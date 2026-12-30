@@ -1,7 +1,7 @@
 """Use real isolated account files and Flask, with no external service manager."""
-import time
 from unittest.mock import Mock
 
+from admin_fixture import bind_admin_session
 from test_restore_integration import load_module
 from test_tunnel_policy import customer, hub, installed
 
@@ -18,7 +18,7 @@ def test_customer_open_skips_system_probes_without_caching_accounts(hub, monkeyp
     for path in ('/api/state', '/api/state/service'):
         assert client.get(path, headers=headers, base_url=base).status_code == 401
     with client.session_transaction(base_url=base) as session:
-        session.update(admin='offline', login_at=time.time())
+        bind_admin_session(web, session, 'offline')
     # A slow or broken service manager must not delay the first account list.
     h.run = Mock(side_effect=AssertionError('unexpected host command'))
     h.service_status = Mock(return_value={'active': 'active', 'since': 'just now'})

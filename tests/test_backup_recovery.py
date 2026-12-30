@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from admin_fixture import bind_admin_session
 from test_restore_integration import PANEL, VPN, installed, load_module, seed
 
 
@@ -482,7 +483,6 @@ def test_restore_preflight_includes_current_wal_and_rechecks_after_shutdown(inst
 
 
 def test_authenticated_restore_worker_still_reachable_with_unreadable_customers(installed, monkeypatch):
-    import time
     h = installed
     seed(h, 'alice')
     _, payload = h.create_backup()
@@ -503,7 +503,7 @@ def test_authenticated_restore_worker_still_reachable_with_unreadable_customers(
     client = panel.app.test_client()
     origin = 'https://panel.example.test'
     with client.session_transaction(base_url=origin) as session:
-        session.update(admin='alice', csrf='test', login_at=time.time())
+        bind_admin_session(panel, session, 'alice', 'test')
     response = client.post('/api/backups/restore', base_url=origin, headers={'X-CSRF-Token': 'test'},
                            data={'backup': (io.BytesIO(payload), 'valid.zip')})
     assert response.status_code == 200 and response.get_json()['started']
