@@ -14,6 +14,7 @@ import sys
 import time
 from contextlib import closing
 from datetime import datetime, timezone
+from itertools import islice
 from pathlib import Path
 
 CONFIG = Path("/etc/ocserv/ocserv.conf")
@@ -357,7 +358,9 @@ def admit_session(env):
     if event == "connect":
         GRANTS.mkdir(mode=0o700, exist_ok=True)
         grant = secrets.token_hex(16)
-        path.write_text(f"{grant} {int(time.time())}", encoding="ascii")
+        # A refused duplicate must not replace the live worker's release key.
+        staged = GRANTS / f".{grant}"
+        staged.write_text(f"{grant} {int(time.time())}", encoding="ascii")
     else:
         try:
             grant, issued = path.read_text(encoding="ascii").split()
@@ -381,10 +384,13 @@ def admit_session(env):
             allowed = reply.get("allowed") is True
             # Old helpers and shared slots always keep the release marker.
             release_required = reply.get("release_required") is not False
+        if event == "connect" and allowed and release_required:
+            staged.replace(path)
         return allowed
     finally:
-        if ((event == "disconnect" or not allowed or not release_required)
-                and path.is_file() and path.read_text(encoding="ascii").startswith(grant + " ")):
+        if event == "connect":
+            staged.unlink(missing_ok=True)
+        elif path.is_file() and path.read_text(encoding="ascii").startswith(grant + " "):
             path.unlink(missing_ok=True)
 
 
@@ -515,7 +521,11 @@ def _move_history(names, *, closes=False):
             rows = []
             for start in range(0, len(names), 400):
                 batch = names[start:start + 400]
-                rows.extend(db.execute(query + "WHERE c.username IN (" + ",".join("?" * len(batch)) + ")", batch))
+                where = "WHERE c.username IN (" + ",".join("?" * len(batch)) + ")"
+                if closes:
+                    # A different worker's stop cannot stand in for the last device.
+                    where += " AND NOT EXISTS (SELECT 1 FROM active_devices d WHERE d.username=c.username)"
+                rows.extend(db.execute(query + where, batch))
             return rows
     except (sqlite3.Error, OSError):
         return []
@@ -551,10 +561,12 @@ def _move_journal(now):
 def move_stops(names, now):
     """Fail closed on ambiguous, stale or missing reasons, even at zero sessions."""
     now = int(now)
+    if not _retry_disconnects():
+        return {}
     hooks, latest = {}, {}
     for user, connected, disconnected, worker, stamp, rx, tx in _move_history(names, closes=True):
         if (type(disconnected) is int and now - _MOVE_AGE <= disconnected <= now
-                and type(stamp) is int and (connected is None or type(connected) is int and connected <= disconnected)):
+                and type(stamp) is int and (connected is None or type(connected) is int and connected < disconnected)):
             latest[user] = disconnected, worker
             hooks.setdefault(user, []).append((stamp, rx, tx))
     if not latest:
@@ -591,19 +603,149 @@ def move_stops(names, now):
     return result
 
 
-def remember_close(connection, username, now, seconds):
+def remember_close(connection, username, now, seconds, counters):
     # Local, bounded evidence only. No journal I/O, customer lock, remote
     # request or additional connection in the ocserv hook.
     connection.execute("""CREATE TABLE IF NOT EXISTS recent_closes (
         id INTEGER PRIMARY KEY, username TEXT NOT NULL, at INTEGER NOT NULL,
         duration INTEGER, rx TEXT, tx TEXT)""")
     connection.execute("CREATE INDEX IF NOT EXISTS closes_by_account ON recent_closes(username, id)")
-    counters = [byte_counter(os.environ.get("STATS_BYTES_" + field)) for field in ("IN", "OUT")]
     connection.execute("INSERT INTO recent_closes(username,at,duration,rx,tx) VALUES(?,?,?,?,?)",
                        (username, now, seconds, *(str(n) if n is not None else None for n in counters)))
     connection.execute("""DELETE FROM recent_closes WHERE username=? AND id <=
                           (SELECT id FROM recent_closes WHERE username=? ORDER BY id DESC LIMIT 1 OFFSET 5)""",
                        (username, username))
+
+
+def _record_disconnect(connection, user, session_id, now, seconds, counters, client=None):
+    """Use the hook timestamp, never the retry time, including across account resets."""
+    reset = connection.execute("SELECT reset_at FROM usage_resets WHERE username=?", (user,)).fetchone()
+    connected_at = now - seconds if seconds is not None and seconds < now else None
+    previous = connection.execute(
+        "SELECT model,platform,agent,connected_at FROM active_devices WHERE username=? AND session_id=?",
+        (user, session_id),
+    ).fetchone()
+    # A stale disconnect may arrive after delete/re-create or after a node
+    # re-sync. Require evidence that the session belongs to this account.
+    reused = previous and (previous[3] > now or (client is None and previous[3] == now)
+                           or connected_at is not None and connected_at < previous[3] - 5)
+    if reset and (now < reset[0] or connected_at is not None and connected_at < reset[0]
+                  or (not previous or reused) and (connected_at is None or connected_at <= reset[0])):
+        return
+    connection.execute("""
+        INSERT INTO usage VALUES (?, ?, ?)
+        ON CONFLICT(username) DO UPDATE SET up=up+excluded.up, down=down+excluded.down
+    """, (user, counters[0] or 0, counters[1] or 0))
+    # A worker number can be recycled before a delayed close reaches the ledger.
+    # Credit its traffic without closing or relabelling the new session.
+    if reused:
+        return
+    if client is None:
+        client = client_details()
+    if previous:
+        # Disconnect hooks frequently omit one or more attributes.
+        for key, value in zip(("model", "platform", "agent"), previous):
+            client[key] = client[key] or value
+        connected_at = previous[3]
+        connection.execute("DELETE FROM active_devices WHERE username=? AND session_id=?", (user, session_id))
+    remember_device(connection, user, client, connected_at or now, now, session_id)
+    connection.execute("""
+        INSERT INTO client_history (username, session_id, connected_at, disconnected_at, model, platform, agent)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(username) DO UPDATE SET
+            disconnected_at=MAX(COALESCE(disconnected_at,0), excluded.disconnected_at),
+            session_id=CASE WHEN connected_at IS NULL OR excluded.connected_at > connected_at
+                THEN excluded.session_id ELSE session_id END,
+            connected_at=NULLIF(MAX(COALESCE(connected_at,0), COALESCE(excluded.connected_at,0)),0),
+            model=CASE WHEN session_id=excluded.session_id AND session_id!='0' THEN COALESCE(NULLIF(excluded.model,''), model)
+                WHEN connected_at IS NULL OR excluded.connected_at > connected_at THEN excluded.model ELSE model END,
+            platform=CASE WHEN session_id=excluded.session_id AND session_id!='0' THEN COALESCE(NULLIF(excluded.platform,''), platform)
+                WHEN connected_at IS NULL OR excluded.connected_at > connected_at THEN excluded.platform ELSE platform END,
+            agent=CASE WHEN session_id=excluded.session_id AND session_id!='0' THEN COALESCE(NULLIF(excluded.agent,''), agent)
+                WHEN connected_at IS NULL OR excluded.connected_at > connected_at THEN excluded.agent ELSE agent END
+    """, (user, session_id, connected_at, now, client["model"], client["platform"], client["agent"]))
+    try:
+        remember_close(connection, user, now, now - connected_at if connected_at else None, counters)
+    except (OSError, sqlite3.Error, OverflowError):
+        # Optional evidence must not roll back final traffic counters.
+        pass
+
+
+def _sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _queue_disconnect(user, session_id, at, seconds, counters):
+    # No addresses, credentials, grant, user agent or device data on disk.
+    folder = DB.with_name("traffic-pending")
+    folder.mkdir(mode=0o700, exist_ok=True)
+    key = secrets.token_hex(16)
+    temporary = folder / ("." + key)
+    try:
+        with os.fdopen(os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
+            json.dump([DB.stat().st_ino, user, session_id, at, seconds, counters], stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.replace(folder / key)
+        _sync_directory(folder)
+        _sync_directory(folder.parent)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _retry_disconnects():
+    """Bound each report's work. Receipts commit with the bytes, before unlink."""
+    folder = DB.with_name("traffic-pending")
+    if not folder.is_dir() or not DB.is_file():
+        return True
+    try:
+        with os.scandir(folder) as entries:
+            keys = [entry.name for entry in islice(
+                (e for e in entries if re.fullmatch(r"[a-f0-9]{32}", e.name)), 33)]
+        if not keys:
+            return True
+        done = []
+        with closing(sqlite3.connect(DB, timeout=0.05)) as db:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                ensure_tables(db)
+                db.execute("CREATE TABLE IF NOT EXISTS traffic_receipts (event TEXT PRIMARY KEY)")
+                for key in keys[:32]:
+                    path = folder / key
+                    # Re-read after acquiring the ledger lock. A different
+                    # reporter may have applied and acknowledged this file.
+                    try:
+                        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
+                            inode, user, worker, stamp, duration, counters = json.loads(stream.read(512))
+                        if (type(inode) is not int or inode != DB.stat().st_ino or not USER.fullmatch(user)
+                                or not re.fullmatch(r"[0-9]{1,10}", worker)
+                                or type(stamp) is not int or not 0 < stamp < 2**63
+                                or (duration is not None and (type(duration) is not int or not 0 <= duration < 10**12))
+                                or not isinstance(counters, list) or len(counters) != 2
+                                or any(n is not None and (type(n) is not int or not 0 <= n < 2**63) for n in counters)):
+                            raise ValueError("Invalid or replaced traffic ledger")
+                    except FileNotFoundError:
+                        continue
+                    except (ValueError, TypeError):
+                        # Preserve but isolate unusable records, never charge a restored ledger.
+                        path.rename(folder / (key + ".invalid"))
+                        print("ocserv-panel-traffic: isolated invalid pending disconnect", file=sys.stderr)
+                        continue
+                    if db.execute("INSERT OR IGNORE INTO traffic_receipts VALUES (?)", (key,)).rowcount:
+                        _record_disconnect(db, user, worker, stamp, duration, counters)
+                    done.append(key)
+            for key in done:
+                (folder / key).unlink(missing_ok=True)
+            _sync_directory(folder)
+            with db:
+                db.executemany("DELETE FROM traffic_receipts WHERE event=?", ((key,) for key in done))
+        return len(keys) <= 32
+    except (OSError, sqlite3.Error, TypeError, ValueError, OverflowError):
+        return False
 
 
 def save_session():
@@ -613,71 +755,39 @@ def save_session():
     client = client_details(os.environ.get("DEVICE_TYPE"), os.environ.get("DEVICE_PLATFORM"), os.environ.get("USER_AGENT"))
     session_id = str(number(os.environ.get("ID")))
     now = int(time.time())
-    # Admission and device limits are already settled. Don't stall ocserv's
-    # connect hook on optional device details when traffic.db is busy. Keep
-    # the full write budget for final byte counters on disconnect.
-    with sqlite3.connect(DB, timeout=0.15 if reason == "connect" else 5) as connection:
-        # Serialize reading a session and closing it with account resets.
+    if reason == "disconnect":
+        duration = os.environ.get("STATS_DURATION", "")
+        seconds = int(duration) if re.fullmatch(r"[0-9]{1,12}", duration) else None
+        counters = [byte_counter(os.environ.get("STATS_BYTES_" + field)) for field in ("IN", "OUT")]
+        try:
+            with closing(sqlite3.connect(DB, timeout=5)) as connection, connection:
+                connection.execute("BEGIN IMMEDIATE")
+                ensure_tables(connection)
+                _record_disconnect(connection, user, session_id, now, seconds, counters, client)
+        except sqlite3.OperationalError as error:
+            if "locked" not in str(error).lower() and "busy" not in str(error).lower():
+                raise
+            _queue_disconnect(user, session_id, now, seconds, counters)
+            return
+        _retry_disconnects()
+        return
+    # Admission is already settled. Never drain a retry queue on the login path.
+    with closing(sqlite3.connect(DB, timeout=0.15)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         ensure_tables(connection)
         reset = connection.execute("SELECT reset_at FROM usage_resets WHERE username=?", (user,)).fetchone()
         if reset and now < reset[0]:
             return
-        if reason == "connect":
-            remember_device(connection, user, client, now, now, session_id, connecting=True)
-            if session_id != "0":
-                connection.execute("INSERT OR REPLACE INTO active_devices VALUES (?, ?, ?, ?, ?, ?)",
-                                   (session_id, user, now, client["model"], client["platform"], client["agent"]))
-            connection.execute("""
-                INSERT INTO client_history (username, session_id, connected_at, model, platform, agent)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(username) DO UPDATE SET session_id=excluded.session_id,
-                    connected_at=excluded.connected_at, model=excluded.model, platform=excluded.platform, agent=excluded.agent
-            """, (user, session_id, now, client["model"], client["platform"], client["agent"]))
-        else:
-            duration = os.environ.get("STATS_DURATION", "")
-            seconds = int(duration) if re.fullmatch(r"[0-9]{1,12}", duration) else None
-            connected_at = now - seconds if seconds is not None and seconds < now else None
-            previous = connection.execute(
-                "SELECT model,platform,agent,connected_at FROM active_devices WHERE username=? AND session_id=?",
-                (user, session_id),
-            ).fetchone()
-            # A stale disconnect may arrive after delete/re-create or after a node
-            # re-sync. Require evidence that the session belongs to this account.
-            if reset and (connected_at is not None and connected_at < reset[0]
-                          or not previous and (connected_at is None or connected_at <= reset[0])):
-                return
-            if previous:
-                # Disconnect hooks frequently omit one or more attributes.
-                for key, value in zip(("model", "platform", "agent"), previous):
-                    client[key] = client[key] or value
-                connected_at = previous[3]
-                connection.execute("DELETE FROM active_devices WHERE username=? AND session_id=?", (user, session_id))
-            remember_device(connection, user, client, connected_at or now, now, session_id)
-            connection.execute("""
-                INSERT INTO usage VALUES (?, ?, ?)
-                ON CONFLICT(username) DO UPDATE SET up=up+excluded.up, down=down+excluded.down
-            """, (user, number(os.environ.get("STATS_BYTES_IN")), number(os.environ.get("STATS_BYTES_OUT"))))
-            connection.execute("""
-                INSERT INTO client_history (username, session_id, connected_at, disconnected_at, model, platform, agent)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(username) DO UPDATE SET
-                    disconnected_at=MAX(COALESCE(disconnected_at,0), excluded.disconnected_at),
-                    session_id=CASE WHEN connected_at IS NULL OR excluded.connected_at > connected_at
-                        THEN excluded.session_id ELSE session_id END,
-                    connected_at=NULLIF(MAX(COALESCE(connected_at,0), COALESCE(excluded.connected_at,0)),0),
-                    model=CASE WHEN session_id=excluded.session_id AND session_id!='0' THEN COALESCE(NULLIF(excluded.model,''), model)
-                        WHEN connected_at IS NULL OR excluded.connected_at > connected_at THEN excluded.model ELSE model END,
-                    platform=CASE WHEN session_id=excluded.session_id AND session_id!='0' THEN COALESCE(NULLIF(excluded.platform,''), platform)
-                        WHEN connected_at IS NULL OR excluded.connected_at > connected_at THEN excluded.platform ELSE platform END,
-                    agent=CASE WHEN session_id=excluded.session_id AND session_id!='0' THEN COALESCE(NULLIF(excluded.agent,''), agent)
-                        WHEN connected_at IS NULL OR excluded.connected_at > connected_at THEN excluded.agent ELSE agent END
-            """, (user, session_id, connected_at, now, client["model"], client["platform"], client["agent"]))
-            try:
-                remember_close(connection, user, now, now - connected_at if connected_at else None)
-            except (OSError, sqlite3.Error, OverflowError):
-                # Optional evidence must not roll back final traffic counters.
-                pass
+        remember_device(connection, user, client, now, now, session_id, connecting=True)
+        if session_id != "0":
+            connection.execute("INSERT OR REPLACE INTO active_devices VALUES (?, ?, ?, ?, ?, ?)",
+                               (session_id, user, now, client["model"], client["platform"], client["agent"]))
+        connection.execute("""
+            INSERT INTO client_history (username, session_id, connected_at, model, platform, agent)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(username) DO UPDATE SET session_id=excluded.session_id,
+                connected_at=excluded.connected_at, model=excluded.model, platform=excluded.platform, agent=excluded.agent
+        """, (user, session_id, now, client["model"], client["platform"], client["agent"]))
 
 
 def enforce_mtu(text):
@@ -1080,6 +1190,7 @@ def dashboard_sessions():
 
 
 def usage_report(*, dashboard=False):
+    complete = _retry_disconnects()
     users = {}
     active = {}
     if DB.is_file():
@@ -1119,7 +1230,7 @@ def usage_report(*, dashboard=False):
     live_partial = False
     now = time.time()
     sample_time = time.monotonic()
-    available = rows is not None
+    available = rows is not None and complete
     for session in rows or []:
         if not isinstance(session, dict) or not session.get("State"):
             available = False  # Cannot attribute a missing worker to a single account.

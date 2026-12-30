@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from io import BytesIO
 from pathlib import Path
 from urllib.error import HTTPError
@@ -202,11 +203,22 @@ def configure_gateway(origin, panel_ip):
     if installed:
         try:
             response = enroll_request(config, report, offer_direct=panel_ip is None)
-            if config.get('hub') and response.get('hub'):
-                updated = gateway_wireguard(private, gateway_hub(config, response['hub']))
-                if updated != WG_CONFIG.read_text():
-                    command('systemctl', 'stop', f'wg-quick@{WG}.service')
-                    write(WG_CONFIG, updated)
+            if config.get('hub'):
+                hub = hub_parameters(gateway_hub(config, response['hub']))
+                registration = config if config != existing else None
+                if Path('/sys/class/net', WG).exists():
+                    current = read_json(ROUTE)
+                    ready = bool(current.get('hub') and has_recent_handshake(current['hub']['public_key']))
+                    reconcile_hub_gateway(current, hub, ready=ready, registration=registration)
+                else:
+                    # The installer can start a stopped gateway later. Do not
+                    # claim a running route until the next live sync succeeds.
+                    original = WG_CONFIG.read_text()
+                    updated, _ = hub_config_update(original, hub)
+                    with ExitStack() as rollback:
+                        save_hub_files(rollback, original, updated, registration)
+                        rollback.pop_all()
+                return
             if config != existing:
                 write(CONFIG, json.dumps(config))
             return
@@ -675,12 +687,165 @@ def launch_speed(job):
     write(record, json.dumps({'id': job['id']}))
 
 
+def hub_config_update(original, hub):
+    """Edit only the managed fields of a single-peer wg-quick file."""
+    if re.findall(r'(?m)^[ \t]*\[([^\]]+)\]', original) != ['Interface', 'Peer']:
+        raise ValueError('Invalid WireGuard hub settings.')
+    old = {}
+    for field, value in (('Address', hub['address'] + '/32'), ('PublicKey', hub['public_key']),
+                         ('Endpoint', hub['endpoint']), ('AllowedIPs', HUB + '/32')):
+        pattern = rf'(?m)^([ \t]*{field}[ \t]*=[ \t]*)([^#\n]+?)(?=[ \t]*(?:#|$))'
+        matches = list(re.finditer(pattern, original))
+        if len(matches) != 1:
+            raise ValueError('Invalid WireGuard hub settings.')
+        match = matches[0]
+        old[field] = match[2]
+        original = original[:match.start(2)] + value + original[match.end(2):]
+    return original, old
+
+
+def hub_peer_endpoint(hub):
+    allowed = command('wg', 'show', WG, 'allowed-ips').stdout.splitlines()
+    if len(allowed) > 1:
+        # syncconf must never remove an unrelated peer.
+        raise ValueError('Invalid WireGuard hub settings.')
+    if not allowed or allowed[0].split() != [hub['public_key'], HUB + '/32']:
+        return ''
+    endpoints = command('wg', 'show', WG, 'endpoints').stdout.split()
+    if len(endpoints) != 2 or endpoints[0] != hub['public_key']:
+        return ''
+    return endpoints[1]
+
+
+def hub_endpoint(hub, prior, live, ready):
+    host, _, port = hub['endpoint'].rpartition(':')
+    if re.fullmatch(r'[0-9.]+', host):
+        return hub['endpoint']
+    # Keep a working endpoint without adding a resolver lookup to each poll.
+    # For new names, verify the numeric address, not just the unchanged port.
+    if ready and prior == hub['endpoint'] and live.endswith(':' + port):
+        return live
+    records = command('getent', 'ahosts', host, timeout=3).stdout.splitlines()
+    endpoints = []
+    for row in records:
+        fields = row.split()
+        if len(fields) >= 2 and fields[1] == 'DGRAM':
+            address = ipaddress.ip_address(fields[0])
+            endpoints.append(f'[{address}]:{port}' if address.version == 6 else f'{address}:{port}')
+    if not endpoints:
+        raise ValueError('WireGuard hub route is unavailable.')
+    return live if live in endpoints else endpoints[0]
+
+
+def hub_addresses():
+    devices = json.loads(command('ip', '-j', '-4', 'addr', 'show', 'dev', WG).stdout)
+    return {entry['local'] + '/32' for device in devices for entry in device['addr_info']
+            if entry['family'] == 'inet' and entry['prefixlen'] == 32}
+
+
+def change_hub_address(rollback, operation, address):
+    undo = 'del' if operation == 'add' else 'add'
+    try:
+        command('ip', '-4', 'addr', operation, address, 'dev', WG)
+    except subprocess.TimeoutExpired:
+        if (address in hub_addresses()) == (operation == 'add'):
+            command('ip', '-4', 'addr', undo, address, 'dev', WG)
+        raise
+    rollback.callback(command, 'ip', '-4', 'addr', undo, address, 'dev', WG)
+
+
+def save_hub_files(rollback, original, updated, registration):
+    if updated != original:
+        write(WG_CONFIG, updated)
+        rollback.callback(write, WG_CONFIG, original)
+    if registration is not None:
+        old = CONFIG.read_text()
+        write(CONFIG, json.dumps(registration))
+        rollback.callback(write, CONFIG, old)
+
+
+def reconcile_hub_gateway(current, hub, *, offline=False, ready=False, registration=None):
+    public = interface_to('1.1.1.1')
+    mtu = int(Path('/sys/class/net', WG, 'mtu').read_text())
+    settings = {'hub': hub, 'version': RELAY_RULES_VERSION, 'public': public, 'mtu': mtu}
+    present = exists()
+    previous = current.get('hub') or {}
+    # Peer/key updates alone do not change NAT. Preserve live counters and rules.
+    rules_changed = (not present or any(current.get(k) != settings[k] for k in ('version', 'public', 'mtu'))
+                     or any(previous.get(k) != hub[k] for k in ('address', 'tcp_port', 'udp_port')))
+    change_peer = add_address = remove_address = save_peer = False
+    if not offline:
+        original = WG_CONFIG.read_text()
+        updated, old = hub_config_update(original, hub)
+        save_peer = updated != original
+        live_endpoint = hub_peer_endpoint(hub)
+        endpoint = hub_endpoint(hub, old['Endpoint'], live_endpoint, ready)
+        change_peer = live_endpoint != endpoint
+        addresses = hub_addresses()
+        address = hub['address'] + '/32'
+        old_address = ipaddress.IPv4Interface(old['Address'])
+        if (old_address.network.prefixlen != 32 or old_address.ip not in HUB_NET
+                or not 2 <= old_address.ip.packed[-1] <= 254):
+            raise ValueError('Invalid WireGuard hub settings.')
+        add_address = address not in addresses
+        remove_address = old['Address'] != address and old['Address'] in addresses
+    if not (rules_changed or save_peer or change_peer or add_address or remove_address
+            or current != settings or registration is not None):
+        return
+    if public == WG or interface_to(HUB) != WG:
+        raise ValueError('WireGuard hub route is unavailable.')
+    delete = 'delete table ip ' + TABLE + '\n'
+    if rules_changed:
+        if command('ss', '-H', '-ltn', 'sport = :80').stdout.strip():
+            raise ValueError('TCP port 80 is already in use on the gateway.')
+        backup = command('nft', '-n', 'list', 'table', 'ip', TABLE).stdout if present else ''
+        batch = (delete if present else '') + hub_rules(public, hub, mtu)
+        command('nft', '-c', '-f', '-', text=batch)
+
+    with ExitStack() as rollback:
+        if add_address:
+            change_hub_address(rollback, 'add', address)
+        if change_peer:
+            live = command('wg', 'showconf', WG).stdout
+            if not live.startswith('[Interface]') or live.count('[Peer]') > 1:
+                raise ValueError('Invalid WireGuard hub settings.')
+            # Keep the running interface and use only the managed peer section.
+            # Never put private key material in command arguments or new files.
+            numeric, _ = hub_config_update(original, {**hub, 'endpoint': endpoint})
+            candidate = live.partition('[Peer]')[0] + '[Peer]' + numeric.partition('[Peer]')[2]
+            sync = ('wg', 'syncconf', WG, '/dev/stdin')
+            rollback.callback(command, *sync, text=live)
+            command(*sync, text=candidate)
+            if hub_peer_endpoint(hub) != endpoint:
+                raise RuntimeError('WireGuard hub route is unavailable.')
+        if change_peer or add_address or remove_address:
+            # A handshake timestamp can still refer to the previous endpoint.
+            command('ping', '-n', '-4', '-I', hub['address'], '-c', '1', '-w', '3', HUB, timeout=4)
+        if rules_changed:
+            try:
+                command('nft', '-f', '-', text=batch)
+            except subprocess.TimeoutExpired:
+                # The kernel may have accepted the atomic batch before the timeout.
+                if exists():
+                    command('nft', '-f', '-', text=delete + backup)
+                raise
+            rollback.callback(command, 'nft', '-f', '-', text=delete + backup)
+        if remove_address:
+            change_hub_address(rollback, 'del', old['Address'])
+        if not offline:
+            save_hub_files(rollback, original, updated, registration)
+        if current != settings:
+            write(ROUTE, json.dumps(settings))
+        rollback.pop_all()
+
+
 def sync_hub_gateway(config):
     public_key = command('wg', 'show', WG, 'public-key').stdout.strip()
     report = {'wireguard_key': public_key}
     current = read_json(ROUTE)
     if current.get('hub'):
         report['forwarding_ready'] = (exists() and has_recent_handshake(current['hub']['public_key']))
+    offline = False
     try:
         response = fetch(config, report)
     except GatewayKeyRejected:
@@ -698,26 +863,17 @@ def sync_hub_gateway(config):
             raise
         print('Panel unavailable. Recovering forwarding for the known WireGuard hub.', file=sys.stderr)
         response = {'hub': cached}
+        offline = True
     if not response.get('hub'):
+        # A partial response must not be interpreted as a removal order.
+        desired = checked_route(response.get('desired'))
+        if desired['target'] != '':
+            raise ValueError('The gateway received an invalid response from the panel.')
         clear_route()
-        desired = response.get('desired')
-        if desired and desired['target'] == '':
-            fetch(config, {**report, 'applied': desired['id']})
+        fetch(config, {**report, 'applied': desired['id']})
         return
     hub = hub_parameters(gateway_hub(config, response['hub']))
-    public = interface_to('1.1.1.1')
-    mtu = int(Path('/sys/class/net', WG, 'mtu').read_text())
-    settings = {'hub': hub, 'version': RELAY_RULES_VERSION, 'public': public, 'mtu': mtu}
-    if current != settings or not exists():
-        listeners = command('ss', '-H', '-ltn', 'sport = :80').stdout
-        if listeners.strip():
-            raise ValueError('TCP port 80 is already in use on the gateway.')
-        if public == WG or interface_to(HUB) != WG:
-            raise ValueError('WireGuard hub route is unavailable.')
-        batch = ('delete table ip ' + TABLE + '\n' if exists() else '') + hub_rules(public, hub, mtu)
-        command('nft', '-c', '-f', '-', text=batch)
-        command('nft', '-f', '-', text=batch)
-        write(ROUTE, json.dumps(settings))
+    reconcile_hub_gateway(current, hub, offline=offline, ready=report.get('forwarding_ready'))
     launch_speed(response.get('speed_job'))
 
 

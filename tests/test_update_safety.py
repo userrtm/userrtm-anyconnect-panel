@@ -83,7 +83,8 @@ def installation(tmp_path, monkeypatch):
         module = original_run_path(path, *args, **kwargs)
         if str(path).endswith('ocserv-panel-helper'):
             payload = {name: (value, 0o600, 0, 0) for name, value in retained.items()}
-            changes = dict(BACKUP_DIR=backups, CUSTOMER_LOCK=tmp_path / 'users.lock',
+            lock_path = type(module['CUSTOMER_LOCK'])(tmp_path / 'users.lock')
+            changes = dict(BACKUP_DIR=backups, CUSTOMER_LOCK=lock_path,
                            backup_sources=lambda *, deferred=None: (payload, {}))
             module.update(changes)
             module['create_backup'].__globals__.update(changes)

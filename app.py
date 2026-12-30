@@ -15,11 +15,12 @@ import xml.etree.ElementTree as ET
 from contextlib import closing
 from functools import lru_cache, wraps
 from hashlib import sha256
+from math import ceil
 from pathlib import Path
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.error import URLError
 
-from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, Response, g, has_request_context, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from update_panel import latest_release, read_status, version_number
@@ -599,7 +600,7 @@ def record_event(payload):
     label = EVENT_LABELS.get(op)
     if not label:
         return
-    username = payload.get("username", "")
+    username = "" if op == "save_network" else payload.get("username", "")
     detail = f"Kullanıcı: {username}" if username else ""
     if op == "expiry_retention":
         detail = f"{payload['days']} gün sonra" if payload['days'] else "Manuel"
@@ -671,14 +672,16 @@ def record_event(payload):
     elif op == "set_expiry":
         days = payload.get("days")
         detail += f" · Süre: {'sınırsız' if days in (None, '') else str(days) + ' gün'}"
-    con = db()
-    try:
-        if op == "delete_user":
-            con.execute("DELETE FROM setup_device_reports WHERE username=?", (username,))
-        con.execute("INSERT INTO admin_events(actor,action,detail,created_at) VALUES(?,?,?,?)", (session.get("admin", "admin"), label, detail, time.time()))
-        con.commit()
-    finally:
-        con.close()
+    # A name may have been reused since the helper released CUSTOMER_LOCK.
+    # Only the helper can safely remove the old account's device report.
+    write_activity(label, detail)
+
+
+def write_activity(label, detail):
+    actor = g.get("api_actor") or session.get("admin") or "system"
+    with closing(db()) as con, con:
+        con.execute("INSERT INTO admin_events(actor,action,detail,created_at) VALUES(?,?,?,?)",
+                    (actor, label, detail, time.time()))
 
 
 def recent_events(limit=50):
@@ -691,6 +694,9 @@ def recent_events(limit=50):
 
 
 def helper(payload):
+    if has_request_context() and request.path.startswith("/api/v1/"):
+        if payload.get("op") not in g.get("api_operations", ()):
+            raise RuntimeError("API operation not permitted.")
     p = subprocess.run(
         ["sudo", "-n", HELPER], input=json.dumps(payload, ensure_ascii=False), text=True, encoding="utf-8",
         capture_output=True, timeout=240 if payload.get("op") in {
@@ -711,11 +717,20 @@ def helper(payload):
             raise CustomerProfileNotFound(message)
         raise RuntimeError(message)
     result = data["data"]
-    if payload.get("op") not in {"state", "management81"} and not (isinstance(result, dict) and result.get("review_required")):
+    if payload.get("op") != "state" and not (isinstance(result, dict) and result.get("review_required")):
         try:
-            record_event(payload)
+            if payload.get("op") == "management81":
+                # Never pass a restore password, member list or ticket to the event formatter.
+                action = payload.get("action")
+                if action in ("apply", "restore", "purge"):
+                    write_activity({"apply": "Toplu müşteri işlemi", "restore": "Müşteri geri yüklendi",
+                                    "purge": "Müşteri kaydı kalıcı olarak silindi"}[action],
+                                   payload.get("kind") or payload.get("id", ""))
+            else:
+                record_event(payload)
         except sqlite3.Error:
-            app.logger.exception("Could not record panel activity")
+            app.logger.warning("Could not record panel activity for %s (%s)",
+                               g.get("api_actor") or session.get("admin") or "system", payload.get("op"))
     return result
 
 
@@ -826,7 +841,7 @@ def security_headers(response):
     if request.path.startswith("/api/") or request.endpoint in {"index", "login", "login_post", "logout"}:
         response.headers["Cache-Control"] = "no-store, private"
         response.headers["Pragma"] = "no-cache"
-    if request.endpoint == "setup_page":
+    if request.endpoint in {"setup_page", "customer_profile", "report_setup_device"}:
         response.headers["Cache-Control"] = "no-store, private"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
@@ -842,20 +857,85 @@ def login_required(fn):
     return wrapped
 
 
+# Each public endpoint has one permission and a closed set of helper operations.
+# The original api-token file and the Seller customer contract remain in use.
+API_ACCESS = {
+    "api_v1_health": ("health.read", {"state"}),
+    "api_v1_network": ("network.read", {"state"}),
+    "api_v1_save_network": ("network.write", {"save_network"}),
+    "api_v1_customers": ("customers.read", {"state"}),
+    "api_v1_add_customer": ("customers.create", {"network", "add_user"}),
+    "api_v1_delete_customer": ("customers.delete", {"delete_user"}),
+    "api_v1_customer_status": ("customers.status", {"enable_user", "disable_user"}),
+    "api_v1_customer_expiry": ("customers.expiry", {"set_expiry"}),
+    "api_v1_customer_limit": ("customers.limit", {"set_limit"}),
+    "api_v1_customer_password": ("customers.password", {"reset_password"}),
+}
+SELLER_DEFAULT = frozenset({
+    "health.read", "network.read", "customers.read", "customers.create", "customers.delete",
+    "customers.status", "customers.expiry", "customers.limit", "customers.password",
+})
+
+
+def api_principal(supplied):
+    """Only operator-configured integration labels are identities, never a Seller user name."""
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError
+        return obj
+
+    policy = json.loads(os.environ.get("PANEL_API_POLICY", "{}"), object_pairs_hook=unique)
+    if not isinstance(policy, dict):
+        raise ValueError
+    expected = API_TOKEN_FILE.read_text(encoding="utf-8").strip()
+    if not expected or not expected.isascii():
+        raise ValueError
+    digest = sha256(supplied.encode()).hexdigest()
+    shared = sha256(expected.encode()).hexdigest()
+    grants = {shared: ("api:shared", SELLER_DEFAULT)}
+    for label, entry in policy.items():
+        if not USERNAME_RE.fullmatch(label) or not isinstance(entry, dict):
+            raise ValueError
+        scopes = entry.get("scopes")
+        if not isinstance(scopes, list) or not all(isinstance(s, str) for s in scopes):
+            raise ValueError
+        scopes = frozenset(scopes)
+        if label == "shared":
+            if set(entry) != {"scopes"} or not scopes <= SELLER_DEFAULT:
+                raise ValueError
+            grants[shared] = ("api:shared", scopes)
+        else:
+            key = entry.get("sha256")
+            if (set(entry) != {"scopes", "sha256"} or not isinstance(key, str)
+                    or not re.fullmatch("[a-f0-9]{64}", key) or key in grants
+                    or not scopes <= SELLER_DEFAULT | {"network.write"}):
+                raise ValueError
+            grants[key] = ("api:" + label, scopes)
+    for key, principal in grants.items():
+        if secrets.compare_digest(key, digest) and (key == shared or len(supplied) >= 32):
+            return principal
+    return None
+
+
 def api_token_required(fn):
     @wraps(fn)
     def wrapped(*args, **kwargs):
+        if not request.is_secure:
+            return jsonify(error="HTTPS required."), 403
+        auth = request.headers.get("Authorization", "")
+        supplied = auth[7:].strip() if auth.startswith("Bearer ") else ""
         try:
-            expected = API_TOKEN_FILE.read_text(encoding="utf-8").strip()
-        except OSError:
-            expected = ""
-        supplied = request.headers.get("Authorization", "")
-        if supplied.startswith("Bearer "):
-            supplied = supplied[7:].strip()
-        else:
-            supplied = ""
-        if not expected or not supplied or not secrets.compare_digest(supplied, expected):
+            principal = api_principal(supplied) if supplied and supplied.isascii() else None
+        except (OSError, ValueError, RecursionError):
+            return jsonify(error="API authorization configuration unavailable."), 503
+        if principal is None:
             return jsonify(error="Invalid API token."), 401
+        actor, scopes = principal
+        permission, operations = API_ACCESS.get(fn.__name__, (None, ()))
+        if permission not in scopes:
+            return jsonify(error="API permission required.", code="forbidden", permission=permission), 403
+        g.api_actor, g.api_operations = actor, operations
         return fn(*args, **kwargs)
     return wrapped
 
@@ -879,27 +959,46 @@ def setup_url(base, token=None):
     return f"{base}/setup" + (f"/{token}" if token else "") if base else ""
 
 
-def add_customer_profile_urls(state):
+def customer_reports():
+    # One snapshot for both the validator and the device labels. No list of
+    # usernames or SQLite host parameters proportional to the directory.
+    with closing(db()) as con:
+        rows = con.execute(
+            "SELECT username,model,platform,reported_at,setup_hash FROM setup_device_reports "
+            "WHERE reported_at>=? ORDER BY username", (time.time() - 30 * 86400,))
+        return {row["username"]: row for row in rows}
+
+
+def customer_view(op):
+    reports = customer_reports()
+    digest = sha256(json.dumps([PANEL_VERSION, session.get("admin_tag"),
+                               [tuple(row) for row in reports.values()]]).encode()).hexdigest()
+    payload = {"op": op, "report_revision": digest}
+    if op == "state" and request.headers.get("X-Panel-View") == "customers":
+        payload["defer_service"] = True
+    if op == "customers":
+        match = re.fullmatch(r'"(g3-[0-9]{1,12}-[0-9a-f]{64})"', request.headers.get("If-None-Match", ""))
+        if match:
+            payload["if_unchanged"] = match[1]
+    result = helper(payload)
+    tag = result.pop("_customer_tag", None)
+    if tag and tag == payload.get("if_unchanged") and result.get("_unchanged") is True:
+        return None, tag
+    public_backup_status(result.get("settings", {}))
+    add_customer_profile_urls(result, reports, setup=True)
+    return result, tag
+
+
+def customer_json(result):
+    # Preserve the helper's field order instead of sorting every row again.
+    data = app.json.dumps(result, sort_keys=False, separators=(",", ":"))
+    return Response(data + "\n", mimetype="application/json")
+
+
+def add_customer_profile_urls(state, reports=None, *, setup=False):
     base = state.get("settings", {}).get("subscription_base_url")
-    users = state.get("users", [])
-    usernames = [user.get("username") for user in users if user.get("username")]
-    reports = {}
-    if usernames:
-        con = db()
-        try:
-            # Stay below the SQLite host parameter limit even on older builds.
-            cutoff = time.time() - 30 * 86400
-            for start in range(0, len(usernames), 900):
-                names = usernames[start:start + 900]
-                placeholders = ",".join("?" for _ in names)
-                rows = con.execute(
-                    "SELECT username,model,platform,reported_at,setup_hash FROM setup_device_reports "
-                    f"WHERE username IN ({placeholders}) AND reported_at>=?",
-                    (*names, cutoff),
-                )
-                reports.update((row["username"], row) for row in rows)
-        finally:
-            con.close()
+    if reports is None:
+        reports = customer_reports() if state.get("users") else {}
     for user in state.get("users", []):
         token = user.get("profile_token")
         if isinstance(token, str) and token:
@@ -908,7 +1007,9 @@ def add_customer_profile_urls(state):
         if base and token:
             user["profile_url"] = customer_profile_url(token, base)
         report = reports.get(user.get("username"))
-        setup_token = user.get("setup_token")
+        setup_token = user.pop("setup_token", None) if setup else user.get("setup_token")
+        if setup and base and setup_token:
+            user["setup_url"] = setup_url(base, setup_token)
         if (report and setup_token and report["setup_hash"] == sha256(setup_token.encode()).hexdigest()
                 and report["reported_at"] >= (user.get("created_at") or 0) and valid_setup_model(report["model"])):
             user["setup_device_model"] = report["model"]
@@ -1199,7 +1300,8 @@ def customer_profile(token):
     except CustomerProfileNotFound:
         return Response("Profile not found or inactive.", status=404, mimetype="text/plain", headers={"Cache-Control": "no-store"})
     except (RuntimeError, KeyError, TypeError, ValueError, OSError, subprocess.TimeoutExpired):
-        app.logger.exception("Unable to serve customer profile")
+        # A failed helper can include private links or credentials in its diagnostic.
+        app.logger.warning("Unable to serve customer profile")
         return Response("Profile temporarily unavailable.", status=503, mimetype="text/plain", headers={"Cache-Control": "no-store"})
 
 
@@ -1393,6 +1495,11 @@ def setup_landing(token):
 @app.get("/setup", defaults={"token": None})
 @app.get("/setup/<token>")
 def setup_page(token):
+    # A speculative visit must not mint a single-use code, disclose a password
+    # or store a device report before the customer actually opens the page.
+    if token and any("prefetch" in request.headers.get(header, "").lower()
+                     for header in ("Sec-Purpose", "Purpose", "X-Moz")):
+        return "", 204
     if request.args.get("status") == "1":
         return setup_status_response(token)
     # Old bookmarks may have a platform parameter for a different phone.
@@ -1415,18 +1522,24 @@ def setup_page(token):
     status = 200
     content = {}
     try:
+        if token and (len(token) > 128 or not PROFILE_TOKEN_RE.fullmatch(token)):
+            raise CustomerProfileNotFound()
+        if preferred is not None and not re.fullmatch(r"[a-f0-9]{16}", preferred):
+            raise CustomerProfileNotFound()
         if token and not selected_client:
             # Opening the app chooser should not depend on occtl, node reports,
             # password decryption or endpoint availability. The selected client
             # always revalidates the token and resolves its current grants.
-            if not PROFILE_TOKEN_RE.fullmatch(token) or len(token) > 128:
-                raise CustomerProfileNotFound()
             details = setup_landing(token)
+            if request.method == "HEAD":
+                return "", 200
             content = {"landing": True, "summary": setup_card(details, language) if "expires_at" in details else None,
                        "pending_usage": details.get("pending_usage") is True}
             return render_setup_response(content, status, language, platform, selected_client)
         query = {"op": "customer_setup", "token": token, "include_usage": False} if token else {"op": "profile"}
-        if token and (selected_client != "cisco" or preferred is not None):
+        if token and request.method == "HEAD":
+            query.update(check_only=True, skip_web_login=True)
+        elif token and (selected_client != "cisco" or preferred is not None):
             query["skip_web_login"] = True
         ios_setup = bool(token and platform == "ios" and selected_client in ("oneconnect", "cisco"))
         if ios_setup:
@@ -1435,8 +1548,10 @@ def setup_page(token):
         base = details["network"]["subscription_base_url"]
         if not base:
             raise SubscriptionNotConfigured()
-        profile = customer_profile_url(details["profile_token"], base) if token else shared_profile_url(base)
         endpoints = profile_servers(details, retry=preferred)
+        if request.method == "HEAD":
+            return "", 200
+        profile = customer_profile_url(details["profile_token"], base) if token else shared_profile_url(base)
         server = vpn_server_address(endpoints[0])
         username = details.get("username") if token else None
         # A shared link has no account to associate with the browser report.
@@ -1552,35 +1667,70 @@ def report_setup_device(token):
     return "", 204
 
 
+def login_account_key(username):
+    # Share the existing persistent counters across workers. The prefix cannot
+    # be an IP and a mistyped password in the username field is not stored.
+    return "account:" + sha256(username.encode()).hexdigest()
+
+
+def authenticate_admin(username, password, ip):
+    if len(username) > 32:
+        username = ""  # Never authenticate a truncated prefix.
+    account = login_account_key(username)
+    keys = (ip, account)
+    select_admin = "SELECT rowid, username, password_hash FROM admins WHERE username=?"
+    with closing(db(timeout=2)) as con, con:
+        until = con.execute("SELECT max(locked_until) FROM login_attempts WHERE ip IN (?,?)", keys).fetchone()[0]
+        now = time.time()
+        if until and until > now:
+            return None, ceil(until - now)
+        row = con.execute(select_admin, (username,)).fetchone()
+        verified = row and 0 < len(password) <= 256 and check_password_hash(row["password_hash"], password)
+
+        # Never hold the writer lock during the expensive hash check. Recheck
+        # both limits and the credentials under the same lock as the update.
+        con.execute("BEGIN IMMEDIATE")
+        now = time.time()
+        if row != con.execute(select_admin, (username,)).fetchone():
+            return None, 0
+        states = {r["ip"]: r for r in con.execute("SELECT * FROM login_attempts WHERE ip IN (?,?)", keys)}
+        until = max((r["locked_until"] for r in states.values()), default=0)
+        if until > now:
+            return None, ceil(until - now)
+        con.execute("DELETE FROM login_attempts WHERE updated_at < ?", (now - 86400,))
+        if verified:
+            con.execute("DELETE FROM login_attempts WHERE ip IN (?,?)", keys)
+            return row, 0
+        for key, limit, lifetime in ((ip, 5, 86400), (account, 10, 900)):
+            state = states.get(key)
+            failures = (state["failures"] if state and state["updated_at"] > now - lifetime else 0) + 1
+            locked_until = now + 900 if failures >= limit else 0
+            con.execute("INSERT OR REPLACE INTO login_attempts(ip,failures,locked_until,updated_at) VALUES(?,?,?,?)",
+                        (key, 0 if locked_until else failures, locked_until, now))
+        return None, 0
+
+
 @app.post("/login")
 def login_post():
-    now = time.time()
-    ip = request.remote_addr or "unknown"
-    con = db()
-    con.execute("DELETE FROM login_attempts WHERE updated_at < ?", (now - 86400,))
-    state = con.execute("SELECT failures,locked_until FROM login_attempts WHERE ip=?", (ip,)).fetchone()
-    if state and state["locked_until"] > now:
-        con.close()
-        return login_form("Çok fazla deneme. 15 dakika sonra tekrar deneyin.", 429)
-    username = request.form.get("username", "")[:32]
-    password = request.form.get("password", "")[:256]
-    row = con.execute("SELECT rowid, username, password_hash FROM admins WHERE username=?", (username,)).fetchone()
-    if row and check_password_hash(row["password_hash"], password):
-        con.execute("DELETE FROM login_attempts WHERE ip=?", (ip,))
-        con.commit()
-        con.close()
+    try:
+        row, delay = authenticate_admin(request.form.get("username", ""), request.form.get("password", ""),
+                                        request.remote_addr or "unknown")
+    except sqlite3.Error:
+        response = login_form("Giriş sayfası yenilendi. Lütfen tekrar giriş yapın.", 503)
+        response.retry_after = 2
+        return response
+    if delay:
+        response = login_form("Çok fazla deneme. 15 dakika sonra tekrar deneyin.", 429)
+        response.retry_after = delay
+        return response
+    if row:
         session.clear()
-        session["admin"] = username
+        session["admin"] = row["username"]
         session["admin_tag"] = admin_session_tag(row)
-        session["login_at"] = now
+        session["login_at"] = time.time()
         session["csrf"] = secrets.token_urlsafe(32)
         session.permanent = True
         return redirect(url_for("index"))
-    failures = (state["failures"] if state else 0) + 1
-    locked_until = now + 900 if failures >= 5 else 0
-    con.execute("INSERT INTO login_attempts(ip,failures,locked_until,updated_at) VALUES(?,?,?,?) ON CONFLICT(ip) DO UPDATE SET failures=excluded.failures,locked_until=excluded.locked_until,updated_at=excluded.updated_at", (ip, 0 if locked_until else failures, locked_until, now))
-    con.commit()
-    con.close()
     return login_form("Kullanıcı adı veya şifre yanlış.", 401)
 
 
@@ -1594,21 +1744,15 @@ def logout():
 @login_required
 def api_state():
     try:
-        payload = {"op": "state"}
-        if request.headers.get("X-Panel-View") == "customers":
-            payload["defer_service"] = True
-        result = helper(payload)
-        public_backup_status(result.get("settings", {}))
-        add_customer_profile_urls(result)
+        result, tag = customer_view("state")
         base = result.get("settings", {}).get("subscription_base_url")
         result["shared_profile_url"] = shared_profile_url(base)
         result["shared_setup_url"] = setup_url(base)
-        for user in result.get("users", []):
-            token = user.pop("setup_token", None)
-            if base and token:
-                user["setup_url"] = setup_url(base, token)
         result["events"] = recent_events()
-        return jsonify(result)
+        response = customer_json(result)
+        if tag:
+            response.headers["X-Customer-ETag"] = f'"{tag}"'
+        return response
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired, sqlite3.Error) as exc:
         return jsonify(error=str(exc)), 400
 
@@ -1721,20 +1865,16 @@ def api_management():
 def api_customers():
     """Return only customer records so the live list can sync without full state reloads."""
     try:
-        result = helper({"op": "customers"})
-        public_backup_status(result.get("settings", {}))
-        add_customer_profile_urls(result)
-        base = result.get("settings", {}).get("subscription_base_url")
-        for user in result.get("users", []):
-            token = user.pop("setup_token", None)
-            if base and token:
-                user["setup_url"] = setup_url(base, token)
-        response = jsonify(result)
-        # Compare the complete authorized view, including setup identities and tunnel policy.
-        # A match saves the network transfer, without persisting any customer JSON in a cache.
-        tag = sha256(response.get_data()).hexdigest()
-        if request.headers.get("If-None-Match") == f'"{tag}"':
+        result, tag = customer_view("customers")
+        if result is None:
             response = Response(status=304)
+        else:
+            response = customer_json(result)
+            if not tag:
+                # A mixed-version helper can still serve the complete view.
+                tag = sha256(response.get_data()).hexdigest()
+                if request.headers.get("If-None-Match") == f'"{tag}"':
+                    response = Response(status=304)
         response.set_etag(tag)
         response.headers["Cache-Control"] = "no-store, private"
         return response
@@ -1996,7 +2136,8 @@ def api_version_storage():
             return jsonify(error="Invalid retention setting."), 400
         payload = {"op": "set_snapshot_retention", "keep": keep}
     return backup_operation(payload, "free_bytes", "total_bytes", "used_bytes", "snapshot_count",
-                            "snapshot_bytes", "keep", "warning")
+                            "snapshot_bytes", "keep", "warning", "local_count", "local_bytes", "local_zip_count",
+                            "capacity_kind", "capacity_percent", "capacity_remaining", "capacity_warning")
 
 
 @app.get("/api/versions/snapshots")
@@ -2484,7 +2625,9 @@ def api_v1_network():
 def api_v1_save_network():
     try:
         body = json_body()
-        body.pop("op", None)
+        if set(body) - {"primary_host", "primary_port", "backup_host", "backup_port",
+                        "active_endpoint", "subscription_base_url"}:
+            raise ValueError("Invalid network options.")
         return jsonify(helper({"op": "save_network", **body}))
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
         return jsonify(error=str(exc)), 400
@@ -2585,7 +2728,7 @@ def api_v1_add_customer():
 @app.delete("/api/v1/customers/<username>")
 @api_token_required
 def api_v1_delete_customer(username):
-    return api_operation({"op": "delete_user", "username": username})
+    return delete_selected_customer(username, permanent=True)
 
 
 @app.post("/api/v1/customers/<username>/status")
@@ -2693,25 +2836,33 @@ def api_add_user():
 @app.delete("/api/users/<username>")
 @login_required
 def api_delete_user(username):
-    payload = {"op": "delete_user", "username": username}
-    if request.get_data():
-        body = request.get_json(silent=True)
-        # Previously loaded v1.8.31 pages may still send a boolean force flag.
-        # Both values now use the same exact-account cleanup.
-        if (not isinstance(body, dict) or set(body) - {"expected_profile", "force"}
-                or type(body.get("force", False)) is not bool):
-            return jsonify(error="Invalid deletion options."), 400
-        if "expected_profile" in body:
-            token = body["expected_profile"]
-            if not isinstance(token, str) or not PROFILE_TOKEN_RE.fullmatch(token):
-                return jsonify(error="Invalid customer reference."), 400
-            payload["expected_profile"] = token
+    return delete_selected_customer(username, permanent=False)
+
+
+def delete_selected_customer(username, *, permanent):
+    # Never resolve an unpinned request by looking up the current owner of the name.
+    try:
+        body = node_admin_body(1024) if request.content_length or request.query_string else {}
+    except ValueError:
+        return jsonify(error="Invalid deletion options."), 400
+    if (not USERNAME_RE.fullmatch(username) or set(body) - {"expected_profile", "force"}
+            or type(body.get("force", False)) is not bool):
+        return jsonify(error="Invalid deletion options."), 400
+    if "expected_profile" not in body:
+        return jsonify(error="Select the customer again and include the original profile_token as expected_profile.",
+                       code="customer_changed"), 428
+    token = body["expected_profile"]
+    if not isinstance(token, str) or len(token) > 128 or not PROFILE_TOKEN_RE.fullmatch(token):
+        return jsonify(error="Invalid customer reference."), 400
+    payload = {"op": "delete_user", "username": username, "expected_profile": token}
+    if permanent:
+        payload["permanent"] = True
     return api_operation(payload)
 
 
 def panel_customer_edit(body, username, op, **changes):
     # A tab opened before the upgrade must refresh before editing. The
-    # separate token-authenticated /api/v1 API keeps its username contract.
+    # token-authenticated /api/v1 non-delete edits keep their username contract.
     token = body.get("expected_profile")
     if not isinstance(token, str) or not PROFILE_TOKEN_RE.fullmatch(token):
         return jsonify(error="Refresh the panel and select the customer again.", code="customer_changed"), 400
@@ -2876,30 +3027,50 @@ def api_user_password(username):
         return jsonify(error=str(exc)), 400
 
 
+def valid_new_admin_password(value):
+    # Count Unicode code points and keep the exact password, including spaces.
+    return (isinstance(value, str) and len(value) <= 256 and len(value.strip()) >= 15
+            and len(set(value.strip())) > 1
+            and not any(unicodedata.category(c) in {"Cc", "Cs"} for c in value))
+
+
+def record_admin_password_change(con, username, *, bootstrap=False):
+    con.execute("DELETE FROM login_attempts WHERE ip=?", (login_account_key(username),))
+    con.execute("INSERT INTO admin_events(actor,action,detail,created_at) VALUES(?,?,?,?)",
+                ("system:bootstrap" if bootstrap else username, "Panel şifresi güncellendi",
+                 username if bootstrap else "", time.time()))
+
+
 @app.post("/api/admin/password")
 @login_required
 def api_admin_password():
     try:
         body = json_body()
         current, new = body.get("current", ""), body.get("new", "")
-        if not isinstance(current, str) or not isinstance(new, str) or not new or len(new) > 256 or '\n' in new or '\r' in new:
-            raise ValueError("Yeni panel şifresi boş olamaz; en fazla 256 karakter olabilir.")
-        con = db()
+        if not valid_new_admin_password(new) or new == current:
+            return jsonify(code="admin_password_policy",
+                           error="Farklı bir şifre seçin. 15–256 karakter kullanın. Tek karakteri tekrarlamayın."), 400
+        con = db(timeout=2)
         try:
             row = con.execute("SELECT rowid, username, password_hash FROM admins WHERE username=?",
                               (session["admin"],)).fetchone()
             if (not row or not secrets.compare_digest(session["admin_tag"], admin_session_tag(row))
+                    or not isinstance(current, str) or not 0 < len(current) <= 256
+                    or any(unicodedata.category(c) == "Cs" for c in current)
                     or not check_password_hash(row["password_hash"], current)):
-                raise ValueError("Mevcut panel şifresi hatalı.")
+                return jsonify(code="admin_password_current", error="Mevcut panel şifresi hatalı."), 400
             changed = con.execute("UPDATE admins SET password_hash=? WHERE rowid=? AND username=? AND password_hash=?",
                                   (generate_password_hash(new), row["rowid"], row["username"], row["password_hash"]))
             if changed.rowcount != 1:
                 raise ValueError("Yönetici hesabı değişti. Yeniden giriş yapın.")
+            record_admin_password_change(con, row["username"])
             con.commit()
         finally:
             con.close()
         session.clear()
         return jsonify(message="Şifre değiştirildi. Güvenlik için yeniden giriş yapın.", logout=True)
+    except sqlite3.Error:
+        return jsonify(code="admin_password_busy", error="Şifre kaydedilemedi. Tekrar deneyin."), 503
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
 
@@ -3299,6 +3470,19 @@ def node_admin_command(operation, keys, node_id=None):
         return jsonify(error="Node administration requires HTTPS."), 403
     try:
         body = node_admin_body(2048)
+        if operation == "node_setup" and body.get("action") == "renew_replace":
+            if (set(body) != {"action", "change_id"} or not isinstance(body["change_id"], str)
+                    or not re.fullmatch(r"[a-f0-9]{24}", body["change_id"])):
+                raise ValueError("node_invalid")
+        elif operation == "node_setup" and body.get("action") == "apply_offline":
+            if (set(body) != {"action", "change_id", "offline_revision"}
+                    or not isinstance(body["change_id"], str)
+                    or not re.fullmatch(r"[a-f0-9]{24}", body["change_id"])
+                    or not isinstance(body["offline_revision"], str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", body["offline_revision"])):
+                raise ValueError("node_invalid")
+        elif "offline_revision" in body:
+            raise ValueError("node_invalid")
         if operation == "profile_balance" and type(body.get("enabled")) is not bool:
             raise ValueError("node_invalid")
         if "node_revision" in body and (not isinstance(body["node_revision"], str)
@@ -3346,7 +3530,8 @@ def api_server_convert():
 @app.post("/api/nodes/<node_id>/setup")
 @login_required
 def api_node_setup(node_id):
-    return node_admin_command("node_setup", {"action", "host", "ip", "change_id", "scope", "node_revision"}, node_id)
+    return node_admin_command("node_setup", {"action", "host", "ip", "change_id", "scope",
+                                              "node_revision", "offline_revision"}, node_id)
 
 
 @app.post("/api/nodes/<node_id>/settings")
@@ -3554,12 +3739,16 @@ def bootstrap():
     username = input("Panel admin username: ").strip()
     if not re.fullmatch(r"[A-Za-z0-9_-]{3,32}", username):
         raise SystemExit("Use 3–32 letters, numbers, underscore or hyphen.")
-    password = getpass.getpass("Panel admin password (any non-empty password): ")
-    if not password or len(password) > 256 or '\n' in password or '\r' in password:
-        raise SystemExit("Password must be non-empty and at most 256 characters.")
+    password = getpass.getpass("Panel admin password (15–256 characters): ")
+    if not valid_new_admin_password(password):
+        raise SystemExit("Use 15–256 characters without control characters or a single repeated character.")
     con = db()
     try:
+        old = con.execute("SELECT password_hash FROM admins WHERE username=?", (username,)).fetchone()
+        if old and check_password_hash(old["password_hash"], password):
+            raise SystemExit("Choose a different password.")
         con.execute("INSERT INTO admins(username,password_hash) VALUES(?,?) ON CONFLICT(username) DO UPDATE SET password_hash=excluded.password_hash", (username, generate_password_hash(password)))
+        record_admin_password_change(con, username, bootstrap=True)
         con.commit()
     finally:
         con.close()

@@ -4130,6 +4130,36 @@ const migrationWords = {
   storageTitle:['Disk ve sürüm yedekleri','Disk and software backups','Диск и копии версий','Disk we wersiýa nusgalary'],
   storageSpace:['{free} boş · Toplam {total}', '{free} free of {total}', 'Свободно {free} из {total}', '{total} ýerden {free} boş'],
   storageSummary:['{count} geri dönüş kopyası · {size}', 'Rollback copies · {count} · {size}', 'Копии для отката · {count} · {size}', 'Yza gaýdyş nusgalary · {count} · {size}'],
+  storageLocal:[
+    'Yerel veri yedekleri · {count} adet · {size} · {zip} şifresiz ZIP',
+    'Local data backups · {count} copies · {size} · {zip} unencrypted ZIPs',
+    'Локальные копии данных · {count} шт. · {size} · ZIP без шифрования · {zip}',
+    'Ýerli maglumat nusgalary · {count} sany · {size} · {zip} şifrlenmedik ZIP'
+  ],
+  capacityCustomer:['Müşteri ayar dosyaları','Customer settings files','Файлы настроек клиентов','Müşderi sazlama faýllary'],
+  capacityOrdinary:['Diğer dosyalar','Other files','Остальные файлы','Beýleki faýllar'],
+  capacityLinks:['Sertifika bağlantıları','Certificate links','Ссылки на сертификаты','Sertifikat baglanyşyklary'],
+  capacityFile:['En büyük dosya','Largest file','Самый большой файл','Iň uly faýl'],
+  capacityExpanded:['Açılmış veri','Uncompressed data','Распакованные данные','Gysylmadyk maglumatlar'],
+  capacityZip:['Son yerel ZIP boyutu','Last local ZIP size','Размер последнего локального ZIP','Soňky ýerli ZIP faýlynyň ölçegi'],
+  capacityEstimate:[
+    'Yedek sınırı tahmini · {kind} · %{percent} kullanıldı · {left} kaldı',
+    'Estimated backup usage · {kind} · {percent}% used · {left} left',
+    'Оценка лимита копии · {kind} · занято {percent}% · осталось {left}',
+    'Nusga çäginiň çaklamasy · {kind} · {percent}% ulanyldy · {left} galdy'
+  ],
+  capacityWarning:[
+    'Yedek kapasitesi azaldı. Güncellemeden önce {kind} sınırını kontrol et.',
+    'Backup capacity is low. Check the limit for {kind} before updating.',
+    'Мало места в резервной копии. Перед обновлением проверьте лимит «{kind}».',
+    'Nusga üçin ýer azalýar. Täzelemezden öň «{kind}» çägini barla.'
+  ],
+  capacityUnknown:[
+    'Yedek kapasitesi ölçülemedi. Yerel yedek dizinini ve izinlerini kontrol et.',
+    'Backup capacity unavailable. Check the local backup directory and permissions.',
+    'Не удалось оценить объём копии. Проверьте папку резервных копий и права доступа.',
+    'Nusga üçin ýer ölçelmedi. Ýerli nusga bukjasyny we rugsatlaryny barla.'
+  ],
   storageWarning:['Disk alanı azalıyor. Yedeklemeden veya güncellemeden önce yer aç.', 'Low disk space. Free up space before backing up or updating.', 'Мало места на диске. Освободите место перед копированием или обновлением.', 'Diskde ýer azalýar. Nusga almazdan ýa-da täzelemezden öň ýer boşat.'],
   storageKeep:['Saklanacak son sürüm yedeği sayısı','Most recent software copies to keep','Сколько последних копий хранить','Saklanjak soňky wersiýa nusgalarynyň sany'],
   storageOff:['Otomatik temizleme kapalı','Automatic cleanup off','Автоочистка отключена','Awtomatiki arassalamak öçük'],
@@ -4705,10 +4735,23 @@ const managedNodeWords = {
   fleetReserve:['Tahmini boş oturum','Est. free sessions','Оценка свободных сеансов','Takmynan boş sessiýa'],
   fleetInput:['Ölçüm bekleniyor','Awaiting samples','Ожидание замеров','Ölçeglere garaşylýar'],
   fleetAt:['Zirve {peak} · {count} ölçüm','{count} samples · peak {peak}','Замеров {count} · пик {peak}','{count} ölçeg · iň köp {peak}'],
-  fleetIntro:['Tahmin, oturum sınırından son 6 dakikadaki en yüksek kullanımı çıkarır. En az 2 dakikaya yayılan 3 ölçüm gerekir. Hız veya yeni müşteri garantisi vermez. Eski ajanlarda veri eksik olabilir.',
-    'Free sessions are estimated from the configured limit minus peak usage in the last six minutes. At least three samples over two minutes are required. This does not predict speed or customer count. Older agents may lack data.',
-    'Из лимита сеансов вычитается пик за последние 6 минут. Нужны минимум 3 замера за период от 2 минут. Оценка не гарантирует скорость или число клиентов. Старые агенты могут не передавать данные.',
-    'Sessiýa çäginden soňky 6 minutdaky iň ýokary ulanyş aýrylýar. Azyndan 2 minutda 3 ölçeg gerek. Tizligi ýa-da müşderi sanyny kepillendirmeýär. Köne agentlerde maglumat ýetmän biler.'],
+  fleetIntro:['Node sınırı, istemci sınırı ile dağıtılabilir IPv4 sayısının küçüğüdür. Son ölçümdeki boş yer ile son 6 dakikanın zirvesine göre kalan pay ayrı gösterilir. Zirve tahmini için en az 2 dakikada 3 ölçüm gerekir. Havuz bilinmiyorsa boş yer gösterilmez.',
+    'Node capacity is the lower of the client limit and usable IPv4 addresses. Free slots at the last sample are separate from headroom at the six-minute peak. The peak estimate needs three samples spanning two minutes. Free slots require a known pool.',
+    'Ёмкость узла ограничена числом клиентов и доступных IPv4-адресов. Свободные места на момент замера и запас при пиковой нагрузке за 6 минут показаны отдельно. Для оценки нужны 3 замера за период от 2 минут. Без данных о пуле свободные места не указаны.',
+    'Noduň sygymy müşderi çägi bilen paýlap bolýan IPv4 salgylarynyň sanynyň kiçisine deňdir. Soňky ölçegdäki boş ýer we soňky 6 minutdaky iň ýokary ulanyşdan galan ýer aýratyn görkezilýär. Çaklama üçin azyndan 2 minutda 3 ölçeg gerek. Salgy toplumy näbelli bolsa boş ýer görkezilmeýär.'],
+  nodeConfigured:['İstemci sınırı','Client limit','Лимит клиентов','Müşderi çägi'],
+  nodePool:['Dağıtılabilir IPv4','Usable IPv4 addresses','Доступные IPv4-адреса','Paýlap bolýan IPv4 salgylary'],
+  nodePoolUnknown:['IPv4 havuzu bilinmiyor','IPv4 pool unknown','Пул IPv4 неизвестен','IPv4 salgylary näbelli'],
+  nodeFreeNow:['Boş · son ölçüm','Free at last sample','Свободно при замере','Soňky ölçegde boş'],
+  nodePeakFree:['Zirvede kalan pay','Headroom at peak','Запас при пике','Iň ýokary ulanyşda galan ýer'],
+  nodeTheoretical:['Teorik fark · havuz bilinmiyor','Theoretical only · pool unknown','Расчёт без данных о пуле','Nazary tapawut · salgy toplumy näbelli'],
+  nodeTcpCheck:['VPN TCP dinleyicisi','VPN TCP listener','TCP-порт VPN','VPN TCP diňleýjisi'],
+  nodeOnlyTcp:['Yalnız TCP','TCP only','Только TCP','Diňe TCP'],
+  nodeUnknownPorts:['TCP/UDP doğrulanamadı','TCP/UDP unconfirmed','TCP/UDP не подтверждены','TCP/UDP tassyklanmady'],
+  nodeLoginForm:['Kullanıcı adı ve parola','Username and password','Логин и пароль','Ulanyjy ady we parol'],
+  nodeSplitForm:['İki ayrı adım','Two separate steps','В два этапа','Iki aýratyn ädim'],
+  nodeSingleForm:['Cisco ve OpenConnect tek form','Cisco and OpenConnect use one form','Cisco и OpenConnect используют одну форму','Cisco we OpenConnect bir görnüşi ulanýar'],
+  nodeOneSplit:['OneConnect iki adım','OneConnect uses two steps','В OneConnect два этапа','OneConnect iki ädim ulanýar'],
   fleetPanel:['Ana sunucu','Main server','Основной сервер','Esasy serwer'],
   fleetBusy:['Başka işlem sürüyor','Another change is in progress','Выполняется другое действие','Başga amal dowam edýär'],
   fleetFind:['Node adı veya adresi','Node name or address','Имя или адрес узла','Node ady ýa-da salgysy'],
@@ -4832,10 +4875,10 @@ const managedNodeWords = {
     'No IPv4 address is on file. Enter the current VPS IPv4 address for verification.',
     'IPv4 не указан. Для проверки введите IPv4 текущего VPS.',
     'IPv4 ýazga alynmady. Barlamak üçin häzirki VPS-iň IPv4 salgysyny giriziň.'],
-  nodeIpHint:['Alan adı değişmez. Doğrulama için mevcut alan adının yalnızca yeni IPv4 adresine yönelmesi gerekir. Panel DNS kayıtlarını değiştirmez.',
-    'The domain stays the same. For verification it must resolve only to the new IPv4 address. The panel does not edit DNS records.',
-    'Домен не изменится. Для проверки он должен указывать только на новый IPv4. Панель не меняет записи DNS.',
-    'Domen üýtgemeýär. Barlag üçin ol diňe täze IPv4 salgysyna gönükdirilmeli. Panel DNS ýazgylaryny üýtgetmeýär.'],
+  nodeIpHint:['Yalnızca aynı VPS’in IP’si değiştiyse kullan. DNS’i yeni IPv4 adresine yönlendir. Farklı bir sunucu için “Yeni VPS’e geç” seçeneğini kullan.',
+    'Use this only if the same VPS changed IP. Point DNS to its new IPv4 address. For a different server, choose “Switch to new VPS”.',
+    'Используйте только при смене IP на том же VPS. Направьте DNS на новый IPv4. Для другого сервера выберите «Перейти на новый VPS».',
+    'Diňe şol VPS-iň IP-si üýtgän bolsa ulan. DNS-i täze IPv4 salgysyna gönükdir. Başga serwer üçin “Täze VPS-e geç” saýla.'],
   nodeDomainEditHint:['Yeni alan adını yalnızca bu VPS’in IPv4 adresine yönlendir. Geçiş tamamlanana kadar eski alan adını da koru.',
     'Point the new domain only to this VPS’s IPv4 address. Keep the old domain working until the switch is complete.',
     'Направьте новый домен только на IPv4 этого VPS. Сохраните старый домен до завершения перехода.',
@@ -4931,16 +4974,48 @@ const managedNodeWords = {
   nodeStart:['Kurulumu başlat','Start setup','Начать установку','Gurnamaga başla'],
   nodeContinue:['Kuruluma devam et','Continue setup','Продолжить установку','Gurnamany dowam et'],
   nodeAddress:['IP veya domain değiştir','Change IP or domain','Сменить IP или домен','IP ýa domen çalyş'],
-  nodeReplace:['Yeni VPS’e kur','Install on a new VPS','Установить на новый VPS','Täze VPS-de gur'],
+  nodeSameVps:['Aynı VPS · IP veya alan adı','Same VPS · IP or domain','Тот же VPS · IP или домен','Şol VPS · IP ýa domen'],
+  nodeReplace:['Yeni VPS’e geç','Switch to new VPS','Перейти на новый VPS','Täze VPS-e geç'],
+  nodeNewVpsHint:['Yeni VPS’in IPv4 adresini gir. Bu Node ve müşteri atamaları korunur. Kurulum için tek kullanımlık yeni bir kod alacaksın.',
+    'Enter the new VPS IPv4 address. This node and customer assignments stay in place. You will get a new one-time setup code.',
+    'Введите IPv4 нового VPS. Узел и назначения клиентов сохранятся. Вы получите новый одноразовый код установки.',
+    'Täze VPS-iň IPv4 salgysyny giriz. Node we müşderileriň serwer sazlamalary saklanar. Gurnamak üçin täze bir gezeklik kod alarsyň.'],
+  nodeSameVpsPending:['IP değişikliği için eski VPS yanıt vermeli. Farklı bir sunucuya geçiyorsan aynı Node için yeni kod al.',
+    'Changing just the IP requires a reply from the original VPS. For a different server, get a new code for this same node.',
+    'Для смены IP нужен ответ прежнего VPS. Если меняется и сервер, получите код для нового VPS на этом же узле.',
+    'IP çalşygy üçin öňki VPS-den jogap gerek. Serwer hem üýtgän bolsa, şu Node arkaly täze kod al.'],
+  nodeReplacementGuide:['Yeni kurulumda komutu yeni VPS’te root olarak çalıştır. Node zaten kuruluysa yeniden kayıt seçeneğini aç. Kodu yalnızca sorulduğunda gir.',
+    'For a fresh install, run the command as root on the new VPS. If the node is already installed, open the re-enrollment option. Enter the code only when prompted.',
+    'Для новой установки выполните команду от root на новом VPS. Если узел уже установлен, откройте повторную регистрацию. Вводите код только по запросу.',
+    'Täze gurnama üçin buýrugy täze VPS-de root hökmünde işlet. Node eýýäm gurnalan bolsa, gaýtadan hasaba alyş bölümine gir. Kody diňe soralanda giriz.'],
+  nodeCopyInstaller:['Kurulum komutunu kopyala','Copy installation command','Копировать команду установки','Gurnama buýrugyny göçür'],
+  nodeToVpsConsent:['Bu IP isteği yerine aynı Node için yeni bir VPS kaydı hazırlanacak. Müşteri atamaları korunur. Yeni adres doğrulandıktan sonra geçişi ayrıca onayla.',
+    'Replace this IP request with a new VPS registration for the same node. Customer assignments stay in place. Confirm the switch separately after verification.',
+    'Вместо смены IP будет создана заявка на новый VPS для того же узла. Назначения клиентов сохранятся. После проверки подтвердите переход отдельно.',
+    'IP çalşygynyň ýerine şu Node üçin täze VPS hasaba alnar. Müşderileriň sazlamalary saklanar. Barlagdan soň geçişi aýratyn tassykla.'],
+  nodeRetryTitle:['Yeni VPS’te Node zaten kurulu mu?','Node already installed on the new VPS?','Узел уже установлен на новом VPS?','Täze VPS-de Node eýýäm gurnaldymy?'],
+  nodeRetryHelp:['İptal veya süre aşımı sonrası 401 aldıysan bu komutu yalnız aynı yeni VPS’te çalıştır. İstendiğinde bu Node’un yeni kodunu gir. Eski VPS’te çalıştırma.',
+    'If a cancelled or expired setup returned 401, run this only on the same replacement VPS. Enter this node’s new code when prompted. Never run it on the old VPS.',
+    'При ошибке 401 после отмены или истечения срока запустите команду только на том же новом VPS. По запросу введите новый код этого узла. Не запускайте на старом VPS.',
+    'Ýatyrylandan ýa möhleti geçenden soň 401 alsaň, bu buýrugy diňe şol täze VPS-de işlet. Soralanda şu Node üçin täze kody giriz. Köne VPS-de işletme.'],
+  nodeCopyRetry:['Yeniden kayıt komutunu kopyala','Copy re-enrollment command','Скопировать команду перерегистрации','Gaýtadan hasaba alyş buýrugyny göçür'],
+  nodeSwitchBlocked:['Eski VPS’te açık görünen oturumlar var. İsteği iptal etme, atamaları değiştirme. Oturumlar bitince tekrar dene. Eski VPS kapalıysa “Şimdi geçir” göründüğünde kullan.',
+    'The old VPS still shows sessions. Keep this request and the customer assignments. Retry when sessions end. If the old VPS is powered off, use “Switch now” when available.',
+    'На старом VPS ещё числятся сеансы. Не отменяйте заявку и не меняйте назначения. Повторите после завершения сеансов. Если старый VPS выключен, дождитесь кнопки «Переключить сейчас».',
+    'Öňki VPS-de açyk sessiýalar görünýär. Talaby ýatyrma, müşderileriň sazlamalaryny üýtgetme. Sessiýalar gutaranda gaýtadan synanyş. Öňki VPS öçürilen bolsa, “Häzir geçir” görünende ulan.'],
+  nodeCancelVps:['Yeni VPS’in kurulum kodu ve bekleyen kaydı geçersiz olacak. Tekrar bağlamak için aynı Node’dan yeni kod gerekir. Müşteri atamaları korunur. DNS’i kontrol et.',
+    'This revokes the setup code and pending registration on the new VPS. Reconnecting requires a new code for this same node. Customer assignments stay in place. Check DNS.',
+    'Код установки и ожидающая регистрация нового VPS станут недействительными. Для повторного подключения нужен новый код этого узла. Назначения клиентов сохранятся. Проверьте DNS.',
+    'Täze VPS-iň gurnama kody we garaşylýan hasaba alnyşy ýatyrylar. Gaýtadan birikmek üçin şol Node-dan täze kod almaly. Müşderileriň sazlamalary saklanar. DNS-i barla.'],
   nodeNewIp:['Hedef VPS’in genel IPv4 adresi','Public IPv4 of the target VPS','Публичный IPv4 целевого VPS','Maksat VPS-iň açyk IPv4 salgysy'],
   nodeAddressHint:['Aynı VPS için yeni alan adını da bu IPv4 adresine yönlendir. Geçiş bitene kadar eski DNS kaydını koru. Yeni VPS için önce kurulumu tamamla. Doğrulamada tek bir A kaydı gerekir. AAAA kaydını kaldır.',
     'On the same VPS, point the new domain to this IPv4 too and keep the old DNS until migration ends. For a new VPS, install first. Verification needs one A record and no AAAA.',
     'На том же VPS укажите этот IPv4 и для нового домена, сохранив старую запись до конца перехода. Новый VPS сначала установите. Для проверки нужна одна запись A и ни одной AAAA.',
     'Şol VPS-de täze domeni hem şu IPv4 salgysyna gönükdirip, köne DNS ýazgysyny geçiş gutarýança sakla. Täze VPS bolsa, ilki gurna. Barlag üçin diňe bir A ýazgysy gerek, AAAA bolmaly däl.'],
-  nodeSameHost:['Aynı domain’i yeni VPS’e yönlendirdiğinde geçiş tamamlanana kadar yeni bağlantılar başarısız olabilir. Yeni bir alan adıyla hazırlan veya aktif oturum kalmayan bir saati bekle.',
-    'Pointing the current domain at the new VPS may block new connections until the switch finishes. Stage with a new domain or wait for a window without active sessions.',
-    'При перенаправлении текущего домена на новый VPS подключения могут не проходить до завершения перехода. Используйте новый домен или дождитесь окончания всех сеансов.',
-    'Şol domeni täze VPS-e gönükdirseň, geçiş tamamlanýança täze birikmeler işlemän biler. Täze domeni ulan ýa-da işjeň sessiýalar gutarýança garaş.'],
+  nodeSameHost:['Aynı alan adıyla geçiş sırasında yeni bağlantılar aksayabilir. Doğrulamadan önce DNS’i yeni IP’ye yönlendir.',
+    'New connections may fail briefly while switching the same domain. Point DNS to the new IP before verification.',
+    'При переносе домена возможны краткие сбои новых подключений. До проверки направьте DNS на новый IP.',
+    'Şol bir domen geçirilende täze birikmeler wagtlaýyn işlemän biler. Barlagdan öň DNS-i täze IP salgysyna gönükdir.'],
   nodeDeadline:['Son geçerlilik','Valid until','Действует до','Möhleti'],
   nodeGuide:['Komutu node VPS’inde root olarak çalıştır. İstendiğinde tek kullanımlık kodu ayrı yapıştır. DNS’i ve sertifika için TCP 80’i, VPN için TCP/UDP {port} girişlerini kontrol et.',
     'Run the command as root on the node VPS. Paste the one-time code separately when prompted. Check DNS, TCP 80 for the certificate and TCP/UDP {port} for VPN.',
@@ -4951,7 +5026,14 @@ const managedNodeWords = {
   nodeReplaceCode:['Önceki kurulum kodu iptal edilecek.','The previous setup code will be invalidated.','Прежний код установки будет отозван.','Öňki gurnama kody ýatyrylar.'],
   nodeSetupRunning:['Kurulum sürüyor. Node’un ilk raporu bekleniyor.','Setup is running. Waiting for the first node report.','Установка выполняется. Ожидание первого отчёта.','Gurnama dowam edýär. Ilkinji hasabata garaşylýar.'],
   nodeTlsHelp:['İlk sertifika için e-posta istenebilir. SSL bekleniyorsa DNS’i ve TCP 80’i kontrol edip sudo any-node certificate çalıştır.','You may need an email for the first certificate. If SSL is pending, check DNS and TCP 80, then run sudo any-node certificate.','Для первого сертификата может потребоваться почта. Если SSL ожидается, проверьте DNS и TCP 80, затем выполните sudo any-node certificate.','Ilkinji sertifikat üçin e-poçta soralyp biler. SSL garaşylýan bolsa, DNS we TCP 80-i barla, soň sudo any-node certificate işlet.'],
-  nodeCodeLost:['Kod artık görünmüyor. Henüz kurmadıysan isteği iptal edip yeni bir kod oluştur.','Code no longer shown. If setup has not started, cancel this request and create a new code.','Код больше не виден. Если установка не начата, отмените запрос и получите новый код.','Kod indi görünmeýär. Gurnamadyk bolsaň, talaby ýatyryp, täze kod döret.'],
+  nodeCodeLost:['Kod tekrar gösterilemez. Kaydetmediysen aynı Node için yeni kod oluştur.',
+    'The code cannot be shown again. Generate a new code for this node if you lost it.',
+    'Код нельзя показать повторно. Если не сохранили его, создайте новый код для этого узла.',
+    'Kod gaýtadan görkezilmeýär. Saklamadyk bolsaň, şol Node üçin täze kod döret.'],
+  nodeReplaceExpired:['Bu kayıt ve kodun süresi doldu. Aynı Node için yeni kod oluştur.',
+    'This registration and its code expired. Generate a new code for the same node.',
+    'Срок регистрации и кода истёк. Создайте новый код для того же узла.',
+    'Bu hasaba alnyşyň we koduň möhleti geçdi. Şol Node üçin täze kod döret.'],
   nodeCopyCommand:['Komutu kopyala','Copy command','Копировать команду','Buýrugy göçür'],
   nodeCopyCode:['Tek kullanımlık kodu kopyala','Copy one-time code','Копировать одноразовый код','Bir gezeklik kody göçür'],
   nodeDomainHint:['Güncel node’da bu komutla yeni alan adını sertifikaya ekle. Uygulayıp eşitledikten sonra eski adı kaldırmak için sudo any-node certificate --single çalıştır.',
@@ -4962,6 +5044,20 @@ const managedNodeWords = {
   nodePrepare:['Geçişi hazırla','Prepare migration','Подготовить переход','Geçişi taýýarla'],
   nodeVerify:['Doğrula ve uygula','Verify and apply','Проверить и применить','Barla we ulan'],
   nodeDiscard:['İsteği iptal et','Cancel request','Отменить запрос','Talaby ýatyr'],
+  nodeSwitchNow:['Şimdi geçir','Switch now','Переключить сейчас','Häzir geçir'],
+  nodeOfflineHelp:['Eski VPS çevrimdışı görünüyor. Yalnızca kapalı olduğundan eminsen şimdi geçir. Müşteri atamaları korunur, eski VPS’in panel erişimi iptal edilir.',
+    'The old VPS appears offline. Switch now only if you know it is powered off. Customer assignments stay in place and the old VPS loses panel access.',
+    'Старый VPS не выходит на связь. Переключайтесь, только если уверены, что он выключен. Назначения клиентов сохранятся, а старый VPS потеряет доступ к панели.',
+    'Öňki VPS bilen aragatnaşyk ýok. Diňe onuň öçürilendigine ynamyň bolsa, häzir geçir. Müşderiler şol bir serwere berkidilen bolup galar. Öňki VPS-iň panele girişi ýapylar.'],
+  nodeOfflineConfirm:['Eski VPS kapalı, geçir','Old VPS is off, switch now','Старый VPS выключен, переключить','Öňki VPS öçürilen, geçir'],
+  nodeOfflineConsent:['Eski VPS açıksa müşterilerin bağlantısı kesilebilir. DNS, sertifika ve VPN doğrulanınca eski VPS’in panel erişimi iptal edilir. Müşteri atamaları korunur.',
+    'If the old VPS is still on, customers may lose their connections. After DNS, certificate and VPN checks, the old VPS loses panel access. Customer assignments stay in place.',
+    'Если старый VPS включён, клиенты могут потерять соединение. После проверки DNS, сертификата и VPN старый VPS потеряет доступ к панели. Назначения клиентов сохранятся.',
+    'Öňki VPS işleýän bolsa, müşderileriň baglanyşygy kesilip biler. DNS, sertifikat we VPN barlanandan soň öňki VPS-iň panele girişi ýapylar. Müşderiler şol bir serwere berkidilen bolup galar.'],
+  node_offline_changed:['Sunucu durumu değişti. Geçiş yapılmadı. Kartı yenileyip tekrar kontrol et.',
+    'Server status changed. No switch was made. Refresh the card and check again.',
+    'Состояние сервера изменилось. Переключение отменено. Обновите карточку и проверьте ещё раз.',
+    'Serweriň ýagdaýy üýtgedi. Geçiş amala aşyrylmady. Karty täzeläp, gaýtadan barla.'],
   nodeVerifyConsent:['DNS, sertifika ve VPN doğrulanırsa yeni adres etkinleşecek. Kayıtlı profil değişebilir.','The new endpoint will be used if DNS, certificate and VPN checks pass. Saved profiles may need updating.','Адрес сменится после проверки DNS, сертификата и VPN. Сохранённые профили могут потребовать обновления.','DNS, sertifikat we VPN barlaglary geçse, täze salgy işjeňleşer. Ýatda saklanan profili täzelemek gerek bolup biler.'],
   nodeDiscardHint:['Bekleyen işlem iptal edilir. Eski adres korunur. DNS değişikliklerini elle geri al.','Cancel the pending operation and keep the old address. Revert any DNS changes manually.','Запрос отменится, старый адрес сохранится. Отмените изменения DNS вручную.','Garaşylýan amal ýatyrylar, köne salgy saklanar. DNS üýtgeşmelerini eliň bilen yzyna al.'],
   nodeWaiting:['İletişim bekleniyor','Waiting for contact','Ожидание связи','Aragatnaşyga garaşylýar'],
@@ -5076,10 +5172,13 @@ async function api(path, method = 'GET', body, {customerRef, signal, snapshot, d
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   if (snapshot && response.status === 304 && snapshot.tag) return null;
-  if (snapshot) snapshot.tag = response.headers.get('etag');
+  if (snapshot) snapshot.tag = response.headers.get(path === '/api/state' ? 'X-Customer-ETag' : 'ETag');
   const data = await response.json().catch(() => ({ error: 'Unexpected server response.' }));
   if (response.status === 400 && data.code === 'invalid_csrf') { location.reload(); throw new Error(t('sessionRefreshed')); }
   if (response.status === 401) { location.href = '/login'; throw new Error(data.error || 'Session expired.'); }
+  if (!response.ok && path === '/api/admin/password' && ['admin_password_policy','admin_password_current','admin_password_busy'].includes(data.code)) {
+    throw new Error(t(data.code));
+  }
   if (!response.ok && data.code === 'node_usage_unreadable') throw new Error(t('nodeUsageUnreadable'));
   if (!response.ok && data.code === 'customer_changed') throw Object.assign(new Error(t('deleteRefresh')), {code:data.code});
   if (!response.ok && path === '/api/settings/expiry-retention') {
@@ -5157,6 +5256,9 @@ function dateText(value, options = { dateStyle: 'medium' }) {
 }
 
 const accountWords = {
+  accountRestoredG1:['Müşteri geri yüklendi','Customer restored','Клиент восстановлен','Müşderi dikeldildi'],
+  accountPurgedG1:['Müşteri kaydı kalıcı olarak silindi','Customer record permanently deleted','Запись клиента удалена навсегда','Müşderiniň ýazgysy hemişelik pozuldy'],
+  accountBatchG1:['Toplu müşteri işlemi','Bulk customer action','Групповая операция с клиентами','Müşderiler bilen köpçülikleýin amal'],
   customerQuery:['Ad, not, grup, bayi','Name, note, group, dealer','Имя, заметка, группа, дилер','At, bellik, topar, diler'],
   customerFavorites:['★ Favoriler','★ Favorites','★ Избранные','★ Halanlarym'],
   customerStar:['Bu tarayıcıda favorilere ekle','Favorite in this browser','В избранное в этом браузере','Bu brauzerde halanlaryma goş'],
@@ -5204,6 +5306,17 @@ const accountWords = {
   unmatchedCount:['Hesapla eşleşmeyen oturum · {count}','Unmatched sessions · {count}','Сеансы без учётной записи · {count}','Hasaba gabat gelmeýän sessiýa · {count}'],
   reviewAccess:['Oturumu açık, erişimi kapalı','Access closed, sessions open','Есть сеансы без доступа','Giriş ýapyk, sessiýa açyk'],
   sampleOld:['Ölçüm eski','Stale data','Нет свежих данных','Köne ölçeg'],
+  newPasswordPlaceholder:['15–256 karakter','15–256 characters','15–256 символов','15–256 nyşan'],
+  admin_password_current:['Mevcut panel şifresi hatalı.','Incorrect current panel password.','Текущий пароль панели неверен.','Paneliň häzirki paroly nädogry.'],
+  admin_password_busy:['Şifre kaydedilemedi. Tekrar dene.','Could not save your password. Try again.','Не удалось сохранить пароль. Повторите попытку.','Parol ýatda saklanmady. Gaýtadan synanyşyň.'],
+  admin_password_policy:[
+    'Farklı bir şifre seç. 15–256 karakter kullan. Kontrol karakteri veya tek karakterin tekrarını kullanma.',
+    'Choose a different password of 15–256 characters. Avoid control characters and a single repeated character.',
+    'Выберите другой пароль длиной 15–256 символов. Не используйте управляющие символы или повтор одного знака.',
+    '15–256 nyşandan ybarat başga parol saýlaň. Dolandyryş nyşanlaryny ýa-da bir nyşanyň gaýtalanmagyny ulanmaň.'
+  ],
+  adminPasswordChanged:['Panel şifresi güncellendi','Panel password updated','Пароль панели изменён','Paneliň paroly täzelendi'],
+  adminSignInAgain:['Şifre değişti. Yeniden giriş yap.','Password changed. Sign in again.','Пароль изменён. Войдите снова.','Parol üýtgedildi. Gaýtadan giriň.'],
   activityQuery:['Hareketlerde ara','Search activity','Поиск по истории','Hereketleri gözle'],
   activityType:['İşlem türü','Action type','Тип действия','Işlem görnüşi'],
   activityAll:['Tüm işlemler','All actions','Все действия','Ähli işler'],
@@ -5214,6 +5327,10 @@ for (const [index, code] of ['tr','en','ru','tk'].entries()) {
 }
 
 const eventLabels = {
+  'Müşteri geri yüklendi':'accountRestoredG1',
+  'Müşteri kaydı kalıcı olarak silindi':'accountPurgedG1',
+  'Toplu müşteri işlemi':'accountBatchG1',
+  'Panel şifresi güncellendi':'adminPasswordChanged',
   'Cihaz sınırı uyarıları güncellendi':'monitorDevicesEdited',
   'Abonelik uyarıları güncellendi':'subscriptionAlertsEdited',
   'Tünel hassasiyeti güncellendi':'sensitivityEdited',
@@ -5294,13 +5411,38 @@ function armStaleTimer() {
   },Math.max(1,Math.min(...next) + staleAfter() - Date.now()));
 }
 
+// The dashboard and expiry timer see the same immutable account snapshot.
+// Keep counts only until an expiry, a day change or a backwards clock correction.
+const customerSummaries = new WeakMap();
+function customerSummary(users, now) {
+  const tomorrow = new Date(now*1000).setHours(24,0,0,0);
+  const previous = customerSummaries.get(users);
+  if (previous && previous.length === users.length && previous.tomorrow === tomorrow &&
+      previous.last <= now && now < previous.next) return previous;
+  let today = 0, expired = 0, active = 0, keys = 0, last = 0, next = Infinity;
+  for (const user of users) {
+    const status = customerAccountStatus(user, now);
+    if (status === 'active') {
+      active++;
+      if (user.expires_at > now) {
+        next = Math.min(next, user.expires_at);
+        if (user.expires_at * 1000 < tomorrow) today++;
+      }
+    } else if (status === 'expired') {
+      expired++;
+      if ((user.status || 'active') === 'active') last = Math.max(last, user.expires_at);
+    }
+    if (user.profile_token || user.profile_url) keys++;
+  }
+  const summary = {today,expired,active,keys,last,next,tomorrow,length:users.length,connected:new Map()};
+  if (users.length >= 1000) customerSummaries.set(users,summary);
+  return summary;
+}
+
 function armExpiryTimer() {
   clearTimeout(expiryTimer);
   const now = Date.now()/1000 + serverOffset;
-  let next = Infinity;
-  for (const user of cachedState?.users || []) {
-    if ((user.status || 'active') === 'active' && user.expires_at > now) next = Math.min(next,user.expires_at);
-  }
+  const {next} = customerSummary(cachedState?.users || [], now);
   if (!Number.isFinite(next)) return;
   const wait = Math.ceil((next - now) * 1000);
   // Browsers cannot represent timeouts beyond about 24 days.
@@ -5577,7 +5719,7 @@ function visibleCustomers(users, now) {
     }
     return cache.rows;
   }
-  const sorted = matchingCustomers(users, reuse ? '' : query, filter, tunnel, now).sort((a, b) => {
+  const sorted = (reuse ? users.slice() : matchingCustomers(users, query, filter, tunnel, now)).sort((a, b) => {
     if (customerTrafficFirst) {
       const traffic = customerTraffic(b) - customerTraffic(a);
       if (traffic) return traffic;
@@ -5989,19 +6131,36 @@ function paintDevices(row, data, user) {
 function paintDashboard(users, speedFormat) {
   const now = Date.now() / 1000 + serverOffset;
   const options = customerFormats().integer;
-  const tomorrow = new Date(now*1000);
-  tomorrow.setHours(24,0,0,0);
-  let today = 0, expired = 0;
-  let active = 0, online = 0, sessions = 0, keys = 0, closing = 0;
-  for (const user of users) {
-    const state = customerAccountStatus(user, now);
-    const allowed = state === 'active';
-    if (allowed) active++;
-    if (allowed && user.expires_at > now && user.expires_at * 1000 < tomorrow.getTime()) today++;
-    if (state === 'expired') expired++;
-    if (user.profile_token || user.profile_url) keys++;
-    const count = telemetry?.available && telemetryFor(user)?.sessions;
-    if (count) { online++; sessions += count; if (!allowed) closing += count; }
+  const summary = customerSummary(users, now);
+  const {today,expired,active,keys,connected} = summary;
+  let joined = false;
+  let online = 0, sessions = 0, closing = 0, total = 0, partialUsage = false, measured = telemetry?.available;
+  const usage = telemetry?.users || {};
+  for (const name in usage) {
+    if (!Object.hasOwn(usage,name)) continue;
+    const item = usage[name];
+    measured = true;
+    total += (item.upload || 0) + (item.download || 0);
+    partialUsage ||= item.partial;
+    if (!telemetry.available || !item.sessions) continue;
+    // Join only live names, once per snapshot or when a new one appears.
+    // Always use this sample's counters and never count an unknown account.
+    if (!connected.has(name) && !joined) {
+      joined = true;
+      connected.clear();
+      for (const user of users) {
+        if (telemetryFor(user)?.sessions) connected.set(user.username,user);
+      }
+    }
+    const user = connected.get(name);
+    if (!user) {
+      // A late sample for a removed name cannot join this snapshot.
+      connected.set(name,null);
+      continue;
+    }
+    online++;
+    sessions += item.sessions;
+    if (customerAccountStatus(user, now) !== 'active') closing += item.sessions;
   }
   $('#overview-today').textContent = options.format(today);
   $('#overview-expired').textContent = options.format(expired);
@@ -6033,10 +6192,7 @@ function paintDashboard(users, speedFormat) {
   const status = $('#metric-key-rate-status');
   status.textContent = rateStatus;
   status.hidden = !rateStatus;
-  const usage = Object.values(telemetry?.users || {});
-  const measured = telemetry && (telemetry.available || usage.length);
-  const total = usage.reduce((sum,item) => sum + (item.upload || 0) + (item.download || 0),0);
-  $('#metric-traffic').textContent = measured ? `${usage.some(item => item.partial) ? '≥ ' : ''}${trafficText(total)}` : '—';
+  $('#metric-traffic').textContent = measured ? `${partialUsage ? '≥ ' : ''}${trafficText(total)}` : '—';
   const live = telemetry?.live_traffic;
   $('#metric-live-traffic').textContent = fresh && live
     ? fill('liveTrafficMetric', { traffic:`${live.partial ? '≥ ' : ''}${trafficText(live.upload + live.download)}` }) : '—';
@@ -6309,10 +6465,15 @@ async function load({ waitForTelemetry = false } = {}) {
   refreshButton?.classList.add('is-loading');
   const version = tunnelRecheckVersion;
   try {
-    const deferService = !cachedState && document.body.dataset.view === 'customers';
-    const data = await api('/api/state', 'GET', undefined, {deferService});
-    if (version !== tunnelRecheckVersion || (deferService && cachedState)) return false;
+    const opening = !cachedState;
+    const deferService = document.body.dataset.view === 'customers';
+    const snapshot = {};
+    const data = await api('/api/state', 'GET', undefined, {deferService, snapshot});
+    if (version !== tunnelRecheckVersion || (opening && deferService && cachedState)) return false;
     renderState(data);
+    if (snapshot.tag && Array.isArray(data.users)) {
+      customerTags81.set(data,{tag:snapshot.tag,users:data.users,policy:data.tunnel_policy});
+    }
     if (document.body.dataset.view === 'settings') void loadSnapshots();
     const request = refreshTelemetry();
     if (waitForTelemetry) return Boolean(await request);
@@ -6359,6 +6520,17 @@ async function syncCustomers({ force = false, reportError = false } = {}) {
       if (before !== cachedState) return false;
       if (result === null && snapshot.tag) return true;
       const users = result.users || [];
+      // A background poll can start *before* the menu opens. Do not replace
+      // its live draft for incidental changes. Never defer a changed account,
+      // expiry, grant or policy revision. Preview and commit still revalidate.
+      const editor = !force && $('#users-body .customer-access');
+      if (editor && before.tunnel_policy?.revision === result.tunnel_policy?.revision) {
+        const original = customerRows.get(editor.closest('.customer-detail'));
+        const current = original && users.find(item => item.username === original.username);
+        const grants = user => [user.profile_token,user.favorite_id,user.status,user.expires_at,
+          user.setup_url,user.pending_move,user.node_all,user.nodes,user.tunnel_all,user.tunnels,user.tunnel];
+        if (current && JSON.stringify(grants(current)) === JSON.stringify(grants(original))) return false;
+      }
       if (result.tunnel_editors) cachedState.tunnel_editors = result.tunnel_editors;
       if (Array.isArray(result.node_directory)) cachedState.node_directory = result.node_directory;
       if (!sameCustomerRecords(cachedState.users || [], users)
@@ -9220,7 +9392,7 @@ function openNodeSettings(node) {
     return true;
   }
   remove.onclick = () => { if (mayLeave()) void removeReviewedNode(node,remove,dialog); };
-  for (const [id, scope] of [['node-edit-ip','ip'],['node-edit-domain','domain'],['node-continue-setup','']]) {
+  for (const [id, scope] of [['node-edit-ip','ip'],['node-edit-domain','domain'],['node-new-vps','replace'],['node-continue-setup','']]) {
     $('#'+id).onclick = async () => {
       if (!mayLeave()) return;
       const current = registeredNode(node.id);
@@ -9355,24 +9527,33 @@ function openNodeSetup(original, scope = '') {
   const fields = form.elements;
   const submit = $('#node-install-submit'), cancel = $('#node-install-cancel');
   const copyCode = $('#node-copy-code'), copyCommand = $('#node-copy-command');
+  const retryGuide = $('#node-retry-guide'), copyRetry = $('#node-copy-retry'), renew = $('#node-renew-replace');
   const result = $('#node-copy-result');
   const status = $('#node-install-status');
   const pending = original.status === 'pending';
-  let code = '', timer, command, action;
+  let code = '', timer, command, retryCommand, action;
   let change = original.change;
+  let reviewKey, reviewVersion = 0;
+  function offlineRevision(node) {
+    const c = node?.change;
+    return node?.status === 'offline' && c?.action === 'replace' && c.status === 'ready' &&
+      typeof c.offline_revision === 'string' && /^[a-f0-9]{64}$/.test(c.offline_revision)
+      ? c.offline_revision : '';
+  }
+  function reviewTarget(node) {
+    const c = node?.change;
+    return JSON.stringify([node?.id,node?.port,c?.id,c?.action,c?.host,c?.ip,c?.status,c?.expires_at,offlineRevision(node)]);
+  }
   form.reset();
   fields.host.value = original.host;
-  fields.ip.value = original.ip || '';
+  fields.ip.value = scope === 'replace' ? '' : original.ip || '';
+  fields.operation.value = scope === 'replace' ? 'replace' : 'address';
   fields.operation.closest('label').hidden = Boolean(scope);
   fields.host.readOnly = scope === 'ip';
   fields.ip.readOnly = scope === 'domain' && Boolean(original.ip);
   $('#node-ip-needed').hidden = scope !== 'domain' || Boolean(original.ip);
   const hint = $('#node-address-hint');
-  hint.dataset.i18n = scope === 'ip' ? 'nodeIpHint' : scope === 'domain' ? 'nodeDomainEditHint' : 'nodeAddressHint';
-  hint.textContent = t(hint.dataset.i18n);
   nodeError(dialog);
-  $('#node-install-title').textContent = t(pending ? 'nodeContinue' :
-    scope === 'ip' ? 'nodeEditIp' : scope === 'domain' ? 'nodeEditDomain' : 'nodeAddress');
   $('#node-install-host').textContent = nodeTitle(original) + ':' + original.port;
   function forgetCode() {
     clearTimeout(timer);
@@ -9383,12 +9564,25 @@ function openNodeSetup(original, scope = '') {
   function sameHostWarning() {
     const operation = change?.action || fields.operation.value;
     const host = change?.host || fields.host.value.trim();
+    hint.dataset.i18n = operation === 'replace' ? 'nodeNewVpsHint' :
+      scope === 'ip' ? 'nodeIpHint' : scope === 'domain' ? 'nodeDomainEditHint' : 'nodeAddressHint';
+    hint.textContent = t(hint.dataset.i18n);
+    $('#node-install-title').textContent = t(pending ? 'nodeContinue' : operation === 'replace' ? 'nodeReplace' :
+      scope === 'ip' ? 'nodeEditIp' : scope === 'domain' ? 'nodeEditDomain' : 'nodeAddress');
     $('#node-same-host').hidden = pending || operation !== 'replace' ||
       host.toLowerCase().replace(/\.$/,'') !== original.host.toLowerCase();
   }
   fields.host.oninput = fields.operation.onchange = sameHostWarning;
   function paint(node) {
+    const currentTarget = reviewTarget(node);
+    if (currentTarget !== reviewKey) reviewVersion++;
+    reviewKey = currentTarget;
+    const offline = !pending && Boolean(offlineRevision(node));
     sameHostWarning();
+    if (offline) {
+      $('#node-same-host').hidden = true;
+      if (action !== 'apply_offline') nodeError(dialog);
+    }
     const c = change;
     const editing = !pending && !c;
     const finished = pending && !c && node.status !== 'pending';
@@ -9396,33 +9590,50 @@ function openNodeSetup(original, scope = '') {
     const addDomain = c?.action === 'address' && c.host !== original.host;
     const expired = c?.status === 'expired';
     if (expired || finished || c?.status !== 'waiting') forgetCode();
+    const ipOnly = c?.action === 'address' && !addDomain && c.ip !== original.ip;
+    const reissue = c?.action === 'replace' && (expired || (c.status === 'waiting' && !code));
+    renew.hidden = pending || !(ipOnly || reissue);
+    renew.textContent = t(ipOnly ? 'nodeReplace' : 'nodeRenew');
+    renew.classList.toggle('primary', reissue);
+    renew.classList.toggle('ghost', !reissue);
     $('#node-install-target').hidden = fields.ip.disabled = fields.host.disabled = fields.operation.disabled = !editing;
     const starting = installer && c?.status === 'syncing';
     const needsCert = finished && node.status === 'certificate' || c?.status === 'certificate';
-    $('#node-install-guide').hidden = editing || (finished && !needsCert) || expired || starting;
-    $('#node-install-help').textContent = addDomain ? t('nodeDomainHint') : needsCert ? t('nodeTlsHelp') :
+    $('#node-install-guide').hidden = editing || (finished && !needsCert) || (expired && renew.hidden) || starting;
+    $('#node-install-help').textContent = offline ? t('nodeOfflineHelp') :
+      reissue ? t(expired ? 'nodeReplaceExpired' : 'nodeCodeLost') :
+      addDomain ? t('nodeDomainHint') : needsCert ? t('nodeTlsHelp') :
+      ipOnly && c.status !== 'ready' ? t('nodeSameVpsPending') :
+      c?.action === 'replace' && code ? t('nodeReplacementGuide') :
       installer && (!c || c.status === 'waiting')
-        ? c?.action === 'replace' && !code ? t('nodeCodeLost') : fill('nodeGuide',{port:original.port}) + ' ' + t('nodeTlsHelp')
+        ? fill('nodeGuide',{port:original.port}) + ' ' + t('nodeTlsHelp')
         : t('nodeAwaitApply');
     if (c) {
       status.textContent = [c.host, c.ip, starting ? t('nodeSetupRunning') : nodeStatusText(c.status), t('nodeDeadline') + ' ' + dateText(c.expires_at,{dateStyle:'short',timeStyle:'short'})].filter(Boolean).join(' · ');
     } else {
-      status.textContent = finished ? nodeStatusText(node.status) : pending ? t('nodeResume') : '';
+      status.textContent = finished ? nodeDisplayStatus(node) : pending ? t('nodeResume') : '';
     }
     status.hidden = !status.textContent;
-    action = finished ? '' : pending ? 'install' : c ? 'apply' : fields.operation.value;
+    action = finished ? '' : pending ? 'install' : offline ? 'apply_offline' : c ? 'apply' : fields.operation.value;
     submit.hidden = finished || starting || (c && !pending && c.status !== 'ready') || Boolean(code);
-    submit.textContent = t(pending ? (c ? 'nodeRenew' : 'nodeStart') : c ? 'nodeVerify' : 'nodePrepare');
+    submit.textContent = t(offline ? 'nodeSwitchNow' : pending ? (c ? 'nodeRenew' : 'nodeStart') : c ? 'nodeVerify' : 'nodePrepare');
     cancel.hidden = !c;
     copyCode.hidden = !code;
-    command = '';
+    command = retryCommand = '';
     if (addDomain && /^[A-Za-z0-9.-]+$/.test(c.host) && /^[a-f0-9]{24}$/.test(c.id)) {
       command = `sudo any-node add-domain '${c.host}' --change-id '${c.id}'`;
     }
-    else if (installer && !finished && (!c || c.status === 'waiting') && /^\d+\.\d+\.\d+$/.test(shownVersion) &&
+    else if (installer && !finished && !reissue && (!c || c.status === 'waiting') && /^\d+\.\d+\.\d+$/.test(shownVersion) &&
         location.protocol === 'https:' && /^[a-z0-9.:[\]-]+$/i.test(location.host)) {
       command = installerCommand(`--node '${location.origin}'`);
+      if (c?.action === 'replace' && code) {
+        retryCommand = `sudo /usr/local/sbin/any-node enroll '${location.origin}' && sudo /usr/local/sbin/any-node sync`;
+      }
     }
+    retryGuide.hidden = !retryCommand;
+    if (retryGuide.hidden) retryGuide.open = false;
+    copyCommand.dataset.i18n = retryCommand ? 'nodeCopyInstaller' : 'nodeCopyCommand';
+    copyCommand.textContent = t(copyCommand.dataset.i18n);
     copyCommand.hidden = !command;
   }
   renderNodeSetup = node => {
@@ -9430,6 +9641,7 @@ function openNodeSetup(original, scope = '') {
     if (change?.id !== node.change?.id && !(pending && node.status !== 'pending' && !node.change)) {
       forgetCode();
       action = '';
+      reviewVersion++;
       submit.hidden = cancel.hidden = $('#node-install-guide').hidden = true;
       return nodeError(dialog,t('node_setup_stale'));
     }
@@ -9441,22 +9653,44 @@ function openNodeSetup(original, scope = '') {
     try { await copyText(value); result.textContent = t(label); }
     catch { await askAction({title,message:t('clipboardUnavailable'),confirmLabel:'done',copy:value}); }
   };
-  copyCommand.onclick = () => copy(command,'tunnelInstallerCopied','nodeCopyCommand');
+  copyCommand.onclick = () => copy(command,'tunnelInstallerCopied',copyCommand.dataset.i18n);
   copyCode.onclick = () => copy(code,'nodeCopied','nodeCopyCode');
+  copyRetry.onclick = () => copy(retryCommand,'tunnelInstallerCopied','nodeCopyRetry');
   async function send(operation) {
     if (dialog.hasAttribute('data-busy') || !operation) return;
     const current = change?.id;
-    const title = operation === 'cancel' ? 'nodeDiscard' : operation === 'apply' ? 'nodeVerify' : 'nodeRenew';
-    if (operation === 'apply' || operation === 'cancel' || (operation === 'install' && change && change.status !== 'expired')) {
-      const hint = operation === 'apply' ? 'nodeVerifyConsent' : operation === 'cancel' ? 'nodeDiscardHint' : 'nodeReplaceCode';
-      if (!await askAction({title,message:t(hint),confirmLabel:title,danger:operation === 'cancel'})) return;
-      if (change?.id !== current) return nodeError(dialog,t('node_setup_stale'));
+    const offline = operation === 'apply_offline';
+    const applying = offline || operation === 'apply';
+    const renewing = operation === 'renew_replace';
+    const revision = change?.offline_revision, version = reviewVersion;
+    if (applying || renewing || operation === 'cancel' || (operation === 'install' && change && change.status !== 'expired')) {
+      const title = operation === 'cancel' ? 'nodeDiscard' : applying ? 'nodeVerify' : 'nodeRenew';
+      const discard = change.action === 'replace' ? 'nodeCancelVps' : 'nodeDiscardHint';
+      const hint = applying ? 'nodeVerifyConsent' : operation === 'cancel' ? discard : 'nodeReplaceCode';
+      const prompt = renewing ? {
+        title:change.action === 'address' ? 'nodeReplace' : 'nodeRenew', approveLabel:'nodeRenew',
+        message:change.host + ' · ' + change.ip + '\n\n' + t(change.action === 'address' ? 'nodeToVpsConsent' : 'nodeReplaceCode')
+      } : offline ? {
+        title:'nodeSwitchNow', approveLabel:'nodeOfflineConfirm', danger:true,
+        message:change.host + ' · ' + change.ip + '\n\n' + t('nodeOfflineConsent')
+      } : {title,message:t(hint),danger:operation === 'cancel'};
+      if (!await askAction(prompt) || !dialog.open) return;
+      // A poll can replace the target or report that the old server has come back
+      // while the administrator reads the confirmation. Never reuse that approval.
+      if (applying && (version !== reviewVersion || operation !== action ||
+          (offline && reviewTarget(registeredNode(original.id)) !== reviewKey))) {
+        return nodeError(dialog,t(offline ? 'node_offline_changed' : 'node_setup_stale'));
+      }
+      if (change?.id !== current || ((renewing || operation === 'cancel') && version !== reviewVersion)) {
+        return nodeError(dialog,t('node_setup_stale'));
+      }
     }
     nodeDialogLock(dialog,true);
     try {
-      const details = ['apply','cancel'].includes(operation) ? {change_id:current} :
+      const details = offline ? {change_id:current,offline_revision:revision} :
+        ['apply','cancel','renew_replace'].includes(operation) ? {change_id:current} :
         operation === 'install' ? {} : {host:fields.host.value.trim(),ip:fields.ip.value.trim(),
-          node_revision:original.node_revision,...(scope ? {scope} : {})};
+          node_revision:original.node_revision,...(scope && scope !== 'replace' ? {scope} : {})};
       const response = await api(nodeRequestPath(original.id,'setup'),'POST',{action:operation,...details});
       if (response.applied || response.cancelled) {
         await closeModal(dialog);
@@ -9468,21 +9702,30 @@ function openNodeSetup(original, scope = '') {
         if (code) timer = setTimeout(() => {
           forgetCode();
           if (change) change = {...change,status:'expired'};
-          paint(original);
+          paint({...original, change});
         }, Math.min(900000, Math.max(0,change.expires_at * 1000 - Date.now() - serverOffset*1000)));
-        paint(original);
+        paint({...original, change});
       }
       await reloadAfterNodeWrite();
-    } catch (error) { nodeError(dialog,error.message); }
-    finally { nodeDialogLock(dialog,false); }
+    } catch (error) {
+      if (offline && error.code === 'node_offline_changed') {
+        action = '';
+        submit.hidden = true;
+      }
+      const blocked = applying && change?.action === 'replace' && error.code === 'node_in_use';
+      nodeError(dialog,blocked ? t('nodeSwitchBlocked') : error.message);
+    } finally { nodeDialogLock(dialog,false); }
   }
   form.onsubmit = event => {
     event.preventDefault();
-    if (!submit.hidden) void send(action === 'apply' || pending ? action : fields.operation.value);
+    if (!submit.hidden) void send((change || pending) ? action : fields.operation.value);
   };
   cancel.onclick = () => send('cancel');
+  renew.onclick = () => { if (!renew.hidden) void send('renew_replace'); };
   dialog.addEventListener('close', () => {
     forgetCode();
+    retryGuide.open = false;
+    renew.onclick = copyRetry.onclick = null;
     fields.host.oninput = fields.operation.onchange = null;
     copyCommand.onclick = copyCode.onclick = form.onsubmit = cancel.onclick = renderNodeSetup = null;
     form.reset();
@@ -9875,7 +10118,7 @@ function nodeEngineCard(node, connected) {
   const ticket = engineWaitTicket(node);
   const historical = phase === 'expired' && node.status === 'ready';
   const progress = historical ? 'nodePastSync' : phase && ((connected || ticket) && Object.hasOwn(enginePhases,phase) ? enginePhases[phase] : 'engineUnconfirmed');
-  const target = engineTarget(node);
+  const target = connected && engineTarget(node);
   const profile = nodeEngineProfile(node);
   const action = engineAction(profile);
   const loginHint = target && node.legacy_prompt === true && node.engine?.build === 'system' &&
@@ -9899,11 +10142,37 @@ function nodeEngineCard(node, connected) {
 const updatePhases81 = { queued:'nodeUpdateQueued', running:'nodeUpdateRunning', verifying:'nodeUpdateVerifying',
   installed:'nodeUpdateInstalled', failed:'nodeUpdateFailed', expired:'nodeUpdateExpired' };
 let fleetReadAt = 0;
-function nodeCapacityCurrent90(sample, ttl) {
+function nodeSampleFresh(at, ttl = 65) {
   const measured = nodeRouting.measured_at;
   const now = Number.isFinite(measured) ? measured + Math.max(0,performance.now()-fleetReadAt)/1000 : Date.now()/1000 + serverOffset;
-  return sample && Number.isSafeInteger(sample.at) && sample.at <= now && now-sample.at <= ttl
+  return Number.isSafeInteger(at) && at <= now && now-at <= ttl;
+}
+function nodeCapacityCurrent90(sample, ttl) {
+  return sample && nodeSampleFresh(sample.at, ttl)
     && Number.isSafeInteger(sample.used) && sample.used >= 0 && Number.isSafeInteger(sample.limit) && sample.limit > 0;
+}
+function nodeDisplayStatus(node) {
+  if (!['ready','vpn'].includes(node.status)) return nodeStatusText(node.status);
+  if (!nodeSampleFresh(node.last_seen)) return t('nodeUnknownPorts');
+  const {tcp, udp} = node.listeners || {};
+  if (tcp === true && udp === false) return t('nodeOnlyTcp');
+  if (tcp === false || udp === false) return t('nodeVpn');
+  if (tcp !== true || udp !== true) return t('nodeUnknownPorts');
+  return nodeStatusText(node.status);
+}
+function nodeFormText(node) {
+  if (node.login_form === 'split') return t('nodeSplitForm');
+  if (node.login_form === 'single') return t('nodeSingleForm');
+  if (node.login_form === 'single_oneconnect_split') return t('nodeSingleForm') + ' · ' + t('nodeOneSplit');
+  return t('unknown');
+}
+function nodeFreeSlots(node) {
+  const sample = node.capacity;
+  return node.capacity_basis === 'pool' && node.listeners?.tcp === true && node.listeners?.udp === true &&
+    node.status === 'ready' && !node.maintenance && !node.usage_pending &&
+    !node.change && nodeSampleFresh(node.last_seen) && nodeCapacityCurrent90(sample, 65) &&
+    sample.limit === Math.min(node.client_limit, node.pool_slots) &&
+    sample.free === Math.max(0, sample.limit - sample.used) ? sample.free : null;
 }
 function renderFleet81() {
   if (!nodeRouting) return;
@@ -9915,8 +10184,12 @@ function renderFleet81() {
   const outdated = $('#fleet81-outdated').checked;
   const rows = [];
   const e = escapeHtml;
-  function row(name, sub, version, status, phase, sample, ttl) {
-    const current = nodeCapacityCurrent90(sample, ttl);
+  function row(name, sub, version, status, phase, sample, ttl, node = null) {
+    const free = node && nodeFreeSlots(node);
+    const legacy = node && node.capacity_basis === undefined;
+    const current = nodeCapacityCurrent90(sample, ttl) && (!node || legacy || free !== null);
+    const configured = node && nodeSampleFresh(node.last_seen) && Number.isSafeInteger(node.client_limit);
+    const noPool = configured && !Number.isSafeInteger(node.pool_slots);
     const reserve = current && Number.isSafeInteger(sample.spare) && sample.spare >= 0 && sample.spare <= sample.limit;
     const peak = current && fill('fleetAt',{count:sample.samples,peak:sample.peak});
     const stamp = current && dateText(sample.at,{dateStyle:'short',timeStyle:'medium'});
@@ -9924,10 +10197,13 @@ function renderFleet81() {
     rows.push(`<li class="fleet-row">
       <div><b>${e(name)}</b><small>${e(sub)}</small></div>
       <div><b>${e(version ? 'v'+version : t('fleetMissing'))}</b><small data-tone="${tone}">${e(status)}</small></div>
-      <div><small>${e(t('fleetSlots'))}</small><b>${current ? e(sample.used+' / '+sample.limit) : '—'}</b>
-        ${current ? `<progress value="${Math.min(sample.used,sample.limit)}" max="${sample.limit}" aria-label="${e(t('fleetSlots'))}"></progress>` : ''}</div>
-      <div><small>${e(t('fleetReserve'))}</small><b>${reserve ? e(sample.spare) : '—'}</b>
-        <small>${current ? e(peak) : e(t('fleetInput'))}</small>${current ? `<small>${e(stamp)}</small>` : ''}</div>
+      <div><small>${e(t(current || !configured ? 'fleetSlots' : 'nodeConfigured'))}</small>
+        <b>${current ? e(sample.used+' / '+sample.limit) : configured ? e(node.client_limit) : '—'}</b>
+        ${current ? `<progress value="${Math.min(sample.used,sample.limit)}" max="${sample.limit}" aria-label="${e(t('fleetSlots'))}"></progress>` : ''}
+        ${free !== null ? `<small>${e(t('nodeFreeNow'))}</small><b>${e(free)}</b>` : ''}</div>
+      <div><small>${e(t(legacy ? 'nodeTheoretical' : node ? 'nodePeakFree' : 'fleetReserve'))}</small>
+        <b>${reserve ? e(sample.spare) : '—'}</b>
+        <small>${current ? e(peak) : e(t(noPool ? 'nodePoolUnknown' : 'fleetInput'))}</small>${current ? `<small>${e(stamp)}</small>` : ''}</div>
     </li>`);
   }
   if (!query && !outdated) row(t('fleetPanel'), t('panelVersion'), shownVersion, '', '', nodeRouting.local_capacity,180);
@@ -9946,7 +10222,7 @@ function renderFleet81() {
     if (activeNodeChange(n) || aligningEngine(n)) status.push(t('fleetBusy'));
     if (n.maintenance) status.push(t('nodeMaintenance'));
     if (!status.length && n.version) status.push(t(latest ? 'nodeUpdateCurrent' : 'nodeUpdateNoRelease'));
-    row(n.name,n.host,n.version,status.join(' · '),state ? n.status : phase,n.status === 'ready' ? n.capacity : null,65);
+    row(n.name,n.host,n.version,status.join(' · '),state ? n.status : phase,n.status === 'ready' ? n.capacity : null,65,n);
   }
   const list = $('#fleet81-list');
   const html = rows.join('') || `<li class="muted">${e(t('nodeEmpty'))}</li>`;
@@ -10028,15 +10304,24 @@ function nodeCard90(node) {
     : e(n ?? '—')}</dd></div>`;
   const mayRemove = !nodeRemovalReview(node).blocked;
   const sample = node.capacity;
-  const current = node.status === 'ready' && !node.maintenance && !node.usage_pending && !node.change &&
-    nodeCapacityCurrent90(sample, 65);
+  const fresh = connected && nodeSampleFresh(node.last_seen);
+  const free = nodeFreeSlots(node);
+  const current = free !== null || (node.capacity_basis === undefined && node.status === 'ready' &&
+    !node.maintenance && !node.usage_pending && !node.change && nodeCapacityCurrent90(sample, 65));
+  const listener = key => !fresh || typeof node.listeners?.[key] !== 'boolean' ? t('unknown') :
+    t(node.listeners[key] ? 'testOk' : 'testFail');
+  const statusText = nodeDisplayStatus(node);
+  const confirmed = fresh && node.listeners?.tcp === true && node.listeners?.udp === true && node.status === 'ready';
+  const dot = node.maintenance || pending || (connected && !fresh) || (node.status === 'ready' && !confirmed) ||
+    (node.status === 'vpn' && node.listeners?.tcp !== false && node.listeners?.udp !== false &&
+     (node.listeners?.tcp !== true || node.listeners?.udp !== true))
+    ? 'unconfirmed' : confirmed ? 'online' : 'offline';
   return `<article class="node-card" data-node="${id}" data-server-key="node:${id}" aria-label="${e(nodeTitle(node))}">
     <header class="node-card-head">
       <div class="gateway-identity">
         <div class="gateway-title">
           ${node.pinned ? `<span class="gateway-pin" role="img" aria-label="${label('cardPinned')}">${customerActionIcon('pin')}</span>` : ''}
-          ${serverDot90(node.maintenance || pending ? 'unconfirmed' : node.status === 'ready' ? 'online' : 'offline',
-            node.maintenance ? t('nodeMaintenance') : nodeStatusText(node.status))}
+          ${serverDot90(dot, node.maintenance ? t('nodeMaintenance') : statusText)}
           <strong>${name}</strong>
           <span class="server-type is-node">${label('newNodeType88')}</span>
         </div>
@@ -10045,7 +10330,7 @@ function nodeCard90(node) {
       </div>
       <button type="button" class="gateway-icon" data-node-options="${id}" aria-label="${label('nodeOptions')} · ${name}" title="${label('nodeOptions')}">${customerActionIcon('pencil')}</button>
     </header>
-    ${node.status !== 'ready' || node.maintenance ? `<strong class="node-status">${e(node.maintenance ? t('nodeMaintenance') : nodeStatusText(node.status))}</strong>` : ''}
+    ${!confirmed || node.maintenance ? `<strong class="node-status">${e(node.maintenance ? t('nodeMaintenance') : statusText)}</strong>` : ''}
     ${node.usage_pending ? `<p class="notice warning node-usage-pending">${label('nodeUsagePending')}</p>` : ''}
     ${node.change ? `<p class="node-step">${e(node.change.host)} · ${e(nodeStatusText(node.change.status))}</p>` : ''}
     ${node.status === 'certificate' ? `<p class="notice warning">${label('nodeTlsHelp')}</p>` : ''}
@@ -10061,7 +10346,7 @@ function nodeCard90(node) {
         <div class="node-visibility">
           <button type="button" class="text-button" data-node-scope="private">${label(node.private ? 'nodePrivate' : 'nodeShared')} ›</button>
           ${role ? `<span class="node-role">${e(role)}</span>` : ''}
-          <span class="node-status">${e(nodeStatusText(node.status))}</span>
+          <span class="node-status">${e(statusText)}</span>
         </div>
         <div class="node-actions node-main-actions">
           ${node.status === 'ready' && !node.maintenance && !node.change ? `<button type="button" class="button ghost move-here" data-move-node="${id}" aria-haspopup="dialog">${label('moveHere86')}</button>` : ''}
@@ -10077,8 +10362,12 @@ function nodeCard90(node) {
           </div>
           ${available ? `<button type="button" class="button ghost" data-node-update="${id}" ${queued || !connected || activeNodeChange(node) || aligningEngine(node) ? 'disabled' : ''}>${label('nodeUpdate')}</button>` : ''}
         </div>` : connected ? `<p class="muted node-metrics-note">${label('nodeUpdateBootstrap')}</p>` : ''}
-        ${pending ? '' : nodeEngineCard(node, connected)}
+        ${pending ? '' : nodeEngineCard(node, connected && (fresh || !Object.hasOwn(node, 'last_seen')))}
+        ${pending ? '' : `<small class="node-form-status muted">${label('nodeLoginForm')} · ${e(fresh ? nodeFormText(node) : t('unknown'))}</small>`}
         ${pending ? '' : `<dl class="node-metrics">
+          ${metric('nodeTcpCheck',listener('tcp'))}${metric('testUdp',listener('udp'))}
+          ${metric('nodeConfigured',fresh ? node.client_limit : null)}${metric('nodePool',fresh ? node.pool_slots : null)}
+          ${metric('nodeFreeNow',free)}${metric('nodePeakFree',free !== null ? sample.spare : null)}
           ${metric('monitorToday',bytes(node.daily))}${metric('monitorMonth',bytes(node.monthly))}
           ${metric('speedDownload',rate(node.down_bps))}${metric('speedUpload',rate(node.up_bps))}
           ${metric('nodeTraffic',bytes(stats?.traffic))}${metric('nodeRam',ramPercent == null ? '—' : percent(ramPercent) + ' · ' + bytes(stats.memory_used) + ' / ' + bytes(stats.memory_total))}
@@ -11168,7 +11457,6 @@ async function editCustomerAccess90(row, button) {
   customerAccess90.set(menu, close);
   button.after(box);
   button.setAttribute('aria-expanded','true');
-  position();
   const unavailable = !expected || !validPin(favorite) || !revision ? 'deleteRefresh' :
     !policy.hook_ready ? 'tunnel_hook' : account.pending_move ? 'move_pending' : null;
   if (unavailable) {
@@ -11227,7 +11515,7 @@ async function editCustomerAccess90(row, button) {
     all.tunnel.disabled = !view || (!customer.tunnel_all && !policy.gateways.some(gate => gate.eligible && gate.ready));
     entries = servers.map(makeEntry);
     const top = list.scrollTop;
-    update();
+    update(false);
     filter();
     list.scrollTop = top;
   }
@@ -11258,7 +11546,7 @@ async function editCustomerAccess90(row, button) {
     list.scrollTop = 0;
     position();
   }
-  function update() {
+  function update(reposition = true) {
     error.textContent = '';
     const explicit = selected.node.size || selected.tunnel.size || all.node.checked || all.tunnel.checked;
     general.parentElement.hidden = Boolean(explicit);
@@ -11276,7 +11564,7 @@ async function editCustomerAccess90(row, button) {
     if (view) countLabel.textContent = general.checked ? '' : fill('accessCount90',{count:count + Number(keepLocal)});
     // Removing the final selection must never silently open general access.
     submit.disabled = !view || (!explicit && !general.checked);
-    position();
+    if (reposition) position();
   }
   search.oninput = sort.onchange = filter;
   all.node.onchange = all.tunnel.onchange = general.onchange = update;
@@ -11509,7 +11797,13 @@ $('#users-body').onclick = async (event) => {
       button.dataset.status = active ? 'active' : 'disabled';
       button.querySelector('small').textContent = t(active?'active':'accountPaused');
       const current = cachedState?.users?.find(item=>item.username===user && item.profile_token===expectedProfile);
-      if (current) { current.status = active ? 'active' : 'disabled'; renderUsers(cachedState.users); }
+      if (current) {
+        current.status = active ? 'active' : 'disabled';
+        customerSummaries.delete(cachedState.users);
+        customerTags81.delete(cachedState);
+        armExpiryTimer();
+        renderUsers(cachedState.users);
+      }
       toast(t(result.sessions_pending ? 'closingPending' : active ? 'enabledToast' : 'disabledToast'), Boolean(result.sessions_pending));
       await load();
     } catch (error) { toast(error.message,true); }
@@ -11529,6 +11823,8 @@ $('#users-body').onclick = async (event) => {
       await api(`${path}/limit`, 'POST', change);
       toast(t('limitUpdated'));
     } else if (action === 'delete') {
+      const selected = customerRows.get(row);
+      if (selected?.username !== user || selected.profile_token !== expectedProfile) return toast(t('deleteRefresh'), true);
       const message = `${fill('confirmDelete', { user })} ${t('deleteConsequences')} ${t('bin81Notice')}`;
       if (!await askAction({ title:'deleteAccount', message, confirmLabel:'delete', danger:true })) return;
       const result = await api(path, 'DELETE', { expected_profile:expectedProfile });
@@ -12077,7 +12373,27 @@ function renderStorage() {
   meter.max = storage.total_bytes;
   meter.value = storage.used_bytes;
   $('#storage-usage').hidden = false;
-  $('#storage-alert').hidden = $('#storage-warning').hidden = !storage.warning;
+  const local = $('#storage-local');
+  local.hidden = !['local_count','local_bytes','local_zip_count'].every(k => nonnegativeCount(storage[k]));
+  local.textContent = local.hidden ? '' : fill('storageLocal', {count:storage.local_count,
+    size:trafficText(storage.local_bytes),zip:storage.local_zip_count});
+  const kinds = {customer:'capacityCustomer', ordinary:'capacityOrdinary', links:'capacityLinks',
+    file:'capacityFile', expanded:'capacityExpanded', zip:'capacityZip'};
+  const key = storage.capacity_kind;
+  const estimate = $('#storage-capacity');
+  estimate.hidden = !Object.hasOwn(kinds,key) || !nonnegativeCount(storage.capacity_percent) ||
+    !nonnegativeCount(storage.capacity_remaining);
+  const warnings = storage.warning ? [t('storageWarning')] : [];
+  estimate.textContent = '';
+  if (!estimate.hidden) {
+    const kind = t(kinds[key]);
+    const left = ['file','expanded','zip'].includes(key) ? trafficText(storage.capacity_remaining)
+      : customerFormats().integer.format(storage.capacity_remaining);
+    estimate.textContent = fill('capacityEstimate',{kind,percent:storage.capacity_percent,left});
+    if (storage.capacity_warning) warnings.push(fill('capacityWarning',{kind}));
+  } else if (storage.capacity_warning) warnings.push(t('capacityUnknown'));
+  $('#storage-alert-text').textContent = $('#storage-warning').textContent = warnings.join(' ');
+  $('#storage-alert').hidden = $('#storage-warning').hidden = !warnings.length;
 }
 async function loadStorage(save = false) {
   if (storageBusy) return;
@@ -12105,6 +12421,7 @@ async function loadStorage(save = false) {
   } catch {
     storage = null;
     $('#storage-usage').hidden = true;
+    $('#storage-alert').hidden = $('#storage-warning').hidden = true;
     status.dataset.tone = 'bad';
     status.textContent = t('storageFailed');
   } finally {
@@ -12264,8 +12581,9 @@ $('#admin-password-form').onsubmit = async (event) => {
   const formData = new FormData(form);
   setBusy(button, true);
   try {
-    const result = await api('/api/admin/password', 'POST', { current:formData.get('current'), new:formData.get('new') });
-    toast(result.message);
+    await api('/api/admin/password', 'POST', { current:formData.get('current'), new:formData.get('new') });
+    form.reset();
+    toast(t('adminSignInAgain'));
     setTimeout(() => { location.href = '/login'; }, 1400);
   } catch (error) { toast(error.message, true); setBusy(button, false); }
 };
@@ -13599,6 +13917,7 @@ function renderDiagnostics() {
     ['mobile_dpd', 'testMobileDpd'], ['tcp_fallback', 'testTcpFallback'], ['keepalive', 'testKeepalive'],
     ['dns', 'testDns'], ['https', 'testHttps'], ['udp', 'testUdp'], ['endpoint_dns', 'testEndpointDns'],
     ['endpoint_tcp', 'testEndpointTcp'], ['endpoint_tls', 'testEndpointTls']];
+  if (nodeTarget) fields.splice(fields.findIndex(([key]) => key === 'udp'), 0, ['tcp', 'nodeTcpCheck']);
   if (selectedDiagnosticTarget.startsWith('tunnel:')) {
     note.textContent = t('speedHint');
     fields = [['forwarding', 'testForwarding'], ['public_route', 'gatewayRoute'], ['relay_rules', 'gatewayNat'],
@@ -13622,7 +13941,7 @@ function renderDiagnostics() {
     engines.push(diagnosticRow('ocservVersion', result.ocserv_version || t('unknown')));
   }
   $('#diagnostic-list').innerHTML = engines.join('') + fields.map(([key, title]) => {
-    const port = ['udp','udp_firewall'].includes(key) && result.udp_port ? ' · ' + result.udp_port : '';
+    const port = ['tcp','udp','udp_firewall'].includes(key) && result.udp_port ? ' · ' + result.udp_port : '';
     const value = typeof result[key] === 'boolean' ? result[key] : null;
     const status = value === null ? 'unknown' : key === 'udp_firewall'
       ? (value ? 'udpRuleFound' : 'udpRuleMissing') : (value ? 'testOk' : 'testFail');

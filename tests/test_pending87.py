@@ -168,6 +168,8 @@ def test_two_sources_each_need_explicit_end_and_idle_verification(prepared):
     assert h.move_stop_status(move,'a',[],state,140) == 'unavailable'
     state['remote']={'a':(dict(reason='user',at=145),141,146)}
     assert h.move_stop_status(move,'a',[],state,146)=='waiting'
+    assert h.move_stop_status(move,'a',[],state,155)=='waiting'
+    state['remote']={'a':(dict(reason='user',at=145),141,155)}
     assert h.move_stop_status(move,'a',[],state,155)==''
 
 
@@ -190,9 +192,14 @@ def test_new_agent_observes_report_only_while_queue_exists(nodes):
     assert 'pending_move' in h.load_meta()['users']['alice']
     now=int(time.time())
     report = h.read_node_usage(west.id)
-    report['users'].setdefault('alice',dict(sessions=0,session_keys=[]))['move_stop']=dict(reason='user',at=now)
+    user = report['users'].setdefault('alice',dict(sessions=0,session_keys=[],upload=0,download=0))
+    user.update(disconnected_at=now, move_stop=dict(reason='user',at=now))
     h.node_usage_path(west.id).write_text(json.dumps(report))
     assert tick(h,now+1)==0
+    assert tick(h,now+10)==0  # Re-reading the same empty inventory is not a second check.
+    with patch.object(time, 'time', return_value=now+10), patch.object(h, 'sweep_server_moves', return_value=0):
+        west.agent.synchronize()
+    assert h.read_node_usage(west.id)['sampled_at'] == now+10
     assert tick(h,now+10)==1
     assert h.load_meta()['users']['alice']['nodes']==[east.id]
     assert 'move_evidence' not in call(h,'sync_node',key=west.key)

@@ -4,6 +4,10 @@
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
+## v1.8.96 · Node geçişi, panel performansı ve güvenli kurtarma
+
+Kapalı bir VPS’in yerine yeni sunucu eklerken mevcut Node kaydını kullanın. Atamalar korunur. Kayıt kodunu yenileme, eski güncelleyicilerle yedekleme, bağlantı denetimi ve yoğun müşteri listelerinde performans iyileştirildi. Bayi entegrasyonları için silme ve ağ ayarı yetkilerindeki değişiklikleri [sürüm notlarında](RELEASE-1.8.96.md) inceleyin.
+
 ## v1.8.95 · Yüksek müşteri sayısında yedekleme ve yarım kalan güncellemeler
 
 Müşteri ayar dosyaları için yedek kapasitesi artırıldı. Geri yüklemeden önce mevcut verilerin yedeklenebilirliği denetlenir. Yarım kalan yazılım güncellemelerinde kurulu dosyaların tutarlılığı kontrol edilir. İlk geçişte kesinti korumasını kullanmak için v1.8.95 etiketli kurucuyu `--panel` seçeneğiyle çalıştırın. [Sürüm notları](RELEASE-1.8.95.md)
@@ -661,10 +665,10 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 
 ## Tek komutla kurulum
 
-Önce [v1.8.95 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.95) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
+Önce [v1.8.96 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.96) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.95 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.95/install.sh)
+USERRTM_INSTALL_REF=v1.8.96 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.96/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.
@@ -683,6 +687,14 @@ Sağlayıcı güvenlik duvarında 80/TCP (Let's Encrypt), VPN için 443/TCP ve 4
 Ana panel, birincil VPN VPS’i erişilemez olduğunda da kullanılacaksa paneli ve sabit abonelik alan adını ayrı, erişilebilir bir VPS’te tut. Birincil ve yedek VPN’leri farklı VPS’lerde çalıştır.
 
 Node yaklaşık 15 saniye arayla müşteri adı, parola özeti, hesap süresi ve bağlantı sınırını eşitler. Panelde **Hazır**, node’un son bildirdiği TLS kontrolünü, NAT kurallarını ve hesap eşitlemesini ifade eder. Hedef ağdan erişimi bir müşteri cihazında dene. Bir node panele 10 dakika ulaşamazsa eşitleme yeniden kurulana kadar VPN hesaplarını devre dışı bırakır. Node’lar cihaz sınırını kendi VPN oturumlarına uygular.
+
+### Aynı Node’u yeni VPS’e geçirme
+
+1. **VPN sunucuları** ekranında mevcut Node’u düzenleyin. **Yeni VPS’e geç** seçeneğini kullanın. Yalnız IP değişikliği aynı sunucuda çalışan ajan içindir.
+2. Alan adı ve yeni IPv4 adresini doğrulayın. Paneldeki tek kullanımlık kodu yeni VPS’te yalnız gizli isteme girin. Kodu komuta eklemeyin. Bekleyen kodu kaybettiyseniz aynı işlemden yenileyin. Eski kod geçersiz olur.
+3. Kayıt başarıyla tamamlandıysa bir daha kayıt yapmayın. İlk eşitleme başarısız olursa güncel sonucu ve zamanlayıcının sonraki çalışmasını kontrol edin. Eşitleme veya sertifika kontrolü sürerken isteği iptal etmeyin.
+4. Yeni VPS hazır olduğunda ve eski VPS kapalıysa hedefi kontrol ederek geçişi onaylayın. Eski oturum kaydı geçişi engelliyorsa ve eski VPS’ten 65 saniyeden uzun süredir haber alınmadıysa **Şimdi geçir** seçeneği çıkabilir. Eski VPS’in kapalı olduğunu sağlayıcıdan doğrulayın. Ağ kesintisi tek başına yeterli kanıt değildir.
+5. Geçişten sonra hesap eşitlemesini ve ilk müşteri bağlantısını kontrol edin. Oturumlar aktarılmaz. Aynı alan adı ve port korunuyorsa müşteriler mevcut profille yeniden bağlanabilir.
 
 Node’da eşitleme günlüğünü `sudo journalctl -u userrtm-node-sync.service -n 40` ile kontrol edebilirsin.
 
@@ -962,6 +974,10 @@ API, HTTPS üzerinden Bearer kimlik doğrulaması kullanır. Erişim anahtarın�
 | VPN parolası | `POST /customers/{username}/password` |
 
 Müşteri oluştururken JSON gövdesinde `username`, `password`, `days` ve `max_same_clients` alanlarını gönderin. Her hesap için benzersiz bir parola belirleyin. Yanıttaki `profile_url` kişiye özeldir.
+
+**v1.8.96 geçişi** · Silme işlemi için müşteri oluşturma yanıtındaki `profile_token` değerini gizli tutun. `DELETE /api/v1/customers/{username}` çağrısında JSON gövdesi olarak `{"expected_profile":"<oluşturma sırasında saklanan değer>"}` gönderin. Kimlik eksikse 428, hesap değişmişse 409 döner. Başarısız bir silme işinde yeni hesabın kimliğini otomatik olarak alıp yeniden denemeyin.
+
+Ortak anahtarla müşteri işlemleri ve ağ ayarlarını okuma desteklenir. `POST /api/v1/network` için ayrı anahtar gerekir. Panel servisinin `PANEL_API_POLICY` ortam değişkeninde entegrasyon adına göre `sha256` ve `scopes` alanlarını içeren bir JSON nesnesi tanımlayın. Örneğin `{"network_editor":{"sha256":"<64 küçük onaltılık karakter>","scopes":["network.write"]}}`. Özeti en az 32 karakterlik bağımsız, rastgele bir anahtardan hesaplayın. Anahtarın kendisini ayara yazmayın. Hatalı yetki tanımı API erişimini durdurur.
 
 Müşteri eklerken veya süreyi güncellerken gün sayısı yerine `expires_at` alanında Unix zaman damgası gönderebilirsiniz. `days: null` veya `expires_at: null` süresiz erişim verir.
 

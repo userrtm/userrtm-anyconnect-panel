@@ -56,19 +56,19 @@ def test_admin_menu_on_interactive_terminal(tmp_path):
         assert prior == 'before'
         send('Seçim: ', '4')
         send('Yönetici kullanıcı adı: ', 'renamed')
-        send('Yeni panel şifresi: ', 'temporary-78')
-        send('tekrar yaz: ', 'temporary-78')
+        send('Yeni panel şifresi: ', 'temporary-78-fixture')
+        send('tekrar yaz: ', 'temporary-78-fixture')
         send('Enter...', '')
         send('Seçim: ', '0')
         assert os.waitpid(pid, 0)[1] == 0
     finally:
         os.close(fd)
-    assert b'temporary-78' not in output and b'EOFError' not in output
+    assert b'temporary-78-fixture' not in output and b'EOFError' not in output
     assert output.count(b'mock-service restart ocserv-panel.service') == 2
     assert secret.read_text() == prior and secret.stat().st_mode & 0o777 == 0o640
     with sqlite3.connect(db) as con:
         name, hashed = con.execute('SELECT * FROM admins').fetchone()
-    assert name == 'renamed' and check_password_hash(hashed, 'temporary-78')
+    assert name == 'renamed' and check_password_hash(hashed, 'temporary-78-fixture')
 
 
 @pytest.fixture

@@ -23,17 +23,82 @@ echo "LAB_START $mode $(head -1 /etc/os-release) $(dpkg --print-architecture) $(
 old=$(cat /lab/data/old/VERSION)
 new=$(cat /lab/data/new/VERSION)
 install_panel() (
-    # Offline substitute only for the tag download, leaving install.sh
-    # extraction, version check, package setup and the updater intact.
+    trap - ERR
     set -Eeuo pipefail
-    local src=$1
-    export LAB_SOURCE="$src" LAB_TAG="v$(cat "/lab/data/$src/VERSION")"
-    curl() {
-        [[ "${!#}" == "https://codeload.github.com/userrtm/userrtm-anyconnect-panel/tar.gz/refs/tags/$LAB_TAG" ]] || return 22
-        cat "/lab/data/$LAB_SOURCE.tar.gz"
-    }
-    export -f curl
-    bash "/lab/data/$src/install.sh" --panel
+    local src=$1 lab_bin
+    [[ "$src" == old || "$src" == new ]] || exit 2
+    export LAB_SOURCE="/lab/data/$src"
+    # The legacy shell pipes a tag archive from curl. The verified installer
+    # invokes curl via Python, so both need an executable, not a shell function.
+    # This disk contains no shared test utilities. Keep the two guest shims in sync.
+    lab_bin=$(mktemp -d /lab/installer.XXXXXX)
+    trap 'rm -rf -- "$lab_bin"' EXIT
+    cat > "$lab_bin/curl" <<'LAB_CURL'
+#!/usr/bin/python3 -I
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import tarfile
+
+root = Path(os.environ['LAB_SOURCE'])
+archive = root.with_suffix('.tar.gz')
+repo = 'userrtm/userrtm-anyconnect-panel'
+api = f'https://api.github.com/repos/{repo}/'
+download = f'https://codeload.github.com/{repo}/tar.gz/'
+url = sys.argv[-1]
+tag = 'v' + (root / 'VERSION').read_text().strip()
+# A deterministic, synthetic commit ID, valid only within this offline guest.
+revision = hashlib.sha256(archive.read_bytes()).hexdigest()[:40]
+workflow = 'tunnel-validation.yml'
+if url == download + 'refs/tags/' + tag:
+    sys.stdout.buffer.write(archive.read_bytes())
+elif url == api + 'git/ref/tags/' + tag:
+    print(json.dumps(dict(ref='refs/tags/' + tag, object=dict(type='commit', sha=revision))))
+elif url == f'https://raw.githubusercontent.com/{repo}/{revision}/VERSION':
+    sys.stdout.buffer.write((root / 'VERSION').read_bytes())
+elif url == api + 'releases/tags/' + tag:
+    print(json.dumps(dict(tag_name=tag, target_commitish=revision, draft=False, prerelease=False,
+                          published_at='2026-01-01T00:00:00Z')))
+elif url == api + f'actions/workflows/{workflow}/runs?branch=main&event=push&head_sha={revision}&per_page=1':
+    run = dict(path='.github/workflows/' + workflow, event='push', head_branch='main',
+               head_sha=revision, status='completed', conclusion='success')
+    print(json.dumps(dict(workflow_runs=[run])))
+elif url == api + f'git/trees/{revision}?recursive=1':
+    # Read the manifest from the *separate* source directory. Altering just
+    # the archive must cause the installer to reject it.
+    tree = []
+    for path in sorted(root.rglob('*')):
+        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+            sys.exit(22)
+        if path.is_file():
+            data = path.read_bytes()
+            uid = hashlib.sha1(f'blob {len(data)}\0'.encode() + data, usedforsecurity=False).hexdigest()
+            mode = '100755' if path.stat().st_mode & 0o111 else '100644'
+            tree.append(dict(type='blob', path=str(path.relative_to(root)), mode=mode, size=len(data), sha=uid))
+    print(json.dumps(dict(truncated=False, tree=tree)))
+elif url == download + revision:
+    # pack.sh names the root old/ or new/. The commit endpoint uses repo-SHA/.
+    # Change only that prefix, never extract or run files in this transport.
+    prefix = repo.split('/')[1] + '-' + revision
+    with tarfile.open(archive, 'r:gz') as source, tarfile.open(fileobj=sys.stdout.buffer, mode='w|gz') as out:
+        original = None
+        for member in source:
+            top, sep, path = member.name.partition('/')
+            if original is None:
+                original = top
+            if top != original or not top or top == '..' or not (member.isdir() or member.isreg()):
+                sys.exit(22)
+            stream = source.extractfile(member) if member.isreg() else None
+            member.name = prefix + sep + path
+            member.pax_headers.pop('path', None)
+            out.addfile(member, stream)
+else:
+    sys.exit(22)
+LAB_CURL
+    chmod 0700 "$lab_bin/curl"
+    PATH="$lab_bin:$PATH" bash "$LAB_SOURCE/install.sh" --panel
 )
 wireguard_ping() {
     # Keep both UDP sockets in the original network namespace. The plain

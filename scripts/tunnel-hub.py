@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """Provision the main VPN exit and reconcile authenticated WireGuard ingress peers."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 from contextlib import ExitStack
 import fcntl
 import hashlib
@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from time import monotonic
 
 PANEL_ROOT = Path('/opt/ocserv-panel')
 PANEL_PROC = Path('/proc')
@@ -42,6 +43,7 @@ RETIRED_END = '# END UserrTM retired ingress vhosts'
 LOCK = Path('/run/userrtm-hub.lock')
 RETRIES = Path('/run/userrtm-hub-acme.json')
 PROBE_INTERVAL = 45  # seconds between automatic checks of unchanged, published entries
+TIMER_INTERVAL = 15  # match OnUnitInactiveSec while a oneshot is still busy
 RECOVERY_OPTIONS = {
     'keepalive', 'dpd', 'mobile-dpd', 'switch-to-tcp-timeout', 'idle-timeout',
     'mobile-idle-timeout', 'session-timeout', 'cookie-timeout', 'persistent-cookies', 'deny-roaming',
@@ -127,10 +129,13 @@ def access_rules(tcp, udp):
 '''
 
 
-def reconcile_firewall(tcp, udp, addresses):
-    with FIREWALL_LOCK.open('a') as lock:
+def reconcile_firewall(tcp, udp, addresses, network=None):
+    with ExitStack() as local:
+        # A concurrent speed lease must not be overwritten on rollback.
+        network = network or local
+        lock = network.enter_context(FIREWALL_LOCK.open('a'))
         fcntl.flock(lock, fcntl.LOCK_EX)
-        current = command('nft', 'list', 'table', 'ip', 'userrtm_hub', check=False)
+        current = command('nft', '-n', 'list', 'table', 'ip', 'userrtm_hub', check=False)
         marker = f'comment "userrtm-hub-v2/{tcp}/{udp}"'
         replaced = bool(current.returncode or marker not in current.stdout)
         if replaced:
@@ -144,7 +149,17 @@ def reconcile_firewall(tcp, udp, addresses):
             entries = ', '.join(sorted({str(ipaddress.IPv4Address(address)) for address in addresses}))
             rules += f'add element ip userrtm_hub registered_peers {{ {entries} }}\n'
         command('nft', '-c', '-f', '-', data=rules)
+
+        def restore(error_type, error, traceback):
+            # Keep the new protection on a cold boot with no prior table.
+            if error_type and (applied or isinstance(error, subprocess.TimeoutExpired)):
+                command('nft', '-f', '-', data='delete table ip userrtm_hub\n' + current.stdout)
+
+        applied = False
+        if not current.returncode and current.stdout.strip():
+            network.push(restore)
         command('nft', '-f', '-', data=rules)
+        applied = True
         return replaced
 
 
@@ -223,20 +238,48 @@ def peers(registry):
             if entry.get('hub_key') and not entry.get('removing')}
 
 
-def reconcile_peers(expected):
+def peer_routes():
     existing = {}
     for line in command('wg', 'show', WG, 'allowed-ips').stdout.splitlines():
         key, *addresses = line.split()
-        existing[key] = addresses
-    changed = existing.keys() != expected.keys()
-    for key in existing.keys() - expected.keys():
+        existing[key] = () if addresses == ['(none)'] else tuple(sorted(addresses))
+    return existing
+
+
+def reconcile_peers(expected, network=None):
+    existing = peer_routes()
+    wanted = {key: (f'{address}/32',) for key, address in expected.items()}
+    if existing == wanted:
+        return False
+    if len(set(wanted.values())) != len(wanted):
+        raise ValueError('Duplicate WireGuard gateway address.')
+    # Revocation is independent: never reinstate a deleted registration on rollback.
+    for key in existing.keys() - wanted.keys():
         command('wg', 'set', WG, 'peer', key, 'remove')
-    for key, address in expected.items():
-        allowed = f'{address}/32'
-        if existing.get(key) != [allowed]:
-            command('wg', 'set', WG, 'peer', key, 'allowed-ips', allowed)
-            changed = True
-    return changed
+    prior = {key: ips for key, ips in existing.items() if key in wanted}
+    changed = [key for key, ips in wanted.items() if prior.get(key) != ips]
+
+    def restore(error_type, error, traceback):
+        if not error_type:
+            return
+        # A timeout may follow a successful write. Reassigning an IP can also
+        # have removed it from another peer before its own update ran.
+        for key in reversed(changed):
+            args = ('allowed-ips', ','.join(prior[key])) if key in prior else ('remove',)
+            try:
+                command('wg', 'set', WG, 'peer', key, *args)
+            except (OSError, subprocess.SubprocessError):
+                pass  # Attempt all remaining repairs, then verify the complete set.
+        if peer_routes() != prior:
+            raise RuntimeError('Could not restore the registered WireGuard peers.')
+
+    with ExitStack() as local:
+        (network or local).push(restore)
+        for key in changed:
+            command('wg', 'set', WG, 'peer', key, 'allowed-ips', wanted[key][0])
+        if peer_routes() != wanted:
+            raise RuntimeError('WireGuard peer verification failed.')
+    return True
 
 
 def lineage(domain):
@@ -1041,11 +1084,12 @@ def synchronize_hub(helper, *, observations=None):
             fcntl.flock(customers, fcntl.LOCK_SH)
             registry = helper['load_tunnels']()
             expected = peers(registry)
-            replaced = reconcile_firewall(tcp, udp, expected.values())
-            peers_changed = reconcile_peers(expected)
-            if (tcp, udp) != (hub['tcp_port'], hub['udp_port']):
-                hub.update(tcp_port=tcp, udp_port=udp)
-                helper['write_config_file'](helper['HUB_CONFIG'], json.dumps(hub).encode(), 0o600)
+            with ExitStack() as network:
+                replaced = reconcile_firewall(tcp, udp, expected.values(), network)
+                peers_changed = reconcile_peers(expected, network)
+                if (tcp, udp) != (hub['tcp_port'], hub['udp_port']):
+                    hub.update(tcp_port=tcp, udp_port=udp)
+                    helper['write_config_file'](helper['HUB_CONFIG'], json.dumps(hub).encode(), 0o600)
 
         gateways = {domain: state for domain, state in registry['gateways'].items()
                     if state.get('hub_key') and not state.get('removing')}
@@ -1054,10 +1098,19 @@ def synchronize_hub(helper, *, observations=None):
         errors, measurements = {}, {}
         verified_files = {}
         attempted = False
+
+        def resolve(state):
+            metrics = {}
+            return dns_matches(state['desired']['domain'], state['public_ip'], metrics), metrics
+
+        # Keep the existing registration order for the single ACME attempt.
+        # Do not keep CUSTOMER_LOCK while waiting on the system resolver.
+        with ThreadPoolExecutor(max_workers=4) as resolver:
+            resolved = dict(zip(ready, resolver.map(resolve, ready.values())))
         for registration, state in ready.items():
             domain = state['desired']['domain']
-            metrics = {}
-            if not dns_matches(domain, state['public_ip'], metrics):
+            matched, metrics = resolved[registration]
+            if not matched:
                 errors[registration] = 'dns'
                 measurements[registration] = metrics
                 continue
@@ -1067,6 +1120,8 @@ def synchronize_hub(helper, *, observations=None):
                 continue
             errors[registration] = 'hub_cert'
             if attempted or time.time() < retries.get(domain, 0):
+                continue
+            if not same_forwarding(state, helper['load_tunnels']()['gateways'].get(registration)):
                 continue
             attempted = True
             try:
@@ -1091,7 +1146,9 @@ def synchronize_hub(helper, *, observations=None):
             if live:
                 valid.add(live)
             expected = (ready.get(registration) or {}).get('desired')
-            if expected and state.get('desired') == expected and registration not in errors:
+            # A late ACME result belongs to the forwarding epoch that requested
+            # it. Do not stage a new vhost after a disconnect or a re-enrollment.
+            if expected and registration not in errors and same_forwarding(ready[registration], state):
                 domain = expected['domain']
                 identity = verified_files.get(domain)
                 if (identity and identity == certificate_files(domain)) or valid_cert(domain):
@@ -1412,14 +1469,8 @@ def monitor_panel(helper):
             watch.update(status=confirmation, count=0, action=result, action_at=int(time.time()))
 
 
-def timer_sync(helper):
+def timer_round(helper):
     """Report only after releasing synchronization locks, even on a quiet tick."""
-    if 'record_vpn_health' not in helper:
-        return synchronize_hub(helper)
-    # Run after startup and on the existing hub timer, even on quiet ticks.
-    # This never restarts the VPN and is independent of TLS recovery.
-    if 'try_server_moves' in helper:
-        helper['try_server_moves']()
     if 'fast_expiry_sweep' in helper:
         try:
             helper['fast_expiry_sweep']()
@@ -1433,17 +1484,49 @@ def timer_sync(helper):
     finally:
         try:
             if helper['read_tunnel_hub']():
-                if 'health_database' in helper:
-                    try:
-                        monitor_panel(helper)
-                    except Exception:
-                        print('Panel health check unavailable.', file=sys.stderr)
                 if helper['record_vpn_health'](timer_samples(helper, observations)) is True and completed:
                     automatic_recovery(helper)
         except Exception:
             # Neither a monitor failure nor private error details belong in
             # the path that controls forwarding or in the service journal.
             print('Could not record VPN health.', file=sys.stderr)
+
+
+def timer_sync(helper):
+    if 'record_vpn_health' not in helper:
+        return synchronize_hub(helper)
+    # One owner across overlapping invocations. The regular hub lock is also
+    # used by manual checks and must be released before recording VPN health.
+    guard = helper.get('CONFIG_LOCK', LOCK).with_suffix('.hub-timer.lock')
+    with guard.open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        # systemd starts its next 15 s countdown only when this oneshot exits.
+        # Keep taking fresh observations during DNS, certificate and probe waits.
+        # Never replay a missed tick, or submit the same VPN result twice.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            task = None
+            while True:
+                started = monotonic()
+                if 'try_server_moves' in helper:
+                    try:
+                        helper['try_server_moves']()
+                    except Exception:
+                        print('Pending server moves unavailable.', file=sys.stderr)
+                if task is None:
+                    task = pool.submit(timer_round, helper)
+                try:
+                    if 'health_database' in helper and helper['read_tunnel_hub']():
+                        monitor_panel(helper)
+                except Exception:
+                    print('Panel health check unavailable.', file=sys.stderr)
+                delay = TIMER_INTERVAL - (monotonic() - started)
+                if delay <= 0:
+                    delay = TIMER_INTERVAL
+                if wait([task], timeout=delay).done:
+                    return task.result()
 
 
 def main():

@@ -435,16 +435,18 @@ class PanelRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("Mevcut", response.get_json()["error"])
 
-    def test_admin_can_change_to_a_simple_password(self):
+    def test_admin_rejects_a_short_password_and_retains_current_credentials(self):
         csrf = self.sign_in()
         response = self.client.post("/api/admin/password", base_url=self.base, json={
             "current": "correct-horse-battery", "new": "123",
         }, headers={"X-CSRF-Token": csrf})
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json()["code"], "admin_password_policy")
         con = panel.db()
         row = con.execute("SELECT password_hash FROM admins WHERE username='admin'").fetchone()
         con.close()
-        self.assertTrue(panel.check_password_hash(row["password_hash"], "123"))
+        self.assertFalse(panel.check_password_hash(row["password_hash"], "123"))
+        self.assertTrue(panel.check_password_hash(row["password_hash"], "correct-horse-battery"))
 
     def test_customer_profile_url_serves_their_server_profile(self):
         profile = {"username": "alice", "endpoints": [{"host": "vpn.example.com", "port": 443}]}
@@ -685,10 +687,13 @@ class PanelRouteTests(unittest.TestCase):
         panel.add_customer_profile_urls({"users": [new_user]})
         self.assertNotIn("setup_device_model", new_user)
         with panel.app.test_request_context():
+            # A delayed audit write for the old account cannot erase the new report.
+            panel.save_setup_model("repeat", "Pixel 9", "Android", new_user["setup_token"])
             panel.record_event({"op": "delete_user", "username": "repeat", "expected_profile": "A"*43})
         con = panel.db()
         try:
-            self.assertIsNone(con.execute("SELECT 1 FROM setup_device_reports WHERE username='repeat'").fetchone())
+            report = con.execute("SELECT setup_hash FROM setup_device_reports WHERE username='repeat'").fetchone()
+            self.assertEqual(report["setup_hash"], panel.sha256(new_user["setup_token"].encode()).hexdigest())
         finally:
             con.close()
 
@@ -705,10 +710,12 @@ class PanelRouteTests(unittest.TestCase):
             helper.assert_not_called()
             self.assertEqual(self.client.delete(path, base_url=self.base, headers=headers, json=reference).status_code, 200)
             helper.assert_called_once_with({"op": "delete_user", "username": "alice", **reference})
-            # Already-open old pages still resolve to the one deletion operation.
+            # An old page cannot safely select the current owner by username.
             for body in (None, {"force": True}, {"force": False}):
-                self.assertEqual(self.client.delete(path, base_url=self.base, headers=headers, json=body).status_code, 200)
-                helper.assert_called_with({"op": "delete_user", "username": "alice"})
+                response = self.client.delete(path, base_url=self.base, headers=headers, json=body)
+                self.assertEqual(response.status_code, 428)
+                self.assertEqual(response.get_json()["code"], "customer_changed")
+            helper.assert_called_once_with({"op": "delete_user", "username": "alice", **reference})
 
     def test_profile_names_and_alternate_addresses(self):
         profile = panel.ET.fromstring(panel.build_profile([

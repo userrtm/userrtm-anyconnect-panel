@@ -28,12 +28,20 @@ def lab(tmp_path):
     for name in ('helper/dns-router.py', 'helper/panel-traffic', 'scripts/any-menu.sh',
                  'scripts/ocserv-nat', 'scripts/tunnel-hub.py', 'requirements.txt'):
         (src / name).touch()
+    (src / 'scripts/ocserv-nat').write_text('#!/bin/bash\n[[ "$1" == --check && $FAIL != nat ]]\n')
     (src / 'helper/ocserv-panel-helper').write_text("print('user@example.test')\n")
     (src / 'helper/panel-traffic').write_text("recovery_config = lambda text: text\n")
     (src / 'update_panel.py').write_text("""
 import sys, os
 latest_release = read_status = version_number = None
 ocserv_configuration = lambda text: text
+
+def wait_for_panel(version, **kwargs):
+    with open(os.environ['LOG'], 'a') as log:
+        print("local-https", version, file=log)
+    if os.environ['FAIL'] == 'https':
+        raise RuntimeError('No matching HTTPS responder.')
+
 if __name__ == '__main__':
     with open(os.environ['LOG'], 'a') as output:
         print('updater', *sys.argv[1:], file=output)
@@ -57,9 +65,25 @@ if __name__ == '__main__':
 
     for name in ('id', 'usermod', 'chown', 'getent', 'sysctl', 'ocserv', 'visudo', 'gunicorn'):
         stub(name)
-    stub('ss', 'if [[ "$BLOCK" && "$*" == *"sport = :$BLOCK" ]]; then echo "LISTEN busy"; fi')
+    stub('ss', '''if [[ "$BLOCK" && "$*" == *"sport = :$BLOCK" ]]; then echo "LISTEN busy"; fi
+    if [[ -e "$ROOT/started" && "$*" == *"sport = :443" ]]; then
+        pid=87
+        [[ "$*" != *" -u "* || $FAIL != foreign ]] || pid=99
+        if [[ "$*" != *" -u "* || $FAIL != udp ]]; then
+            echo 'LISTEN *:443 users:(("ocserv",pid='"$pid"',fd=7))'
+        fi
+    fi''')
+    stub('occtl', 'if [[ $FAIL == clients ]]; then echo "[{}]"; else echo "[]"; fi')
     stub('apt-get', 'if [[ "$FAIL" == apt && "$*" == *"install -y"* ]]; then exit 31; fi')
-    stub('systemctl', '''if [[ $1 == show ]]; then
+    stub('systemctl', '''if [[ "$*" == *MainPID* ]]; then echo 87; exit 0; fi
+    if [[ $1 == is-active ]]; then
+        if [[ ${!#} == ocserv.service ]]; then [[ -e "$ROOT/started" || $FAIL == clients ]] || exit 3; fi
+        if [[ $FAIL == "dead-${!#}" ]]; then exit 3; fi
+    fi
+    if [[ $1 == restart || $1 == start || "$*" == *"--now"* ]] && [[ ${!#} == ocserv.service ]]; then
+        : > "$ROOT/started"
+    fi
+    if [[ $1 == show ]]; then
         echo LoadState=loaded
         if [[ $FAIL == active ]]; then echo ActiveState=active; else echo ActiveState=inactive; fi
     fi

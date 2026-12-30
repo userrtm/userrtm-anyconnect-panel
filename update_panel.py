@@ -18,6 +18,7 @@ import subprocess
 import tarfile
 import tempfile
 import time
+import zlib
 from contextlib import ExitStack
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -88,6 +89,44 @@ PrivateTmp=true
 [Install]
 WantedBy=multi-user.target
 """
+# Older updaters only fetch the existing FILES allowlist. Include both
+# generated helpers here and verify parity with the installer in CI.
+DNS_GUARD_TEXT = b"""[Unit]
+Requires=ocserv-nat.service
+After=ocserv-nat.service
+
+[Service]
+ReadWritePaths=-/run/xtables.lock
+ExecStartPre=/usr/local/sbin/ocserv-nat --check
+"""
+CERT_SYNC_TEXT = b"""#!/usr/bin/env bash
+set -Eeuo pipefail
+LINEAGE="${1:?Usage: ocserv-panel-sync-cert /etc/letsencrypt/live/<domain>}"
+[[ -r "$LINEAGE/fullchain.pem" && -r "$LINEAGE/privkey.pem" ]] || {
+  echo "Certificate or private key is unavailable in $LINEAGE" >&2
+  exit 1
+}
+tls=/etc/ocserv-panel/tls
+stage="$(mktemp -d "$tls/.sync.XXXXXX")"
+trap 'rm -rf -- "$stage"' EXIT
+for pem in fullchain.pem privkey.pem; do
+  [[ ! -L "$tls/$pem" ]]
+  install -o root -g ocserv-panel -m 0640 "$LINEAGE/$pem" "$stage/$pem"
+done
+/usr/bin/python3 -I -c 'import ssl,sys; ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(
+    sys.argv[1], sys.argv[2], password=b"")' "$stage/fullchain.pem" "$stage/privkey.pem"
+openssl x509 -in "$stage/fullchain.pem" -noout -checkend 0 >/dev/null
+if [[ -f $tls/fullchain.pem ]]; then cp -p "$tls/fullchain.pem" "$stage/previous"; fi
+mv -fT "$stage/fullchain.pem" "$tls/fullchain.pem"
+if ! mv -fT "$stage/privkey.pem" "$tls/privkey.pem"; then
+  if [[ -f $stage/previous ]]; then mv -fT "$stage/previous" "$tls/fullchain.pem"
+  else rm -f "$tls/fullchain.pem"; fi
+  exit 1
+fi
+"""
+# Exact generated ocserv-panel-sync-cert from the previous installer.
+LEGACY_SYNC_SHA256 = 'fd6c35044d54a62b91fdc8cd4957312d8bf6dc037738cf5f7659227d9f74562d'
+
 BACKUP_UNIT_TEXT = """[Unit]
 Description=Send a scheduled AnyConnect panel backup to Telegram when due
 After=network-online.target
@@ -411,6 +450,38 @@ def managed_cert_hook():
     return None
 
 
+def dns_guard_path():
+    return DNS_ROUTER_UNIT.with_name(DNS_ROUTER_UNIT.name + '.d') / '90-userrtm-nat.conf'
+
+
+def cert_sync_path():
+    return FILES['helper/ocserv-panel-helper'].with_name('ocserv-panel-sync-cert')
+
+
+def check_addon_parent(path):
+    directory = path.parent
+    if directory.is_symlink() or (directory.exists() and (
+            not directory.is_dir() or directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o022)):
+        raise ValueError(f'Unsafe service file directory: {directory}')
+
+
+def service_addons():
+    """Upgrade only missing or recognized stock files. Respect masks and local overrides."""
+    guard, sync = dns_guard_path(), cert_sync_path()
+    changes = {}
+    check_addon_parent(guard)
+    check_addon_parent(sync)
+    if not (guard.exists() or guard.is_symlink() or DNS_ROUTER_UNIT.is_symlink()):
+        changes[guard] = (DNS_GUARD_TEXT, 0o644)
+    if not sync.is_symlink() and (not sync.exists() or
+            sync.is_file() and sync.stat().st_size <= 8192 and
+            hashlib.sha256(sync.read_bytes()).hexdigest() == LEGACY_SYNC_SHA256):
+        if sync.exists() and sync.stat().st_uid != os.getuid():
+            raise ValueError('Unsafe certificate sync script owner.')
+        changes[sync] = (CERT_SYNC_TEXT, 0o750)
+    return changes
+
+
 def managed_service_changes():
     changes = {MTU_UNIT: (MTU_UNIT_TEXT.encode(), 0o644), UNIT: (UNIT_TEXT.encode(), 0o644),
                DNS_ROUTER_UNIT: (DNS_ROUTER_UNIT_TEXT.encode(), 0o644),
@@ -418,6 +489,7 @@ def managed_service_changes():
                BACKUP_TIMER: (BACKUP_TIMER_TEXT.encode(), 0o644),
                PANEL_SPEED_ACCESS: (PANEL_SPEED_ACCESS_TEXT.encode(), 0o644),
                RECOVERY_UNIT: (RECOVERY_UNIT_TEXT.encode(), 0o644)}
+    changes.update(service_addons())
     hook = managed_cert_hook()
     if hook:
         changes[CERT_HOOK] = (hook, 0o755)
@@ -991,7 +1063,8 @@ def upgrade(source, *, report=ignore_progress):
     # 1.8.30 already shipped the current unit definitions. Keep local overrides
     # and intentionally masked services, and install only missing files.
     for path, state in managed_service_changes().items():
-        if installed_version < (1, 8, 30) or path == CERT_HOOK or not (path.exists() or path.is_symlink()):
+        if (installed_version < (1, 8, 30) or path in (CERT_HOOK, cert_sync_path())
+                or not (path.exists() or path.is_symlink())):
             changed[path] = state
     original_config = CONFIG.read_bytes()
     # Existing 1.8.30 installations already have the transport migration. A
@@ -1019,7 +1092,8 @@ def upgrade(source, *, report=ignore_progress):
 
 def rollback_targets():
     return set(FILES.values()) | {CONFIG, MTU_UNIT, RECOVERY_UNIT, UNIT, CERT_HOOK,
-                                  DNS_ROUTER_UNIT, BACKUP_UNIT, BACKUP_TIMER, PANEL_SPEED_ACCESS}
+                                  DNS_ROUTER_UNIT, BACKUP_UNIT, BACKUP_TIMER, PANEL_SPEED_ACCESS,
+                                  dns_guard_path(), cert_sync_path()}
 
 
 def data_backup(helper_path):
@@ -1033,14 +1107,30 @@ def data_backup(helper_path):
         with helper['CUSTOMER_LOCK'].open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             path, contents = helper['create_backup'](destination)
-    if path.read_bytes() != contents:
-        raise RuntimeError('The customer safety backup failed read-back verification.')
+    # The service can rename the directory under /var/lib. Reopen the
+    # expected name without following links, including with a legacy helper.
+    directory = os.open(destination.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(directory)
+        if path != destination or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise RuntimeError('Unsafe customer backup directory.')
+        fd = os.open(destination.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, 'rb') as saved:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid()
+                    or info.st_mode & 0o077 or info.st_size != len(contents)
+                    or saved.read(len(contents) + 1) != contents):
+                raise RuntimeError('The customer safety backup failed read-back verification.')
+    finally:
+        os.close(directory)
     print(f"Customer backup: {path}", flush=True)
 
 
 def installed_state(paths):
     previous = {}
     for target in paths:
+        if target in (dns_guard_path(), cert_sync_path()):
+            check_addon_parent(target)
         if target.is_symlink() or (target.exists() and not target.is_file()):
             raise ValueError(f'Update target is not a regular file: {target}')
         if target.is_file():
@@ -1110,10 +1200,13 @@ def pending_marker():
     return CONFIG.with_name('userrtm-panel-update-backup-pending.json')
 
 
-def version_last(paths):
-    # Keep the transaction-aware updater available even when rolling back to
-    # an older release. VERSION is the final publication point in both directions.
-    return sorted(paths, key=lambda p: 2 if p == FILES['VERSION'] else int(p == FILES['update_panel.py']))
+def version_last(paths, *, installing=False):
+    # Publish a transaction-aware updater before *any* other release file.
+    # Otherwise an on-disk retry after a crash can still run the old updater,
+    # snapshot a mixture of two releases and invalidate offline recovery.
+    # On rollback keep the newer updater until the other files are restored.
+    order = {FILES['update_panel.py']: -1 if installing else 1, FILES['VERSION']: 2}
+    return sorted(paths, key=lambda p: order.get(p, 0))
 
 
 def boot_files():
@@ -1150,7 +1243,9 @@ ExecStart=/usr/bin/python3 -I {tool} --resume-boot
             link.is_symlink() and link.readlink() != Path('..') / unit.name or
             link.exists() and not link.is_symlink() or tool.is_symlink()):
         raise ValueError('Unsafe update recovery unit.')
-    script = Path(globals().get('__file__') or source or FILES['update_panel.py']).read_bytes()
+    # A retry started from /opt may have restored a pre-transaction copy
+    # at __file__. Take the new recovery code from the validated release.
+    script = Path(source or globals().get('__file__') or FILES['update_panel.py']).read_bytes()
     compile(script, str(tool), 'exec')
     if b'def resume_pending(' not in script:
         raise ValueError('The transaction recovery tool is missing.')
@@ -1507,7 +1602,7 @@ def apply_release(staged, *, report=ignore_progress, recovery_source=None, recov
                           recovery_source, repair=repair)
     nat = FILES["scripts/ocserv-nat"]
     units_changed = any(path in changes for path in (MTU_UNIT, UNIT, DNS_ROUTER_UNIT, BACKUP_UNIT, BACKUP_TIMER,
-                                                     PANEL_SPEED_ACCESS, RECOVERY_UNIT))
+                                                     PANEL_SPEED_ACCESS, RECOVERY_UNIT, dns_guard_path()))
     network_attempted = reload_attempted = panel_restart_attempted = False
     written = []
     locks = ExitStack()
@@ -1516,7 +1611,7 @@ def apply_release(staged, *, report=ignore_progress, recovery_source=None, recov
     try:
         held = hold_telegram(previous, changes, locks)
         report("installing")
-        for target in version_last(changes):
+        for target in version_last(changes, installing=recovery_source is not None):
             # A directory sync can fail after os.replace already succeeded.
             written.append(target)
             apply_file(target, changes[target])
@@ -1610,17 +1705,24 @@ def snapshot_retention():
         return 0
 
 
+def _private_snapshot(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if (stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == os.getuid()
+            and not info.st_mode & 0o077):
+        return info
+    return None
+
+
 def software_archives():
     """Only private, regular, single-link software copies in the managed directory."""
     for path in CONFIG.parent.glob('userrtm-panel-update-backup-*.tar.gz'):
         match = SOFTWARE_ARCHIVE.fullmatch(path.name)
         if match:
-            try:
-                info = path.lstat()
-            except FileNotFoundError:
-                continue
-            if (stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == os.getuid()
-                    and not info.st_mode & 0o077):
+            info = _private_snapshot(path)
+            if info:
                 yield int(match[1]), path, info
 
 
@@ -1637,53 +1739,101 @@ def snapshot_storage():
                 snapshot_count=len(copies), snapshot_bytes=sum(info.st_size for _, _, info in copies))
 
 
+SNAPSHOT_ERRORS = (OSError, ValueError, tarfile.TarError, zlib.error, EOFError, TypeError, KeyError,
+                   OverflowError, RecursionError)
+
+
 def prune_software_archives():
     """Called under CONFIG_LOCK only after a healthy upgrade. Never prune customer data."""
     keep = snapshot_retention()
-    if not keep:
+    if not keep or os.path.lexists(pending_marker()):
         return
     marker = recovery_marker()
-    if marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 4096:
-        return
-    saved = json.loads(marker.read_bytes())
-    archives = sorted(software_archives(), reverse=True)
-    current = next((p for _, p, _ in archives if p.name == saved.get('file')), None)
-    if (not current or current.stat().st_size > 32 * 1024**2
-            or hashlib.sha256(current.read_bytes()).hexdigest() != saved.get('sha256')):
+    try:
+        info = _private_snapshot(marker)
+        if not info or info.st_size > 4096:
+            return
+        saved = json.loads(marker.read_bytes())
+        if not isinstance(saved, dict) or type(saved.get('panel_active')) is not bool:
+            return
+        archives = sorted(software_archives(), reverse=True)
+        current = next((p for _, p, _ in archives if p.name == saved.get('file')), None)
+        if (not current or current.stat().st_size > 32 * 1024**2
+                or hashlib.sha256(current.read_bytes()).hexdigest() != saved.get('sha256')):
+            return
+        fallback = read_snapshot(current)
+        if (not all(fallback.get(item) for item in FILES.values())
+                or fallback[APP / 'VERSION'][0].decode('ascii').strip() != saved.get('version')):
+            return
+        version_number(saved['version'])
+    except SNAPSHOT_ERRORS:
         return
     # Corrupt, incomplete or unrecognized old formats do not count as working fallback copies.
     verified = 0
     for _, path, original in archives:
         try:
-            staged = read_snapshot(path)
-            if not all(staged.get(item) for item in (APP / 'VERSION', APP / 'app.py', APP / 'update_panel.py')):
+            staged = fallback if path == current else read_snapshot(path)
+            # A legacy delta can be useful, but cannot replace a complete fallback.
+            if not all(staged.get(item) for item in FILES.values()):
                 continue
             version_number(staged[APP / 'VERSION'][0].decode('ascii').strip())
             verified += 1
-            if verified > keep and path != current and os.path.samestat(original, path.lstat()):
-                path.unlink()
-        except (OSError, ValueError, tarfile.TarError, EOFError, TypeError, KeyError):
+            if verified > keep and path != current:
+                now = path.lstat()
+                if os.path.samestat(original, now) and original.st_ctime_ns == now.st_ctime_ns:
+                    path.unlink()
+        except SNAPSHOT_ERRORS:
             continue
+
+
+def _snapshot_versions(cache):
+    # This optional /run index contains only file identities and display
+    # versions. Neither retention nor recovery ever consults it.
+    try:
+        info = _private_snapshot(cache)
+        if info and info.st_size <= 8192:
+            versions = json.loads(cache.read_bytes())
+            if isinstance(versions, dict):
+                return versions
+    except (OSError, ValueError, RecursionError):
+        pass
+    return {}
 
 
 def list_snapshots():
-    result = []
-    for path in sorted(CONFIG.parent.glob('userrtm-panel-update-backup-*.tar.gz'), reverse=True):
-        match = re.fullmatch(r'userrtm-panel-update-backup-(\d{10,20})\.tar\.gz', path.name)
-        if not match or path.is_symlink() or not path.is_file():
-            continue
-        version = 'unknown'
+    """Open only as many private archives as needed for one page."""
+    cache = CONFIG_LOCK.with_name('ocserv-panel-snapshot-list.json')
+    versions = _snapshot_versions(cache)
+    visible, result = {}, []
+    for _, path, info in sorted(software_archives(), reverse=True):
+        ident = SOFTWARE_ARCHIVE.fullmatch(path.name)[1]
+        key = f'{ident}:{info.st_dev}:{info.st_ino}:{info.st_ctime_ns}:{info.st_mtime_ns}:{info.st_size}'
         try:
-            with tarfile.open(path, 'r:gz') as archive:
-                member = next((item for item in archive.getmembers()
-                               if item.name == str((APP / 'VERSION').relative_to('/')) and item.isfile()), None)
-                if member:
-                    version = archive.extractfile(member).read(32).decode('ascii', 'replace').strip()
-        except (OSError, tarfile.TarError, AttributeError):
+            version = versions.get(key)
+            if not isinstance(version, str) or not VERSION_RE.fullmatch(version):
+                # Apply the same member, size and digest checks used on rollback.
+                item = read_snapshot(path).get(APP / 'VERSION')
+                version = 'unknown'
+                if item:
+                    if len(item[0]) > 32:
+                        continue
+                    version = item[0].decode('ascii').strip()
+                    version_number(version)
+            stamp = time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(info.st_mtime))
+        except SNAPSHOT_ERRORS:
             continue
-        result.append({'id': match[1], 'version': version, 'created_at': path.stat().st_mtime,
-                       'name': time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(path.stat().st_mtime))})
-    return result[:30]
+        if version != 'unknown':
+            visible[key] = version
+        result.append({'id': ident, 'version': version, 'created_at': info.st_mtime, 'name': stamp})
+        if len(result) == 30:
+            break
+    if visible != versions:
+        try:
+            if not os.path.lexists(cache) or _private_snapshot(cache):
+                replace_file(cache, json.dumps(visible).encode(), 0o600)
+        except OSError:
+            pass  # A full or read-only runtime filesystem must not hide backups.
+    return result
 
 
 def read_snapshot(path, *, allow_incomplete=False):
@@ -1729,6 +1879,8 @@ def rollback_snapshot(snapshot_id):
     if not re.fullmatch(r'\d{10,20}', snapshot_id):
         raise ValueError('Invalid snapshot identifier.')
     path = CONFIG.with_name(f'userrtm-panel-update-backup-{snapshot_id}.tar.gz')
+    if not _private_snapshot(path):
+        raise ValueError('The selected panel snapshot is not available.')
     return apply_release(read_snapshot(path))
 
 
@@ -1909,7 +2061,9 @@ def main():
                     fetch_release(version, revision, Path(directory), report=report)
                     # A pre-journal updater may already have written VERSION
                     # before it was killed. Compare every managed file.
-                    if version == current and all(
+                    # A previous updater may already have copied this release
+                    # without knowing about the NAT guard or certificate tool.
+                    if version == current and not service_addons() and all(
                             not dest.is_symlink() and dest.is_file() and
                             dest.read_bytes() == (Path(directory) / name).read_bytes()
                             for name, dest in FILES.items()):

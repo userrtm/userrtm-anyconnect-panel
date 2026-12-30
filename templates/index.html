@@ -258,7 +258,7 @@
         <input id="settings-search" type="search" autocomplete="off" aria-controls="settings-groups" data-i18n-placeholder="findSetting">
       </label>
       <aside id="storage-alert" class="notice warning" role="status" hidden>
-        <span data-i18n="storageWarning"></span>
+        <span id="storage-alert-text"></span>
         <button type="button" class="button ghost" data-settings="settings-update" data-target="backup-storage" data-i18n="storageTitle"></button>
       </aside>
       <p id="settings-empty" class="muted" role="status" hidden data-i18n="noSetting"></p>
@@ -704,8 +704,10 @@
                 <div id="storage-space"></div>
                 <progress id="storage-meter" aria-labelledby="storage-space"></progress>
                 <p id="storage-summary" class="muted"></p>
+                <p id="storage-local" class="muted" hidden></p>
+                <p id="storage-capacity" class="muted" hidden></p>
               </div>
-              <p id="storage-warning" class="notice warning" role="status" data-i18n="storageWarning" hidden></p>
+              <p id="storage-warning" class="notice warning" role="status" hidden></p>
               <div class="storage-config">
                 <label><span data-i18n="storageKeep"></span>
                   <select id="storage-keep" disabled>
@@ -999,6 +1001,7 @@
           <div class="node-actions" id="node-address-options">
             <button type="button" class="button ghost" id="node-edit-ip" data-i18n="nodeEditIp"></button>
             <button type="button" class="button ghost" id="node-edit-domain" data-i18n="nodeEditDomain"></button>
+            <button type="button" class="button ghost" id="node-new-vps" data-i18n="nodeReplace"></button>
           </div>
           <button type="button" class="button ghost" id="node-continue-setup" data-i18n="nodeContinue" hidden></button>
           <small id="node-remove-impact"></small>
@@ -1018,7 +1021,7 @@
         <div id="node-install-target" class="node-fields">
           <label><span data-i18n="accessAction"></span>
             <select name="operation">
-              <option value="address" data-i18n="nodeAddress"></option>
+              <option value="address" data-i18n="nodeSameVps"></option>
               <option value="replace" data-i18n="nodeReplace"></option>
             </select>
           </label>
@@ -1032,7 +1035,13 @@
         <div id="node-install-guide" class="node-fields" hidden>
           <p class="muted" id="node-install-help"></p>
           <button type="button" class="button ghost" id="node-copy-command" data-i18n="nodeCopyCommand"></button>
+          <details id="node-retry-guide" hidden>
+            <summary data-i18n="nodeRetryTitle"></summary>
+            <p class="muted" data-i18n="nodeRetryHelp"></p>
+            <button type="button" class="button ghost" id="node-copy-retry" data-i18n="nodeCopyRetry"></button>
+          </details>
           <button type="button" class="button primary" id="node-copy-code" data-i18n="nodeCopyCode" hidden></button>
+          <button type="button" class="button ghost" id="node-renew-replace" hidden></button>
           <p id="node-copy-result" class="muted" role="status"></p>
         </div>
         <p class="modal-error" role="alert" hidden></p>

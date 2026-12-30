@@ -104,6 +104,75 @@ def check_vpn_ports(port, owner=None):
         check_port(port, protocol, owner=owner)
 
 
+def check_panel_source(root):
+    # The bootstrap already verified the revision. Reject writable or linked
+    # inputs before installing helper programs and copying the application.
+    def trusted(path, directory):
+        st = path.lstat()
+        valid_type = stat.S_ISDIR if directory else stat.S_ISREG
+        if (st.st_uid != os.geteuid() or st.st_mode & 0o7022 or not valid_type(st.st_mode)
+                or (not directory and st.st_nlink != 1)):
+            raise ValueError(f'Unsafe installation source: {path.name}')
+
+    trusted(root, True)
+    for name in ('VERSION', 'app.py', 'update_panel.py', 'requirements.txt'):
+        trusted(root / name, False)
+    for name in ('scripts', 'helper', 'templates', 'static'):
+        folder = root / name
+        trusted(folder, True)
+        for path in folder.rglob('*'):
+            trusted(path, path.is_dir())
+    if not re.fullmatch(r'[0-9]{1,4}(?:[.][0-9]{1,4}){2}', (root / 'VERSION').read_text().strip()):
+        raise ValueError('Invalid installer VERSION.')
+
+
+def require_idle_vpn():
+    status = subprocess.run(['systemctl', 'is-active', '--quiet', 'ocserv.service'], timeout=5)
+    if status.returncode == 3:  # inactive
+        return
+    status.check_returncode()
+    sessions = subprocess.run(['occtl', '--json', 'show', 'users'], check=True, timeout=5,
+                              capture_output=True)
+    if json.loads(sessions.stdout) != []:
+        raise ValueError('Active VPN sessions.')
+
+
+def check_panel_ready(version):
+    domain = Path('/etc/ocserv-panel/vpn-domain').read_text().strip()
+    check_hostname(domain)
+    check_panel_tls(domain, None, False)
+    lineage = Path('/etc/letsencrypt/live') / domain
+    for name in ('fullchain.pem', 'privkey.pem'):
+        installed = Path('/etc/ocserv-panel/tls') / name
+        info = installed.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1
+                or info.st_mode & (0o7037 if name == 'privkey.pem' else 0o7022)
+                or installed.read_bytes() != (lineage / name).read_bytes()):
+            raise ValueError(f'Check the panel TLS copy and permissions: {name}')
+    # Use the same leaf-pinned loopback HTTPS and read-only admin/DB probe
+    # as an upgrade. Require the actual fresh-install bind and certificate.
+    unit = Path('/etc/systemd/system/ocserv-panel.service').read_text()
+    if ('--bind 0.0.0.0:8443 ' not in unit
+            or '--certfile /etc/ocserv-panel/tls/fullchain.pem ' not in unit):
+        raise ValueError('Unexpected HTTPS configuration.')
+    updater = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'update_panel.py'))
+    updater['wait_for_panel'](version, listener=8443)
+    for service in ('ocserv-nat.service', 'ocserv.service', 'ocserv-panel.service',
+                    'ocserv-panel-expire.timer'):
+        subprocess.run(['systemctl', 'is-active', '--quiet', service], check=True, timeout=5)
+    subprocess.run(['/usr/local/sbin/ocserv-nat', '--check'], check=True, timeout=30)
+    pid = subprocess.run(['systemctl', 'show', '-p', 'MainPID', '--value', 'ocserv.service'],
+                         check=True, capture_output=True, text=True, timeout=5).stdout.strip()
+    if not pid.isdecimal() or int(pid) <= 1:
+        raise ValueError('No ocserv process.')
+    for flag in ('-t', '-u'):
+        sockets = subprocess.run(['ss', '-H', '-l', '-n', '-p', flag, 'sport = :443'],
+                                 check=True, capture_output=True, text=True, timeout=5)
+        rows = sockets.stdout.splitlines()
+        if not rows or any(pid not in re.findall(r'pid=([0-9]+),', row) for row in rows):
+            raise ValueError('Missing or foreign VPN listener on port 443.')
+
+
 def check_node(host, port):
     # A node can be provisioned before its public DNS and optional ACME certificate.
     check_dns(host, optional=True)
@@ -148,6 +217,9 @@ def main():
     state.add_argument('path', type=Path)
     state.add_argument('version')
     roles.add_parser('panel-admin')
+    roles.add_parser('panel-source')
+    roles.add_parser('panel-idle')
+    roles.add_parser('panel-ready').add_argument('version')
     roles.add_parser('node-acme')
     panel = roles.add_parser('panel')
     panel.add_argument('domain')
@@ -166,6 +238,12 @@ def main():
     args = parser.parse_args()
     if args.role == 'panel-state':
         print(*check_panel_state(args.path, args.version))
+    elif args.role == 'panel-source':
+        check_panel_source(Path(__file__).resolve().parents[1])
+    elif args.role == 'panel-idle':
+        require_idle_vpn()
+    elif args.role == 'panel-ready':
+        check_panel_ready(args.version)
     elif args.role == 'panel-admin':
         print(admin_status(Path('/var/lib/ocserv-panel/panel.db')))
     elif args.role == 'node-acme':
@@ -198,5 +276,5 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as error:
         sys.exit(f'Installation preflight: {error}')
