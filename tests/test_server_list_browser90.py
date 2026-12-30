@@ -39,7 +39,7 @@ def test_single_list_by_registration_not_last_seen_and_common_filters(panel):
     pw.expect(page.locator('#nodes [role=tab]')).to_have_count(0)
     pw.expect(page.locator('#nodes .server-type')).to_have_text(['Node', 'Tünel', 'Node', 'Node'])
     pw.expect(page.locator('.server-time')).to_have_count(3)
-    pw.expect(page.locator('.server-tools .gateway-capacity')).to_have_text(['Oturum 4 / 50 %8', '9 / 10 %90'])
+    pw.expect(page.locator('.server-tools .gateway-capacity')).to_have_text(['Oturum 4 / 50 %8', 'Müşteri hedefi 9 / 10 %90'])
     pw.expect(page.locator('.node-card .gateway-domain').first).to_have_text(east['host'])
     pw.expect(page.locator('.access-card .gateway-domain')).to_have_text('published.example.test')
     for query, matches in [('istanbul', expected[:1]), (' Published.Example ', expected[1:2]),

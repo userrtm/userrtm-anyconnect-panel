@@ -1100,7 +1100,15 @@ def data_backup(helper_path):
     """The CLI holds CONFIG_LOCK. Snapshot customer data before replacing any code."""
     helper = runpy.run_path(str(helper_path))
     destination = helper['BACKUP_DIR'] / f'userrtm-panel-pre-update-{time.time_ns()}.zip'
-    if 'live_backup_sources' in helper:
+    # Older updaters require a ZIP at their exact requested path. Only opt in
+    # when both the caller and the helper understand encrypted safety copies.
+    key = helper['local_safety_key']() if 'local_safety_key' in helper else None
+    if key is not None:
+        destination = destination.with_suffix('.ugbackup')
+        path, contents = helper['create_backup'](destination, live=True, telegram_encryption=key)
+        if not contents.startswith(helper['TELEGRAM_MAGIC']):
+            raise RuntimeError('Expected an encrypted customer safety backup.')
+    elif 'live_backup_sources' in helper:
         path, contents = helper['create_backup'](destination, live=True)
     else:
         # A local rollback can supply a helper from before snapshot support.
@@ -1761,7 +1769,7 @@ def prune_software_archives():
         if (not current or current.stat().st_size > 32 * 1024**2
                 or hashlib.sha256(current.read_bytes()).hexdigest() != saved.get('sha256')):
             return
-        fallback = read_snapshot(current)
+        fallback = read_snapshot(current, require_manifest=True)
         if (not all(fallback.get(item) for item in FILES.values())
                 or fallback[APP / 'VERSION'][0].decode('ascii').strip() != saved.get('version')):
             return
@@ -1772,7 +1780,7 @@ def prune_software_archives():
     verified = 0
     for _, path, original in archives:
         try:
-            staged = fallback if path == current else read_snapshot(path)
+            staged = fallback if path == current else read_snapshot(path, require_manifest=True)
             # A legacy delta can be useful, but cannot replace a complete fallback.
             if not all(staged.get(item) for item in FILES.values()):
                 continue
@@ -1836,7 +1844,7 @@ def list_snapshots():
     return result
 
 
-def read_snapshot(path, *, allow_incomplete=False):
+def read_snapshot(path, *, allow_incomplete=False, require_manifest=False):
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 32 * 1024 * 1024:
         raise ValueError('The selected panel snapshot is not available.')
     targets = rollback_targets()
@@ -1870,6 +1878,10 @@ def read_snapshot(path, *, allow_incomplete=False):
                 raise ValueError('Invalid snapshot removal target.')
             staged[target] = None
         expected = archive.pax_headers.get('userrtm.files')
+        # Legacy snapshots can still be selected manually. Only managed
+        # manifests with checked member digests may authorize automatic pruning.
+        if require_manifest and expected is None:
+            raise ValueError('Legacy snapshot without managed file manifest.')
         if expected is not None and json.loads(expected) != sorted(map(str, staged)):
             raise ValueError('The selected snapshot is incomplete.')
     return staged
@@ -1912,9 +1924,13 @@ def link_node_release(source):
             fcntl.flock(lock, fcntl.LOCK_EX)
             os.replace(marker, current)
             linked = True
+            # The directory entry, not only the individual files, must be durable.
+            sync_directory(NODE_ROOT)
     finally:
         marker.unlink(missing_ok=True)
-        if not linked:
+        # An interruption may arrive between rename and setting linked. Never
+        # tear down a committed release, even if directory sync itself failed.
+        if not linked and not (current.is_symlink() and os.readlink(current) == release.name):
             shutil.rmtree(release)
     return version
 
@@ -1942,6 +1958,9 @@ def update_node_online():
                     path = Path(directory)
                     fetch_release(version, revision, path, files=NODE_FILES)
                     link_node_release(path)
+            else:
+                # An explicit retry may follow an interruption after rename.
+                sync_directory(NODE_ROOT)
             status("installed")
         except (OSError, ValueError, RuntimeError, SyntaxError, subprocess.SubprocessError, tarfile.TarError):
             status("failed")

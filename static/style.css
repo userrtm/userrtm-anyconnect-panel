@@ -915,9 +915,11 @@ body[data-theme="light"] .button.primary{color:#fff}
 #storage-alert:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
 #storage-alert .button{max-width:100%;overflow-wrap:anywhere}
 #backup-storage{scroll-margin-top:12px}
-#storage-space,#storage-summary{font-variant-numeric:tabular-nums}
+#storage-space,#storage-summary,#storage-volumes{font-variant-numeric:tabular-nums}
+#storage-key{max-width:100%;overflow-wrap:anywhere}
+#storage-protection[data-tone=bad],#storage-volumes [data-tone=bad]{color:var(--danger)}
 #storage-meter{display:block;width:100%;height:9px;margin:7px 0;accent-color:var(--accent)}
-#storage-usage:has(+ #storage-warning:not([hidden])) #storage-meter{accent-color:var(--danger)}
+#storage-meter[data-tone=bad]{accent-color:var(--danger)}
 .storage-config{grid-template-columns:minmax(0,1fr) auto}
 .storage-config label,.storage-config select{min-width:0;width:100%}
 @container (max-width:540px){

@@ -171,7 +171,7 @@ class PanelRouteTests(unittest.TestCase):
                 ("interrupted", "installing", "1.8.94", False),
                 ("interrupted", "installing", None, False),
                 ("installed", "complete", "1.8.95", False),
-                ("interrupted", "installing", "1.8.96", True),
+                ("interrupted", "installing", "1.8.97", True),
             ):
                 status = {"phase": phase, "stage": stage}
                 with self.subTest(status=status, latest=latest), patch.object(panel, "read_status", return_value=status), \
