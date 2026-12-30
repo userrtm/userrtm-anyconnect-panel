@@ -105,7 +105,7 @@ def test_initial_issuance_starts_a_stopped_service_without_restart(agent, tmp_pa
     pair = certificate(tmp_path / 'issued', NAME)
     agent.OCSERV.write_text('auth = "pam"\n')
     agent.command.side_effect = lambda *a, **_: SimpleNamespace(returncode=3 if a[1] == 'is-active' else 0,
-                                                                stdout='inactive')
+                                                                stdout='disabled' if 'UnitFileState' in a else 'inactive')
     agent.local_health = Mock(return_value={'vpn_ready': True})
     agent.certificate({'host': NAME, 'port': 443}, pair)
     assert service_changes(agent) == [('systemctl', 'enable', 'ocserv.service'),
@@ -129,6 +129,15 @@ def test_local_rotation_checks_served_leaf_and_dns_san_over_real_loopback_tls(ag
         sock.bind(('127.0.0.1', 0))
         sock.listen()
         sock.settimeout(4)
+        def healthy_listeners(*args, **kwargs):
+            output = ''
+            if args[0] == 'systemctl':
+                output = 'ActiveState=active\nMainPID=223\n'
+            elif args[0] == 'ss':
+                state = 'LISTEN' if 't' in args[1] else 'UNCONN'
+                output = f'{state} 0 0 *:{sock.getsockname()[1]} *:* users:(("ocserv",pid=223,fd=8))'
+            return SimpleNamespace(returncode=0, stdout=output)
+        agent.command.side_effect = healthy_listeners
         def handle():
             with sock.accept()[0] as raw:
                 try:

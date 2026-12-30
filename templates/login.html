@@ -480,8 +480,11 @@
     showSubscription(initialSubscription);
     {% endif %}
     {% if setup.summary or (setup_selected_client and setup.username) %}
+    let subscriptionTimer, checkingSubscription = false, subscriptionRevoked = false;
     async function refreshSubscription(initial = false) {
-      if (document.visibilityState !== 'visible') return;
+      if (checkingSubscription || subscriptionRevoked || document.visibilityState !== 'visible') return;
+      clearTimeout(subscriptionTimer);
+      checkingSubscription = true;
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 9000);
       try {
@@ -490,6 +493,11 @@
           cache:'no-store', credentials:'same-origin', redirect:'error', signal:controller.signal
         });
         if (response.status === 404) {
+          subscriptionRevoked = true;
+          {% if setup.username %}
+          const field = document.getElementById('setup-password');
+          if (field) field.value = field.defaultValue = '';
+          {% endif %}
           const message = document.createElement('p');
           message.textContent = {{ card_copy.unavailable|tojson }};
           if (contact?.open) contact.close();
@@ -518,13 +526,14 @@
         {% endif %}
       } finally {
         clearTimeout(timeout);
+        checkingSubscription = false;
       }
-      window.setTimeout(refreshSubscription, 30000);
+      subscriptionTimer = window.setTimeout(refreshSubscription, 30000);
     }
     {% if setup.pending_usage %}
-    window.setTimeout(() => refreshSubscription(true), 0);
+    subscriptionTimer = window.setTimeout(() => refreshSubscription(true), 0);
     {% else %}
-    window.setTimeout(refreshSubscription, 30000);
+    subscriptionTimer = window.setTimeout(refreshSubscription, 30000);
     {% endif %}
     {% endif %}
 
@@ -552,7 +561,12 @@
     });
     {% endif %}
     document.addEventListener('visibilitychange', () => {
+      {% if setup.summary %}
+      // Refresh only the card. The chooser contains no credentials or selected destination.
+      if (document.visibilityState === 'visible') refreshSubscription();
+      {% else %}
       if (document.visibilityState === 'visible') window.location.reload();
+      {% endif %}
     });
     {% if is_one and setup.username %}
     // Keep the native href and the original tap so iOS can open OneConnect.
@@ -572,13 +586,12 @@
     {% endif %}
     {% if setup.web_login_refresh_seconds %}
     window.setTimeout(() => {
-      if (document.visibilityState === 'visible') window.location.reload();
+      if (!subscriptionRevoked && document.visibilityState === 'visible') window.location.reload();
     }, {{ setup.web_login_refresh_seconds|tojson }} * 1000);
     {% endif %}
     {% if setup_selected_client == 'openconnect' and request.view_args.get('token') and not setup.model_saved %}
     const modelEndpoint = {{ url_for('report_setup_device', token=request.view_args.get('token'))|tojson }};
     const deviceHints = navigator.userAgentData;
-    let deviceModelReport = Promise.resolve(false);
     const reportDeviceModel = (model, platform) => {
       if (model.length < 2 || !['Android', 'iOS'].includes(platform)) return Promise.resolve(false);
       const payload = JSON.stringify({ model, platform });
@@ -590,21 +603,14 @@
       }).then(response => response.ok).catch(() => false);
     };
     if (deviceHints && typeof deviceHints.getHighEntropyValues === 'function') {
-      deviceModelReport = deviceHints.getHighEntropyValues(['model']).then(details => {
+      // The optional report already uses sendBeacon or keepalive. Preserve the
+      // original user gesture for native links even if device hints are slow.
+      deviceHints.getHighEntropyValues(['model']).then(details => {
         const model = typeof details.model === 'string' ? details.model.trim() : '';
         const platform = deviceHints.platform || details.platform || (/\bAndroid\b/i.test(navigator.userAgent) ? 'Android' : '');
         return reportDeviceModel(model, platform);
       }).catch(() => false);
     }
-    document.querySelectorAll('[data-openconnect]').forEach(openConnectLink => {
-      openConnectLink.addEventListener('click', async event => {
-        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        const destination = openConnectLink.href;
-        await Promise.race([deviceModelReport, new Promise(resolve => window.setTimeout(resolve, 1200))]);
-        window.location.assign(destination);
-      });
-    });
     {% endif %}
     {% if combined and setup.username is not none %}
     const password = document.getElementById('setup-password');

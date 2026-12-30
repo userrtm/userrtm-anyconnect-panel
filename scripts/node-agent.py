@@ -18,10 +18,10 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from functools import lru_cache
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
@@ -144,11 +144,55 @@ def has_admission_hooks():
                for key in ('connect-script', 'disconnect-script'))
 
 
+def enrollment_request(config, report, *, one_time):
+    """Never replay an exchange, even when its reply is lost."""
+    try:
+        return fetch(config, report, action='enroll') if one_time else fetch(config, report)
+    except HTTPError as error:
+        if error.code != 401:
+            raise
+        with error:
+            if not node_key_rejected(error):
+                raise ValueError('HTTP 401: Check the panel address and its access settings.') from None
+        if one_time:
+            raise ValueError('HTTP 401: Setup code rejected. It may have expired, been cancelled or already used. '
+                             'Check this node in the panel. Do not cancel a syncing or ready replacement. '
+                             'For a new attempt use a fresh N1- code from this same node.') from None
+        raise ValueError('HTTP 401: Registration key rejected. For a replacement, use the new N1- code '
+                         'from the same node in the panel.') from None
+
+
+@contextmanager
+def enrollment_lock(current):
+    # Do not keep the timer waiting for terminal input. Serialize the exchange
+    # with a running sync and with any other installer, in engine lock order.
+    CONFIG.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with ExitStack() as stack:
+        if RUNTIME.is_dir():
+            sync = stack.enter_context((RUNTIME / 'sync.lock').open('a'))
+            fcntl.flock(sync, fcntl.LOCK_EX)
+        lock = stack.enter_context(CONFIG.with_suffix('.lock').open('a'))
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if read_json(CONFIG, {}) != current:
+            raise ValueError('Node registration changed. Check its current status before retrying.')
+        yield
+
+
 def enrollment(preflight=False, origin=None):
     current = read_json(CONFIG, {})
     guided = bool(origin) and not current
     if current and origin and panel_origin(origin) != current.get('panel'):
         raise ValueError('This VPS is already linked to a different panel.')
+    if (origin and not preflight and current.get('staged') and not current.get('reenroll')
+            and OCSERV.is_file() and RUNTIME.is_dir()):
+        # A cancelled replacement may be retried before the next timer tick.
+        # Only an explicit rejection of this credential can unlock enrollment.
+        try:
+            synchronize()
+        except HTTPError as error:
+            if error.code != 401 or read_json(CONFIG, {}) != {**current, 'reenroll': True}:
+                raise
+            current = {**current, 'reenroll': True}
     retry = origin and current.get('staged') and current.get('reenroll')
     if current and not retry:
         if origin:
@@ -164,7 +208,7 @@ def enrollment(preflight=False, origin=None):
         raise ValueError('Invalid node enrollment key.')
     if retry and (not one_time or config['key'].partition('.')[0] != current['key'].partition('.')[0]):
         raise ValueError('Use a new replacement code for this same node.')
-    reply = fetch(config, {'preflight': True}, action='enroll') if one_time else fetch(config, {})
+    reply = enrollment_request(config, {'preflight': True} if one_time else {}, one_time=one_time)
     host, port = reply['host'], reply['port']
     if not isinstance(host, str) or not NAME.fullmatch(host) or '.' not in host:
         raise ValueError('Invalid VPN hostname in the enrollment response.')
@@ -175,23 +219,25 @@ def enrollment(preflight=False, origin=None):
     if preflight and not retry:
         checks = runpy.run_path(str(Path(__file__).with_name('install-preflight.py')))
         checks['check_node'](host, port)
-    if one_time:
-        exchange = fetch(config, {}, action='enroll')
-        key = exchange.get('key')
-        if (not isinstance(key, str) or not KEY.fullmatch(key)
-                or key.partition('.')[0] != config['key'].partition('.')[0]
-                or (host, port) != (exchange.get('host'), exchange.get('port'))):
-            raise ValueError('Invalid node enrollment response.')
-        config['key'] = key
-        if guided:
-            config['guided'] = True
-        # A cancelled first install or replacement may be retried on this
-        # same unactivated VPS when its credential is explicitly rejected.
-        config['staged'] = True
-    config.update(host=host, port=port)
-    CONFIG.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    write_json(CONFIG, config)
+    with enrollment_lock(current):
+        if one_time:
+            exchange = enrollment_request(config, {}, one_time=True)
+            key = exchange.get('key')
+            if (not isinstance(key, str) or not KEY.fullmatch(key)
+                    or key.partition('.')[0] != config['key'].partition('.')[0]
+                    or (host, port) != (exchange.get('host'), exchange.get('port'))):
+                raise ValueError('Invalid node enrollment response.')
+            config['key'] = key
+            if guided:
+                config['guided'] = True
+            # A cancelled first install or replacement may be retried on this
+            # same unactivated VPS when its credential is explicitly rejected.
+            config['staged'] = True
+        config.update(host=host, port=port)
+        write_json(CONFIG, config)
     print(f'Registered node: {host}:{port}.')
+    if one_time and exchange.get('staged') is True:
+        print('Replacement registered. Do not enroll again. Confirm the switch when this node is ready in the panel.')
 
 
 def prepare_runtime():
@@ -210,8 +256,49 @@ def connectivity_tools():
     return runpy.run_path(CONNECTIVITY)
 
 
+def listener_status(port, protocol, pid=None):
+    """True only if every listener has a confirmed owner. Never transmit PIDs."""
+    flags = '-Hlnup' if protocol == 'udp' else '-Hlntp'
+    try:
+        result = command('ss', flags, f'sport = :{port}', check=False, timeout=1)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if result.returncode:
+        return None
+    rows = [line.split(maxsplit=5) for line in result.stdout.splitlines() if line.strip()]
+    if not rows:
+        return False
+    expected = 'UNCONN' if protocol == 'udp' else 'LISTEN'
+    if any(len(row) != 6 or row[0] != expected or (pid and not row[3].endswith(f':{port}')) for row in rows):
+        return None
+    # A worker may inherit the same socket. Each distinct socket, including
+    # a separate IPv6 bind, must still belong to the service's main process.
+    owners = [re.findall(r'\("([^"]+)",pid=([1-9][0-9]*),', row[5]) for row in rows]
+    if not all(owners):
+        return None
+    return all(any(name in ('ocserv', 'ocserv-main') and (pid is None or owner == pid)
+                   for name, owner in group) for group in owners)
+
+
+def vpn_listeners(port):
+    try:
+        unit = command('systemctl', 'show', '-p', 'ActiveState', '-p', 'MainPID',
+                       'ocserv.service', check=False, timeout=2)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None, None
+    lines = unit.stdout.splitlines()
+    fields = dict(line.split('=', 1) for line in lines if '=' in line)
+    if unit.returncode or len(lines) != 2 or fields.get('ActiveState') != 'active':
+        return None, None
+    pid = fields.get('MainPID', '')
+    if not re.fullmatch(r'[1-9][0-9]{0,9}', pid) or pid == '1':
+        return None, None
+    return listener_status(port, 'tcp', pid), listener_status(port, 'udp', pid)
+
+
 def local_health(config):
     fingerprint = ''
+    connected = False
     try:
         context = ssl.create_default_context()
         # A certificate change must work on mobile clients which require a DNS
@@ -220,6 +307,7 @@ def local_health(config):
         if expected is not None:
             context.hostname_checks_common_name = False
         with socket.create_connection(('127.0.0.1', config['port']), timeout=2) as conn:
+            connected = True
             with context.wrap_socket(conn, server_hostname=config['host']) as tls:
                 expires = int(ssl.cert_time_to_seconds(tls.getpeercert()['notAfter']))
                 fingerprint = hashlib.sha256(tls.getpeercert(binary_form=True)).hexdigest()
@@ -230,18 +318,69 @@ def local_health(config):
     except (OSError, ValueError):
         expires = 0
     nat = command('/usr/local/sbin/ocserv-nat', '--check', check=False, timeout=6)
-    service = command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False)
-    udp = command('ss', '-Hlun', f"sport = :{config['port']}", check=False)
+    tcp, udp = vpn_listeners(config['port'])
     config_text = OCSERV.read_text()
     routes = re.findall(r'(?m)^\s*route\s*=\s*([^#\s]+)', config_text)
     network_checks = {'forwarding': Path('/proc/sys/net/ipv4/ip_forward').read_text().strip() == '1',
                       'routing': not routes or 'default' in routes or '0.0.0.0/0' in routes,
-                      'nat': nat.returncode == 0, 'udp': bool(udp.stdout)}
+                      'nat': nat.returncode == 0, 'tcp': connected and tcp, 'udp': udp}
     recovery_checks = runpy.run_path(TRAFFIC)['recovery_checks'](config_text)
     return {'certificate_expires': expires,
             'setup': {'host': config.get('next_host', config['host']), 'fingerprint': fingerprint},
-            'vpn_ready': bool(expires) and service.returncode == 0 and all(network_checks.values()),
-            'checks': {**network_checks, **recovery_checks, **connectivity_tools()['mtu_diagnostics'](config_text)}}
+            'vpn_ready': bool(expires) and all(network_checks.values()),
+            'checks': {'listener_probe': True, **network_checks, **recovery_checks,
+                       **node_capacity_checks(config_text),
+                       **connectivity_tools()['mtu_diagnostics'](config_text)}}
+
+
+def node_capacity_checks(text):
+    """Bound a managed, single IPv4 pool. Send counts, never configuration or addresses."""
+    facts = {'pool_checked': True}
+    settings = {}
+    section = False
+    custom = False
+    for line in text.splitlines():
+        line = line.partition('#')[0].partition(';')[0].strip()
+        if line.startswith('['):
+            section = True
+        key, sep, value = line.partition('=')
+        if not sep:
+            continue
+        key, value = key.strip().lower(), value.strip()
+        if (key in ('explicit-ipv4', 'config-per-group', 'default-user-config', 'default-group-config',
+                    'supplemental-config') or (key == 'config-per-user' and value.rstrip('/') != str(LIMITS))
+                or (key == 'ping-leases' and value.lower() not in ('no', 'false', '0'))):
+            custom = True
+        if key in ('ipv4-network', 'ipv4-netmask') and section:
+            custom = True
+        if not section and key in ('max-clients', 'ipv4-network', 'ipv4-netmask'):
+            settings.setdefault(key, []).append(value)
+    limits = settings.get('max-clients', [])
+    if len(limits) != 1 or not re.fullmatch(r'[0-9]{1,10}', limits[0]) or not 1 <= int(limits[0]) <= 10**7:
+        return facts
+    facts['client_limit'] = int(limits[0])
+    if custom:
+        return facts
+    try:
+        network, = settings.get('ipv4-network', [])
+        masks = settings.get('ipv4-netmask', [])
+        if '/' not in network:
+            mask, = masks
+            network += '/' + mask
+        elif masks:
+            return facts
+        pool = ipaddress.IPv4Network(network)
+        # Reject host masks and point-to-point variants with version-dependent rules.
+        if (not 1 <= pool.prefixlen <= 30 or pool.is_loopback or pool.is_multicast or pool.is_reserved
+                or pool.is_link_local or pool.network_address.is_unspecified
+                or network.split('/')[1] not in (str(pool.prefixlen), str(pool.netmask))):
+            return facts
+    except ValueError:
+        return facts
+    slots = pool.num_addresses - 3  # network, server endpoint, broadcast
+    facts.update(pool_slots=slots, session_limit=min(slots, facts['client_limit']),
+                 pool_id=hashlib.sha256(str(pool).encode()).hexdigest()[:16])
+    return facts
 
 
 def report_checks(config, health):
@@ -254,29 +393,26 @@ def report_checks(config, health):
     if checks.get('nat') is True:
         checks['udp_forwarding'] = True
     port = config['port']
-    if checks.pop('udp', None) is not None:
-        # The fast local readiness check only knows a socket exists. Do not
-        # report another service on this port as an ocserv UDP listener.
-        try:
-            result = command('ss', '-Hlnup', f'sport = :{port}', check=False, timeout=1)
-            if not result.returncode:
-                rows = [line for line in result.stdout.splitlines() if line.strip()]
-                owners = [re.findall(r'\("([^"]+)",pid=\d+,', row) for row in rows]
-                if any(name in ('ocserv', 'ocserv-main') for group in owners for name in group):
-                    checks['udp'] = True
-                elif not rows or all(owners):
-                    checks['udp'] = False
-        except (OSError, ValueError, subprocess.SubprocessError):
-            pass
+    if checks.get('listener_probe') is not True and checks.get('udp') is True:
+        # Older health snapshots only checked for a bound socket.
+        checks['udp'] = listener_status(port, 'udp')
+    for key in ('tcp', 'udp'):
+        if type(checks.get(key)) is not bool:
+            checks.pop(key, None)
     try:
         tools = connectivity_tools()
     except (OSError, ValueError, ImportError, SyntaxError):
         return checks
     # Optional fields are absent on older releases or unsupported hosts.
-    if 'vpn_config_limits' in tools:
-        limit = tools['vpn_config_limits']().get('ocserv_max_clients')
-        if type(limit) is int and 0 < limit <= 10**7:
-            checks['session_limit'] = limit
+    # Current health already includes capacity from the same config read.
+    # A legacy snapshot may only carry the configured limit.
+    if 'pool_checked' not in checks and 'vpn_config_limits' in tools:
+        try:
+            checks.update(node_capacity_checks(OCSERV.read_text()))
+        except (OSError, UnicodeError):
+            limit = tools['vpn_config_limits']().get('ocserv_max_clients')
+            if type(limit) is int and 0 < limit <= 10**7:
+                checks['session_limit'] = limit
     try:
         allowed = tools['ufw_udp_status'](port, timeout=1)
         if type(allowed) is bool:
@@ -284,13 +420,19 @@ def report_checks(config, health):
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError):
         pass
     try:
-        raw, legacy = (tools['node_engine_report']() if 'node_engine_report' in tools
-                       else (tools['running_ocserv_engine'](), False))
+        single = False
+        if 'node_login_report' in tools:
+            raw, legacy, single = tools['node_login_report']()
+        else:
+            raw, legacy = (tools['node_engine_report']() if 'node_engine_report' in tools
+                           else (tools['running_ocserv_engine'](), False))
         engine = tools['checked_engine'](raw)
         if engine is not None:
             checks['engine'] = engine
             if legacy is True:
                 checks['legacy_prompt'] = True
+            elif single is True:
+                checks['single_prompt'] = True
             if engine['build'] == 'mobile-adaptive' and engine['digest']:
                 marker = Path('/var/lib/userrtm-node-engine/video-origin')
                 if marker.is_file() and re.fullmatch(rb'[a-f0-9]{64} ' + engine['digest'].encode() + b'\n',
@@ -697,7 +839,7 @@ def accept_engine(job, config):
             or job['build'] not in ENGINE_BUILDS or type(job['deadline']) is not int
             or not 0 < job['deadline'] - time.time() <= 180 or config.get('admission') is not True
             or config.get('next_host') or config.get('staged') or not has_admission_hooks()
-            or NODE_VERSION.read_text().strip() != '1.8.95'):
+            or NODE_VERSION.read_text().strip() != '1.8.96'):
         return
     run_id = job['id']
     if engine_state().get('engine_status', {}).get('id') == run_id:
@@ -779,7 +921,7 @@ def prepare_and_align(build, directory, deadline):
     try:
         updater = runpy.run_path(str(NODE_VERSION.with_name('update_panel.py')))
         version, revision = updater['update_candidate']()
-        if version != '1.8.95' or NODE_VERSION.read_text().strip() != version:
+        if version != '1.8.96' or NODE_VERSION.read_text().strip() != version:
             raise ValueError('Node release changed.')
         updater['fetch_release'](version, revision, directory, files=ENGINE_FILES)
         scripts = directory / 'scripts'
@@ -859,6 +1001,25 @@ def sync_lock():
             raise
 
 
+def sync_report(config, report):
+    """Retry a transient first heartbeat once, never a code, usage or login."""
+    if not config.get('staged') or config.get('reenroll') or report.get('revision'):
+        return fetch(config, report)
+    try:
+        return fetch(config, report)
+    except HTTPError as error:
+        if error.code not in (502, 503, 504):
+            raise
+        error.close()
+    except URLError as error:
+        if not isinstance(error.reason, (ConnectionError, TimeoutError)):
+            raise
+    except (ConnectionError, TimeoutError, http.client.IncompleteRead):
+        pass
+    time.sleep(0.5)
+    return fetch(config, report)
+
+
 def synchronize():
     with sync_lock():
         if OCSERV.is_file():
@@ -892,6 +1053,9 @@ def synchronize():
                   'checks': {**report_checks(config, health), **collect_connectivity(),
                              'host_platform': host, 'engine_platform': engine_platform(host),
                              'admission': has_admission_hooks()}}
+        listeners = [report['checks'].get(key) for key in ('tcp', 'udp')]
+        if False in listeners or (report['checks'].get('listener_probe') is True and not all(listeners)):
+            report['vpn_ready'] = False
         video_report(report['checks'], report['telemetry'])
         if report['checks']['admission'] and not config.get('admission'):
             # Seed sessions already active when upgrading before enabling new
@@ -914,7 +1078,7 @@ def synchronize():
                 report['checks']['initial_workers'] = workers
         started = boot_seconds()
         try:
-            reply = fetch(config, report)
+            reply = sync_report(config, report)
         except HTTPError as exc:
             with exc:
                 rejected = node_key_rejected(exc)
@@ -1044,6 +1208,59 @@ def certificate_config(original, cert, key, port, active):
     return header + original[end:], True
 
 
+def certificate_service_active():
+    status = command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode
+    if status == 0:
+        return True
+    if status == 3 and command('systemctl', 'show', '-p', 'ActiveState', '--value',
+                               'ocserv.service').stdout.strip() in ('inactive', 'failed'):
+        return False
+    raise RuntimeError('Cannot determine the VPN service state. Certificate change cancelled.')
+
+
+def certificate_boot_state():
+    state = command('systemctl', 'show', '-p', 'UnitFileState', '--value', 'ocserv.service').stdout.strip()
+    if state not in ('enabled', 'disabled'):
+        raise RuntimeError('Cannot safely restore the VPN boot state. Certificate change cancelled.')
+    return state
+
+
+def restore_certificate_service(original, mode, boot, start_attempted):
+    # Restore the profile before reloading. An error in one rollback step
+    # must not suppress the other independent steps on a stopped node.
+    errors = []
+    try:
+        if original is None:
+            OCSERV.unlink(missing_ok=True)
+        else:
+            atomic_write(OCSERV, original, mode)
+    except OSError:
+        errors.append('configuration')
+    if boot is None:  # Running before the change. Never restart live workers.
+        if not errors:
+            try:
+                if certificate_service_active():
+                    command('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service')
+                else:
+                    command('systemctl', 'start', 'ocserv.service', timeout=35)
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                errors.append('reload')
+    else:
+        for action, needed in [('stop', start_attempted), ('disable', boot == 'disabled')]:
+            if needed:
+                try:
+                    command('systemctl', action, 'ocserv.service', timeout=35)
+                except (OSError, subprocess.SubprocessError):
+                    errors.append(action)
+    try:
+        if certificate_service_active() != (boot is None) or (boot is not None and certificate_boot_state() != boot):
+            errors.append('state')
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        errors.append('state')
+    if errors:
+        raise RuntimeError('VPN certificate rollback incomplete. Check ' + ', '.join(errors) + '.')
+
+
 def certificate(config, files, *, also_cover=None, single=False, rollback=False, check_intent=None):
     host, port = config['host'], config['port']
     if single and (files or also_cover or config.get('next_host')):
@@ -1072,15 +1289,12 @@ def certificate(config, files, *, also_cover=None, single=False, rollback=False,
         # A long ACME request may outlive the pending operation.
         check_intent()
     original = OCSERV.read_bytes() if OCSERV.exists() else None
-    status = command('systemctl', 'is-active', '--quiet', 'ocserv.service', check=False).returncode
-    if status not in (0, 3) or (status == 3 and command(
-            'systemctl', 'show', '-p', 'ActiveState', '--value', 'ocserv.service'
-    ).stdout.strip() not in ('inactive', 'failed')):
-        raise RuntimeError('Cannot determine the VPN service state. Certificate change cancelled.')
-    active = status == 0
+    active = certificate_service_active()
     text, managed = certificate_config((original or b'').decode(), cert, key, port, active)
     if rollback and not (active and managed):
         raise ValueError('The node service was stopped or replaced. Check its certificate manually.')
+    # The running branch never changes enablement, including disabled-but-running nodes.
+    boot = None if active else certificate_boot_state()
     original_mode = OCSERV.stat().st_mode & 0o777 if original is not None else 0o600
     prepare_runtime()
     with tempfile.NamedTemporaryFile(dir=OCSERV.parent) as stream:
@@ -1090,27 +1304,22 @@ def certificate(config, files, *, also_cover=None, single=False, rollback=False,
     atomic_write(OCSERV, text.encode(), original_mode if managed else 0o600)
     # A routine manual renewal must be as gentle as a domain change. Reload
     # only the main process. Do not disconnect workers even on rollback.
-    reload_only = active and managed
+    start_attempted = False
     try:
-        if reload_only:
+        if active:
             command('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service')
         else:
-            command('systemctl', 'enable', 'ocserv.service')
+            if boot == 'disabled':
+                command('systemctl', 'enable', 'ocserv.service')
+            start_attempted = True
             command('systemctl', 'start', 'ocserv.service', timeout=35)
         deadline = time.monotonic() + 12
         while not local_health({**config, '_expected_leaf': expected})['vpn_ready']:
             if time.monotonic() >= deadline:
                 raise RuntimeError('VPN health check failed. Check the served certificate, DNS SAN, chain, ports and ocserv logs.')
             time.sleep(1)
-    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
-        if original is None:
-            OCSERV.unlink(missing_ok=True)
-        else:
-            atomic_write(OCSERV, original, original_mode)
-        if reload_only:
-            command('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service', check=False)
-        else:
-            command('systemctl', 'disable', '--now', 'ocserv.service', check=False)
+    except (Exception, KeyboardInterrupt):
+        restore_certificate_service(original, original_mode, boot, start_attempted)
         raise
     print(f'SSL certificate configured for {host}. Check the node status in the main panel.')
 
@@ -1199,6 +1408,8 @@ def main():
     elif args.action == 'sync':
         prepare_runtime()
         synchronize()
+        if sys.stdout.isatty():
+            print('Node sync succeeded. Check the node status in the panel.')
     elif args.action == 'observe-video':
         observe_video()
     elif args.action == 'align-engine':

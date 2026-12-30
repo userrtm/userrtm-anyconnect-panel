@@ -20,7 +20,8 @@ class InstallerTests(unittest.TestCase):
         self.assertIn('add VPN customers there', self.source)
 
     def test_sandbox_allows_privileged_helper_metadata_writes(self):
-        match = re.search(r"^ReadWritePaths=(.*)$", self.source, re.MULTILINE)
+        panel = self.source.split('cat > /etc/systemd/system/ocserv-panel.service <<UNIT', 1)[1].split('\nUNIT', 1)[0]
+        match = re.search(r"^ReadWritePaths=(.*)$", panel, re.MULTILINE)
         self.assertIsNotNone(match)
         writable = set(match.group(1).split())
         self.assertTrue({"/var/lib/ocserv-panel", "/etc/ocserv", "/etc/ocserv-panel", "/run"}.issubset(writable))
@@ -49,10 +50,13 @@ class InstallerTests(unittest.TestCase):
                 check(443, 'udp', owner='ocserv')
 
     def test_preflight_precedes_package_changes_and_preserves_panel_update_path(self):
-        check = self.source.index('install-preflight.py')
+        check = self.source.index('  check_panel\n')
+        source_check = self.source.index('"$PREFLIGHT" panel-source')
+        self.assertLess(self.source.index('install-preflight.py'), source_check)
+        self.assertLess(source_check, self.source.index('apt-get'))
         end_of_upgrade = self.source.index('Existing panel updated.')
         self.assertLess(end_of_upgrade, check)
-        self.assertLess(check, self.source.index('apt-get', end_of_upgrade))
+        self.assertLess(check, self.source.index('  apt-get ', end_of_upgrade))
         upgrade = self.source[:end_of_upgrade]
         self.assertLess(upgrade.index('if ! /usr/bin/python3 -I "$APP_SRC/update_panel.py" --check-crypto'),
                         upgrade.index('apt-get'))

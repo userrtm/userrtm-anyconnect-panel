@@ -42,13 +42,13 @@ def test_web_password_invalidates_both_browsers_but_not_other_admin(panel):
     second, _ = sign_in(load_module("second_admin_worker", "app.py"))
     other, _ = sign_in(panel, "other")
     response = first.post("/api/admin/password", base_url=BASE, headers={"X-CSRF-Token": csrf},
-                          json={"current": "before", "new": "after"})
+                          json={"current": "before", "new": "updated test passphrase"})
     assert response.status_code == 200 and response.json["logout"]
     for session in (first, second):
         assert session.get("/api/state", base_url=BASE).status_code == 401
         assert session.get("/", base_url=BASE).location == "/login"
     assert other.get("/", base_url=BASE).status_code == 200
-    sign_in(panel, password="after")
+    sign_in(panel, password="updated test passphrase")
 
 
 @pytest.mark.parametrize("operation", ["username", "password"])
@@ -66,12 +66,12 @@ def test_menu_revokes_sessions_and_keeps_encrypted_records(panel, installed, ope
     program = program.replace("/etc/ocserv-panel/secret_key", str(h.SECRET_KEY))
     # Never read from the test runner's controlling terminal.
     program = "import getpass\ngetpass.getpass = input\n" + program
-    changes = ["manager\nrenamed\n", "renamed\nmanager\n"] if operation == "username" else ["manager\nafter\nafter\n"]
+    changes = ["manager\nrenamed\n", "renamed\nmanager\n"] if operation == "username" else ["manager\nafter test phrase\nafter test phrase\n"]
     for data in changes:
         subprocess.run([sys.executable, "-c", program, str(h.PANEL_DATABASE), operation],
                        text=True, input=data, capture_output=True, timeout=10, check=True)
     assert client.get("/api/state", base_url=BASE).status_code == 401
-    sign_in(panel, password="before" if operation == "username" else "after")
+    sign_in(panel, password="before" if operation == "username" else "after test phrase")
     assert h.SECRET_KEY.read_bytes() == original
     assert h.customer_setup(setup["setup_token"], skip_web_login=True)["password"] == "vpn-password"
     assert h.node_action({"op": "reveal_node_key", "id": node["id"]})["key"] == node["key"]

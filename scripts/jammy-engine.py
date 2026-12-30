@@ -1,6 +1,8 @@
 """Fresh Jammy panels only. Preserve worker isolation with the native stock 1.6.1 build."""
 import hashlib
+import importlib.util
 import os
+from os import getenv
 from pathlib import Path
 import platform
 import runpy
@@ -8,11 +10,30 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+INSTALL_STATE = Path('/var/lib/userrtm-panel-install.state')
 PREFIX = Path('/opt/userrtm-ocserv/1.6.1')
 DROP = Path('/etc/systemd/system/ocserv.service.d/80-userrtm-jammy.conf')
 # The unpublished candidate can be tested offline using precisely this archive.
 # Published builds go through the normal GitHub release and workflow checks.
 LAB_DIGEST = 'd6c931fd8ce1b4f2fad8fd786f2c746f5202b0cb1d5be7bac8f136149d0a1a0f'
+
+
+def release_verifier(version):
+    if not os.path.lexists(INSTALL_STATE):
+        return runpy.run_path(str(ROOT / 'update_panel.py'))
+    preflight = runpy.run_path(str(ROOT / 'scripts/install-preflight.py'))
+    stage, _, _ = preflight['check_panel_state'](INSTALL_STATE, version)
+    if stage != 'units':
+        raise ValueError('Unexpected Jammy installation stage.')
+
+    # Resolve both update_candidate and download_engines against this exact
+    # published release. Keep all normal workflow, tag and asset checks intact.
+    spec = importlib.util.spec_from_file_location('install_release', ROOT / 'update_panel.py')
+    verifier = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(verifier)
+    read = verifier.api_json
+    verifier.api_json = lambda path: read('releases/tags/v' + version if path == 'releases/latest' else path)
+    return vars(verifier)
 
 
 def fetch(path, bundle):
@@ -24,9 +45,10 @@ def fetch(path, bundle):
             raise ValueError('Jammy archive does not match the test candidate.')
         path.write_bytes(data)
         return
-    updater = runpy.run_path(str(ROOT / 'update_panel.py'))
+    installed = (ROOT / 'VERSION').read_text().strip()
+    updater = release_verifier(installed)
     version, revision = updater['update_candidate']()
-    if version != (ROOT / 'VERSION').read_text().strip():
+    if version != installed or revision != getenv('USERRTM_INSTALL_COMMIT', revision):
         raise ValueError('Use the matching published installer or the complete offline test package.')
     agent = runpy.run_path(str(ROOT / 'scripts/node-agent.py'))
     agent['download_engines'](updater, version, revision, path, 'ubuntu22')

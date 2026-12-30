@@ -247,7 +247,8 @@ class HelperTests(unittest.TestCase):
 
     def test_direct_subscription_can_use_existing_panel_certificate(self):
         helper.PANEL_CERTIFICATE.touch()
-        with patch.object(helper, "run", return_value=SimpleNamespace(returncode=0)) as commands:
+        match = SimpleNamespace(returncode=0, stdout="Hostname panel.example.com does match certificate\n")
+        with patch.object(helper, "run", return_value=match) as commands:
             settings = helper.save_network_settings({"primary_host": "vpn.example.com",
                                                      "subscription_base_url": "https://panel.example.com:8443"})
         self.assertEqual(settings["subscription_base_url"], "https://panel.example.com:8443")

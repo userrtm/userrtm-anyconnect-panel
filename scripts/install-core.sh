@@ -97,6 +97,40 @@ for tool in /usr/bin/python3 flock; do
 done
 exec 9>/run/userrtm-panel-install.lock
 flock -n 9 || { echo "A panel installation is already running." >&2; exit 1; }
+# Keep this dependency in a separate drop-in. Updating the generated unit
+# must not remove ordering, nor should it change the DNS opt-in setting.
+install_dns_guard() {
+  local dir=/etc/systemd/system/userrtm-dns-router.service.d target tmp
+  target="$dir/90-userrtm-nat.conf"
+  [[ ! -L $dir && ! -L $target ]] || return 1
+  install -d -o root -g root -m 0755 "$dir"
+  tmp="$(mktemp "$dir/.nat.XXXXXX")"
+  cat > "$tmp" <<'GUARD'
+[Unit]
+Requires=ocserv-nat.service
+After=ocserv-nat.service
+
+[Service]
+ReadWritePaths=-/run/xtables.lock
+ExecStartPre=/usr/local/sbin/ocserv-nat --check
+GUARD
+  chmod 0644 "$tmp"
+  mv -fT "$tmp" "$target"
+}
+install_error() {
+  case "${LC_ALL:-${LC_MESSAGES:-${LANG:-en}}}" in
+    tr*) echo "$1" >&2 ;;
+    ru*) echo "$3" >&2 ;;
+    tk*) echo "$4" >&2 ;;
+    *) echo "$2" >&2 ;;
+  esac
+  exit 1
+}
+# Check the private source before executing an updater or installing a helper.
+PREFLIGHT="$APP_SRC/scripts/install-preflight.py"
+/usr/bin/python3 -I "$PREFLIGHT" panel-source ||
+  install_error 'Kurulum kaynağını ve izinlerini denetleyin.' 'Check the installer source and permissions.' \
+    'Проверьте источник установки и права.' 'Gurnama çeşmesini we rugsatlaryny barlaň.'
 if [[ ! -e "$INSTALL_STATE" && ! -L "$INSTALL_STATE" &&
       -f /opt/ocserv-panel/VERSION && -f /etc/systemd/system/ocserv-panel.service ]]; then
   # The privileged helper runs under the system interpreter, outside the panel venv.
@@ -107,13 +141,14 @@ if [[ ! -e "$INSTALL_STATE" && ! -L "$INSTALL_STATE" &&
     apt-get install -y --no-install-recommends --no-remove python3-cryptography
     /usr/bin/python3 -I "$APP_SRC/update_panel.py" --check-crypto
   fi
+  # The updater owns the DNS guard and certificate copier on upgrades.
+  # Do not overwrite local overrides after the rollback boundary.
   /usr/bin/python3 -I "$APP_SRC/update_panel.py" --local "$APP_SRC"
   echo "Existing panel updated."
   exit 0
 fi
 # The checkpoint is outside /var/lib/ocserv-panel (writable by the service).
 # It contains only the next step, source release and the two public hostnames.
-PREFLIGHT="$APP_SRC/scripts/install-preflight.py"
 RELEASE="$(<"$APP_SRC/VERSION")"
 VPN_PORT=443
 PANEL_PORT=8443
@@ -198,6 +233,7 @@ fi
 check_firewall() {
   UFW_ACTIVE=no
   HTTP_BLOCKED=no
+  UFW_RULES=
   if command -v ufw >/dev/null 2>&1; then
     local status
     status="$(LC_ALL=C ufw status)" || stop_install "Unable to inspect UFW. Check the firewall before setup."
@@ -206,12 +242,27 @@ check_firewall() {
       'Status: inactive'*) ;;
       *) stop_install "Unable to determine UFW status." ;;
     esac
+    if [[ "$UFW_ACTIVE" == yes ]]; then
+      UFW_RULES="$status"
+      if grep -Eq '^(443|8443)(/(tcp|udp))?[[:space:]].*(DENY|REJECT|LIMIT)' <<< "$status"; then
+        install_error 'Mevcut 443 veya 8443 kısıtlaması korundu. Güvenlik duvarını kontrol edin.' \
+          'An existing 443 or 8443 restriction was preserved. Review the firewall.' \
+          'Ограничение порта 443 или 8443 сохранено. Проверьте сетевой экран.' \
+          '443 ýa-da 8443 portunyň çäklendirmesi saklandy. Gorag diwaryny barlaň.'
+      fi
+    fi
     if [[ "$UFW_ACTIVE" == yes ]] && grep -Eq '^80(/tcp)?[[:space:]].*(DENY|REJECT)' <<< "$status"; then
       HTTP_BLOCKED=yes
       if [[ "${1:-}" == acme ]]; then
         stop_install "UFW blocks 80/TCP. Review this rule before using Let's Encrypt."
       fi
     fi
+  fi
+}
+allow_unconfigured_port() {
+  # Do not broaden an existing source-specific ALLOW rule.
+  if ! grep -Eq "^${1%/*}(/${1#*/})?[[:space:]]" <<< "$UFW_RULES"; then
+    ufw allow "$1"
   fi
 }
 certificate_covers_profile() {
@@ -252,7 +303,7 @@ if [[ "$STAGE" == certificate ]]; then
     [[ ! -f "$LINEAGE/fullchain.pem" ]] || CERT_DOMAINS+=(--expand --cert-name "$DOMAIN")
     EMAIL="$(/usr/bin/python3 -I "$APP_SRC/helper/ocserv-panel-helper" --acme-email)"
     echo "Let's Encrypt needs inbound 80/TCP at the VPS provider firewall."
-    if [[ "$UFW_ACTIVE" == yes ]]; then ufw allow 80/tcp; fi
+    if [[ "$UFW_ACTIVE" == yes ]]; then allow_unconfigured_port 80/tcp; fi
     certbot certonly --standalone --non-interactive --agree-tos --email "$EMAIL" "${CERT_DOMAINS[@]}"
     certificate_covers_profile || stop_install "Certificate validation failed. Check $LINEAGE before retrying."
   else
@@ -388,7 +439,6 @@ chmod 0440 /etc/sudoers.d/ocserv-panel
 visudo -cf /etc/sudoers.d/ocserv-panel
 
 id -u ocserv-panel >/dev/null 2>&1 || useradd --system --home-dir /var/lib/ocserv-panel --create-home --shell /usr/sbin/nologin ocserv-panel
-getent group ssl-cert >/dev/null 2>&1 && usermod -aG ssl-cert ocserv-panel || true
 install -d -o ocserv-panel -g ocserv-panel -m 0750 /var/lib/ocserv-panel
 install -d -o root -g ocserv-panel -m 0750 /etc/ocserv-panel
 install -d -o root -g ocserv-panel -m 0750 /etc/ocserv-panel/tls
@@ -418,8 +468,23 @@ LINEAGE="${1:?Usage: ocserv-panel-sync-cert /etc/letsencrypt/live/<domain>}"
   echo "Certificate or private key is unavailable in $LINEAGE" >&2
   exit 1
 }
-install -o root -g ocserv-panel -m 0640 "$LINEAGE/fullchain.pem" /etc/ocserv-panel/tls/fullchain.pem
-install -o root -g ocserv-panel -m 0640 "$LINEAGE/privkey.pem" /etc/ocserv-panel/tls/privkey.pem
+tls=/etc/ocserv-panel/tls
+stage="$(mktemp -d "$tls/.sync.XXXXXX")"
+trap 'rm -rf -- "$stage"' EXIT
+for pem in fullchain.pem privkey.pem; do
+  [[ ! -L "$tls/$pem" ]]
+  install -o root -g ocserv-panel -m 0640 "$LINEAGE/$pem" "$stage/$pem"
+done
+/usr/bin/python3 -I -c 'import ssl,sys; ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(
+    sys.argv[1], sys.argv[2], password=b"")' "$stage/fullchain.pem" "$stage/privkey.pem"
+openssl x509 -in "$stage/fullchain.pem" -noout -checkend 0 >/dev/null
+if [[ -f $tls/fullchain.pem ]]; then cp -p "$tls/fullchain.pem" "$stage/previous"; fi
+mv -fT "$stage/fullchain.pem" "$tls/fullchain.pem"
+if ! mv -fT "$stage/privkey.pem" "$tls/privkey.pem"; then
+  if [[ -f $stage/previous ]]; then mv -fT "$stage/previous" "$tls/fullchain.pem"
+  else rm -f "$tls/fullchain.pem"; fi
+  exit 1
+fi
 SYNC_CERT
 chmod 0750 /usr/local/sbin/ocserv-panel-sync-cert
 /usr/local/sbin/ocserv-panel-sync-cert "/etc/letsencrypt/live/${DOMAIN}"
@@ -506,7 +571,12 @@ WantedBy=multi-user.target
 UNIT
 
 mkdir -p /etc/letsencrypt/renewal-hooks/deploy
-cat > /etc/letsencrypt/renewal-hooks/deploy/restart-ocserv-services <<HOOK
+# --setup converts the compatibility template to the locked reload hook.
+# Never make this intermediate template executable, even if setup is interrupted.
+hook=/etc/letsencrypt/renewal-hooks/deploy/restart-ocserv-services
+[[ ! -L $hook ]] || incomplete
+hook_tmp="$(mktemp "$hook.XXXXXX")"
+cat > "$hook_tmp" <<HOOK
 #!/bin/sh
 set -eu
 if [ "\${RENEWED_LINEAGE:-}" = "/etc/letsencrypt/live/${DOMAIN}" ]; then
@@ -514,7 +584,7 @@ if [ "\${RENEWED_LINEAGE:-}" = "/etc/letsencrypt/live/${DOMAIN}" ]; then
 fi
 systemctl restart ocserv.service ocserv-panel.service nginx.service
 HOOK
-chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/restart-ocserv-services
+mv -fT "$hook_tmp" "$hook"
 
 /usr/bin/python3 -I "$APP_SRC/update_panel.py" --setup
 if ! /usr/bin/python3 -I "$APP_SRC/update_panel.py" --speed-sysctl auto; then
@@ -548,25 +618,42 @@ if [[ "$STAGE" == admin ]]; then
   checkpoint network
 fi
 [[ "$(admin_status)" == saved ]] || incomplete
+certificate_covers_profile || stop_install "Certificate unavailable. Check $LINEAGE before retrying."
 if [[ "$STAGE" == network ]]; then
   /usr/bin/python3 -I "$PREFLIGHT" panel "$DOMAIN" "$SUBSCRIPTION_HOST"
   check_firewall
   if [[ "$UFW_ACTIVE" == yes ]]; then
-    if [[ "${HTTP_BLOCKED:-no}" != yes ]]; then ufw allow 80/tcp; fi
-    ufw allow 443/tcp
-    ufw allow 443/udp
-    ufw allow 8443/tcp
+    if [[ "${HTTP_BLOCKED:-no}" != yes ]]; then allow_unconfigured_port 80/tcp; fi
+    allow_unconfigured_port 443/tcp
+    allow_unconfigured_port 443/udp
+    allow_unconfigured_port 8443/tcp
   fi
+  # The distribution package may already have launched a stock daemon.
+  # Start the configured service only once, without an enable --now/restart pair.
+  /usr/bin/python3 -I "$PREFLIGHT" panel-idle ||
+    install_error 'VPN oturumları etkin veya durum bilinmiyor. Kurulum durduruldu.' \
+      'VPN sessions are active or unknown. Installation paused.' \
+      'Сеансы VPN активны или их состояние неизвестно. Установка приостановлена.' \
+      'VPN birikmeleri işjeň ýa-da ýagdaýy näbelli. Gurnama saklandy.'
   systemctl daemon-reload
-  systemctl enable --now ocserv-nat.service
+  systemctl enable ocserv-nat.service ocserv.service
   systemctl restart ocserv-nat.service
-  systemctl enable --now ocserv.service
   systemctl restart ocserv.service
   checkpoint services
 fi
+# Also handle a reboot between service activation and the final health check.
+install_dns_guard
+systemctl daemon-reload
+systemctl start ocserv-nat.service
+systemctl start ocserv.service
 systemctl enable --now ocserv-panel.service
 systemctl enable --now ocserv-panel-expire.timer
 systemctl enable userrtm-dns-router.service
+/usr/bin/python3 -I "$PREFLIGHT" panel-ready "$RELEASE" ||
+  install_error 'Kurulum tamamlanmadı. Sertifikayı, HTTPS sürümünü ve hizmetleri kontrol edin. Kayıt korundu.' \
+    'Installation incomplete. Check the certificate, HTTPS version and services. Checkpoint retained.' \
+    'Установка не завершена. Проверьте сертификат, версию HTTPS и службы. Этап сохранён.' \
+    'Gurnama tamamlanmady. Şahadatnamany, HTTPS wersiýasyny we hyzmatlary barlaň. Ädim saklandy.'
 rm -f "$INSTALL_STATE"
 
 echo

@@ -56,7 +56,10 @@ def installed(tmp_path):
     helper = load_module("restore_helper", "helper/ocserv-panel-helper")
     for key, value in vars(helper).items():
         if isinstance(value, Path):
-            setattr(helper, key, rooted(value))
+            local = rooted(value)
+            if key == 'CUSTOMER_LOCK':
+                local = type(value)(local)
+            setattr(helper, key, local)
     helper.Path = rooted
     helper.TRAFFIC = str(SOURCE / "helper/panel-traffic")
     helper.os = SimpleNamespace(**vars(os))
