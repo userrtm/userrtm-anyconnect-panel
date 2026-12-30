@@ -120,11 +120,24 @@ def request_admission(event):
 
 def _request_admission(event):
     config = read_json(CONFIG, {})
+    group = ''
+    if event['event'] == 'connect':
+        supplied = event.get('device_group', '')
+        reported = os.environ.get('GROUPNAME', '')
+        if not isinstance(supplied, str) or (supplied and reported and supplied != reported):
+            return False
+        if supplied or reported.startswith('ac98-'):
+            group = supplied or reported
+            if not re.fullmatch(r'ac98-[a-f0-9]{40}', group) or config.get('admission') is not True:
+                return False
+            event = {**event, 'device_group': group}
     if not config.get('admission'):
         return True
     if event['event'] == 'connect':
         snapshot = read_json(SNAPSHOT, {})
         account = snapshot.get('accounts', {}).get(event['username'])
+        if group and (snapshot.get('device_gateway') != 'ready' or group not in snapshot.get('device_groups', [])):
+            return False
         if (not account or snapshot.get('deadline', 0) <= boot_seconds()
                 or (account[1] and account[1] <= int(time.time()))
                 or event['username'] in read_json(REVOCATIONS, [])):
@@ -133,7 +146,10 @@ def _request_admission(event):
         material = f"{snapshot.get('usage_epoch', '')}\0{generation}\0{account[0]}"
         event = {**event, 'proof': hashlib.sha256(material.encode()).hexdigest()}
     response = fetch(config, event, action='admission')
-    return isinstance(response, dict) and response.get('allowed') is True
+    # An older panel can validate the account proof but knows nothing about
+    # revoked devices. Never interpret its ordinary allowance as a device grant.
+    return (isinstance(response, dict) and response.get('allowed') is True
+            and (not group or response.get('device_allowed') is True))
 
 
 def has_admission_hooks():
@@ -839,7 +855,7 @@ def accept_engine(job, config):
             or job['build'] not in ENGINE_BUILDS or type(job['deadline']) is not int
             or not 0 < job['deadline'] - time.time() <= 180 or config.get('admission') is not True
             or config.get('next_host') or config.get('staged') or not has_admission_hooks()
-            or NODE_VERSION.read_text().strip() != '1.8.97'):
+            or NODE_VERSION.read_text().strip() != '1.8.98'):
         return
     run_id = job['id']
     if engine_state().get('engine_status', {}).get('id') == run_id:
@@ -921,7 +937,7 @@ def prepare_and_align(build, directory, deadline):
     try:
         updater = runpy.run_path(str(NODE_VERSION.with_name('update_panel.py')))
         version, revision = updater['update_candidate']()
-        if version != '1.8.97' or NODE_VERSION.read_text().strip() != version:
+        if version != '1.8.98' or NODE_VERSION.read_text().strip() != version:
             raise ValueError('Node release changed.')
         updater['fetch_release'](version, revision, directory, files=ENGINE_FILES)
         scripts = directory / 'scripts'
@@ -1020,7 +1036,58 @@ def sync_report(config, report):
     return fetch(config, report)
 
 
-def synchronize():
+@lru_cache(maxsize=1)
+def device_gateway_module():
+    # Older updaters install a fixed set of node files. The helper shipped
+    # with that same release contains the matching gateway implementation.
+    module = Path(__file__).resolve().with_name('device-gateway.py')
+    if module.is_file():
+        return runpy.run_path(str(module))
+    helper = module.with_name('ocserv-node-connectivity')
+    return runpy.run_path(str(helper))['device_gateway_module']()
+
+
+def device_enabled():
+    return OCSERV.is_file() and str(OCSERV.parent / 'userrtm-devices/device-ca.pem') in OCSERV.read_text()
+
+
+def apply_device_trust(config, bundle, *, manual=False):
+    """The sync lock is held. Do not wait behind ACME or a domain change."""
+    with CONFIG.with_suffix('.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if not manual and not device_enabled():
+            return {}
+        if config != read_json(CONFIG, {}):
+            raise RuntimeError('Node registration changed during device update.')
+        admission = config.get('admission') is True and has_admission_hooks()
+        if bundle is not None and (not admission or config.get('staged') or config.get('reenroll')
+                                   or config.get('next_host')
+                                   or 'DEVICE_ADMISSION = 1' not in Path(TRAFFIC).read_text().splitlines()):
+            raise ValueError('Device login requires a stable node and online account checks.')
+        module = device_gateway_module()
+        state = module['apply_gateway'](
+            bundle, config_path=OCSERV, directory=OCSERV.parent / 'userrtm-devices', command=command,
+            admission=admission, allow_restart=manual, gate=RUNTIME / 'engine-admission.lock',
+            health=lambda: local_health(config).get('vpn_ready') is True)
+        if state != 'ready':
+            return {}
+        return {'device_gateway': 'ready', 'device_groups': sorted(module['validated_groups'](bundle))}
+
+
+def disable_device_login():
+    """Withdrawal is local and remains available if the panel is unavailable."""
+    with sync_lock():
+        if not device_enabled():
+            return
+        snapshot = read_json(SNAPSHOT, {})
+        if snapshot:
+            snapshot.pop('device_groups', None)
+            snapshot.pop('device_gateway', None)
+            write_json(SNAPSHOT, snapshot)
+        apply_device_trust(read_json(CONFIG, {}), None, manual=True)
+
+
+def synchronize(*, enable_devices=False):
     with sync_lock():
         if OCSERV.is_file():
             try:
@@ -1053,6 +1120,12 @@ def synchronize():
                   'checks': {**report_checks(config, health), **collect_connectivity(),
                              'host_platform': host, 'engine_platform': engine_platform(host),
                              'admission': has_admission_hooks()}}
+        device_status = 'off'
+        if enable_devices:
+            device_status = 'pending'
+        elif device_enabled():
+            device_status = 'ready' if snapshot.get('device_gateway') == 'ready' else 'error'
+        report['checks']['device_gateway'] = device_status
         listeners = [report['checks'].get(key) for key in ('tcp', 'udp')]
         if False in listeners or (report['checks'].get('listener_probe') is True and not all(listeners)):
             report['vpn_ready'] = False
@@ -1123,10 +1196,40 @@ def synchronize():
         if guarded_refresh:
             # Keep the gate closed until old credentials and limits are replaced.
             apply_accounts(accounts)
-        write_json(SNAPSHOT, {'revision': revision, 'accounts': accounts, 'deadline': started + LEASE_SECONDS,
-                              'usage_epoch': reply.get('usage_epoch', ''), 'usage_resets': reply.get('usage_resets', {})})
+        refreshed = {'revision': revision, 'accounts': accounts, 'deadline': started + LEASE_SECONDS,
+                     'usage_epoch': reply.get('usage_epoch', ''), 'usage_resets': reply.get('usage_resets', {})}
+        # Keep the existing snapshot visible during a routine, unchanged
+        # refresh. The online proof and its original deadline still apply.
+        # Changed account revisions are fenced before any trust work.
+        stable = (device_status == 'ready' and snapshot.get('revision') == revision
+                  and reply.get('admission') is True and not guarded_refresh
+                  and snapshot.get('usage_epoch') == refreshed['usage_epoch']
+                  and snapshot.get('usage_resets') == refreshed['usage_resets'])
+        if not stable:
+            write_json(SNAPSHOT, refreshed)
         if not guarded_refresh:
             apply_accounts(accounts)
+        if device_status != 'off':
+            # A missing manifest (including panel rollback) withdraws all
+            # device grants. Publish fresh grants only after ocserv validation.
+            # A failed device update must never prevent revocations, password
+            # sync or traffic accounting for all of the other customers.
+            bundle = reply.get('device_trust') if reply.get('admission') is True else None
+            try:
+                if enable_devices and bundle is None:
+                    raise ValueError('The panel did not authorize device login on this node.')
+                devices = apply_device_trust(config, bundle, manual=enable_devices)
+                if not devices and enable_devices:
+                    raise RuntimeError('Device login is not active.')
+            except (OSError, ValueError, RuntimeError, TypeError, KeyError, ImportError,
+                    subprocess.SubprocessError) as error:
+                devices = {}
+                if enable_devices:
+                    raise RuntimeError('Device login activation failed. Verify the panel, idle sessions, '
+                                       'VPN configuration and service health.') from error
+                print(f'Device login unavailable ({type(error).__name__}). Password sync retained.', file=sys.stderr)
+            if devices or stable:
+                write_json(SNAPSHOT, {**refreshed, **devices})
         requested = reply.get('disconnect_sessions')
         if isinstance(requested, dict) and requested and all(isinstance(keys, list) for keys in requested.values()):
             try:
@@ -1388,6 +1491,10 @@ def main():
     enroll.add_argument('origin', nargs='?')
     for action in ('prepare', 'sync', 'enable-telemetry', 'repair-transport', 'observe-video'):
         sub.add_parser(action)
+    devices = sub.add_parser('device-login', help='Opt in or out of device login. Requires zero VPN sessions.')
+    mode = devices.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--enable', action='store_true')
+    mode.add_argument('--disable', action='store_true')
     align = sub.add_parser('align-engine')
     align.add_argument('run_id')
     align.add_argument('build', choices=ENGINE_BUILDS)
@@ -1410,6 +1517,14 @@ def main():
         synchronize()
         if sys.stdout.isatty():
             print('Node sync succeeded. Check the node status in the panel.')
+    elif args.action == 'device-login':
+        prepare_runtime()
+        if args.enable:
+            synchronize(enable_devices=True)
+            print('Device login configured. Verify a client connection before expanding deployment.')
+        else:
+            disable_device_login()
+            print('Device login disabled.')
     elif args.action == 'observe-video':
         observe_video()
     elif args.action == 'align-engine':

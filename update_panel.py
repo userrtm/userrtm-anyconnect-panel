@@ -1574,6 +1574,18 @@ def apply_release(staged, *, report=ignore_progress, recovery_source=None, recov
     """Use one transaction for upgrades and manual rollbacks, including rollback of a failed rollback."""
     if pending_marker().is_symlink() or pending_marker().exists():
         raise RuntimeError('Recover the interrupted panel transaction first.')
+    # Old helpers cannot enforce individual device revocations. They must
+    # never run while optional certificate login is active on the hub.
+    if CONFIG.is_file() and b'/userrtm-devices/device-ca.pem' in CONFIG.read_bytes():
+        for name, marker in (('helper/panel-traffic', b'DEVICE_ADMISSION = 1'),
+                             ('helper/ocserv-panel-helper', b'def device_admitted(')):
+            path = FILES[name]
+            if path in staged:
+                content = staged[path][0] if staged[path] else b''
+                if not any(line.startswith(marker) for line in content.splitlines()):
+                    raise RuntimeError('Disable device login on the idle hub before installing legacy software.')
+        if CONFIG in staged and b'/userrtm-devices/device-ca.pem' not in staged[CONFIG][0]:
+            raise RuntimeError('Disable device login on the idle hub before changing authentication.')
     protected = check_tunnel_compatibility(staged)
     protected = check_node_compatibility(staged) or protected
     if protected and CONFIG in staged and recovery_source is None and not CONFIG.is_file():

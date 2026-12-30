@@ -1939,3 +1939,17 @@ body[data-theme="light"] .server-type.is-node{color:#056761;background:#cbf3ed}
   .pending-move-info{grid-template-columns:minmax(0,1fr)}
   .pending-move-info button{grid-area:auto;margin-top:4px}
 }
+
+#device-login-dialog form,#device-login-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;overflow-wrap:anywhere}
+#device-login-panel .button{min-width:0;white-space:normal}
+.cert-device-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px}
+.cert-device-row div{display:grid;gap:4px;min-width:0}
+.cert-device-row small{color:var(--muted)}
+
+/* Device certificate setup. Keep the entire file password visible on phones. */
+#device-enrollment #device-result:not([hidden]){display:grid;min-width:0;gap:10px}
+#device-enrollment .setup-copy-row{grid-template-columns:minmax(0,1fr)}
+#device-enrollment #device-export{font:16px ui-monospace,monospace;letter-spacing:-.03em;text-align:center}
+#device-enrollment .primary,#device-enrollment #device-download{background:#154fcb;border-color:#154fcb;color:white}
+#device-enrollment .primary:disabled{opacity:.7;cursor:progress}
+#device-enrollment [role=status]:empty{display:none}

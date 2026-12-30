@@ -46,6 +46,64 @@ CONTENT_SECURITY_POLICY = (
     "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; "
     "img-src 'self' data:; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 )
+DEVICE_SETUP_COPY = {
+    "tr": {
+        "title": "Bu telefonu kaydet", "label": "Cihaz adı", "phone": "Telefon",
+        "intro": "İlk kurulumda VPN bilgilerini doğrula. Her telefon için ayrı bir sertifika kullan.",
+        "issue": "Sertifika oluştur", "download": "Sertifikayı indir (.p12)",
+        "import_password": "Dosyayı açma parolası", "copied": "Dosya parolası kopyalandı.",
+        "ios": "iPhone’da Dosyalar’dan .p12 dosyasını Cisco Secure Client ile paylaş.",
+        "android": "Android’de Cisco’nun sertifika yönetiminden .p12 dosyasını içe aktar.",
+        "import": "Yukarıdaki parolayı gir. Dosyayı ve parolayı paylaşma. İçe aktardıktan sonra indirilen dosyayı sil.",
+        "after": "Sertifikayı kurduktan sonra bu sayfadaki profili Cisco’ya aktar. Sertifika seçimini Otomatik bırak.",
+        "keep": "Bu ekranı kapatma. Dosya ve parola 5 dakika sonra bu sayfadan kaldırılacak.",
+        "done": "Kurulumu bitir", "expired": "Dosya ve parola bu sayfadan kaldırıldı.",
+        "error": "Kayıt yapılamadı. VPN bilgilerini kontrol et. Gerekirse yöneticiden yeni kayıt izni iste.",
+        "retry": "Çok fazla deneme. 15 dakika sonra tekrar dene.",
+    },
+    "tk": {
+        "title": "Bu telefony bellige al", "label": "Enjamyň ady", "phone": "Telefon",
+        "intro": "Ilkinji gurnamada VPN maglumatlaryňy tassykla. Her telefon üçin aýratyn sertifikat ulan.",
+        "issue": "Sertifikat döret", "download": "Sertifikaty ýükle (.p12)",
+        "import_password": "Faýly açmak üçin parol", "copied": "Faýlyň paroly göçürildi.",
+        "ios": "iPhone-da Faýllar bölüminden .p12 faýlyny Cisco Secure Client bilen paýlaş.",
+        "android": "Android-de .p12 faýlyny Cisco-nyň sertifikat dolandyryş bölümine import et.",
+        "import": "Ýokardaky paroly giriz. Faýly we paroly hiç kime berme. Import edeniňden soň ýüklenen faýly poz.",
+        "after": "Sertifikaty guranyňdan soň şu sahypadaky profili Cisco-a import et. Sertifikatyň saýlawyny Awtomat görnüşinde goý.",
+        "keep": "Bu sahypany ýapma. Faýl we parol 5 minutdan soň bu sahypadan aýrylar.",
+        "done": "Gurnamany tamamla", "expired": "Faýl we parol bu sahypadan aýryldy.",
+        "error": "Bellige alynmady. VPN maglumatlaryňy barla. Gerek bolsa, dolandyryjydan täze rugsat sora.",
+        "retry": "Synanyşyk köp boldy. 15 minutdan gaýtadan synanyş.",
+    },
+    "ru": {
+        "title": "Регистрация телефона", "label": "Название устройства", "phone": "Телефон",
+        "intro": "Подтвердите данные VPN при первой настройке. Используйте отдельный сертификат на каждом телефоне.",
+        "issue": "Создать сертификат", "download": "Скачать сертификат (.p12)",
+        "import_password": "Пароль для открытия файла", "copied": "Пароль файла скопирован.",
+        "ios": "На iPhone в приложении «Файлы» отправьте файл .p12 в Cisco Secure Client через меню «Поделиться».",
+        "android": "На Android импортируйте файл .p12 через управление сертификатами Cisco.",
+        "import": "Введите пароль выше. Никому не передавайте файл и пароль. После импорта удалите скачанный файл.",
+        "after": "Установите сертификат, затем импортируйте профиль с этой страницы в Cisco. Оставьте автоматический выбор сертификата.",
+        "keep": "Не закрывайте страницу. Файл и пароль исчезнут с неё через 5 минут.",
+        "done": "Завершить настройку", "expired": "Файл и пароль удалены со страницы.",
+        "error": "Не удалось зарегистрировать устройство. Проверьте данные VPN. При необходимости запросите у администратора новое разрешение.",
+        "retry": "Слишком много попыток. Повторите через 15 минут.",
+    },
+    "en": {
+        "title": "Register this phone", "label": "Device name", "phone": "Phone",
+        "intro": "Confirm your VPN credentials once during setup. Use a separate certificate for each phone.",
+        "issue": "Create certificate", "download": "Download certificate (.p12)",
+        "import_password": "File password", "copied": "File password copied.",
+        "ios": "On iPhone, share the .p12 file from Files with Cisco Secure Client.",
+        "android": "On Android, import the .p12 file in Cisco certificate management.",
+        "import": "Enter the password above. Keep the file and password private. Delete the download after import.",
+        "after": "Install the certificate, then import the profile on this page into Cisco. Leave certificate selection on Automatic.",
+        "keep": "Keep this page open. The file and password will disappear from this page in 5 minutes.",
+        "done": "Finish setup", "expired": "The file and password have been removed from this page.",
+        "error": "Registration failed. Check your VPN credentials. If needed, ask the administrator to allow registration again.",
+        "retry": "Too many attempts. Try again in 15 minutes.",
+    },
+}
 SETUP_LANGUAGES = {
     "ru": {
         "name": "Русский",
@@ -567,6 +625,9 @@ EVENT_LABELS = {
     "set_tunnel_policy": "Tünel müşteri listesi güncellendi",
     "set_tunnel_display": "Tünel görünümü güncellendi",
     "set_customer_note": "Müşteri notu güncellendi",
+    "device_allow": "Tek kullanımlık cihaz kaydı açıldı",
+    "device_cancel": "Cihaz kayıt izni kapatıldı",
+    "device_revoke": "Cihaz sertifikası iptal edildi",
     "vpn_health_accounts": "Abonelik uyarıları güncellendi",
     "vpn_health_devices": "Cihaz sınırı uyarıları güncellendi",
     "vpn_health_slowdown": "Toplu yavaşlama takibi güncellendi",
@@ -779,6 +840,17 @@ def expire_admin_session():
 
 @app.before_request
 def protect_posts():
+    if request.endpoint == "setup_device_issue" and request.method == "POST":
+        # Never disclose the administrator's CSRF token to a subscription page.
+        # This token belongs to this browser and this particular setup link.
+        token = request.view_args["token"]
+        nonce = session.get("device_nonce")
+        supplied = request.headers.get("X-CSRF-Token", "")
+        if (not request.is_secure or request.headers.get("Origin") != "https://" + request.host
+                or not nonce or len(token) > 128 or not PROFILE_TOKEN_RE.fullmatch(token)
+                or not supplied.isascii() or not secrets.compare_digest(supplied, device_csrf(nonce, token))):
+            return jsonify(code="invalid_csrf"), 403
+        return None
     if request.path.startswith("/api/v1/") or request.endpoint in {"api_server_convert", "api_sync_node", "api_node_enroll", "api_node_intent", "api_node_usage", "api_node_admission", "api_tunnel_sync", "api_youtube_agent", "report_setup_device"}:
         return None
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
@@ -841,7 +913,7 @@ def security_headers(response):
     if request.path.startswith("/api/") or request.endpoint in {"index", "login", "login_post", "logout"}:
         response.headers["Cache-Control"] = "no-store, private"
         response.headers["Pragma"] = "no-cache"
-    if request.endpoint in {"setup_page", "customer_profile", "report_setup_device"}:
+    if request.endpoint in {"setup_page", "customer_profile", "report_setup_device", "setup_device_issue"}:
         response.headers["Cache-Control"] = "no-store, private"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
@@ -1208,7 +1280,7 @@ def setup_qr_library():
     return ""
 
 
-def build_profile(endpoints, *, backups=False, personal=False, openconnect=False):
+def build_profile(endpoints, *, backups=False, personal=False, openconnect=False, device_login=False):
     namespace = "http://schemas.xmlsoap.org/encoding/"
     ET.register_namespace("", namespace)
     root = ET.Element(f"{{{namespace}}}AnyConnectProfile")
@@ -1236,9 +1308,14 @@ def build_profile(endpoints, *, backups=False, personal=False, openconnect=False
             for other, candidate in enumerate(endpoints):
                 if other != index:
                     ET.SubElement(standby, f"{{{namespace}}}HostAddress").text = vpn_server_address(candidate)
-        if personal and index == 0:
+        if personal and (index == 0 or (device_login and not openconnect)):
             mobile = ET.SubElement(entry, f"{{{namespace}}}MobileHostEntryInfo")
-            ET.SubElement(mobile, f"{{{namespace}}}ActivateOnImport").text = "true"
+            if device_login and not openconnect:
+                # Apply the same mobile selection policy to every allowed entry,
+                # including a newly assigned endpoint. Never embed a private key.
+                ET.SubElement(mobile, f"{{{namespace}}}CertificatePolicy").text = "Auto"
+            if index == 0:
+                ET.SubElement(mobile, f"{{{namespace}}}ActivateOnImport").text = "true"
     return b'<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="utf-8")
 
 
@@ -1275,7 +1352,7 @@ def profile_response(details, filename, *, cache_control, retry=None, personal=F
     if openconnect:
         filename = "UserrTM-OpenConnect.xml"
     body = build_profile(profile_servers(details, retry=retry), backups=bool(details.get("tunnel_domains")),
-                         personal=personal, openconnect=openconnect)
+                         personal=personal, openconnect=openconnect, device_login=details.get("device_login") is True)
     disposition = "attachment" if request.args.get("download") == "1" else "inline"
     return Response(body, mimetype="application/xml", headers={
         "Cache-Control": cache_control,
@@ -1576,14 +1653,19 @@ def setup_page(token):
             options["pick"] = endpoint_key(endpoints[0])
         if options:
             profile += "?" + urlencode(options)
-        web_login_code = details.get("web_login_code") if username and selected_client == "cisco" and not preferred else None
+        device_login = bool(username and (details.get("device_login") is True or details.get("device_enrollment") is True))
+        enroll = device_login and selected_client == "cisco" and details.get("device_enrollment") is True and request.is_secure
+        web_login_code = (details.get("web_login_code") if username and selected_client == "cisco"
+                          and not preferred and not device_login else None)
         if web_login_code:
             connect["prefill_password"] = web_login_code
         content = {
             "username": username,
             "access_revision": setup_access_revision(details) if private_client else None,
             "summary": None,
-            "password": details.get("password") if username else None,
+            "password": details.get("password") if username and not device_login else None,
+            "device_login": device_login,
+            "device_csrf": device_csrf(session.setdefault("device_nonce", secrets.token_urlsafe(32)), token) if enroll else None,
             "server": server,
             "standby_servers": standby,
             "ios_cisco": ios_cisco,
@@ -1622,6 +1704,7 @@ def render_setup_response(content, status, language, platform, selected_client):
                                         setup_language=language, setup_copy=SETUP_LANGUAGES[language],
                                         card_copy=SETUP_CARD_COPY[language], portal=SETUP_PORTAL[language],
                                         setup_client_copy=SETUP_CLIENT_COPY[language],
+                                        device_copy=DEVICE_SETUP_COPY[language],
                                         tunnel_copy=SETUP_TUNNEL_COPY[language],
                                         setup_languages=SETUP_LANGUAGES, setup_copy_nonce=nonce,
                                         setup_app_logos=SETUP_APP_LOGOS, setup_clients=SETUP_CLIENTS,
@@ -1637,6 +1720,72 @@ def render_setup_response(content, status, language, platform, selected_client):
         response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY.replace(
             "script-src 'self';", f"script-src 'self' 'nonce-{nonce}';")
     return response
+
+
+def device_csrf(nonce, token):
+    return hmac.digest(nonce.encode(), b"device-issue-v1\0" + token.encode(), "sha256").hex()
+
+
+def device_attempt_delay(token):
+    # Reserve an attempt *before* calling the privileged helper. Concurrent
+    # workers cannot all race past the last attempt. Never store credentials.
+    address = request.remote_addr or "unknown"
+    limits = (("device-ip:" + sha256(address.encode()).hexdigest(), 50),
+              ("device-link:" + sha256(token.encode()).hexdigest(), 5))
+    with closing(db(timeout=2)) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        now = time.time()
+        con.execute("DELETE FROM login_attempts WHERE updated_at < ?", (now - 86400,))
+        attempts = []
+        for key, limit in limits:
+            row = con.execute("SELECT * FROM login_attempts WHERE ip=?", (key,)).fetchone()
+            started = row["updated_at"] if row and now - row["updated_at"] < 900 else now
+            count = row["failures"] if row and started == row["updated_at"] else 0
+            if count >= limit:
+                return ceil(started + 900 - now)
+            attempts.append((key, count + 1, 0, started))
+        con.executemany("INSERT OR REPLACE INTO login_attempts(ip,failures,locked_until,updated_at) VALUES(?,?,?,?)",
+                        attempts)
+    return 0
+
+
+@app.post("/setup/<token>")
+def setup_device_issue(token):
+    """Deliver the password-protected bundle only in the authenticated POST response."""
+    try:
+        body = agent_json(4096)
+        if request.query_string or set(body) != {"username", "password", "label"}:
+            raise ValueError()
+        username, password, label = body["username"], body["password"], body["label"]
+        if (not isinstance(username, str) or not USERNAME_RE.fullmatch(username)
+                or not isinstance(password, str) or not 1 <= len(password) <= 128
+                or any(c in password for c in "\0\r\n")
+                or not isinstance(label, str) or not 1 <= len(label.strip()) <= 64
+                or not label.isprintable()):
+            raise ValueError()
+        password.encode("utf-8")  # Reject unpaired surrogates before invoking the helper.
+    except (ValueError, RecursionError):
+        return jsonify(code="invalid_request"), 400
+    try:
+        delay = device_attempt_delay(token)
+        if delay:
+            return jsonify(code="try_later"), 429, {"Retry-After": str(delay)}
+        export_password = secrets.token_urlsafe(16)
+        if export_password == password:
+            export_password += secrets.token_hex(4)
+        # The helper rechecks account identity, password, current grants,
+        # device limit and the administrator's single-use enrollment window.
+        result = helper({"op": "device_issue", "token": token, "username": username,
+                         "password": password, "label": label.strip(), "export_password": export_password})
+        bundle = result["pkcs12"]
+        if not isinstance(bundle, str) or not 0 < len(bundle) <= 98304 or not base64.b64decode(bundle, validate=True):
+            raise ValueError()
+        return jsonify(pkcs12=bundle, export_password=export_password)
+    except (CustomerProfileNotFound, RuntimeError, ValueError, TypeError, KeyError):
+        # Never echo helper diagnostics, account existence or credentials.
+        return jsonify(code="enrollment_failed"), 403
+    except (OSError, sqlite3.Error, subprocess.TimeoutExpired):
+        return jsonify(code="temporarily_unavailable"), 503
 
 
 @app.post("/setup/<token>/device-info")
@@ -2900,6 +3049,27 @@ def panel_customer_edit(body, username, op, **changes):
     return api_operation({"op": op, "username": username, "expected_profile": token, **changes})
 
 
+@app.post("/api/users/<username>/device-login")
+@login_required
+def api_device_login(username):
+    if not request.is_secure:
+        return jsonify(error="HTTPS required."), 403
+    try:
+        body = agent_json(1024)
+        op = body.get("action")
+        fields = {"action", "expected_profile"}
+        if op == "revoke":
+            fields.add("device_id")
+            if not isinstance(body.get("device_id"), str) or not re.fullmatch(r"[a-f0-9]{40}", body["device_id"]):
+                raise ValueError
+        if op not in ("list", "allow", "cancel", "revoke") or set(body) != fields or not USERNAME_RE.fullmatch(username):
+            raise ValueError
+        return panel_customer_edit(body, username, "device_" + op,
+                                   **({"device_id": body["device_id"]} if op == "revoke" else {}))
+    except (ValueError, RecursionError):
+        return jsonify(error="Invalid device operation."), 400
+
+
 @app.post("/api/users/<username>/note")
 @login_required
 def api_customer_note(username):
@@ -3762,6 +3932,8 @@ def node_agent_operation(operation, max_size):
             payload = {}
         if operation == "node_admission":
             payload = {"admission": {key: body.get(key) for key in ("event", "username", "worker", "grant", "proof")}}
+            if "device_group" in body:
+                payload["admission"]["device_group"] = body["device_group"]
         result = helper({"op": operation, "key": match[1], **payload})
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired):
         return jsonify(error="Node synchronization is temporarily unavailable."), 503
