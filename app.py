@@ -628,6 +628,8 @@ EVENT_LABELS = {
     "device_allow": "Tek kullanımlık cihaz kaydı açıldı",
     "device_cancel": "Cihaz kayıt izni kapatıldı",
     "device_revoke": "Cihaz sertifikası iptal edildi",
+    "device_schedule": "Sunucular boşken parolasız girişin açılması planlandı",
+    "device_unschedule": "Parolasız giriş için bekleyen etkinleştirmeler durduruldu",
     "vpn_health_accounts": "Abonelik uyarıları güncellendi",
     "vpn_health_devices": "Cihaz sınırı uyarıları güncellendi",
     "vpn_health_slowdown": "Toplu yavaşlama takibi güncellendi",
@@ -3055,17 +3057,24 @@ def api_device_login(username):
     if not request.is_secure:
         return jsonify(error="HTTPS required."), 403
     try:
-        body = agent_json(1024)
+        # As for node administration, refuse duplicate keys and URL overrides.
+        body = node_admin_body(1024)
         op = body.get("action")
-        fields = {"action", "expected_profile"}
+        changes = {}
         if op == "revoke":
-            fields.add("device_id")
             if not isinstance(body.get("device_id"), str) or not re.fullmatch(r"[a-f0-9]{40}", body["device_id"]):
                 raise ValueError
-        if op not in ("list", "allow", "cancel", "revoke") or set(body) != fields or not USERNAME_RE.fullmatch(username):
+            changes["device_id"] = body["device_id"]
+        elif op in ("schedule", "unschedule"):
+            if not isinstance(body.get("targets"), str) or not re.fullmatch(r"[a-f0-9]{64}", body["targets"]):
+                raise ValueError
+            changes["targets"] = body["targets"]
+        elif op not in ("list", "allow", "cancel"):
             raise ValueError
-        return panel_customer_edit(body, username, "device_" + op,
-                                   **({"device_id": body["device_id"]} if op == "revoke" else {}))
+        if (set(body) != {"action", "expected_profile", *changes} or not USERNAME_RE.fullmatch(username)
+                or not isinstance(body.get("expected_profile"), str) or len(body["expected_profile"]) > 128):
+            raise ValueError
+        return panel_customer_edit(body, username, "device_" + op, **changes)
     except (ValueError, RecursionError):
         return jsonify(error="Invalid device operation."), 400
 

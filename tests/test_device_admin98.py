@@ -175,7 +175,8 @@ def test_preserve_52_customers_including_cross_node_and_tunnel_grants(personal, 
     monkeypatch.setattr(h, 'local_device_enabled', lambda: True)
     monkeypatch.setattr(h, 'refresh_local_devices', lambda: None)
     a, b = 'a' * 24, 'b' * 24
-    nodes = {key: dict(admission=True, checks={'device_gateway': 'ready'}, last_seen=now)
+    nodes = {key: dict(admission=True, checks={'device_gateway': 'ready'}, last_seen=now,
+                       vpn_ready=True, certificate_expires=now + 3600)
              for key in (a, b)}
     monkeypatch.setattr(h, 'load_nodes', lambda: dict(nodes=nodes, admission={'epoch': '', 'slots': {}}))
     meta = h.load_meta()
@@ -198,6 +199,8 @@ def test_preserve_52_customers_including_cross_node_and_tunnel_grants(personal, 
             row['tunnel'] = 'one.example.test'
     h.save_meta(meta)
     h.PASSWD.write_text(''.join(f'{name}:*:{digest}\n' for name in records))
+    for key in nodes:
+        nodes[key]['revision'] = h.node_accounts(key)[1]
     assert [sum(k in row.get('nodes', []) for row in records.values()) for k in nodes] == [42, 7]
     assert sum('tunnel' in row for row in records.values()) == 10
     def snapshot():

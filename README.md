@@ -4,6 +4,10 @@
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
+## v1.8.99 · Sunucu boşken sertifikayla girişi açma
+
+Yönetici, [etkinleştirme adımlarını](RELEASE-1.8.99.md) izleyerek yalnızca seçtiği hesaba atanmış sunucular için 24 saatlik bir istek oluşturabilir. Güncellemeyi kurmak bu isteği başlatmaz. Her sunucu kendi oturumları bittikten sonra ayrı ayrı geçiş yapar. Cihaz kaydı için yine ayrıca izin gerekir.
+
 ## v1.8.98 · Telefonda sertifikayla giriş
 
 İsteğe bağlıdır ve ilk kurulumda kapalıdır. Uyumlu sunucuları oturum yokken hazırladıktan sonra **Müşteriler → Parolasız giriş** üzerinden bir telefon için 10 dakikalık kayıt izni verebilirsiniz. Müşteri kendi Cisco kurulum bağlantısında kullanıcı adını ve VPN parolasını doğrular. İndirdiği şifreli sertifikayı dosya parolasıyla Cisco’ya bir kez aktarır. Ardından kişisel profilini içe aktarır. Panel, sonradan eklenen yetkili sunucularda da otomatik sertifika seçimini ister. Cisco uygulamasının davranışı telefon ve sunucu sürümüne göre değişebilir. Manuel sunucu ekleme bu ayarı taşımayabilir.
@@ -675,10 +679,10 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 
 ## Tek komutla kurulum
 
-Önce [v1.8.98 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.98) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
+Önce [v1.8.99 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.99) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.98 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.98/install.sh)
+USERRTM_INSTALL_REF=v1.8.99 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.99/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.

@@ -5337,6 +5337,26 @@ const accountWords = {
   deviceRevoke98:['Sertifikayı iptal et','Revoke certificate','Отозвать сертификат','Sertifikaty ýatyr'],
   deviceRevInfo98:['İptal, bu sertifikayla yeni girişleri engeller. Açık oturumlar ve parola ile giriş korunur.','Revocation blocks new sign-ins with this certificate. Existing sessions and password access remain available.','Отзыв блокирует новые входы с этим сертификатом. Текущие сеансы и вход по паролю сохраняются.','Ýatyrmak bu sertifikat bilen täze girişi saklaýar. Açyk sessiýalar we parolly giriş saklanýar.'],
   deviceReadFailed98:['İşlem doğrulanamadı. Cihaz listesini yeniden aç.','Could not confirm. Reopen the device list.','Не удалось подтвердить. Откройте список заново.','Tassyklap bolmady. Sanawy täzeden açyň.'],
+  deviceReady99:['Hazır sunucular','Ready servers','Готовые серверы','Taýýar serwerler'],
+  deviceOnline99:['Hazır','Ready','Готов','Taýýar'],
+  deviceOff99:['Henüz etkin değil','Not enabled yet','Пока не включено','Entek işjeň däl'],
+  deviceUpgrade99:['Node ajanını güncelle','Update the Node agent','Обновите агент Node','Node agentini täzeläň'],
+  deviceCheck99:['Durumu ve eşitlemeyi kontrol et','Check status and sync','Проверьте состояние и синхронизацию','Ýagdaýy we sinhronlaşmagy barlaň'],
+  deviceError99:['Etkinleştirilemedi','Activation failed','Не удалось включить','Işjeňleşdirip bolmady'],
+  deviceOther99:['Başka bir hesap için etkinleştirme bekliyor. Tamamlanınca yenile.','Another account has an activation in progress. Refresh when it finishes.','Для другой учётной записи идёт активация. После завершения обновите список.','Başga bir hasap üçin işjeňleşdirme garaşylýar. Tamamlananda täzeläň.'],
+  deviceSchedule99:['Boşken etkinleştir','Enable when idle','Включить без активных сеансов','Boş wagty işjeňleşdir'],
+  deviceUnschedule99:['Başlamamış işlemleri durdur','Stop unstarted tasks','Остановить незапущенные задания','Başlamadyk işleri duruz'],
+  deviceScheduled99:['Sunucular boşken parolasız girişin açılması planlandı','Passwordless access scheduled for idle servers','Запланировано включение входа без пароля после завершения сеансов','Serwerler boşanda parolsyz girişi açmak meýilleşdirildi'],
+  deviceUnscheduled99:['Parolasız giriş için bekleyen etkinleştirmeler durduruldu','Pending passwordless access activations stopped','Ожидающие задания для входа без пароля остановлены','Parolsyz giriş üçin garaşýan işler duruzyldy'],
+  deviceUntil99:['Sunucuların boşalması bekleniyor. Son tarih','Waiting for idle servers until','Ожидание свободных серверов до','Serwerleriň boşamagyna garaşylýan wagt'],
+  deviceFailed99:['En az bir sunucuda etkinleştirme tamamlanamadı. Tekrar planlamadan önce sunucu durumunu kontrol et.','Activation failed on at least one server. Check server status before scheduling again.','Не удалось включить вход на одном или нескольких серверах. Перед повторным запуском проверьте их состояние.','Iň azyndan bir serwerde işjeňleşdirip bolmady. Gaýtadan meýilleşdirmezden öň serweriň ýagdaýyny barlaň.'],
+  deviceWindow99:['Sunucuların boşalması için 24 saat beklenir.','Servers have 24 hours to become idle.','Система ждёт освобождения серверов до 24 часов.','Serwerleriň boşamagyna 24 sagat garaşylýar.'],
+  deviceConfirm99:[
+    'Önümüzdeki 24 saat içinde her sunucuda ilk etkinleştirme için VPN servisi yalnızca açık oturum kalmadığında yeniden başlar. Yeni bağlantılar kısa süre bekleyebilir. Tüm hesapların parola ile girişi ve sunucu atamaları korunur. Telefon kaydı için ayrıca izin gerekir.',
+    'Over the next 24 hours, each server will restart its VPN service for initial activation only when no sessions are open. New connections may briefly wait. All accounts keep password access and server assignments. Phone enrollment requires separate approval.',
+    'В ближайшие 24 часа для первого включения каждый сервер перезапустит службу VPN только при отсутствии активных сеансов. Новые подключения могут ненадолго задержаться. Вход по паролю и назначения серверов сохранятся для всех аккаунтов. Для регистрации телефона нужно отдельное разрешение.',
+    'Indiki 24 sagadyň dowamynda her serwerde VPN hyzmaty ilkinji gezek işjeňleşdirmek üçin diňe açyk seans galmadyk wagty gaýtadan başlar. Täze birikmeler biraz garaşyp biler. Ähli hasaplaryň parolly girişi we bellenen serwerleri saklanar. Telefony hasaba almak üçin aýratyn rugsat gerek.'],
+  deviceStop99:['Başlayan veya Node’a gönderilen işlemler devam eder. Hazır sunucularda parolasız giriş açık kalır.','Activations already started or sent to a Node will continue. Passwordless access stays enabled on ready servers.','Запущенные или отправленные на Node задания продолжатся. Вход без пароля на готовых серверах останется включённым.','Başlanan ýa-da Node-a iberilen işler dowam eder. Taýýar serwerlerde parolsyz giriş açyk galar.'],
 
   accountRestoredG1:['Müşteri geri yüklendi','Customer restored','Клиент восстановлен','Müşderi dikeldildi'],
   accountPurgedG1:['Müşteri kaydı kalıcı olarak silindi','Customer record permanently deleted','Запись клиента удалена навсегда','Müşderiniň ýazgysy hemişelik pozuldy'],
@@ -5409,6 +5429,8 @@ for (const [index, code] of ['tr','en','ru','tk'].entries()) {
 }
 
 const eventLabels = {
+  'Sunucular boşken parolasız girişin açılması planlandı':'deviceScheduled99',
+  'Parolasız giriş için bekleyen etkinleştirmeler durduruldu':'deviceUnscheduled99',
   'Müşteri geri yüklendi':'accountRestoredG1',
   'Müşteri kaydı kalıcı olarak silindi':'accountPurgedG1',
   'Toplu müşteri işlemi':'accountBatchG1',
@@ -7517,11 +7539,12 @@ function openDeviceLogin98(account) {
       parent.append(row);
       return row;
     }
-    function button(parent, label, action, id) {
+    function button(parent, label, action, fields = {}, approval) {
       const item = line(parent,t(label),'button');
-      item.className = 'button ' + (id ? 'ghost danger' : action === 'allow' ? 'primary' : 'ghost');
+      item.className = 'button ' + (action === 'revoke' ? 'ghost danger' :
+                                    action === 'allow' || action === 'schedule' ? 'primary' : 'ghost');
       item.type = 'button';
-      item.onclick = () => update(action,id);
+      item.onclick = () => update(action,fields,approval);
     }
     line(panel, username + ' · ' + data.devices.length + ' / ' + data.limit, 'strong');
     for (const device of data.devices) {
@@ -7530,10 +7553,40 @@ function openDeviceLogin98(account) {
       const cell = line(row,'','div');
       line(cell,device.label,'strong');
       line(cell,t('deviceUntil98') + ' ' + dateText(device.expires_at),'small');
-      button(row, 'deviceRevoke98', 'revoke', device.id);
+      button(row, 'deviceRevoke98', 'revoke', {device_id:device.id},
+             {title:'deviceRevoke98',message:t('deviceRevInfo98'),danger:true});
     }
     if (data.devices.length) line(panel,t('deviceRevInfo98')).className = 'muted';
-    if (!data.ready) line(panel,t('deviceWait98')).className = 'muted';
+    const plan = data.activation;
+    if (plan?.failed === true) line(panel,t('deviceFailed99')).className = 'modal-error';
+    if (plan && typeof plan.targets === 'string' && /^[a-f0-9]{64}$/.test(plan.targets) &&
+        Array.isArray(plan.names) && plan.names.length && plan.names.every(name => typeof name === 'string' && name.trim()) &&
+        Number.isInteger(plan.ready) && plan.ready >= 0 && plan.ready <= plan.names.length) {
+      line(panel,t('deviceReady99') + ' · ' + plan.ready + ' / ' + plan.names.length,'strong');
+      const states = new Map([['ready','deviceOnline99'],['pending','deviceOff99'],
+                              ['upgrade','deviceUpgrade99'],['failed','deviceError99'],['unavailable','deviceCheck99']]);
+      if (Array.isArray(plan.states) && plan.states.length === plan.names.length && plan.states.every(v=>states.has(v))) {
+        const list = line(panel,'','div');
+        plan.names.forEach((name,i) => {
+          const row = line(list,'','div');
+          line(row,name,'strong');
+          line(row,' · ' + t(states.get(plan.states[i])),'span').className = 'muted';
+        });
+      } else line(panel,plan.names.join(' · ')).className = 'muted';
+      if (plan.other_request === true && !data.ready) line(panel,t('deviceOther99')).className = 'muted';
+      const pending = plan.scheduled === true;
+      if (pending || (!data.ready && plan.scheduled === false && plan.eligible === true && plan.ready < plan.names.length)) {
+        const label = pending ? 'deviceUnschedule99' : 'deviceSchedule99';
+        const hint = pending ? t('deviceUntil99') + ' ' + dateText(plan.until,
+          {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) : t('deviceWindow99');
+        line(panel,hint).className = 'muted';
+        const names = plan.names.map((name,i) => (i + 1) + '. ' + name).join('\n');
+        button(panel,label,pending ? 'unschedule' : 'schedule',{targets:plan.targets}, {
+          title:label, approveLabel:label,
+          message:username + '\n' + names + '\n\n' + t(pending ? 'deviceStop99' : 'deviceConfirm99')
+        });
+      } else if (!data.ready) line(panel,t('deviceWait98')).className = 'muted';
+    } else if (!data.ready) line(panel,t('deviceWait98')).className = 'muted';
     if (data.until) {
       line(panel,t('deviceAllowed98') + ' ' + dateText(data.until, {hour:'2-digit', minute:'2-digit'}));
       button(panel,'deviceCancel98','cancel');
@@ -7543,16 +7596,16 @@ function openDeviceLogin98(account) {
     }
     button(panel,'refresh','list');
   }
-  async function update(action, device_id) {
+  async function update(action, fields = {}, approval) {
     if (busy || signal.signal.aborted) return;
-    if (action === 'revoke' && !await askAction({title:'deviceRevoke98',message:t('deviceRevInfo98'),danger:true})) return;
-    if (signal.signal.aborted) return;
     busy = true;
     error.hidden = true;
     form.setAttribute('aria-busy','true');
     for (const el of panel.querySelectorAll('button')) el.disabled = true;
     try {
-      const result = await api(path,'POST',{action, expected_profile, ...(device_id ? {device_id} : {})},{signal:signal.signal});
+      if (approval && !await askAction(approval)) return;
+      if (signal.signal.aborted || !dialog.open) return;
+      const result = await api(path,'POST',{action, expected_profile, ...fields},{signal:signal.signal});
       if (!signal.signal.aborted) show(result);
     } catch (e) {
       if (!signal.signal.aborted) {
