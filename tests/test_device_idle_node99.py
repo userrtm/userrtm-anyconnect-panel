@@ -68,11 +68,18 @@ def test_separate_static_job_only_changes_device_policy(idle, lab, issued, monke
 @pytest.mark.parametrize('bad', [
     {'id': 'A' * 32}, {'id': '1' * 31}, {'id': []}, {'extra': 'untrusted'},
     {'host': 'different.invalid'}, {'port': 444}, {'port': 443.0}, {'port': True},
-    {'expires': 1}, {'expires': True}, {'expires': time.time() + 10},
-    {'expires': int(time.time()) + 86400 + 300}, {'expires': 10 ** 400},
+    {'expires': 1}, {'expires': True}, {'expires': 10 ** 400},
 ])
 def test_reject_out_of_scope_jobs(idle, bad):
     idle.order.update(bad)
+    idle.a.synchronize()
+    assert not idle.launches() and not idle.ticket.exists()
+
+
+@pytest.mark.parametrize('offset', [10.0, 86400 + 300], ids=['float-expiry', 'beyond-24h'])
+def test_reject_invalid_relative_expiry(idle, offset):
+    # Collection may precede this sync by many minutes in the full suite.
+    idle.order['expires'] = int(time.time()) + offset
     idle.a.synchronize()
     assert not idle.launches() and not idle.ticket.exists()
 
