@@ -205,16 +205,40 @@ def latest_release():
     return update_candidate()[0]
 
 
+def writer_identity(pid):
+    """Distinguish a surviving updater from a reused PID, including after a reboot."""
+    try:
+        fields = Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()
+        if fields[0] == 'Z':
+            return ''
+        return Path('/proc/sys/kernel/random/boot_id').read_text().strip() + ':' + fields[19]
+    except FileNotFoundError:
+        return ''
+    except (OSError, UnicodeError, IndexError):
+        return None  # Restricted procfs: retain the existing stale-job fallback.
+
+
 def read_status():
     try:
         status = json.loads(STATUS.read_text())
         if not isinstance(status, dict):
             return {"phase": "idle"}
-        if status.get("phase") == "running" and time.time() - status.get("updated_at", 0) > 300:
-            status["phase"] = "interrupted"
+        pid, identity = status.pop('pid', None), status.pop('writer', None)
+        if status.get('phase') == 'running':
+            live = writer_identity(pid) if type(pid) is int and pid > 0 and identity else None
+            if (live != identity if live is not None else time.time() - status.get("updated_at", 0) > 300):
+                status["phase"] = "interrupted"
         return status
     except (OSError, ValueError, TypeError):
         return {"phase": "idle"}
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def replace_file(destination, contents, mode, owner=(0, 0)):
@@ -223,16 +247,18 @@ def replace_file(destination, contents, mode, owner=(0, 0)):
         try:
             temporary.write(contents)
             temporary.flush()
-            os.fsync(temporary.fileno())
             os.fchmod(temporary.fileno(), mode)
             os.fchown(temporary.fileno(), *owner)
+            os.fsync(temporary.fileno())
             os.replace(path, destination)
+            sync_directory(destination.parent)
         finally:
             path.unlink(missing_ok=True)
 
 
 def update_status(phase, version="", error="", *, stage="", run_id=""):
-    replace_file(STATUS, json.dumps({"phase": phase, "version": version, "error": error,
+    writer = {'pid': os.getpid(), 'writer': writer_identity(os.getpid())} if phase == 'running' else {}
+    replace_file(STATUS, json.dumps({**writer, "phase": phase, "version": version, "error": error,
                                      "stage": stage, "run_id": run_id,
                                      "updated_at": int(time.time())}).encode(), 0o644)
 
@@ -1012,11 +1038,9 @@ def data_backup(helper_path):
     print(f"Customer backup: {path}", flush=True)
 
 
-def software_backup(paths):
-    # Include the entire software release. A collection of changed files alone
-    # cannot restore a coherent version after multiple intervening upgrades.
+def installed_state(paths):
     previous = {}
-    for target in set(FILES.values()) | set(paths):
+    for target in paths:
         if target.is_symlink() or (target.exists() and not target.is_file()):
             raise ValueError(f'Update target is not a regular file: {target}')
         if target.is_file():
@@ -1024,6 +1048,10 @@ def software_backup(paths):
             previous[target] = (target.read_bytes(), stat.st_mode & 0o777, (stat.st_uid, stat.st_gid))
         else:
             previous[target] = None
+    return previous
+
+
+def write_snapshot(previous, backup_path):
     archive = io.BytesIO()
     absent = [str(path) for path, state in previous.items() if state is None]
     headers = {'userrtm.absent': json.dumps(absent), 'userrtm.files': json.dumps(sorted(map(str, previous)))}
@@ -1036,19 +1064,30 @@ def software_backup(paths):
             member.mode, member.uid, member.gid, member.size = mode, *owner, len(contents)
             member.pax_headers['userrtm.sha256'] = hashlib.sha256(contents).hexdigest()
             snapshot.addfile(member, io.BytesIO(contents))
-    backup_path = CONFIG.with_name(f"userrtm-panel-update-backup-{time.time_ns()}.tar.gz")
     replace_file(backup_path, archive.getvalue(), 0o600)
     if read_snapshot(backup_path, allow_incomplete=True) != previous:
         raise RuntimeError("The software safety snapshot failed read-back verification.")
+
+
+def software_backup(paths):
+    # Include the entire software release. A collection of changed files alone
+    # cannot restore a coherent version after multiple intervening upgrades.
+    previous = installed_state(set(FILES.values()) | set(paths))
+    backup_path = CONFIG.with_name(f"userrtm-panel-update-backup-{time.time_ns()}.tar.gz")
+    write_snapshot(previous, backup_path)
     print(f"Update backup: {backup_path}", flush=True)
     return previous, backup_path
 
 
 def apply_file(target, state):
     if state is None:
-        target.unlink(missing_ok=True)
+        if target.exists() or target.is_symlink():
+            target.unlink()
+            sync_directory(target.parent)
     else:
-        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.parent.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            sync_directory(target.parent.parent)
         replace_file(target, *state)
 
 
@@ -1065,6 +1104,171 @@ def service_active(service):
 def recovery_marker():
     # The helper excludes this prefix from customer backups and uploaded restores.
     return CONFIG.with_name('userrtm-panel-update-backup-verified.json')
+
+
+def pending_marker():
+    return CONFIG.with_name('userrtm-panel-update-backup-pending.json')
+
+
+def version_last(paths):
+    # Keep the transaction-aware updater available even when rolling back to
+    # an older release. VERSION is the final publication point in both directions.
+    return sorted(paths, key=lambda p: 2 if p == FILES['VERSION'] else int(p == FILES['update_panel.py']))
+
+
+def boot_files():
+    unit = UNIT.with_name('userrtm-panel-resume.service')
+    link = unit.parent / 'multi-user.target.wants' / unit.name
+    tool = pending_marker().with_suffix('.py')
+    return unit, link, tool
+
+
+def arm_boot_recovery(source):
+    # This one-shot is pulled in by the next boot, not by a service restart
+    # during this update. It orders startup without making the VPN require it.
+    if not PANEL_UNIT.is_file():
+        return
+    unit, link, tool = boot_files()
+    body = f"""[Unit]
+Description=Restore an interrupted UserrTM panel software transaction
+ConditionPathExists={pending_marker()}
+Before=ocserv.service ocserv-nat.service ocserv-panel.service userrtm-panel-backup.service
+
+[Service]
+Type=oneshot
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes
+ExecStart=/usr/bin/python3 -I {tool} --resume-boot
+""".encode()
+    for folder in (unit.parent, link.parent, tool.parent):
+        if folder.is_symlink() or folder.exists() and (folder.stat().st_uid != os.getuid()
+                                                       or folder.stat().st_mode & 0o022):
+            raise ValueError('Unsafe update recovery directory.')
+    if (unit.is_symlink() or unit.exists() and unit.read_bytes() != body or
+            link.is_symlink() and link.readlink() != Path('..') / unit.name or
+            link.exists() and not link.is_symlink() or tool.is_symlink()):
+        raise ValueError('Unsafe update recovery unit.')
+    script = Path(globals().get('__file__') or source or FILES['update_panel.py']).read_bytes()
+    compile(script, str(tool), 'exec')
+    if b'def resume_pending(' not in script:
+        raise ValueError('The transaction recovery tool is missing.')
+    replace_file(tool, script, 0o600)
+    replace_file(unit, body, 0o644)
+    if tool.read_bytes() != script or unit.read_bytes() != body:
+        raise RuntimeError('Could not verify the transaction recovery tool.')
+    link.parent.mkdir(exist_ok=True)
+    if not link.is_symlink():
+        link.symlink_to(Path('..') / unit.name)
+    sync_directory(link.parent)
+    sync_directory(unit.parent)
+
+
+def begin_transaction(previous, changes, safety, panel_active, source, *, repair):
+    if pending_marker().exists() or pending_marker().is_symlink():
+        raise RuntimeError('Recover the interrupted panel transaction first.')
+    # A same-version repair or emergency restore may start from broken files.
+    # Replay the verified target, never put that broken mix into service again.
+    if repair:
+        safety = pending_marker().with_suffix('.tar.gz')
+        write_snapshot({**previous, **changes}, safety)
+    # Distinguish application writes from later administrator changes to the
+    # VPN configuration, certificate hook or service definitions.
+    other = previous if repair else changes
+    configs = {str(p): hashlib.sha256(other[p][0]).hexdigest() if other[p] else None
+               for p in changes if p not in FILES.values()}
+    record = {'file': safety.name, 'sha256': hashlib.sha256(safety.read_bytes()).hexdigest(),
+              'panel_active': panel_active, 'repair': repair, 'configs': configs}
+    arm_boot_recovery(source)
+    replace_file(pending_marker(), json.dumps(record).encode(), 0o600)
+    if json.loads(pending_marker().read_bytes()) != record:
+        raise RuntimeError('Could not verify the software transaction marker.')
+
+
+def finish_transaction():
+    pending_marker().unlink()
+    sync_directory(pending_marker().parent)
+    # Once the marker is durably removed, an interruption in housekeeping is
+    # harmless. ConditionPathExists also guards a cached boot unit.
+    try:
+        unit, link, tool = boot_files()
+        if link.is_symlink() and link.readlink() == Path('..') / unit.name:
+            link.unlink()
+            unit.unlink(missing_ok=True)
+        tool.unlink(missing_ok=True)
+        pending_marker().with_suffix('.tar.gz').unlink(missing_ok=True)
+    except OSError:
+        print('Temporary recovery unit cleanup deferred.', file=sys.stderr)
+
+
+def verify_files(states):
+    for target, state in states.items():
+        if target.is_symlink() or (target.exists() if state is None else
+                                   not target.is_file() or target.read_bytes() != state[0]):
+            raise RuntimeError(f'Software verification failed for {target}.')
+
+
+def resume_pending(*, boot=False):
+    """Called under CONFIG_LOCK. Never snapshot the half-written release."""
+    marker = pending_marker()
+    if not marker.is_symlink() and not marker.exists():
+        return False
+    try:
+        if marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 8192:
+            raise ValueError('Invalid interrupted update record.')
+        saved = json.loads(marker.read_bytes())
+        if (not isinstance(saved, dict) or type(saved.get('repair')) is not bool
+                or type(saved.get('panel_active')) is not bool or not isinstance(saved.get('configs'), dict)
+                or not isinstance(saved.get('file'), str) or
+                not (saved['file'] == marker.with_suffix('.tar.gz').name if saved['repair']
+                     else SOFTWARE_ARCHIVE.fullmatch(saved['file']))):
+            raise ValueError('Invalid interrupted update record.')
+        path = CONFIG.with_name(saved['file'])
+        if (path.is_symlink() or not path.is_file() or path.stat().st_size > 32 * 1024**2
+                or hashlib.sha256(path.read_bytes()).hexdigest() != saved.get('sha256')):
+            raise ValueError('Interrupted update snapshot failed verification.')
+        staged = read_snapshot(path)
+        if not set(FILES.values()).issubset(staged):
+            raise ValueError('Incomplete interrupted update snapshot.')
+        version = staged[FILES['VERSION']][0].decode('ascii').strip()
+        version_number(version)
+        check_tunnel_compatibility(staged)
+        check_node_compatibility(staged)
+        previous = installed_state(staged)
+        changes = {p: x for p, x in staged.items() if previous[p] != x}
+        for p in changes:
+            if p not in FILES.values():
+                digest = hashlib.sha256(previous[p][0]).hexdigest() if previous[p] else None
+                if saved['configs'].get(str(p), '') != digest:
+                    raise ValueError(f'Configuration changed since the interrupted update: {p}')
+        # A second interruption leaves the same record and the same immutable
+        # archive for the next boot. Never run service restarts in the boot job.
+        with ExitStack() as locks:
+            held = hold_telegram(previous, changes, locks)
+            for target in version_last(changes):
+                apply_file(target, changes[target])
+            verify_files(staged)
+            if any(p.is_relative_to(UNIT.parent) for p in changes):
+                command('systemctl', 'daemon-reload')
+            if not boot:
+                if CONFIG in changes and service_active('ocserv.service'):
+                    reload_ocserv()
+                nat = FILES['scripts/ocserv-nat']
+                if nat in changes and service_active('ocserv-nat.service'):
+                    command('systemctl', 'restart', 'ocserv-nat.service')
+                    command(str(nat), '--check')
+                if saved['panel_active']:
+                    command('systemctl', 'restart', 'ocserv-panel.service')
+                    wait_for_panel(version)
+            if held and encrypted_helper(staged[FILES['helper/ocserv-panel-helper']]):
+                resume_telegram()
+        update_status('installed' if saved['repair'] else 'rolled_back', version, stage='complete')
+        finish_transaction()
+        return True
+    except Exception as exc:
+        update_status('failed', error=str(exc)[:400], stage='rollback')
+        raise
 
 
 def prepare_recovery(source, archive, active, old_version):
@@ -1265,6 +1469,8 @@ def check_tunnel_compatibility(staged):
 
 def apply_release(staged, *, report=ignore_progress, recovery_source=None, recovering=False, restart_panel=False):
     """Use one transaction for upgrades and manual rollbacks, including rollback of a failed rollback."""
+    if pending_marker().is_symlink() or pending_marker().exists():
+        raise RuntimeError('Recover the interrupted panel transaction first.')
     protected = check_tunnel_compatibility(staged)
     protected = check_node_compatibility(staged) or protected
     if protected and CONFIG in staged and recovery_source is None and not CONFIG.is_file():
@@ -1293,8 +1499,12 @@ def apply_release(staged, *, report=ignore_progress, recovery_source=None, recov
     active = {name: service_active(name) for name in ('ocserv.service', 'ocserv-panel.service', 'ocserv-nat.service')}
     previous, safety = software_backup(staged)
     changes = {target: state for target, state in staged.items() if previous[target] != state}
-    if recovery_source is not None and changes:
+    repair = recovering or (recovery_source is not None and old_version == version)
+    if recovery_source is not None and changes and not repair:
         prepare_recovery(recovery_source, safety, active, old_version)
+    if changes:
+        begin_transaction(previous, changes, safety, restart_panel or active['ocserv-panel.service'],
+                          recovery_source, repair=repair)
     nat = FILES["scripts/ocserv-nat"]
     units_changed = any(path in changes for path in (MTU_UNIT, UNIT, DNS_ROUTER_UNIT, BACKUP_UNIT, BACKUP_TIMER,
                                                      PANEL_SPEED_ACCESS, RECOVERY_UNIT))
@@ -1306,9 +1516,11 @@ def apply_release(staged, *, report=ignore_progress, recovery_source=None, recov
     try:
         held = hold_telegram(previous, changes, locks)
         report("installing")
-        for target, state in changes.items():
-            apply_file(target, state)
+        for target in version_last(changes):
+            # A directory sync can fail after os.replace already succeeded.
             written.append(target)
+            apply_file(target, changes[target])
+        verify_files({**previous, **changes})
         if units_changed:
             command("systemctl", "daemon-reload")
         # A software upgrade must never re-enable a disabled service or timer.
@@ -1341,8 +1553,9 @@ def apply_release(staged, *, report=ignore_progress, recovery_source=None, recov
             except Exception as error:
                 errors.append(str(error))
 
-        for target in reversed(written):
+        for target in version_last(reversed(written)):
             recover(apply_file, target, previous[target])
+        recover(verify_files, previous)
         if units_changed:
             recover(command, "systemctl", "daemon-reload")
         if network_attempted:
@@ -1361,12 +1574,16 @@ def apply_release(staged, *, report=ignore_progress, recovery_source=None, recov
             recover(wait_for_panel, old_version)
         if held and encrypted_helper(previous.get(helper)) and not errors:
             recover(resume_telegram)
+        if changes and not errors:
+            recover(finish_transaction)
         if errors:
             raise RuntimeError(f"Recovery needs VPS intervention. Snapshot {safety.name}. "
                                f"Failure: {failure}. Recovery: {errors[0]}") from failure
         raise
     finally:
         locks.close()
+    if changes:
+        finish_transaction()
     return {'version': version, 'safety_snapshot': safety.name}
 
 
@@ -1587,6 +1804,7 @@ def main():
     source.add_argument("--online", action="store_true")
     source.add_argument("--check-crypto", action="store_true")
     source.add_argument("--recover", action="store_true", help="Restore the last verified pre-update software snapshot")
+    source.add_argument("--resume-boot", action="store_true", help=argparse.SUPPRESS)
     source.add_argument("--local", type=Path)
     source.add_argument("--setup", action="store_true")
     source.add_argument("--speed-sysctl", choices=("auto", "fq", "bbr"))
@@ -1636,9 +1854,11 @@ def main():
                 replace_file(retention_file(), json.dumps({'keep': options.snapshot_keep}).encode(), 0o600)
         print(json.dumps(snapshot_storage()))
         return
-    if options.rollback or options.recover:
+    if options.rollback or options.recover or options.resume_boot:
         with CONFIG_LOCK.open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if resume_pending(boot=options.resume_boot) or options.resume_boot:
+                return
             update_status('running', stage='rollback')
             try:
                 result = recover_last_update() if options.recover else rollback_snapshot(options.rollback)
@@ -1670,6 +1890,7 @@ def main():
         return
     with CONFIG_LOCK.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        resume_pending()
         version = ""
         run_id = secrets.token_hex(12)
 
@@ -1681,12 +1902,19 @@ def main():
             current = (APP / "VERSION").read_text().strip()
             if options.online:
                 version, revision = update_candidate()
-                if version_number(version) <= version_number(current):
-                    update_status("current", current, run_id=run_id)
-                    return
+                if version_number(version) < version_number(current):
+                    raise ValueError('The published version is older than this installation.')
                 report("downloading")
                 with tempfile.TemporaryDirectory(prefix="ocserv-update-") as directory:
                     fetch_release(version, revision, Path(directory), report=report)
+                    # A pre-journal updater may already have written VERSION
+                    # before it was killed. Compare every managed file.
+                    if version == current and all(
+                            not dest.is_symlink() and dest.is_file() and
+                            dest.read_bytes() == (Path(directory) / name).read_bytes()
+                            for name, dest in FILES.items()):
+                        update_status("current", current, run_id=run_id)
+                        return
                     check_crypto()
                     data_backup(Path(directory) / "helper/ocserv-panel-helper")
                     upgrade(Path(directory), report=report)

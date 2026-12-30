@@ -7,7 +7,7 @@ grep -qw 'userrtm.lab=1' /proc/cmdline
 [[ $(findmnt -no SOURCE /) == /dev/vda ]]
 failure() {
     echo "Ubuntu guest check failed at line $1"
-    journalctl -b --no-pager -u ocserv -u ocserv-panel -u wg-quick@userrtm-hub -n 40
+    journalctl -b --no-pager -u ocserv -u ocserv-panel -u userrtm-panel-resume -u wg-quick@userrtm-hub -n 40
     systemctl poweroff --no-block
     exit 1
 }
@@ -109,16 +109,52 @@ UNIT
     sha256sum /etc/ocserv/{ocserv.conf,ocpasswd,config-per-user/fixture} /etc/ocserv-panel/{tls/*.pem,users.json,secret_key} /etc/wireguard/userrtm-hub.conf > /lab/checksums
     check 1.8.30
     connect
+    # The disposable guest must be able to boot with the previous complete
+    # release even when there was no Python exception handler or cleanup.
+    code=0
+    python3 -I - <<'PY' || code=$?
+import os, runpy, sys
+u = runpy.run_path('/lab/new/update_panel.py')
+write = u['apply_file']
+def interrupt(target, state):
+    write(target, state)
+    if target == u['FILES']['app.py']:
+        os._exit(95)
+u['apply_release'].__globals__['apply_file'] = interrupt
+sys.argv = ['update_panel.py', '--local', '/lab/new']
+u['main']()
+PY
+    test "$code" = 95
+    cmp /lab/new/app.py /opt/ocserv-panel/app.py
+    cmp /lab/old/VERSION /opt/ocserv-panel/VERSION
+    echo "$boot" > /lab/boot-one
+    sync
+    systemctl reboot --no-block
+elif [[ ! -s /lab/boot-two ]]; then
+    test "$boot" != "$(cat /lab/boot-one)"
+    python3 -I - <<'PY'
+import json, pathlib, runpy
+old = pathlib.Path('/lab/old')
+for name, path in runpy.run_path(str(old/'update_panel.py'))['FILES'].items():
+    assert path.read_bytes() == (old/name).read_bytes(), name
+status = json.loads(pathlib.Path('/etc/ocserv-panel/update-status.json').read_text())
+assert status['phase'] == 'rolled_back', status['phase']
+PY
+    check 1.8.30
+    connect
+    echo 'USERRTM_INTERRUPTED_UPDATE_RECOVERED'
     before=$(systemctl show -p MainPID --value ocserv)
     bash /lab/new/scripts/install-core.sh --panel
     check "$candidate"
     test "$before" = "$(systemctl show -p MainPID --value ocserv)"
-    test -s /var/lib/ocserv-panel/backups/userrtm-panel-pre-update-*.zip
-    echo "$boot" > /lab/boot-one
+    backups=(/var/lib/ocserv-panel/backups/userrtm-panel-pre-update-*.zip)
+    [[ ${#backups[@]} -ge 2 ]]
+    for archive in "${backups[@]}"; do test -s "$archive"; done
+    echo "$boot" > /lab/boot-two
     sync
     systemctl reboot --no-block
 else
-    test "$boot" != "$(cat /lab/boot-one)"
+    test "$boot" != "$(cat /lab/boot-two)"
     check "$candidate"
     connect
     # Deliberately break only the disposable panel to exercise offline recovery.

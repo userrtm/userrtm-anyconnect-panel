@@ -161,6 +161,26 @@ class PanelRouteTests(unittest.TestCase):
         self.assertTrue(fresh["available"])
         self.assertEqual(lookup.call_count, 2)
 
+    def test_interrupted_release_can_be_rechecked_without_offering_a_downgrade(self):
+        self.sign_in()
+        with patch.object(panel, "PANEL_VERSION", "1.8.95"), patch.object(panel, "helper") as helper:
+            for phase, stage, latest, offered in (
+                ("interrupted", "installing", "1.8.95", True),
+                ("failed", "health", "1.8.95", True),
+                ("failed", "rollback", "1.8.95", False),
+                ("interrupted", "installing", "1.8.94", False),
+                ("interrupted", "installing", None, False),
+                ("installed", "complete", "1.8.95", False),
+                ("interrupted", "installing", "1.8.96", True),
+            ):
+                status = {"phase": phase, "stage": stage}
+                with self.subTest(status=status, latest=latest), patch.object(panel, "read_status", return_value=status), \
+                        patch.object(panel, "available_release", return_value=(latest, 1)):
+                    result = self.client.get("/api/update", base_url=self.base).get_json()
+                    self.assertIs(result["available"], offered)
+                    self.assertEqual(result["status"], status)
+            helper.assert_not_called()
+
     def test_dns_repair_requires_csrf_and_uses_the_fixed_helper_operation(self):
         csrf = self.sign_in()
         path = "/api/diagnostics/repair-dns"
