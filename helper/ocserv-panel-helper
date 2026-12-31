@@ -5546,7 +5546,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.100' and node.get('admission') is True
+    return (node.get('version') == '1.8.101' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -5618,7 +5618,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.100'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.101'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -7845,9 +7845,11 @@ def device_readiness(name, row, registry, *, records=None, passwords=None):
             for key, (accounts, revision) in node_snapshot_groups(candidates, records, passwords):
                 if name in accounts and _device_node_ready(nodes[key], revision, now):
                     ready.add(key)
-    complete = bool(required and not move_id(row) and not registry.get('conversion')
-                    and len(ready) == len(required))
-    return complete, ready
+    # Enrollment needs one usable, assigned gateway. Keep the whole set
+    # for activation progress; other gateways receive this same identity
+    # through their normal account sync when they enable certificate login.
+    can_enroll = bool(ready and not move_id(row) and not registry.get('conversion'))
+    return can_enroll, ready
 
 
 def device_trust(records, accounts=None):
@@ -8265,8 +8267,13 @@ def _activation_current(job, records, registry):
     return digest == job['targets'] and set(job['pending']).issubset(keys)
 
 
+# v1.8.101 changes panel enrollment only. Existing agents keep the
+# same inventory and one-use manual confirmation protocol.
+_MANUAL_DEVICE_VERSIONS = ('1.8.100', '1.8.101')
+
+
 def _activation_compatible(node, now):
-    return (node.get('version') in ('1.8.99', '1.8.100') and node.get('admission') is True
+    return (node.get('version') in ('1.8.99', *_MANUAL_DEVICE_VERSIONS) and node.get('admission') is True
             and node.get('revision') and node_status(node, node['revision'], now) == 'ready'
             and not node_change_active(node, now) and not node.get('maintenance')
             and not node.get('awaiting_endpoint_sync') and engine_phase(node, now) not in ENGINE_PENDING
@@ -8338,7 +8345,7 @@ def _activation_admin(req, records, entry, registry, ready_keys, local_sample=No
     current = _manual_activation(job)
     manual = [bool(can_request and not current and (not active or job and k in job['pending'])
                    and state == 'pending' and k not in failed
-                   and (k == 'local' or (nodes[k].get('version') == '1.8.100'
+                   and (k == 'local' or (nodes[k].get('version') in _MANUAL_DEVICE_VERSIONS
                         and _valid_inventory(nodes[k].get('checks', {}).get('device_inventory')))))
               for k, state in zip(keys, states)]
     if req['op'] in ('device_preview', 'device_now'):
@@ -8518,7 +8525,7 @@ def _activation_for_node(key, registry, records, accounts, revision, count, req,
             if manual['sent']:
                 return {}
             sample = manual['inventory']
-            if (node.get('version') != '1.8.100' or sample != checks.get('device_inventory')
+            if (node.get('version') not in _MANUAL_DEVICE_VERSIONS or sample != checks.get('device_inventory')
                     or count != sample['count']):
                 if manual['single']:
                     _activation_write(None)
@@ -8578,8 +8585,8 @@ def device_action(req, *, local_sample=None):
     version = device_generation(row, entry)
     store = device_store()
     registry = load_nodes()
-    complete, ready_keys = device_readiness(name, row, registry, records=records, passwords=passwords)
-    ready = device_active(row, entry) and complete
+    can_enroll, ready_keys = device_readiness(name, row, registry, records=records, passwords=passwords)
+    ready = device_active(row, entry) and can_enroll
     limit = min(10, validate_connection_limit(row.get('max_same_clients', 1)))
     if op == 'device_allow':
         if not ready or len(store.list_devices(name, version)) >= limit:
@@ -12256,7 +12263,7 @@ _RELAY_DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 _RELAY_HISTORY = Path('/var/lib/userrtm-ocserv-transition')
 _RELAY_HUB_LOCK = Path('/run/userrtm-hub.lock')
 _RELAY_MARK = b'iOS relay bounded DPD retry active'
-_RELAY_VERSION = '1.8.100'
+_RELAY_VERSION = '1.8.101'
 
 
 def _relay_require(condition, message='Ana sunucunun mevcut motoru bu geçişe uygun değil.'):

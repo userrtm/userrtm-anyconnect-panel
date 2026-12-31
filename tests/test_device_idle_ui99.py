@@ -119,7 +119,7 @@ def test_device_server_idle_flow_confirms_names_only_and_preserves_enrollment(pa
                 with page.expect_response('**/api/users/member00/device-login'):
                     refresh.click()
                 pw.expect(content.locator('button')).to_have_count(1)
-                pw.expect(content).to_contain_text('Hesap ve atanmış sunucular')
+                pw.expect(content).to_contain_text('en az bir hazır sunucu')
             data.update(ready=True, activation=dict(plan, ready=2))
             refresh.click()
             pw.expect(start).to_have_text('10 dakikalık izin ver')

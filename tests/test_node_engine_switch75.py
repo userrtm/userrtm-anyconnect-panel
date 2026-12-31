@@ -30,7 +30,7 @@ def lab(tmp_path):
                                 fsync=os.fsync, replace=os.replace),
              trusted=Mock(), verify=Mock(return_value=NEW))
     m['AGENT'].write_text('engine-admission.lock')
-    m['VERSION'].write_text('1.8.100')
+    m['VERSION'].write_text('1.8.101')
     m['HELPER'].touch()
     m['TRAFFIC'].touch()
     m['SYSTEM'].touch()

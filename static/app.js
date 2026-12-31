@@ -5330,7 +5330,11 @@ const accountWords = {
   deviceTitle98:['Parolasız giriş','Passwordless access','Вход без пароля','Parolsyz giriş'],
   deviceHow98:['Yalnızca müşteri hazırken aç. Kişisel Cisco kurulum sayfasında 10 dakika içinde bir cihaz kaydedilebilir. Sayfa artık VPN parolasını göstermez.','Open only when the customer is ready. Register one device on the personal Cisco setup page within 10 minutes. The page will stop showing the VPN password.','Откройте доступ, когда клиент готов. На личной странице Cisco можно зарегистрировать одно устройство за 10 минут. Пароль VPN больше не будет отображаться.','Müşderi taýýar bolanda açyň. Şahsy Cisco sahypasynda 10 minutda bir enjam bellige alnyp bilner. VPN paroly mundan beýläk görkezilmez.'],
   deviceAllow98:['10 dakikalık izin ver','Allow for 10 minutes','Разрешить на 10 минут','10 minut rugsat ber'],
-  deviceWait98:['Hesap ve atanmış sunucular cihaz kaydına hazır olmalı. Mevcut giriş yöntemi korunur.','The account and assigned gateways must be ready for enrollment. Current sign-in stays available.','Учётная запись и назначенные серверы должны быть готовы. Текущий способ входа сохраняется.','Hasap we bellenen serwerler taýýar bolmaly. Öňki giriş usuly saklanýar.'],
+  deviceWait98:[
+    'Cihaz kaydı için etkin bir hesap ve en az bir hazır sunucu gerekir.',
+    'Device registration requires an active account and at least one ready server.',
+    'Для регистрации устройства нужна активная учётная запись и хотя бы один готовый сервер.',
+    'Enjamy hasaba almak üçin işjeň hasap we azyndan bir taýýar serwer gerek.'],
   deviceAllowed98:['Tek kayıt için son saat','One registration allowed until','Одна регистрация до','Bir enjam üçin soňky wagt'],
   deviceCancel98:['İzni kapat','Close enrollment','Закрыть регистрацию','Rugsady ýap'],
   deviceUntil98:['Geçerlilik sonu','Valid until','Действует до','Möhleti'],
@@ -5376,7 +5380,11 @@ const accountWords = {
   deviceRunning100:['Etkinleştirme sonucu bekleniyor','Awaiting activation result','Ожидается результат активации','Işjeňleşdirmegiň netijesine garaşylýar'],
   deviceCheckTime100:['Oturumlar değişmezse onay için 60 saniyen var.','Confirm within 60 seconds. Sessions must stay unchanged.','Подтвердите в течение 60 секунд. Сеансы не должны измениться.','Seanslar üýtgemese, 60 sekuntda tassyklaň.'],
   deviceRequested100:['Parolasız giriş için anında etkinleştirme istendi','Immediate passwordless activation requested','Запрошено немедленное включение входа без пароля','Parolsyz girişi derrew işjeňleşdirmek soraldy'],
-  deviceAllReady100:['Tüm sunucular hazır olunca cihaz kaydı için 10 dakikalık izin verebilirsin.','Once all servers are ready, you can allow device registration for 10 minutes.','Когда все серверы будут готовы, вы сможете разрешить регистрацию устройства на 10 минут.','Ähli serwerler taýýar bolanda enjamy hasaba almak üçin 10 minutlyk rugsat berip bilersiňiz.'],
+  devicePartial101:[
+    'Hazır sunucularda sertifikayla giriş yapabilirsin. Diğerlerinde şimdilik parolanı kullan. Onlar da hazır olduğunda aynı sertifika geçerli olacak.',
+    'Use your certificate on ready servers. For the others, use your password until they are ready. The same certificate will work there too.',
+    'На готовых серверах можно войти по сертификату. На остальных пока используйте пароль. Когда они будут готовы, подойдёт тот же сертификат.',
+    'Taýýar serwerlerde sertifikat bilen girip bilersiňiz. Beýleki serwerlerde häzirlikçe parolyňyzy ulanyň. Olar hem taýýar bolanda şol sertifikat bilen girip bilersiňiz.'],
   deviceRetry100:['Etkinleştirme doğrulanamadı. Sunucuyu ve oturum sayısını tekrar kontrol et.','Activation could not be confirmed. Recheck the server and session count.','Не удалось подтвердить активацию. Проверьте сервер и число сеансов ещё раз.','Işjeňleşdirme tassyklanmady. Serweri we seans sanyny gaýtadan barlaň.'],
 
   accountRestoredG1:['Müşteri geri yüklendi','Customer restored','Клиент восстановлен','Müşderi dikeldildi'],
@@ -7589,7 +7597,7 @@ function openDeviceLogin98(account) {
     function button(parent, label, action, fields = {}, approval, targetName) {
       const item = line(parent,t(label),'button');
       item.className = 'button ' + (action === 'revoke' ? 'ghost danger' :
-                                    action === 'allow' || action === 'schedule' ? 'primary' : 'ghost');
+                                    action === 'allow' || (action === 'schedule' && !data.ready) ? 'primary' : 'ghost');
       item.type = 'button';
       item.onclick = () => update(action,fields,approval,targetName);
       if (targetName) item.setAttribute('aria-label',t(label) + ' · ' + targetName);
@@ -7611,6 +7619,9 @@ function openDeviceLogin98(account) {
         Array.isArray(plan.names) && plan.names.length && plan.names.every(name => typeof name === 'string' && name.trim()) &&
         Number.isInteger(plan.ready) && plan.ready >= 0 && plan.ready <= plan.names.length) {
       line(panel,t('deviceReady99') + ' · ' + plan.ready + ' / ' + plan.names.length,'strong');
+      // Enrollment is authorized independently of the remaining gateway activations.
+      const remaining = plan.ready < plan.names.length;
+      if (remaining && plan.ready > 0 && data.ready) line(panel,t('devicePartial101')).className = 'muted';
       const states = new Map([['ready','deviceOnline99'],['pending','deviceOff99'],
                               ['upgrade','deviceUpgrade99'],['failed','deviceError99'],['unavailable','deviceCheck99']]);
       const manual = Array.isArray(plan.manual) && plan.manual.length === plan.names.length &&
@@ -7625,15 +7636,15 @@ function openDeviceLogin98(account) {
           line(label,name,'strong');
           const status = i === plan.running ? 'deviceRunning100' : states.get(plan.states[i]);
           line(label,(manual ? '' : ' · ') + t(status),'span').className = 'muted';
-          if (manual && plan.manual[i] && !running && !plan.other_request && !data.ready) {
+          if (remaining && plan.states[i] === 'pending' && manual && plan.manual[i] && !running && !plan.other_request) {
             button(row,'deviceNow100','preview',{targets:plan.targets,index:i},null,name);
           }
         });
       } else line(panel,plan.names.join(' · ')).className = 'muted';
       polling = running;
-      if (plan.other_request === true && !data.ready) line(panel,t('deviceOther99')).className = 'muted';
+      if (plan.other_request === true && remaining) line(panel,t('deviceOther99')).className = 'muted';
       const pending = plan.scheduled === true;
-      if (pending || (!data.ready && plan.scheduled === false && plan.eligible === true && plan.ready < plan.names.length)) {
+      if (pending || (remaining && plan.scheduled === false && plan.eligible === true && !plan.other_request && !running)) {
         const label = pending ? 'deviceUnschedule99' : 'deviceSchedule99';
         const hint = plan.single ? t('deviceRequested100') : pending ? t('deviceUntil99') + ' ' + dateText(plan.until,
           {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) : t('deviceWindow99');
@@ -7644,9 +7655,9 @@ function openDeviceLogin98(account) {
           title:label, approveLabel:label,
           message:username + '\n' + names + '\n\n' + t(pending ? 'deviceStop99' : 'deviceConfirm99')
         });
-      } else if (!data.ready) line(panel,t('deviceWait98')).className = 'muted';
-      if (manual && !data.ready && plan.ready < plan.names.length) line(panel,t('deviceAllReady100')).className = 'muted';
-    } else if (!data.ready) line(panel,t('deviceWait98')).className = 'muted';
+      }
+    }
+    if (!data.ready) line(panel,t('deviceWait98')).className = 'muted';
     if (data.until) {
       line(panel,t('deviceAllowed98') + ' ' + dateText(data.until, {hour:'2-digit', minute:'2-digit'}));
       button(panel,'deviceCancel98','cancel');

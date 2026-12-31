@@ -31,7 +31,7 @@ def gateway_report(public_key):
 
 
 def node_report():
-    return dict(checks={'admission': True}, vpn_ready=True, version='1.8.100',
+    return dict(checks={'admission': True}, vpn_ready=True, version='1.8.101',
                 telemetry={'sessions': 0}, certificate_expires=int(time.time()) + 86400)
 
 
