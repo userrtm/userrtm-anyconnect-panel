@@ -5357,6 +5357,27 @@ const accountWords = {
     'В ближайшие 24 часа для первого включения каждый сервер перезапустит службу VPN только при отсутствии активных сеансов. Новые подключения могут ненадолго задержаться. Вход по паролю и назначения серверов сохранятся для всех аккаунтов. Для регистрации телефона нужно отдельное разрешение.',
     'Indiki 24 sagadyň dowamynda her serwerde VPN hyzmaty ilkinji gezek işjeňleşdirmek üçin diňe açyk seans galmadyk wagty gaýtadan başlar. Täze birikmeler biraz garaşyp biler. Ähli hasaplaryň parolly girişi we bellenen serwerleri saklanar. Telefony hasaba almak üçin aýratyn rugsat gerek.'],
   deviceStop99:['Başlayan veya Node’a gönderilen işlemler devam eder. Hazır sunucularda parolasız giriş açık kalır.','Activations already started or sent to a Node will continue. Passwordless access stays enabled on ready servers.','Запущенные или отправленные на Node задания продолжатся. Вход без пароля на готовых серверах останется включённым.','Başlanan ýa-da Node-a iberilen işler dowam eder. Taýýar serwerlerde parolsyz giriş açyk galar.'],
+  deviceNow100:['Şimdi etkinleştir','Enable now','Включить сейчас','Häzir işjeňleşdir'],
+  deviceCount100:['Açık oturum sayısı · {n}','Open sessions · {n}','Активные сеансы · {n}','Açyk seanslar · {n}'],
+  deviceRestart100:[
+    'Parolasız giriş için bu sunucunun VPN hizmeti yeniden başlar. Yeni bağlantılar kısa süre bekleyebilir. Cihaz kaydı için ayrıca izin gerekir.',
+    'Enabling passwordless access restarts the VPN service on this server. New connections may briefly wait. Device registration requires separate approval.',
+    'Для входа без пароля служба VPN на этом сервере перезапустится. Новые подключения могут ненадолго задержаться. Регистрация устройства требует отдельного разрешения.',
+    'Parolsyz giriş üçin bu serwerde VPN hyzmaty täzeden başlar. Täze birikmeler biraz garaşyp biler. Enjamy hasaba almak üçin aýratyn rugsat gerek.'],
+  deviceRemote100:['Node isteği bir sonraki eşitlemede alır.','The Node receives the request at its next sync.','Node получит запрос при следующей синхронизации.','Node haýyşy indiki sinhronlaşmada alar.'],
+  deviceReview100:['Kesintiyi incele','Review interruption','Проверить последствия','Kesilmäni gözden geçir'],
+  deviceWarn100:['VPN bağlantıları kesilecek','VPN connections will drop','Соединения VPN будут прерваны','VPN birikmeleri kesiler'],
+  deviceImpact100:[
+    'Bu sunucuda diğer müşteriler dahil {n} açık oturum kesilecek. Yeniden bağlanmak gerekebilir. Kesintiyi önlemek için vazgeç ve sunucunun boşalmasını bekle.',
+    'This will disconnect {n} sessions on this server, including those of other customers. They may need to reconnect. To avoid interruption, cancel and wait until the server is idle.',
+    'На сервере прервутся сеансы, в том числе у других клиентов. Всего сеансов · {n}. Может потребоваться повторное подключение. Чтобы избежать разрыва, отмените действие и дождитесь завершения сеансов.',
+    'Bu serwerde beýleki müşderileriň hem gatnaşmagynda {n} açyk seans kesiler. Täzeden birikmek gerek bolup biler. Kesilmäniň öňüni almak üçin ýatyryň we serweriň boşamagyna garaşyň.'],
+  deviceInterrupt100:['{n} oturumu kes ve etkinleştir','Disconnect {n} and enable','Прервать сеансы ({n}) и включить','{n} seansy kes we işjeňleşdir'],
+  deviceRunning100:['Etkinleştirme sonucu bekleniyor','Awaiting activation result','Ожидается результат активации','Işjeňleşdirmegiň netijesine garaşylýar'],
+  deviceCheckTime100:['Oturumlar değişmezse onay için 60 saniyen var.','Confirm within 60 seconds. Sessions must stay unchanged.','Подтвердите в течение 60 секунд. Сеансы не должны измениться.','Seanslar üýtgemese, 60 sekuntda tassyklaň.'],
+  deviceRequested100:['Parolasız giriş için anında etkinleştirme istendi','Immediate passwordless activation requested','Запрошено немедленное включение входа без пароля','Parolsyz girişi derrew işjeňleşdirmek soraldy'],
+  deviceAllReady100:['Tüm sunucular hazır olunca cihaz kaydı için 10 dakikalık izin verebilirsin.','Once all servers are ready, you can allow device registration for 10 minutes.','Когда все серверы будут готовы, вы сможете разрешить регистрацию устройства на 10 минут.','Ähli serwerler taýýar bolanda enjamy hasaba almak üçin 10 minutlyk rugsat berip bilersiňiz.'],
+  deviceRetry100:['Etkinleştirme doğrulanamadı. Sunucuyu ve oturum sayısını tekrar kontrol et.','Activation could not be confirmed. Recheck the server and session count.','Не удалось подтвердить активацию. Проверьте сервер и число сеансов ещё раз.','Işjeňleşdirme tassyklanmady. Serweri we seans sanyny gaýtadan barlaň.'],
 
   accountRestoredG1:['Müşteri geri yüklendi','Customer restored','Клиент восстановлен','Müşderi dikeldildi'],
   accountPurgedG1:['Müşteri kaydı kalıcı olarak silindi','Customer record permanently deleted','Запись клиента удалена навсегда','Müşderiniň ýazgysy hemişelik pozuldy'],
@@ -5429,6 +5450,7 @@ for (const [index, code] of ['tr','en','ru','tk'].entries()) {
 }
 
 const eventLabels = {
+  'Parolasız giriş için anında etkinleştirme istendi':'deviceRequested100',
   'Sunucular boşken parolasız girişin açılması planlandı':'deviceScheduled99',
   'Parolasız giriş için bekleyen etkinleştirmeler durduruldu':'deviceUnscheduled99',
   'Müşteri geri yüklendi':'accountRestoredG1',
@@ -7531,20 +7553,46 @@ function openDeviceLogin98(account) {
   const signal = new AbortController();
   const path = '/api/users/' + encodeURIComponent(username) + '/device-login';
   let busy = false;
+  let poll, polling = false, pollsLeft = 18;
+  const active = () => !signal.signal.aborted && dialog.open && !dialog.classList.contains('is-closing');
+  const send = (action, fields = {}) => api(path,'POST',{action, expected_profile, ...fields},{signal:signal.signal});
+  async function manualActivation({targets, index}, name) {
+    const started = performance.now();
+    const {name:target, sessions, proof, sampled, remote} = await send('preview',{targets,index});
+    if (!active()) return null;
+    if (target !== name || !Number.isSafeInteger(sessions) || sessions < 0 || sessions > 1000000 ||
+        typeof proof !== 'string' || !/^[a-f0-9]{64}$/.test(proof) ||
+        !Number.isSafeInteger(sampled) || sampled <= 0 || typeof remote !== 'boolean') throw new Error();
+    const interrupt = sessions > 0;
+    const summary = [name,fill('deviceCount100',{n:sessions}),t('deviceRestart100'),
+                     remote && t('deviceRemote100'),t('deviceCheckTime100')].filter(Boolean).join('\n\n');
+    if (!await askAction({title:'deviceNow100', message:summary,
+                          approveLabel:interrupt ? 'deviceReview100' : 'deviceNow100'}) || !active()) return null;
+    if (interrupt && (!await askAction({
+      title:'deviceWarn100', message:name + '\n\n' + fill('deviceImpact100',{n:sessions}),
+      approveLabel:fill('deviceInterrupt100',{n:sessions}), danger:true
+    }) || !active())) return null;
+    // The server also checks the signed sample, its age and the exact live sessions.
+    if (performance.now() - started >= 60000) throw new Error();
+    pollsLeft = 18;
+    return send('now',{targets,index,sessions,proof,sampled,interrupt});
+  }
   function show(data) {
     panel.replaceChildren();
+    polling = false;
     function line(parent, text, tag = 'p') {
       const row = document.createElement(tag);
       row.textContent = text;
       parent.append(row);
       return row;
     }
-    function button(parent, label, action, fields = {}, approval) {
+    function button(parent, label, action, fields = {}, approval, targetName) {
       const item = line(parent,t(label),'button');
       item.className = 'button ' + (action === 'revoke' ? 'ghost danger' :
                                     action === 'allow' || action === 'schedule' ? 'primary' : 'ghost');
       item.type = 'button';
-      item.onclick = () => update(action,fields,approval);
+      item.onclick = () => update(action,fields,approval,targetName);
+      if (targetName) item.setAttribute('aria-label',t(label) + ' · ' + targetName);
     }
     line(panel, username + ' · ' + data.devices.length + ' / ' + data.limit, 'strong');
     for (const device of data.devices) {
@@ -7565,27 +7613,39 @@ function openDeviceLogin98(account) {
       line(panel,t('deviceReady99') + ' · ' + plan.ready + ' / ' + plan.names.length,'strong');
       const states = new Map([['ready','deviceOnline99'],['pending','deviceOff99'],
                               ['upgrade','deviceUpgrade99'],['failed','deviceError99'],['unavailable','deviceCheck99']]);
+      const manual = Array.isArray(plan.manual) && plan.manual.length === plan.names.length &&
+                     plan.manual.every(v=>typeof v === 'boolean');
+      const running = Number.isInteger(plan.running) && plan.running >= 0 && plan.running < plan.names.length;
       if (Array.isArray(plan.states) && plan.states.length === plan.names.length && plan.states.every(v=>states.has(v))) {
         const list = line(panel,'','div');
+        if (manual) list.className = 'device-targets';
         plan.names.forEach((name,i) => {
           const row = line(list,'','div');
-          line(row,name,'strong');
-          line(row,' · ' + t(states.get(plan.states[i])),'span').className = 'muted';
+          const label = manual ? line(row,'','div') : row;
+          line(label,name,'strong');
+          const status = i === plan.running ? 'deviceRunning100' : states.get(plan.states[i]);
+          line(label,(manual ? '' : ' · ') + t(status),'span').className = 'muted';
+          if (manual && plan.manual[i] && !running && !plan.other_request && !data.ready) {
+            button(row,'deviceNow100','preview',{targets:plan.targets,index:i},null,name);
+          }
         });
       } else line(panel,plan.names.join(' · ')).className = 'muted';
+      polling = running;
       if (plan.other_request === true && !data.ready) line(panel,t('deviceOther99')).className = 'muted';
       const pending = plan.scheduled === true;
       if (pending || (!data.ready && plan.scheduled === false && plan.eligible === true && plan.ready < plan.names.length)) {
         const label = pending ? 'deviceUnschedule99' : 'deviceSchedule99';
-        const hint = pending ? t('deviceUntil99') + ' ' + dateText(plan.until,
+        const hint = plan.single ? t('deviceRequested100') : pending ? t('deviceUntil99') + ' ' + dateText(plan.until,
           {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) : t('deviceWindow99');
         line(panel,hint).className = 'muted';
-        const names = plan.names.map((name,i) => (i + 1) + '. ' + name).join('\n');
+        const names = plan.single && running ? plan.names[plan.running] :
+          plan.names.map((name,i) => (i + 1) + '. ' + name).join('\n');
         button(panel,label,pending ? 'unschedule' : 'schedule',{targets:plan.targets}, {
           title:label, approveLabel:label,
           message:username + '\n' + names + '\n\n' + t(pending ? 'deviceStop99' : 'deviceConfirm99')
         });
       } else if (!data.ready) line(panel,t('deviceWait98')).className = 'muted';
+      if (manual && !data.ready && plan.ready < plan.names.length) line(panel,t('deviceAllReady100')).className = 'muted';
     } else if (!data.ready) line(panel,t('deviceWait98')).className = 'muted';
     if (data.until) {
       line(panel,t('deviceAllowed98') + ' ' + dateText(data.until, {hour:'2-digit', minute:'2-digit'}));
@@ -7596,20 +7656,23 @@ function openDeviceLogin98(account) {
     }
     button(panel,'refresh','list');
   }
-  async function update(action, fields = {}, approval) {
-    if (busy || signal.signal.aborted) return;
+  async function update(action, fields = {}, approval, targetName) {
+    if (busy || !active()) return;
+    clearTimeout(poll);
     busy = true;
     error.hidden = true;
     form.setAttribute('aria-busy','true');
     for (const el of panel.querySelectorAll('button')) el.disabled = true;
     try {
       if (approval && !await askAction(approval)) return;
-      if (signal.signal.aborted || !dialog.open) return;
-      const result = await api(path,'POST',{action, expected_profile, ...fields},{signal:signal.signal});
-      if (!signal.signal.aborted) show(result);
+      if (!active()) return;
+      const result = action === 'preview' ? await manualActivation(fields,targetName) : await send(action,fields);
+      if (active() && result !== null) show(result);
     } catch (e) {
       if (!signal.signal.aborted) {
-        error.textContent = e.code === 'customer_changed' ? t('deleteRefresh') : t('deviceReadFailed98');
+        polling = false;
+        error.textContent = e.code === 'customer_changed' ? t('deleteRefresh') :
+          t(action === 'preview' ? 'deviceRetry100' : 'deviceReadFailed98');
         error.hidden = false;
       }
     } finally {
@@ -7617,6 +7680,10 @@ function openDeviceLogin98(account) {
         busy = false;
         form.removeAttribute('aria-busy');
         for (const el of panel.querySelectorAll('button')) el.disabled = false;
+        // Only poll the read-only list. A cancelled review resumes pending status checks.
+        if (polling && pollsLeft > 0 && active()) {
+          poll = setTimeout(()=>{ pollsLeft--; void update('list'); },5000);
+        }
       }
     }
   }
@@ -7624,6 +7691,7 @@ function openDeviceLogin98(account) {
   panel.textContent = username;
   cancel.onclick = () => closeModal(dialog);
   dialog.addEventListener('close', () => {
+    clearTimeout(poll);
     signal.abort();
     cancel.onclick = null;
     panel.replaceChildren();

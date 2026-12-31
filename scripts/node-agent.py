@@ -53,7 +53,9 @@ class NoRedirects(HTTPRedirectHandler):
 
 
 def command(*args, check=True, timeout=15):
-    return subprocess.run(args, check=check, timeout=timeout, capture_output=True, text=True)
+    # Match the UTC minute used by panel-traffic for legacy occtl inventories.
+    env = {**os.environ, 'TZ': 'UTC'} if args == ('occtl', '--json', 'show', 'users') else None
+    return subprocess.run(args, check=check, timeout=timeout, capture_output=True, text=True, env=env)
 
 
 def atomic_write(path, data, mode=0o600):
@@ -856,7 +858,7 @@ def accept_engine(job, config):
             or job['build'] not in ENGINE_BUILDS or type(job['deadline']) is not int
             or not 0 < job['deadline'] - time.time() <= 180 or config.get('admission') is not True
             or config.get('next_host') or config.get('staged') or not has_admission_hooks()
-            or NODE_VERSION.read_text().strip() != '1.8.99'):
+            or NODE_VERSION.read_text().strip() != '1.8.100'):
         return
     run_id = job['id']
     if engine_state().get('engine_status', {}).get('id') == run_id:
@@ -938,7 +940,7 @@ def prepare_and_align(build, directory, deadline):
     try:
         updater = runpy.run_path(str(NODE_VERSION.with_name('update_panel.py')))
         version, revision = updater['update_candidate']()
-        if version != '1.8.99' or NODE_VERSION.read_text().strip() != version:
+        if version != '1.8.100' or NODE_VERSION.read_text().strip() != version:
             raise ValueError('Node release changed.')
         updater['fetch_release'](version, revision, directory, files=ENGINE_FILES)
         scripts = directory / 'scripts'
@@ -1062,8 +1064,10 @@ def device_enabled():
     return OCSERV.is_file() and str(OCSERV.parent / 'userrtm-devices/device-ca.pem') in OCSERV.read_text()
 
 
-def apply_device_trust(config, bundle, *, manual=False, gateway_command=None):
+def apply_device_trust(config, bundle, *, manual=False, gateway_command=None, confirmed=None):
     """The sync lock is held. Do not wait behind ACME or a domain change."""
+    if confirmed is not None and (not manual or gateway_command is None or bundle is None):
+        raise ValueError('A busy transition requires a confirmed activation job.')
     with CONFIG.with_suffix('.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if not manual and not device_enabled():
@@ -1087,7 +1091,7 @@ def apply_device_trust(config, bundle, *, manual=False, gateway_command=None):
             if gateway_command is None:
                 return local_health(config).get('vpn_ready') is True
             # A newly started service can be active just before its sockets
-            # listen. Retry quick failures only on the detached, idle path.
+            # listen. Retry quick failures only on the detached path.
             stop = time.monotonic() + 3
             for delay in (0, 0.4, 0.8):
                 if delay:
@@ -1105,7 +1109,7 @@ def apply_device_trust(config, bundle, *, manual=False, gateway_command=None):
             bundle, config_path=OCSERV, directory=OCSERV.parent / 'userrtm-devices',
             command=gateway_command or command,
             admission=admission, allow_restart=manual, gate=RUNTIME / 'engine-admission.lock',
-            health=healthy)
+            health=healthy, **({'confirmed': confirmed} if confirmed is not None else {}))
         if state != 'ready':
             return {}
         return {'device_gateway': 'ready', 'device_groups': sorted(module['validated_groups'](bundle))}
@@ -1127,10 +1131,24 @@ def disable_device_login():
 
 def valid_device_order(order, config):
     """Only an authenticated heartbeat for this exact, established endpoint."""
+    if not isinstance(order, dict):
+        return False
+    fields = {'id', 'expires', 'host', 'port'}
+    lifetime = 86400
+    if 'confirmed' in order:
+        # A manual restart applies only to the exact non-empty set reviewed
+        # by the administrator. It cannot turn into a delayed idle request.
+        fields.add('confirmed')
+        lifetime = 90
+        confirmed = order['confirmed']
+        if not (isinstance(confirmed, dict) and set(confirmed) == {'count', 'stamp'}
+                and type(confirmed['count']) is int and 1 <= confirmed['count'] <= 1_000_000
+                and isinstance(confirmed['stamp'], str) and re.fullmatch('[a-f0-9]{64}', confirmed['stamp'])):
+            return False
     now = time.time()
-    return (isinstance(order, dict) and set(order) == {'id', 'expires', 'host', 'port'}
+    return (set(order) == fields
             and isinstance(order['id'], str) and re.fullmatch('[a-f0-9]{32}', order['id'])
-            and type(order['expires']) is int and now < order['expires'] <= now + 86400
+            and type(order['expires']) is int and now < order['expires'] <= now + lifetime
             and isinstance(order['host'], str) and NAME.fullmatch(order['host']) and '.' in order['host']
             and type(order['port']) is int and 1 <= order['port'] <= 65535
             and (order['host'], order['port']) == (config.get('host'), config.get('port'))
@@ -1156,9 +1174,32 @@ def device_private(path, *, folder=False):
             and (stat.S_ISDIR(info.st_mode) if folder else stat.S_ISREG(info.st_mode) and info.st_nlink == 1))
 
 
-def device_idle():
-    result = command('occtl', '--json', 'show', 'users', timeout=3)
-    return result.returncode == 0 and json.loads(result.stdout) == []
+def report_device_inventory(report):
+    """Only send a count and opaque identity. A failed probe must not block password sync."""
+    report['checks'].pop('device_inventory', None)
+    sample = report.get('telemetry')
+    sessions = sample.get('sessions') if isinstance(sample, dict) else None
+    if type(sessions) is not int or sessions < 0:
+        return
+    try:
+        result = command('occtl', '--json', 'show', 'users', timeout=1)
+        if result.returncode == 0:
+            inventory = device_gateway_module()['activation_inventory'](json.loads(result.stdout))
+            if inventory['count'] == sessions:
+                report['checks']['device_inventory'] = inventory
+    except (OSError, ValueError, RuntimeError, TypeError, KeyError, ImportError, subprocess.SubprocessError):
+        pass
+
+
+def device_sessions_match(confirmed, result=None):
+    if result is None:
+        result = command('occtl', '--json', 'show', 'users', timeout=3)
+    if result.returncode:
+        return False
+    rows = json.loads(result.stdout)
+    if confirmed is None:
+        return rows == []
+    return device_gateway_module()['activation_inventory'](rows) == confirmed
 
 
 def device_attempt():
@@ -1213,16 +1254,19 @@ def queue_idle_device(config, report, reply, snapshot, refreshed):
     sessions = (report.get('telemetry') or {}).get('sessions')
     if (not valid_device_order(order, config) or not device_private(RUNTIME, folder=True)
             or report.get('vpn_ready') is not True or report['checks'].get('admission') is not True
-            or type(sessions) is not int or sessions != 0 or reply.get('admission') is not True
+            or type(sessions) is not int or reply.get('admission') is not True
             or reply.get('accounts') is not None or any(reply.get(key) for key in (
                 'staged', 'pending_host', 'disconnect_sessions', 'node_update', 'engine_job', 'move_evidence'))
             or not all(snapshot.get(key) == refreshed[key] for key in ('revision', 'usage_epoch', 'usage_resets'))
             or snapshot.get('deadline', 0) <= boot_seconds() or device_enabled()
             or not has_admission_hooks() or read_json(REVOCATIONS, [])):
         return
-    if device_attempt_blocked(order):
+    confirmed = order.get('confirmed')
+    if (sessions != (confirmed['count'] if confirmed is not None else 0)
+            or (confirmed is not None and report['checks'].get('device_inventory') != confirmed)
+            or device_attempt_blocked(order)):
         return
-    if not device_idle():
+    if not device_sessions_match(confirmed) or not valid_device_order(order, config):
         return
     # Require the normal panel authorization, even though the first start
     # trusts no device. Real issuers arrive on the next authenticated sync.
@@ -1270,8 +1314,10 @@ def activate_idle_device():
             now = boot_seconds()
             return valid_device_order(order, config) and now - 45 < job['at'] <= now
 
-        if (not fresh() or device_attempt_blocked(order)
-                or job['binding'] != device_idle_binding(config) or device_enabled() or not device_idle()
+        if not fresh() or device_attempt_blocked(order):
+            return
+        confirmed = order.get('confirmed')
+        if (job['binding'] != device_idle_binding(config) or device_enabled() or not device_sessions_match(confirmed)
                 or local_health(config).get('vpn_ready') is not True or read_json(REVOCATIONS, [])
                 or not fresh()
                 or read_json(SNAPSHOT, {}).get('deadline', 0) - boot_seconds() < 330):
@@ -1284,23 +1330,24 @@ def activate_idle_device():
             result = command(*args, **kwargs)
             # Recheck under both configuration and admission locks, after
             # potentially slow health checks and before writing the policy.
-            if args[0] == 'occtl' and (json.loads(result.stdout) != [] or not fresh()
+            if args[0] == 'occtl' and (not device_sessions_match(confirmed, result) or not fresh()
                                       or job['binding'] != device_idle_binding(config)
                                       or read_json(REVOCATIONS, [])):
                 raise DeviceDeferred
             # Last staged test under the admission fence. A refusal here
             # rolls back the files, before the gateway attempts a restart.
             if args == ('ocserv', '-t', '-c', str(OCSERV)) and (
-                    not device_idle() or not fresh() or read_json(REVOCATIONS, [])
+                    not device_sessions_match(confirmed) or not fresh() or read_json(REVOCATIONS, [])
                     or job['binding'][:-1] != device_idle_binding(config, staged=True)):
                 raise DeviceDeferred
             return result
 
         # A failed restart/rollback must never loop on subsequent heartbeats.
-        # The existing gateway also locks admission and checks twice for idle.
+        # The gateway locks admission and checks the session set twice.
         save_device_attempt(order, 'running')
         try:
-            apply_device_trust(config, {'ca': '', 'count': 0}, manual=True, gateway_command=guarded)
+            apply_device_trust(config, {'ca': '', 'count': 0}, manual=True,
+                               gateway_command=guarded, confirmed=confirmed)
         except (BlockingIOError, DeviceDeferred) as error:
             if fenced and isinstance(error, BlockingIOError):
                 save_device_attempt(order, 'failed')
@@ -1366,6 +1413,8 @@ def synchronize(*, enable_devices=False):
         elif enabled:
             device_status = 'ready' if not interrupted and snapshot.get('device_gateway') == 'ready' else 'error'
         report['checks']['device_gateway'] = device_status
+        if device_status == 'off' and report['checks']['admission'] and config.get('admission') is True:
+            report_device_inventory(report)
         if device_status == 'off' or interrupted:
             report_device_failure(config, report['checks'])
         listeners = [report['checks'].get(key) for key in ('tcp', 'udp')]
