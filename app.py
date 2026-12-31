@@ -1,4 +1,5 @@
 """Web administration UI for an ocserv server."""
+import fcntl
 import gzip
 import hmac
 import ipaddress
@@ -8,10 +9,13 @@ import os
 import re
 import secrets
 import sqlite3
+import ssl
 import subprocess
+import threading
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
+from concurrent import futures
 from contextlib import closing
 from functools import lru_cache, wraps
 from hashlib import sha256
@@ -562,6 +566,171 @@ app.config.update(
     SESSION_REFRESH_EACH_REQUEST=False,
     MAX_CONTENT_LENGTH=66 * 1024 * 1024,
 )
+
+
+# The installed updater only fetches a fixed list of files. A separate
+# gunicorn.conf.py would not reach existing installations on the first update.
+class _PanelInput:
+    """Replay the bytes staged while waiting for headers, without losing a POST body."""
+    def __init__(self, client, data, deadline):
+        self.client = client
+        self.data = data
+        self.deadline = deadline
+
+    def recv(self, size):
+        if not self.data:
+            # Very large headers are handed to the native parser at 64 KiB.
+            # Keep the original deadline for subsequent reads, not for bodies.
+            if self.deadline is not None:
+                remaining = self.deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError
+                self.client.settimeout(remaining)
+            return self.client.recv(size)
+        block = bytes(self.data[:size])
+        del self.data[:size]
+        return block
+
+
+def _panel_dispatch(worker, listener, client, addr, data, deadline):
+    from gunicorn import http, util
+    # The readiness check below is only a scheduling hint. Gunicorn always
+    # parses and validates the original bytes and serves one request at a time.
+    req = None
+    try:
+        source = _PanelInput(client, data, deadline)
+        req = next(http.get_parser(worker.cfg, source, addr))
+        source.deadline = None
+        client.setblocking(True)  # Normal upload, application and response limits.
+        worker.handle_request(listener, req, client, addr)
+    except (StopIteration, http.errors.NoMoreData, OSError):
+        if req is None:
+            client.close()
+    except Exception as exc:
+        if req is None:
+            client.settimeout(1)
+        worker.handle_error(req, client, addr, exc)
+    finally:
+        util.close_graceful(client)
+
+
+def _panel_https_loop(worker):
+    """Wait for incomplete HTTPS requests together, keep application work serial."""
+    import selectors
+    from gunicorn import sock
+
+    read, write = selectors.EVENT_READ, selectors.EVENT_WRITE
+    # Bound accepted descriptors and memory. Leave a full queue with the OS
+    # while we drain existing connections. Never launch a thread per client.
+    limit = 320
+    pending = {}
+    with selectors.DefaultSelector() as poll:
+        poll.register(worker.PIPE[0], read)
+        for listener in worker.sockets:
+            listener.setblocking(False)
+            poll.register(listener, read)
+
+        def remove(client):
+            poll.unregister(client)
+            if len(pending) == limit:
+                for listener in worker.sockets:
+                    poll.register(listener, read)
+            del pending[client]
+
+        try:
+            while worker.alive and worker.is_parent_alive():
+                worker.notify()
+                # Expire only clients already overdue *before* polling. Data
+                # may arrive during a slow WSGI call and deserves a read first.
+                now = time.monotonic()
+                timeout = worker.timeout or .5
+                if pending:
+                    timeout = min(timeout, max(0, next(iter(pending.values()))[0] - now))
+                for key, _ in poll.select(timeout):
+                    if not worker.alive:
+                        break
+                    current = key.fileobj
+                    if current == worker.PIPE[0]:
+                        os.read(current, 1)
+                        continue
+                    if current in worker.sockets:
+                        if len(pending) >= limit:
+                            continue
+                        try:
+                            raw, addr = current.accept()
+                        except (BlockingIOError, ConnectionAbortedError):
+                            continue
+                        try:
+                            with raw:
+                                raw.setblocking(False)
+                                client = sock.ssl_wrap_socket(raw, worker.cfg)
+                        except OSError:
+                            # A peer can leave between accept and TLS setup.
+                            worker.log.debug("Panel TLS setup unavailable")
+                            continue
+                        pending[client] = time.monotonic() + 6, current, addr, bytearray()
+                        poll.register(client, read)
+                        if len(pending) == limit:
+                            for listener in worker.sockets:
+                                poll.unregister(listener)
+                        continue
+                    client = current
+                    deadline, listener, addr, data = pending[client]
+                    try:
+                        while True:
+                            chunk = client.recv(8192)
+                            if not chunk:
+                                break
+                            data.extend(chunk)
+                            if b"\r\n\r\n" in data or len(data) >= 65536:
+                                break
+                    except (ssl.SSLWantReadError, ssl.SSLWantWriteError) as needed:
+                        event = write if isinstance(needed, ssl.SSLWantWriteError) else read
+                        if key.events != event:
+                            poll.modify(client, event)
+                        continue
+                    except OSError:
+                        chunk = b""
+                    remove(client)
+                    if not chunk:
+                        client.close()
+                    else:
+                        worker.notify()
+                        _panel_dispatch(worker, listener, client, addr, data, deadline)
+                # The dictionary is ordered by acceptance. Fragments never
+                # extend this budget. Do not retain partial requests on reload.
+                while pending:
+                    first = next(iter(pending))
+                    if pending[first][0] > now:
+                        break
+                    remove(first)
+                    first.close()
+        finally:
+            for client in pending:
+                client.close()
+
+
+def _panel_https_guard():
+    if __name__ != "app" or not os.environ.get("SERVER_SOFTWARE", "").startswith("gunicorn/"):
+        return
+    from gunicorn import http
+    from gunicorn.workers.sync import SyncWorker
+    run = SyncWorker.run
+
+    @wraps(run)
+    def run_panel(worker):
+        # Only the panel's pinned, deferred-handshake sync worker. Respect
+        # custom protocols, thread workers and non-TLS development servers.
+        if (worker.wsgi is app and type(worker) is SyncWorker and worker.cfg.is_ssl
+                and not worker.cfg.do_handshake_on_connect and getattr(worker.cfg, 'protocol', None) == 'http'
+                and hasattr(http, 'get_parser')):
+            return _panel_https_loop(worker)
+        return run(worker)
+
+    SyncWorker.run = run_panel
+
+
+_panel_https_guard()
 
 
 class CustomerProfileNotFound(LookupError):
@@ -1136,6 +1305,14 @@ TUNNEL_ERRORS = {
 }
 
 
+def poll_error(exc):
+    # A busy snapshot is temporary. Only advise retrying idempotent reads.
+    message = str(exc)
+    if message == "Panel temporarily busy." and request.method == "GET":
+        return jsonify(error=message), 503, {"Retry-After": "2"}
+    return jsonify(error=message), 400
+
+
 def operation_error(exc):
     code = str(exc)
     if code == "Subscription changed. Refresh the customer list.":
@@ -1163,7 +1340,7 @@ def operation_error(exc):
     if code in TUNNEL_ERRORS:
         malformed = code in {"tunnel_invalid", "tunnel_domain_invalid", "tunnel_ip_invalid"}
         return jsonify(error=TUNNEL_ERRORS[code], code=code), 400 if malformed else 409
-    return jsonify(error=code), 400
+    return poll_error(code)
 
 
 def api_operation(payload):
@@ -1908,7 +2085,7 @@ def api_state():
             response.headers["X-Customer-ETag"] = f'"{tag}"'
         return response
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired, sqlite3.Error) as exc:
-        return jsonify(error=str(exc)), 400
+        return poll_error(exc)
 
 
 @app.get("/api/state/service")
@@ -2033,7 +2210,7 @@ def api_customers():
         response.headers["Cache-Control"] = "no-store, private"
         return response
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired, sqlite3.Error) as exc:
-        return jsonify(error=str(exc)), 400
+        return poll_error(exc)
 
 
 @app.get("/_local_health")
@@ -2666,26 +2843,69 @@ def api_update_progress():
     return jsonify(current=PANEL_VERSION, status=read_status())
 
 
-# Three API requests per lookup, two gunicorn workers. Keep quota for
-# manual refreshes and the updater's independent pre-install verification.
+# A release lookup needs four HTTPS reads. Neither a stuck DNS resolver nor
+# simultaneous dashboard refreshes should tie up both synchronous workers.
 RELEASE_CACHE_SECONDS = 900
+RELEASE_WAIT_SECONDS = 2.0
 
 
 @lru_cache(maxsize=2)
-def available_release(interval):
+def _release_probe(interval):
+    # One verified lookup across processes. Lock the installed, read-only
+    # version inode, independent of the customer, updater and backup locks.
+    probe = futures.Future()
+    deadline = time.monotonic() + RELEASE_WAIT_SECONDS
+    guard = VERSION_FILE.open("rb")
+
+    def check():
+        try:
+            with guard:
+                latest = latest_release()
+        except (URLError, ValueError, OSError):
+            latest = None
+        except Exception as exc:
+            app.logger.warning("Release check failed (%s)", type(exc).__name__)
+            latest = None
+        probe.set_result((latest, int(time.time())))
+
     try:
-        latest = latest_release()
-    except (URLError, ValueError, OSError):
-        latest = None
-    return latest, int(time.time())
+        fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        threading.Thread(target=check, daemon=True).start()
+    except (OSError, RuntimeError):
+        guard.close()
+        raise
+    return probe, deadline, threading.Event()
+
+
+def available_release(interval, *, display=False, refresh=False):
+    try:
+        probe, deadline, shown = _release_probe(interval)
+        # A manual retry should first collect a slow lookup, including a
+        # failed one. Only bypass a result already returned to the dashboard.
+        if refresh and shown.is_set():
+            _release_probe.cache_clear()
+            probe, deadline, shown = _release_probe(interval)
+        result = probe.result(timeout=max(0, deadline - time.monotonic()))
+    except (BlockingIOError, futures.TimeoutError):
+        # A pending lookup is not a verified result. Never queue a Node
+        # update from it or replace a newer check in an automatic UI poll.
+        return None, 0
+    except (OSError, RuntimeError) as exc:
+        app.logger.warning("Release check could not start (%s)", type(exc).__name__)
+        return None, int(time.time())
+    if display:
+        shown.set()
+    return result
+
+
+available_release.cache_clear = _release_probe.cache_clear
 
 
 @app.get("/api/update")
 @login_required
 def api_update_status():
-    if request.args.get("refresh") == "1":
-        available_release.cache_clear()
-    latest, checked_at = available_release(int(time.time() // RELEASE_CACHE_SECONDS))
+    latest, checked_at = available_release(int(time.time() // RELEASE_CACHE_SECONDS),
+                                           display=True, refresh=request.args.get("refresh") == "1")
     status = read_status()
     # A previous updater could write VERSION before the rest of the package.
     # Retry only a verified release, never a downgrade or an unverified tag.
@@ -2760,7 +2980,7 @@ def api_v1_health():
             "active_endpoint": state.get("settings", {}).get("active_endpoint", "primary"),
         })
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
-        return jsonify(error=str(exc)), 400
+        return poll_error(exc)
 
 
 @app.get("/api/v1/network")
@@ -2774,7 +2994,7 @@ def api_v1_network():
             "active_endpoint", "subscription_base_url", "endpoints",
         )})
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
-        return jsonify(error=str(exc)), 400
+        return poll_error(exc)
 
 
 @app.post("/api/v1/network")
@@ -2806,7 +3026,7 @@ def api_v1_customers():
             users.append(item)
         return jsonify({"customers": users})
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
-        return jsonify(error=str(exc)), 400
+        return poll_error(exc)
 
 
 def valid_tunnel_id(value):

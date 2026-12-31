@@ -554,19 +554,54 @@ def add_move_evidence(usage):
         pass
 
 
+def connectivity_checks(data):
+    # Smart DNS has no direct probe. No cached field may override a current
+    # listener or routing check when the two reports are merged.
+    if (isinstance(data, dict) and type(data.get('https')) is bool
+            and 'dns' in data and (type(data['dns']) is bool or data['dns'] is None)):
+        return {'dns': data['dns'], 'https': data['https']}
+    return {}
+
+
 def collect_connectivity():
     path = RUNTIME / 'connectivity.json'
+    now = boot_seconds()
     try:
         cached = read_json(path, {})
-        now = boot_seconds()
-        if 0 <= now - cached.get('at', -100) < 60:
-            return cached['checks']
+    except (OSError, ValueError, RecursionError):
+        cached = {}
+    stamp = cached.get('at') if isinstance(cached, dict) else None
+    if type(stamp) in (int, float) and now - 60 < stamp <= now:
+        checks = connectivity_checks(cached.get('checks'))
+        if checks:
+            return checks
+    try:
         data = json.loads(command(CONNECTIVITY, '--vpn-connectivity', timeout=10).stdout)
-        checks = {key: data[key] for key in ('dns', 'https')}
-        write_json(path, {'at': now, 'checks': checks})
+        checks = connectivity_checks(data)
+        if checks:
+            write_json(path, {'at': now, 'checks': checks})
         return checks
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+    except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
         return {}
+
+
+def heartbeat_health(config):
+    # The independent DNS/HTTPS probe can take 10 seconds. Overlap it with
+    # read-only VPN checks, then join before sampling workers or applying tasks.
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            probe = pool.submit(collect_connectivity)
+        except (OSError, RuntimeError):
+            probe = None  # Resource pressure must not prevent account renewal.
+        try:
+            health = local_health(config)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            health = {'certificate_expires': 0, 'vpn_ready': False}
+        checks = report_checks(config, health)
+        if probe is not None:
+            checks.update(probe.result())
+    return health, checks
 
 
 def enable_telemetry():
@@ -858,7 +893,7 @@ def accept_engine(job, config):
             or job['build'] not in ENGINE_BUILDS or type(job['deadline']) is not int
             or not 0 < job['deadline'] - time.time() <= 180 or config.get('admission') is not True
             or config.get('next_host') or config.get('staged') or not has_admission_hooks()
-            or NODE_VERSION.read_text().strip() != '1.8.101'):
+            or NODE_VERSION.read_text().strip() != '1.8.102'):
         return
     run_id = job['id']
     if engine_state().get('engine_status', {}).get('id') == run_id:
@@ -940,7 +975,7 @@ def prepare_and_align(build, directory, deadline):
     try:
         updater = runpy.run_path(str(NODE_VERSION.with_name('update_panel.py')))
         version, revision = updater['update_candidate']()
-        if version != '1.8.101' or NODE_VERSION.read_text().strip() != version:
+        if version != '1.8.102' or NODE_VERSION.read_text().strip() != version:
             raise ValueError('Node release changed.')
         updater['fetch_release'](version, revision, directory, files=ENGINE_FILES)
         scripts = directory / 'scripts'
@@ -1388,16 +1423,12 @@ def synchronize(*, enable_devices=False):
             snapshot = {}  # Never renew from a cached revision after expiry.
         else:
             apply_accounts(snapshot.get('accounts', {}))
-        try:
-            health = local_health(config)
-        except (OSError, ValueError, subprocess.SubprocessError):
-            health = {'certificate_expires': 0, 'vpn_ready': False}
-        sample = collect_node_report()
+        health, checks = heartbeat_health(config)
         update = report_update()
         host = host_platform()
+        sample = collect_node_report()
         report = {'revision': snapshot.get('revision', ''), **health, **update, **engine_state(), 'telemetry': sample.get('summary'),
-                  'checks': {**report_checks(config, health), **collect_connectivity(),
-                             'host_platform': host, 'engine_platform': engine_platform(host),
+                  'checks': {**checks, 'host_platform': host, 'engine_platform': engine_platform(host),
                              'admission': has_admission_hooks()}}
         # If the detached worker died between staging and restart, a file on
         # disk is not evidence that the daemon accepted the new auth policy.
@@ -1538,8 +1569,10 @@ def synchronize(*, enable_devices=False):
                 if reply.get('move_evidence') is True:
                     add_move_evidence(usage)
                 fetch(config, usage, action='usage')
-            except (OSError, ValueError) as error:
-                print(f'Customer usage report failed: {error}', file=sys.stderr)
+            except (OSError, ValueError, http.client.HTTPException) as error:
+                # The heartbeat was accepted. An interrupted usage reply may
+                # already have consumed its single-use ticket, so never replay.
+                print(f'Customer usage report failed: {type(error).__name__}', file=sys.stderr)
         try:
             if reply.get('node_update'):
                 accept_update(reply['node_update'], update)
