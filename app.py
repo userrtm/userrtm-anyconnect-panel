@@ -628,6 +628,7 @@ EVENT_LABELS = {
     "device_allow": "Tek kullanımlık cihaz kaydı açıldı",
     "device_cancel": "Cihaz kayıt izni kapatıldı",
     "device_revoke": "Cihaz sertifikası iptal edildi",
+    "device_now": "Parolasız giriş için anında etkinleştirme istendi",
     "device_schedule": "Sunucular boşken parolasız girişin açılması planlandı",
     "device_unschedule": "Parolasız giriş için bekleyen etkinleştirmeler durduruldu",
     "vpn_health_accounts": "Abonelik uyarıları güncellendi",
@@ -665,6 +666,8 @@ def record_event(payload):
         return
     username = "" if op == "save_network" else payload.get("username", "")
     detail = f"Kullanıcı: {username}" if username else ""
+    if op == "device_now":
+        detail += f" · Sunucu sırası {payload['index'] + 1} · Onaylanan oturum {payload['sessions']}"
     if op == "expiry_retention":
         detail = f"{payload['days']} gün sonra" if payload['days'] else "Manuel"
     if op == "ios_relay":
@@ -3065,10 +3068,21 @@ def api_device_login(username):
             if not isinstance(body.get("device_id"), str) or not re.fullmatch(r"[a-f0-9]{40}", body["device_id"]):
                 raise ValueError
             changes["device_id"] = body["device_id"]
-        elif op in ("schedule", "unschedule"):
+        elif op in ("schedule", "unschedule", "preview", "now"):
             if not isinstance(body.get("targets"), str) or not re.fullmatch(r"[a-f0-9]{64}", body["targets"]):
                 raise ValueError
             changes["targets"] = body["targets"]
+            if op in ("preview", "now"):
+                if type(body.get("index")) is not int or not 0 <= body["index"] <= 32:
+                    raise ValueError
+                changes["index"] = body["index"]
+            if op == "now":
+                if (type(body.get("sessions")) is not int or not 0 <= body["sessions"] <= 1000000
+                        or body.get("interrupt") is not (body["sessions"] > 0)
+                        or type(body.get("sampled")) is not int or body["sampled"] <= 0
+                        or not isinstance(body.get("proof"), str) or not re.fullmatch(r"[a-f0-9]{64}", body["proof"])):
+                    raise ValueError
+                changes.update({k: body[k] for k in ("sessions", "interrupt", "sampled", "proof")})
         elif op not in ("list", "allow", "cancel"):
             raise ValueError
         if (set(body) != {"action", "expected_profile", *changes} or not USERNAME_RE.fullmatch(username)

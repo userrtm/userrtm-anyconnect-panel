@@ -8,12 +8,14 @@ still checks the device generation and account on every connection.
 import contextlib
 import datetime
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import stat
 import tempfile
+import time
 
 SERVICE = 'ocserv.service'
 HOOK = '/usr/local/sbin/ocserv-panel-traffic'
@@ -194,16 +196,69 @@ def _replace(path, data, mode=0o600):
         os.close(fd)
 
 
-def _idle(command):
+def _session_number(value, maximum):
+    if isinstance(value, str):
+        require(re.fullmatch(r'[0-9]{1,12}', value))
+        value = int(value)
+    require(type(value) is int and 0 < value <= maximum)
+    return value
+
+
+def _connection_start(row, now):
+    # Current occtl exposes a Unix timestamp. Older workers give a UTC
+    # minute. Never use "Session started at", which survives a reconnect.
+    raw = _session_number(row['raw_connected_at'], now) if 'raw_connected_at' in row else None
+    minute = None
+    for key in ('Connected at', 'Last connected at'):
+        if key not in row:
+            continue
+        value = row[key]
+        require(isinstance(value, str) and re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}', value))
+        try:
+            parsed = datetime.datetime.strptime(value, '%Y-%m-%d %H:%M')
+            stamp = int(parsed.replace(tzinfo=datetime.timezone.utc).timestamp())
+        except (ValueError, OverflowError, OSError):
+            raise ValueError('Invalid VPN connection time.') from None
+        require(0 < stamp <= now and (minute is None or stamp == minute))
+        require(raw is None or stamp <= raw < stamp + 60)
+        minute = stamp
+    require(raw is not None or minute is not None)
+    # Losing second-level evidence must not match an earlier confirmation.
+    return ('raw', raw) if raw is not None else ('minute', minute)
+
+
+def activation_inventory(rows):
+    """Bind explicit service interruption consent to the exact connected workers."""
+    require(isinstance(rows, list) and len(rows) <= 1_000_000)
+    workers = {}
+    now = int(time.time())
+    for row in rows:
+        require(isinstance(row, dict) and row.get('State') == 'connected')
+        name = row.get('Username')
+        require(isinstance(name, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', name))
+        worker = _session_number(row.get('ID'), 2**31 - 1)
+        require(worker not in workers)
+        workers[worker] = (name, _connection_start(row, now))
+    payload = json.dumps(sorted(workers.items()), separators=(',', ':')).encode('ascii')
+    return {'count': len(workers), 'stamp': hashlib.sha256(payload).hexdigest()}
+
+
+def _check_sessions(command, confirmed):
     result = command('occtl', '--json', 'show', 'users', timeout=3)
-    if result.returncode or json.loads(result.stdout) != []:
+    if result.returncode:
+        raise RuntimeError('VPN session inventory unavailable.')
+    rows = json.loads(result.stdout)
+    if confirmed is not None:
+        if activation_inventory(rows) != confirmed:
+            raise RuntimeError('VPN sessions changed. Check active sessions again.')
+    elif rows != []:
         raise RuntimeError('VPN sessions still active. Wait for an empty session list.')
 
 
 def apply_gateway(bundle, *, config_path, directory, command, admission,
-                  allow_restart=False, gate=None, health=None):
-    """None withdraws all authorities. Only an explicit idle-time transition
-    can add/remove enable-auth. Timer calls can replace public CAs using HUP.
+                  allow_restart=False, gate=None, health=None, confirmed=None):
+    """A first enable requires idle or individually confirmed active sessions.
+    Removal still requires idle. Timer calls can replace public CAs using HUP.
     A revoked group is also refused by the online gate, even for cached TLS."""
     directory, config_path = Path(directory), Path(config_path)
     require(directory.parent == config_path.parent)
@@ -214,6 +269,12 @@ def apply_gateway(bundle, *, config_path, directory, command, admission,
     target = directory / CA_FILE
     active = str(target) in text
     want = bundle is not None
+    if confirmed is not None:
+        require(want and not active and allow_restart is True and gate is not None and admission is True)
+        require(isinstance(confirmed, dict) and set(confirmed) == {'count', 'stamp'}
+                and type(confirmed['count']) is int and 0 < confirmed['count'] <= 1_000_000
+                and isinstance(confirmed['stamp'], str) and re.fullmatch(r'[0-9a-f]{64}', confirmed['stamp']))
+        confirmed = dict(confirmed)
     if not active and not want:
         return 'disabled'
     if want:
@@ -250,7 +311,7 @@ def apply_gateway(bundle, *, config_path, directory, command, admission,
         if transition:
             lock = stack.enter_context(Path(gate).open('a'))
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            _idle(command)
+            _check_sessions(command, confirmed)
         command('systemctl', 'is-active', '--quiet', SERVICE, timeout=3)
         require(config_path.read_bytes() == old)
         with tempfile.TemporaryDirectory(dir=directory) as folder:
@@ -261,7 +322,7 @@ def apply_gateway(bundle, *, config_path, directory, command, admission,
             staged.write_bytes(candidate.replace(str(target).encode(), str(scratch / CA_FILE).encode()))
             command('ocserv', '-t', '-c', str(staged), timeout=8)
         if transition:
-            _idle(command)
+            _check_sessions(command, confirmed)
         require(config_path.read_bytes() == old)
 
         def activate():

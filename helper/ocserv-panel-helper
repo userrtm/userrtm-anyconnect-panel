@@ -4505,6 +4505,10 @@ def node_report(req):
             # A historic admission bit can outlive a removed connect hook.
             clean['device_gateway'] = (checks['device_gateway'] if checks.get('admission') is True
                                        else 'error')
+        inventory = checks.get('device_inventory')
+        if (_valid_inventory(inventory) and telemetry and inventory['count'] == telemetry['sessions']
+                and clean.get('device_gateway') == 'off'):
+            clean['device_inventory'] = inventory
         if checks.get('video_return') is True:
             clean['video_return'] = True
         if 'engine_platform' in checks or 'host_platform' in checks:
@@ -5542,7 +5546,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.99' and node.get('admission') is True
+    return (node.get('version') == '1.8.100' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -5614,7 +5618,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.99'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.100'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -7350,12 +7354,14 @@ def device_gateway_module():
     import contextlib
     import datetime
     import fcntl
+    import hashlib
     import json
     import os
     from pathlib import Path
     import re
     import stat
     import tempfile
+    import time
 
     SERVICE = 'ocserv.service'
     HOOK = '/usr/local/sbin/ocserv-panel-traffic'
@@ -7536,16 +7542,69 @@ def device_gateway_module():
             os.close(fd)
 
 
-    def _idle(command):
+    def _session_number(value, maximum):
+        if isinstance(value, str):
+            require(re.fullmatch(r'[0-9]{1,12}', value))
+            value = int(value)
+        require(type(value) is int and 0 < value <= maximum)
+        return value
+
+
+    def _connection_start(row, now):
+        # Current occtl exposes a Unix timestamp. Older workers give a UTC
+        # minute. Never use "Session started at", which survives a reconnect.
+        raw = _session_number(row['raw_connected_at'], now) if 'raw_connected_at' in row else None
+        minute = None
+        for key in ('Connected at', 'Last connected at'):
+            if key not in row:
+                continue
+            value = row[key]
+            require(isinstance(value, str) and re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}', value))
+            try:
+                parsed = datetime.datetime.strptime(value, '%Y-%m-%d %H:%M')
+                stamp = int(parsed.replace(tzinfo=datetime.timezone.utc).timestamp())
+            except (ValueError, OverflowError, OSError):
+                raise ValueError('Invalid VPN connection time.') from None
+            require(0 < stamp <= now and (minute is None or stamp == minute))
+            require(raw is None or stamp <= raw < stamp + 60)
+            minute = stamp
+        require(raw is not None or minute is not None)
+        # Losing second-level evidence must not match an earlier confirmation.
+        return ('raw', raw) if raw is not None else ('minute', minute)
+
+
+    def activation_inventory(rows):
+        """Bind explicit service interruption consent to the exact connected workers."""
+        require(isinstance(rows, list) and len(rows) <= 1_000_000)
+        workers = {}
+        now = int(time.time())
+        for row in rows:
+            require(isinstance(row, dict) and row.get('State') == 'connected')
+            name = row.get('Username')
+            require(isinstance(name, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', name))
+            worker = _session_number(row.get('ID'), 2**31 - 1)
+            require(worker not in workers)
+            workers[worker] = (name, _connection_start(row, now))
+        payload = json.dumps(sorted(workers.items()), separators=(',', ':')).encode('ascii')
+        return {'count': len(workers), 'stamp': hashlib.sha256(payload).hexdigest()}
+
+
+    def _check_sessions(command, confirmed):
         result = command('occtl', '--json', 'show', 'users', timeout=3)
-        if result.returncode or json.loads(result.stdout) != []:
+        if result.returncode:
+            raise RuntimeError('VPN session inventory unavailable.')
+        rows = json.loads(result.stdout)
+        if confirmed is not None:
+            if activation_inventory(rows) != confirmed:
+                raise RuntimeError('VPN sessions changed. Check active sessions again.')
+        elif rows != []:
             raise RuntimeError('VPN sessions still active. Wait for an empty session list.')
 
 
     def apply_gateway(bundle, *, config_path, directory, command, admission,
-                      allow_restart=False, gate=None, health=None):
-        """None withdraws all authorities. Only an explicit idle-time transition
-        can add/remove enable-auth. Timer calls can replace public CAs using HUP.
+                      allow_restart=False, gate=None, health=None, confirmed=None):
+        """A first enable requires idle or individually confirmed active sessions.
+        Removal still requires idle. Timer calls can replace public CAs using HUP.
         A revoked group is also refused by the online gate, even for cached TLS."""
         directory, config_path = Path(directory), Path(config_path)
         require(directory.parent == config_path.parent)
@@ -7556,6 +7615,12 @@ def device_gateway_module():
         target = directory / CA_FILE
         active = str(target) in text
         want = bundle is not None
+        if confirmed is not None:
+            require(want and not active and allow_restart is True and gate is not None and admission is True)
+            require(isinstance(confirmed, dict) and set(confirmed) == {'count', 'stamp'}
+                    and type(confirmed['count']) is int and 0 < confirmed['count'] <= 1_000_000
+                    and isinstance(confirmed['stamp'], str) and re.fullmatch(r'[0-9a-f]{64}', confirmed['stamp']))
+            confirmed = dict(confirmed)
         if not active and not want:
             return 'disabled'
         if want:
@@ -7592,7 +7657,7 @@ def device_gateway_module():
             if transition:
                 lock = stack.enter_context(Path(gate).open('a'))
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                _idle(command)
+                _check_sessions(command, confirmed)
             command('systemctl', 'is-active', '--quiet', SERVICE, timeout=3)
             require(config_path.read_bytes() == old)
             with tempfile.TemporaryDirectory(dir=directory) as folder:
@@ -7603,7 +7668,7 @@ def device_gateway_module():
                 staged.write_bytes(candidate.replace(str(target).encode(), str(scratch / CA_FILE).encode()))
                 command('ocserv', '-t', '-c', str(staged), timeout=8)
             if transition:
-                _idle(command)
+                _check_sessions(command, confirmed)
             require(config_path.read_bytes() == old)
 
             def activate():
@@ -7646,7 +7711,7 @@ def device_gateway_module():
 # account password or setup URL is stored in this registry. The allowlists in
 # v1.8.98 fetch the existing helper only, including for the dedicated Node.
 DEVICE_OPERATIONS = {'device_list', 'device_allow', 'device_cancel', 'device_revoke', 'device_issue',
-                     'device_schedule', 'device_unschedule'}
+                     'device_schedule', 'device_unschedule', 'device_preview', 'device_now'}
 CUSTOMER_OPERATIONS.update(DEVICE_OPERATIONS)
 DEVICE_GROUP = re.compile(r'ac98-([0-9a-f]{40})')
 DEVICE_GATE = Path('/run/ocserv-panel-device-admission.lock')
@@ -7917,7 +7982,7 @@ def _local_activation_healthy():
 
 
 def start_local_activation(job):
-    """Expire timer dispatch only; never hold account locks during a restart."""
+    """Dispatch out of process. Never hold account locks during a restart."""
     job_id = job.get('id') if isinstance(job, dict) else None
     if (not isinstance(job_id, str) or not re.fullmatch('[a-f0-9]{32}', job_id)
             or type(job.get('expires')) is not int or job['expires'] <= time.time()):
@@ -7928,7 +7993,8 @@ def start_local_activation(job):
         state = local_activation_status(job_id)
         if state != 'waiting':
             return state
-        if _local_transition_blocked() or not _local_activation_idle():
+        confirmed = _local_permission(job_id)
+        if _local_transition_blocked() or not _local_sessions_match(confirmed):
             return 'waiting'
         if not _local_activation_supported():
             return 'failed'
@@ -7936,7 +8002,12 @@ def start_local_activation(job):
                       '--property=Restart=no', '--property=UMask=0077',
                       '--unit=userrtm-device-local', '/usr/local/sbin/ocserv-panel-helper',
                       '--device-idle', job_id], timeout=4)
-        return 'started' if not result.returncode else 'failed'
+        if not result.returncode:
+            return 'started'
+        # Another dispatch can already be in the tiny gap between systemd
+        # accepting the fixed unit and the worker creating its marker.
+        active = run(['systemctl', 'is-active', '--quiet', 'userrtm-device-local.service'], timeout=2)
+        return 'started' if active.returncode == 0 else 'failed'
     except _LOCAL_IDLE_ERRORS:
         return 'failed'
 
@@ -7955,7 +8026,8 @@ def run_local_activation(job_id):
         state = local_activation_status(job_id)
         if state != 'waiting':
             return state
-        if _local_transition_blocked() or not _local_activation_idle():
+        confirmed = _local_permission(job_id)
+        if _local_transition_blocked() or not _local_sessions_match(confirmed):
             return 'waiting'
         with CONFIG_LOCK.open('a') as lock:
             # Account lock first, both nonblocking. Keep the config lock alone
@@ -7963,7 +8035,8 @@ def run_local_activation(job_id):
             with CUSTOMER_LOCK.open('a') as accounts:
                 fcntl.flock(accounts, fcntl.LOCK_SH | fcntl.LOCK_NB)
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                if _local_transition_blocked() or not active_local_activation(job_id):
+                if (_local_transition_blocked() or not active_local_activation(job_id)
+                        or _local_permission(job_id) != confirmed):
                     return 'cancelled'
                 state = local_activation_status(job_id)
                 if state != 'waiting':
@@ -7984,19 +8057,22 @@ def run_local_activation(job_id):
                 nonlocal fenced
                 fenced = True
                 result = device_gateway_command(*args, **kwargs)
-                if args[0] == 'occtl' and json.loads(result.stdout) != []:
-                    raise _LocalActivationDeferred('waiting')
+                if args[0] == 'occtl':
+                    rows = json.loads(result.stdout)
+                    if (result.returncode or (device_gateway_module()['activation_inventory'](rows) != confirmed
+                                              if confirmed else rows != [])):
+                        raise _LocalActivationDeferred('waiting')
                 # This is the last command before the gateway marks the restart
                 # as launched. A refusal here restores files without restarting.
                 if args == ('ocserv', '-t', '-c', str(CONFIG)):
-                    if not _local_activation_idle() or _local_transition_blocked():
+                    if not _local_sessions_match(confirmed) or _local_transition_blocked():
                         raise _LocalActivationDeferred('waiting')
                     # Never authorize against half-written account or routing
                     # data. Release the reader lock before calling systemd.
                     try:
                         with CUSTOMER_LOCK.open('a') as accounts:
                             fcntl.flock(accounts, fcntl.LOCK_SH | fcntl.LOCK_NB)
-                            if not active_local_activation(job_id):
+                            if not active_local_activation(job_id) or _local_permission(job_id) != confirmed:
                                 raise _LocalActivationDeferred('cancelled')
                     except BlockingIOError:
                         raise _LocalActivationDeferred('waiting') from None
@@ -8006,7 +8082,7 @@ def run_local_activation(job_id):
                 status = device_gateway_module()['apply_gateway'](
                     bundle, config_path=CONFIG, directory=CONFIG.parent / 'userrtm-devices',
                     command=guarded, admission=True, allow_restart=True, gate=DEVICE_GATE,
-                    health=_local_activation_healthy)
+                    health=_local_activation_healthy, **({'confirmed': confirmed} if confirmed else {}))
             except BlockingIOError:
                 # The admission fence may already be held by a new connection.
                 return _local_activation_record(job_id, 'failed' if fenced else 'waiting')
@@ -8029,6 +8105,82 @@ def _activation_file():
     return CONFIG_LOCK.with_name('userrtm-device-activation.json')
 
 
+def _valid_inventory(value):
+    return (isinstance(value, dict) and set(value) == {'count', 'stamp'}
+            and type(value['count']) is int and 0 <= value['count'] <= 1000000
+            and isinstance(value['stamp'], str) and re.fullmatch('[a-f0-9]{64}', value['stamp']) is not None)
+
+
+def _local_inventory():
+    result = device_gateway_command('occtl', '--json', 'show', 'users', timeout=3)
+    if result.returncode:
+        raise ValueError('VPN session inventory unavailable.')
+    return device_gateway_module()['activation_inventory'](json.loads(result.stdout))
+
+
+def _manual_activation(job, key=None):
+    if not job or 'manual' not in job:
+        return None
+    item = job['manual']
+    if (not isinstance(item, dict) or set(item) != {'key', 'inventory', 'until', 'single', 'sent'}
+            or not isinstance(item['key'], str) or item['key'] not in job['pending']
+            or not _valid_inventory(item['inventory']) or type(item['until']) is not int
+            or type(item['sent']) is not bool or type(item['single']) is not bool
+            or item['until'] > job['expires'] or item['until'] - time.time() > 90
+            or (item['single'] and (job['pending'] != [item['key']] or job['expires'] != item['until']))):
+        raise ValueError('Invalid manual activation.')
+    if item['until'] <= time.time() or (key is not None and item['key'] != key):
+        return None
+    return item
+
+
+def _manual_preview_file():
+    return CONFIG_LOCK.with_name('userrtm-device-preview.json')
+
+
+def _manual_review(req, pin, name, key, inventory, now):
+    # Never send worker identities, a routable gateway id or the raw inventory
+    # to the browser. The challenge is single-use, even after cancellation.
+    path = _manual_preview_file()
+    if not _valid_inventory(inventory):
+        raise ValueError('Refresh VPN session status.')
+    sample = now if req['op'] == 'device_preview' else req['sampled']
+    if type(sample) is not int or not 0 <= now - sample < 60:
+        raise ValueError('Session review expired.')
+    if req['op'] == 'device_preview':
+        nonce = secrets.token_hex(32)
+        write_config_file(path, nonce.encode('ascii'), 0o600, owner=(os.geteuid(), os.getegid()))
+    else:
+        info = path.lstat()
+        if (not filemode.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mode & 0o077
+                or info.st_uid != os.geteuid() or info.st_size != 64):
+            raise ValueError('Refresh the activation confirmation.')
+        nonce = path.read_text(encoding='ascii')
+        if not re.fullmatch('[a-f0-9]{64}', nonce):
+            raise ValueError('Invalid activation confirmation.')
+    payload = json.dumps([pin, name, key, req['index'], inventory['count'], inventory['stamp'], sample]).encode()
+    proof = hmac.new(nonce.encode('ascii'), payload, hashlib.sha256).hexdigest()
+    if req['op'] == 'device_preview':
+        return dict(name=name, sessions=inventory['count'], sampled=sample, proof=proof, remote=key != 'local')
+    if (type(req['sessions']) is not int or req['sessions'] != inventory['count']
+            or req['interrupt'] is not (inventory['count'] > 0) or not isinstance(req['proof'], str)
+            or not re.fullmatch('[a-f0-9]{64}', req['proof']) or not hmac.compare_digest(proof, req['proof'])):
+        raise ValueError('Active sessions or confirmation changed.')
+    path.unlink()
+
+
+def _local_permission(job_id):
+    job = _activation_read()
+    if not job or job['id'] != job_id:
+        return None
+    item = _manual_activation(job, 'local')
+    return item['inventory'] if item and item['sent'] and item['inventory']['count'] else None
+
+
+def _local_sessions_match(confirmed):
+    return _local_activation_idle() if confirmed is None else _local_inventory() == confirmed
+
+
 def _activation_read():
     path = _activation_file()
     try:
@@ -8049,7 +8201,7 @@ def _activation_read():
         job = json.loads(path.read_bytes(), object_pairs_hook=unique)
     except RecursionError as exc:
         raise ValueError('Invalid device request file.') from exc
-    if (not isinstance(job, dict) or set(job) != {'id', 'expires', 'owner', 'targets', 'pending', 'failed'}
+    if (not isinstance(job, dict) or set(job) - {'manual'} != {'id', 'expires', 'owner', 'targets', 'pending', 'failed'}
             or not all(isinstance(job[k], str) for k in ('owner', 'id', 'targets'))
             or not USERNAME_RE.fullmatch(job['owner']) or not re.fullmatch('[a-f0-9]{32}', job['id'])
             or not re.fullmatch('[a-f0-9]{64}', job['targets']) or type(job['expires']) is not int
@@ -8060,11 +8212,15 @@ def _activation_read():
             or any(len(set(job[k])) != len(job[k]) for k in ('pending', 'failed'))
             or not set(job['failed']).issubset(job['pending'])):
         raise ValueError('Invalid device request file.')
+    if not _manual_activation(job):
+        job.pop('manual', None)
     return job if 0 < job['expires'] - time.time() <= 86400 else None
 
 
 def _activation_write(job):
     if job and job['pending']:
+        if job.get('manual', {}).get('key') not in job['pending']:
+            job.pop('manual', None)
         write_config_file(_activation_file(), json.dumps(job).encode(), 0o600, owner=(os.geteuid(), os.getegid()))
     else:
         _activation_file().unlink(missing_ok=True)
@@ -8110,7 +8266,7 @@ def _activation_current(job, records, registry):
 
 
 def _activation_compatible(node, now):
-    return (node.get('version') == '1.8.99' and node.get('admission') is True
+    return (node.get('version') in ('1.8.99', '1.8.100') and node.get('admission') is True
             and node.get('revision') and node_status(node, node['revision'], now) == 'ready'
             and not node_change_active(node, now) and not node.get('maintenance')
             and not node.get('awaiting_endpoint_sync') and engine_phase(node, now) not in ENGINE_PENDING
@@ -8118,7 +8274,7 @@ def _activation_compatible(node, now):
             and (node.get('checks') or {}).get('device_gateway') == 'off')
 
 
-def _activation_admin(req, records, entry, registry, ready_keys):
+def _activation_admin(req, records, entry, registry, ready_keys, local_sample=None):
     name = req['username']
     row, now = records[name], int(time.time())
     nodes = registry['nodes']
@@ -8138,7 +8294,8 @@ def _activation_admin(req, records, entry, registry, ready_keys):
         if not job['pending']:
             active = job = None
     names, pending, states = [], [], []
-    eligible = device_active(row, entry) and not move_id(row) and not registry.get('conversion')
+    can_request = device_active(row, entry) and not move_id(row) and not registry.get('conversion')
+    eligible = can_request
     for key in keys:
         node = nodes.get(key, {})
         names.append('Ana VPN' if key == 'local' else server_display_name(node, 'Node'))
@@ -8178,7 +8335,44 @@ def _activation_admin(req, records, entry, registry, ready_keys):
     failed = set(job['failed']) if job else set()
     if job and 'local' in job['pending'] and local_activation_status(job['id']) == 'failed':
         failed.add('local')
+    current = _manual_activation(job)
+    manual = [bool(can_request and not current and (not active or job and k in job['pending'])
+                   and state == 'pending' and k not in failed
+                   and (k == 'local' or (nodes[k].get('version') == '1.8.100'
+                        and _valid_inventory(nodes[k].get('checks', {}).get('device_inventory')))))
+              for k, state in zip(keys, states)]
+    if req['op'] in ('device_preview', 'device_now'):
+        i = req['index']
+        if (req['targets'] != pin(job) or type(i) is not int or not 0 <= i < len(keys)
+                or not manual[i] or (job and job['expires'] <= now + 5)):
+            raise ValueError('Refresh the device login screen.')
+        key = keys[i]
+        if key == 'local':
+            if _local_transition_blocked() or not _local_activation_supported():
+                raise ValueError('Local VPN is not ready.')
+            sample = local_sample
+        else:
+            node = nodes[key]
+            if not 0 <= now - node.get('last_seen', 0) <= 45:
+                raise ValueError('Refresh the node status.')
+            sample = node['checks']['device_inventory']
+        preview = _manual_review(req, pin(job), names[i], key, sample, now)
+        if preview is not None:
+            return preview
+        # A fresh manual request never opts the other gateways in. A pre-existing
+        # idle plan keeps its original deadline, owner, failures and pending set.
+        single = not job
+        if single:
+            job = {'id': secrets.token_hex(16), 'owner': name, 'expires': now + 90,
+                   'targets': digest, 'pending': [key], 'failed': []}
+        current = job['manual'] = {'key': key, 'inventory': sample, 'single': single,
+                                   'until': min(job['expires'], now + 90), 'sent': False}
+        _activation_write(job)
+        eligible = False
+        manual = [False] * len(keys)
     return {'targets': pin(job), 'names': names, 'ready': len(ready_keys),
+            'manual': manual, 'running': keys.index(current['key']) if current else -1,
+            'single': bool(current and current['single']),
             'states': ['failed' if k in failed else state for k, state in zip(keys, states)],
             'eligible': eligible, 'scheduled': bool(job), 'until': job['expires'] if job else 0,
             'other_request': bool(active and not job), 'failed': bool(failed)}
@@ -8190,7 +8384,60 @@ def active_local_activation(job_id):
                 and _activation_current(job, load_meta()['users'], load_nodes()))
 
 
-def service_local_activation():
+def _watchable_job():
+    job = _activation_read()
+    if (job and 'local' in job['pending'] and 'local' not in job['failed']
+            and not job.get('manual', {}).get('single') and local_activation_status(job['id']) != 'failed'):
+        return job
+    return None
+
+
+def enable_local_watcher():
+    # A transient job belongs to one explicitly requested plan. No persistent
+    # timer/config changes. The five-minute maintenance job remains a fallback.
+    try:
+        job = _watchable_job()
+        if job:
+            run(['systemd-run', '--quiet', '--no-block', '--collect',
+                 '--property=Restart=no', '--property=UMask=0077', '--property=RuntimeMaxSec=86400',
+                 '--unit=userrtm-device-watch-' + job['id'], '/usr/local/sbin/ocserv-panel-helper',
+                 '--device-watch', job['id']], timeout=3)
+    except _LOCAL_IDLE_ERRORS:
+        print('Idle watcher unavailable. Maintenance will retry.', file=sys.stderr)
+
+
+def watch_local_activation(job_id):
+    if not isinstance(job_id, str) or not re.fullmatch('[a-f0-9]{32}', job_id):
+        return
+    original = Path(__file__).stat()
+    while os.path.samestat(original, Path(__file__).stat()):
+        job = _watchable_job()
+        if not job or job['id'] != job_id:
+            return
+        try:
+            if not _manual_activation(job, 'local') and _local_activation_idle():
+                service_local_activation(expected_id=job_id)
+        except _LOCAL_IDLE_ERRORS:
+            pass
+        time.sleep(10)
+
+
+def service_local_activation(expected_id=None, *, manual=False):
+    # The timer, local watcher and manual control may coincide. Serialize the
+    # dispatch, not admissions. The detached worker still holds its own locks.
+    try:
+        if not _activation_read():
+            return
+        with CONFIG_LOCK.with_name('userrtm-device-dispatch.lock').open('a') as gate:
+            fcntl.flock(gate, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _service_local_activation(expected_id, manual)
+    except BlockingIOError:
+        return
+    except _LOCAL_IDLE_ERRORS:
+        print('Device dispatch unavailable. Existing access retained.', file=sys.stderr)
+
+
+def _service_local_activation(expected_id, manual):
     # Orderly completion and cancellation share the short account lock.
     # Run all service probes outside it. A bad queue must never stop expiry.
     try:
@@ -8199,7 +8446,7 @@ def service_local_activation():
         with CUSTOMER_LOCK.open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             job = _activation_read()
-            if not job:
+            if not job or (expected_id is not None and job['id'] != expected_id):
                 return
             if not _activation_current(job, load_meta()['users'], load_nodes()):
                 _activation_write(None)
@@ -8210,6 +8457,14 @@ def service_local_activation():
                 job['pending'].remove('local')
                 _activation_write(job)
                 return
+            instruction = _manual_activation(job, 'local')
+            if manual != bool(instruction):
+                return
+            if instruction:
+                if instruction['sent']:
+                    return
+                instruction['sent'] = True
+                _activation_write(job)
         if start_local_activation(job) == 'failed':
             with CUSTOMER_LOCK.open('a') as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -8250,19 +8505,42 @@ def _activation_for_node(key, registry, records, accounts, revision, count, req,
             job['failed'].append(key)
             _activation_write(job)
             return {}
-        if (busy or state != 'off' or type(count) is not int or count != 0
+        if (busy or state != 'off' or type(count) is not int
                 or job['owner'] not in accounts or node.get('revision') != revision
                 or checks.get('admission') is not True
                 or admission_state(registry) is None or not _activation_compatible(node, int(time.time()))):
             return {}
-        return {'device_activation': {'id': job['id'], 'expires': job['expires'],
-                                      'host': node['host'], 'port': node['port']},
-                'device_trust': device_trust(records, accounts)}
+        order = {'id': job['id'], 'expires': job['expires'], 'host': node['host'], 'port': node['port']}
+        manual = _manual_activation(job, key)
+        if manual:
+            # One authenticated delivery. Do not retry an approved interruption
+            # after an inventory change, a duplicate sync or a lost response.
+            if manual['sent']:
+                return {}
+            sample = manual['inventory']
+            if (node.get('version') != '1.8.100' or sample != checks.get('device_inventory')
+                    or count != sample['count']):
+                if manual['single']:
+                    _activation_write(None)
+                else:
+                    job.pop('manual')
+                    _activation_write(job)
+                return {}
+            order['expires'] = manual['until']
+            if count:
+                order['confirmed'] = sample
+        elif count != 0:
+            return {}
+        trust = device_trust(records, accounts)
+        if manual:
+            manual['sent'] = True
+            _activation_write(job)
+        return {'device_activation': order, 'device_trust': trust}
     except _LOCAL_IDLE_ERRORS:
         return {}
 
 
-def device_action(req):
+def device_action(req, *, local_sample=None):
     op = req['op']
     name = req.get('username')
     validate_username(name)
@@ -8285,8 +8563,12 @@ def device_action(req):
     expected_keys = {'op', 'username', 'expected_profile'}
     if op == 'device_revoke':
         expected_keys.add('device_id')
-    if op in ('device_schedule', 'device_unschedule'):
+    if op in ('device_schedule', 'device_unschedule', 'device_preview', 'device_now'):
         expected_keys.add('targets')
+    if op in ('device_preview', 'device_now'):
+        expected_keys.add('index')
+    if op == 'device_now':
+        expected_keys.update({'sessions', 'proof', 'sampled', 'interrupt'})
     if set(req) != expected_keys:
         raise ValueError('Invalid device operation.')
     records = customer_edit_meta(req)['users']
@@ -8312,15 +8594,23 @@ def device_action(req):
     result = {'ready': bool(ready), 'limit': limit, 'devices': store.list_devices(name, version),
               'until': device_window(name, row, entry) or 0}
     try:
-        result['activation'] = _activation_admin(req, records, entry, registry, ready_keys)
+        activation = _activation_admin(req, records, entry, registry, ready_keys, local_sample)
+        if op == 'device_preview':
+            return activation
+        result['activation'] = activation
+        if op == 'device_now' and req['index'] == 0 and local_device_access(row):
+            job = _activation_read()
+            if _manual_activation(job, 'local'):
+                result['_dispatch_local'] = job['id']
     except _LOCAL_IDLE_ERRORS as error:
-        if op in ('device_schedule', 'device_unschedule'):
+        if op in ('device_schedule', 'device_unschedule', 'device_preview', 'device_now'):
             raise ValueError('Device activation is unavailable. Refresh and verify all servers.') from error
     return result
 
 
 def device_gateway_command(*args, check=True, timeout=10):
-    return subprocess.run(args, check=check, timeout=timeout, text=True, capture_output=True)
+    env = {**os.environ, 'TZ': 'UTC'} if args[0] == 'occtl' else None
+    return subprocess.run(args, check=check, timeout=timeout, text=True, capture_output=True, env=env)
 
 
 def sync_local_devices(mode='sync'):
@@ -11966,7 +12256,7 @@ _RELAY_DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 _RELAY_HISTORY = Path('/var/lib/userrtm-ocserv-transition')
 _RELAY_HUB_LOCK = Path('/run/userrtm-hub.lock')
 _RELAY_MARK = b'iOS relay bounded DPD retry active'
-_RELAY_VERSION = '1.8.99'
+_RELAY_VERSION = '1.8.100'
 
 
 def _relay_require(condition, message='Ana sunucunun mevcut motoru bu geçişe uygun değil.'):
@@ -16791,6 +17081,14 @@ def locked_action(req):
         return replace_gateway(req)
     if req.get('op') not in CUSTOMER_OPERATIONS:
         return action(req)
+    local_sample = None
+    if req['op'] in ('device_preview', 'device_now') and req.get('index') == 0:
+        # The local endpoint is always first when present. Never wait for
+        # occtl under the customer lock or accept a client-supplied sample.
+        try:
+            local_sample = _local_inventory()
+        except _LOCAL_IDLE_ERRORS:
+            pass
     with CUSTOMER_LOCK.open('a', encoding='utf-8') as lock:
         if (req['op'] == 'customers' and 'if_unchanged' in req and isinstance(req.get('report_revision'), str)):
             fcntl.flock(lock, fcntl.LOCK_SH)
@@ -16835,7 +17133,12 @@ def locked_action(req):
         with directory_read(req['op']):
             if req['op'] == 'customer_status':
                 return action(req, include_service=False, status_lock=lock)
-            result = action(req, include_service=False)
+            if req['op'] in ('device_preview', 'device_now'):
+                result = device_action(req, local_sample=local_sample)
+            else:
+                result = action(req, include_service=False)
+    if req['op'] == 'device_now' and '_dispatch_local' in result:
+        service_local_activation(expected_id=result.pop('_dispatch_local'), manual=True)
     if req.get('op') in ('device_revoke', 'device_issue'):
         refresh_local_devices()
     if req.get('op') in ('node_usage', 'expire'):
@@ -16960,6 +17263,9 @@ def main():
     if sys.argv[1:] in (['--device-login', 'enable'], ['--device-login', 'disable'], ['--device-login', 'sync']):
         print(json.dumps({'device_gateway': sync_local_devices(sys.argv[2])}))
         return
+    if len(sys.argv) == 3 and sys.argv[1] == '--device-watch':
+        watch_local_activation(sys.argv[2])
+        return
     if len(sys.argv) == 3 and sys.argv[1] == '--device-idle':
         print(json.dumps({'device_gateway': run_local_activation(sys.argv[2])}))
         return
@@ -16967,6 +17273,7 @@ def main():
         result = locked_action({'op': 'expire'})
         refresh_local_devices()
         service_local_activation()
+        enable_local_watcher()
         try:
             result['recycled'] = sweep_expired_profiles()
         except (OSError, ValueError, KeyError, TypeError, RuntimeError, sqlite3.Error, subprocess.SubprocessError):
@@ -17041,6 +17348,8 @@ def main():
         # path. A missing reference fails customer_edit_meta under CUSTOMER_LOCK.
         req.setdefault('expected_profile', None)
     result = locked_action(req)
+    if req.get('op') == 'device_schedule':
+        enable_local_watcher()
     print(json.dumps({'ok': True, 'data': result}))
 
 

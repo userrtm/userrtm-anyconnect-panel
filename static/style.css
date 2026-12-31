@@ -1942,6 +1942,11 @@ body[data-theme="light"] .server-type.is-node{color:#056761;background:#cbf3ed}
 
 #device-login-dialog form,#device-login-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;overflow-wrap:anywhere}
 #device-login-panel .button{min-width:0;white-space:normal}
+.device-targets{min-width:0}
+.device-targets>div{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)}
+.device-targets>div:first-child{padding-top:0}
+.device-targets>div>div{display:grid;min-width:0;gap:3px;font-size:14px}
+.device-targets .button{flex:none;max-width:45%;min-height:44px;padding:8px 10px;color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}
 .cert-device-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px}
 .cert-device-row div{display:grid;gap:4px;min-width:0}
 .cert-device-row small{color:var(--muted)}
