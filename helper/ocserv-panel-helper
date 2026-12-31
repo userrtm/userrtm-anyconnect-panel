@@ -5347,6 +5347,14 @@ def edit_connection_limit(req):
     return result
 
 
+def retained_slot_tag(slot):
+    # A worker ID can be reused within the same second. Bind the decision
+    # to the reservation without copying a grant into the disconnect queue.
+    if not slot or slot.get('released'):
+        return None
+    return hashlib.sha256(json.dumps([slot['at'], slot.get('grant')]).encode()).hexdigest()
+
+
 def enforce_shared_limits():
     """Best effort, under CUSTOMER_LOCK. The per-server ocserv cap remains authoritative."""
     registry = load_nodes()
@@ -5407,7 +5415,8 @@ def enforce_shared_limits():
         name = row.get('Username')
         if name in sessions:
             sessions[name].setdefault('local', []).append(traffic['session_key'](row))
-    requested = {}
+    slots = (admission_state(registry) or {}).get('slots', {})
+    requested, retained = {}, {}
     for name, sources in sessions.items():
         _, expiry, limit = accounts[name]
         if name in pending or len(sources) < 2 or (expiry and expiry <= now):
@@ -5425,6 +5434,12 @@ def enforce_shared_limits():
                     pending.add(name)
                     break
                 worker, started = map(int, key.split(':'))
+                # A verified release can arrive after this worker was sampled.
+                # Like a manual limit preview, wait for a consistent inventory.
+                # Counting a released worker could evict the only live session.
+                if slots.get(source, {}).get(name, {}).get(str(worker), {}).get('released'):
+                    pending.add(name)
+                    break
                 # occtl timestamps only have minute precision. Never act on a
                 # just-roamed session, a reused/duplicate worker or a clock tie.
                 if worker > 2**31 - 1 or worker in seen or started > oldest - 60:
@@ -5437,6 +5452,14 @@ def enforce_shared_limits():
         candidates.sort()
         if candidates[limit - 1][0] == candidates[limit][0]:
             continue
+        # A Node may collect its command on a later heartbeat. Pin the
+        # retained reservations for the lifetime of that automatic job only.
+        # Older agents without admission slots keep their existing behavior.
+        for _, source, key in candidates[:limit]:
+            worker = key.partition(':')[0]
+            slot = slots.get(source, {}).get(name, {}).get(worker)
+            if tag := retained_slot_tag(slot):
+                retained.setdefault(name, []).append([source, worker, tag])
         for _, source, key in candidates[limit:]:
             requested.setdefault(source, {}).setdefault(name, []).append(key)
     if not requested or int(time.time()) >= oldest + SESSION_RESET_WINDOW:
@@ -5447,6 +5470,8 @@ def enforce_shared_limits():
         for name, keys in jobs.items():
             queue[name] = {'keys': keys, 'expires': oldest + SESSION_RESET_WINDOW,
                            'sample_time': samples[source], 'limit_revision': revisions[source]}
+            if name in retained:
+                queue[name]['retained'] = retained[name]
         nodes[source]['pending_disconnects'] = queue
     # Do not reuse the same snapshots if the timer is manually retriggered.
     registry['limit_check_until'] = now + SESSION_RESET_WINDOW
@@ -5546,7 +5571,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.101' and node.get('admission') is True
+    return (node.get('version') == '1.8.102' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -5618,7 +5643,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.101'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.102'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -6565,6 +6590,14 @@ def node_action(req):
                     continue
                 if job.get('sent'):
                     continue
+                if not job.get('selected') and job.get('retained'):
+                    # The older device may have disconnected after the timer's
+                    # decision. Recompute from fresh samples on the next pass.
+                    slots = (admission_state(registry) or {}).get('slots', {})
+                    if any(retained_slot_tag(slots.get(source, {}).get(name, {}).get(worker)) != tag
+                           for source, worker, tag in job['retained']):
+                        del pending[name]
+                        continue
                 job['sent'] = True
             commands[name] = job['keys']
         update = report_node_update(node, req, now, revision)
@@ -8267,9 +8300,9 @@ def _activation_current(job, records, registry):
     return digest == job['targets'] and set(job['pending']).issubset(keys)
 
 
-# v1.8.101 changes panel enrollment only. Existing agents keep the
+# Upgrading the panel before the agents is supported. Preserve the
 # same inventory and one-use manual confirmation protocol.
-_MANUAL_DEVICE_VERSIONS = ('1.8.100', '1.8.101')
+_MANUAL_DEVICE_VERSIONS = ('1.8.100', '1.8.101', '1.8.102')
 
 
 def _activation_compatible(node, now):
@@ -12263,7 +12296,7 @@ _RELAY_DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 _RELAY_HISTORY = Path('/var/lib/userrtm-ocserv-transition')
 _RELAY_HUB_LOCK = Path('/run/userrtm-hub.lock')
 _RELAY_MARK = b'iOS relay bounded DPD retry active'
-_RELAY_VERSION = '1.8.101'
+_RELAY_VERSION = '1.8.102'
 
 
 def _relay_require(condition, message='Ana sunucunun mevcut motoru bu geçişe uygun değil.'):
@@ -15406,7 +15439,7 @@ def fleet_usage():
     # Do not hold the customer lock while the local OCCTL call runs. Read
     # registry + accepted reports together so removal cannot race this sample.
     with CUSTOMER_LOCK.open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_SH)
+        bounded_customer_lock(lock, fcntl.LOCK_SH)
         if before != usage_account_version():
             local = None
         registry = load_nodes()
@@ -16551,7 +16584,7 @@ def action(req, *, include_service=True, status_lock=None):
     raise ValueError('Unsupported operation.')
 
 
-def finish_tunnel_probe(desired, key):
+def finish_tunnel_probe(desired, key, *, lock_deadline=None):
     try:
         checks = public_endpoint_checks(desired['domain'], 443, ipv4_only=True)
         if checks.get('endpoint_tls'):
@@ -16565,7 +16598,7 @@ def finish_tunnel_probe(desired, key):
     except (OSError, ValueError, subprocess.SubprocessError):
         error = 'public'
     with CUSTOMER_LOCK.open('a', encoding='utf-8') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        bounded_customer_lock(lock, fcntl.LOCK_EX, deadline=lock_deadline)
         registry = load_tunnels()
         gateways = registry['gateways']
         domain = authenticate_gateway(gateways, key)
@@ -17042,28 +17075,43 @@ def server_convert(req):
         return conversion_response(tx)
 
 
-def setup_lock(lock, mode):
-    # Bound contention before any one-use code or recovery write. Never
-    # terminate a helper in the middle of updating customer metadata.
-    deadline = time.monotonic() + 2.0
+# Polling must release panel workers before the agents give up on the request.
+# Bound only lock acquisition. Never time out a metadata write in progress.
+POLL_READS = ('node_intent', 'youtube_sync', 'tunnel_policy', 'tunnel_metrics', 'server_presence',
+              'tunnel_status', 'nodes', 'node_access', 'profile', 'customer_profile')
+POLL_WRITES = ('sync_node', 'node_usage', 'tunnel_sync', 'state', 'customers')
+
+
+def bounded_customer_lock(lock, mode, *, deadline=None, message='Panel temporarily busy.'):
+    # Return the first contention deadline so journal recovery, lock upgrades
+    # and a later tunnel probe cannot each consume another two seconds.
     while True:
         try:
             fcntl.flock(lock, mode | fcntl.LOCK_NB)
-            return
+            return deadline
         except BlockingIOError:
+            if deadline is None:
+                deadline = time.monotonic() + 2.0
             if time.monotonic() >= deadline:
-                raise RuntimeError('Setup temporarily busy.') from None
+                raise RuntimeError(message) from None
             time.sleep(0.02)
+
+
+def setup_lock(lock, mode):
+    bounded_customer_lock(lock, mode, message='Setup temporarily busy.')
 
 
 def locked_action(req):
     if req.get('op') == 'server_convert':
         return server_convert(req)
+    lock_deadline = None
     journal = conversion_dir() / 'transaction.json'
     if journal.exists():
         with CUSTOMER_LOCK.open('a') as recovery:
             if req.get('op') in ('customer_setup', 'customer_status'):
                 setup_lock(recovery, fcntl.LOCK_EX)
+            elif req.get('op') in POLL_READS + POLL_WRITES + ('telemetry', 'node_admission', 'session_admission'):
+                lock_deadline = bounded_customer_lock(recovery, fcntl.LOCK_EX)
             else:
                 fcntl.flock(recovery, fcntl.LOCK_EX)
             conversion_recover()
@@ -17098,7 +17146,7 @@ def locked_action(req):
             pass
     with CUSTOMER_LOCK.open('a', encoding='utf-8') as lock:
         if (req['op'] == 'customers' and 'if_unchanged' in req and isinstance(req.get('report_revision'), str)):
-            fcntl.flock(lock, fcntl.LOCK_SH)
+            lock_deadline = bounded_customer_lock(lock, fcntl.LOCK_SH, deadline=lock_deadline)
             if unchanged_customers(req):
                 return {'_customer_tag': req['if_unchanged'], '_unchanged': True}
             # Never promote a stale snapshot to a write. Re-read everything
@@ -17107,7 +17155,7 @@ def locked_action(req):
         if req.get('op') in ('session_admission', 'node_admission'):
             # A disconnect hook can run while an operator holds this same lock
             # waiting for occtl. Never wait indefinitely for that operation.
-            deadline = time.monotonic() + 2
+            deadline = lock_deadline if lock_deadline is not None else time.monotonic() + 2
             mode = fcntl.LOCK_SH if req['op'] == 'session_admission' else fcntl.LOCK_EX
             while True:
                 try:
@@ -17132,9 +17180,10 @@ def locked_action(req):
             # customer metadata. All other setup reads can run side by side.
             issue_code = req['op'] == 'customer_setup' and req.get('skip_web_login') is not True
             setup_lock(lock, fcntl.LOCK_EX if issue_code else fcntl.LOCK_SH)
-        elif req['op'] in ('node_intent', 'youtube_sync', 'tunnel_policy', 'tunnel_metrics', 'server_presence', 'tunnel_status',
-                           'nodes', 'node_access', 'profile', 'customer_profile'):
-            fcntl.flock(lock, fcntl.LOCK_SH)
+        elif req['op'] in POLL_READS:
+            bounded_customer_lock(lock, fcntl.LOCK_SH, deadline=lock_deadline)
+        elif req['op'] in POLL_WRITES:
+            lock_deadline = bounded_customer_lock(lock, fcntl.LOCK_EX, deadline=lock_deadline)
         else:
             fcntl.flock(lock, fcntl.LOCK_EX)
         with directory_read(req['op']):
@@ -17187,7 +17236,7 @@ def locked_action(req):
     if req.get('op') == 'tunnel_sync' and result:
         probe = result.pop('probe', None)
         if probe:
-            result['desired'] = finish_tunnel_probe(probe, req['key'])
+            result['desired'] = finish_tunnel_probe(probe, req['key'], lock_deadline=lock_deadline)
     return result
 
 

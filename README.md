@@ -4,6 +4,10 @@
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
+## v1.8.102 · Panel ve Node bağlantı kararlılığı
+
+[Değişiklikler ve geçiş notları](RELEASE-1.8.102.md) panelde bekleyen HTTPS isteklerini, Node eşitlemesini ve oturum kontrollerini kapsar.
+
 ## v1.8.101 · Tek hazır sunucuyla cihaz kaydı
 
 [Parolasız giriş](RELEASE-1.8.101.md) için hesabın erişebildiği bir sunucunun hazır olması yeterli. İlk kurulumda telefona sertifikayı ve kişisel Cisco profilini aktarın. Diğer sunucular hazır olup eşitlemeyi tamamladığında aynı sertifikayı kullanabilirsiniz.
@@ -687,10 +691,10 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 
 ## Tek komutla kurulum
 
-Önce [v1.8.101 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.101) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
+Önce [v1.8.102 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.102) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.101 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.101/install.sh)
+USERRTM_INSTALL_REF=v1.8.102 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.102/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.
