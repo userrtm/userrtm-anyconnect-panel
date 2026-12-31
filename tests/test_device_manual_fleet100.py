@@ -78,9 +78,13 @@ def test_one_server_no_implicit_enrollment_or_other_jobs(manual, i, busy):
     lab.tick()
     result = lab.operation()
     assert result['activation']['ready'] == 1 and not result['activation']['scheduled']
-    assert not result['ready'] and not result['until']
+    assert result['ready'] and not result['until'] and not result['devices']
     assert [s.restarts for s in lab.services] == [int(i == j) for j in range(4)]
-    lab.operation('allow', status=400)
+    approved = lab.operation('allow')
+    assert approved['until'] and not approved['devices']
+    assert not approved['activation']['scheduled'] and sum(approved['activation']['manual']) == 3
+    assert not lab.operation('cancel')['until']
+    assert [s.restarts for s in lab.services] == [int(i == j) for j in range(4)]
     assert protected_files(lab) == before
 
 
@@ -156,3 +160,24 @@ def test_cancel_before_heartbeat_removes_manual_without_other_jobs(manual):
     lab.operation('now', status=400, **req)
     lab.tick()
     assert not any(s.restarts or s.launches for s in lab.services)
+
+
+def test_previous_agent_can_receive_one_confirmed_order_and_report_partial_progress(manual):
+    lab = manual
+    node = lab.nodes[0]
+    node.agent.NODE_VERSION.write_text('1.8.100')
+    lab.rows[1] = []
+    lab.tick()
+    assert lab.operation()['activation']['eligible']
+    request = lab.preview(1)
+    assert not request['interrupt']
+    lab.operation('now', **request)
+    lab.tick()
+    assert len(node.service.launches) == 1
+    node.agent.activate_idle_device()
+    lab.tick()
+    lab.tick()
+    current = lab.operation()
+    assert current['ready'] and current['activation']['ready'] == 1
+    assert not current['until'] and not current['activation']['scheduled']
+    assert [s.restarts for s in lab.services] == [0, 1, 0, 0]

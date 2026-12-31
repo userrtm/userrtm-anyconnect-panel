@@ -32,6 +32,10 @@ def manual(panel):
         if body['action'] == 'now':
             plan.update(single=not plan['scheduled'], scheduled=True, running=body['index'],
                         until=int(time.time()) + 60, eligible=False, manual=[False, False])
+        if body['action'] == 'allow':
+            data['until'] = int(time.time()) + 600
+        if body['action'] == 'cancel':
+            data['until'] = 0
         route.fulfill(json=data)
 
     page.route(URI, intercept)
@@ -156,3 +160,67 @@ def test_expired_review_and_closed_status_cannot_send(manual):
     pw.expect(v.box).to_be_hidden()
     v.page.clock.fast_forward(120000)
     assert [call['action'] for call in v.calls] == ['list', 'preview', 'list']
+
+
+def test_partial_enrollment_keeps_manual_and_scheduled_actions_separate(manual):
+    v = manual
+    v.plan.update(ready=1, states=['pending', 'ready'], manual=[True, False])
+    v.data['ready'] = True
+    hints = {'tr': 'aynı sertifika', 'en': 'same certificate', 'ru': 'тот же сертификат', 'tk': 'şol sertifikat'}
+    for lang in LABELS:
+        v.page.evaluate('lang=>{ language=lang; applyLanguage(); }', lang)
+        v.show()
+        pw.expect(v.content).to_contain_text('1 / 2')
+        pw.expect(v.content).to_contain_text(hints[lang])
+        pw.expect(v.now).to_have_count(1)
+        assert 'Ana VPN' in v.now.get_attribute('aria-label')
+        for key in ('deviceAllow98', 'deviceSchedule99'):
+            label = v.page.evaluate('key=>t(key)', key)
+            pw.expect(v.content.get_by_role('button', name=label, exact=True)).to_be_enabled()
+        v.close.click()
+        pw.expect(v.box).to_be_hidden()
+        fits(v.page)
+    assert all(c['action'] == 'list' for c in v.calls)
+
+    v.page.evaluate("language='tr'; applyLanguage()")
+    deadline = int(time.time()) + 86400
+    v.plan.update(scheduled=True, eligible=False, until=deadline)
+    v.show()
+    stop = v.content.get_by_role('button', name='Başlamamış işlemleri durdur')
+    allow = v.content.get_by_role('button', name='10 dakikalık izin ver')
+    pw.expect(stop).to_be_enabled()
+    v.now.click()
+    pw.expect(v.action).to_contain_text('Ana VPN')
+    v.cancel.click()
+    pw.expect(allow).to_be_enabled()
+    allow.click()
+    pw.expect(stop).to_be_enabled()
+    pw.expect(v.now).to_be_enabled()
+    v.content.get_by_role('button', name='İzni kapat').click()
+    pw.expect(allow).to_be_enabled()
+    pw.expect(stop).to_be_enabled()
+    assert v.calls[-2:] == [dict(action=a, expected_profile=PROFILE) for a in ('allow', 'cancel')]
+    assert v.plan['scheduled'] and v.plan['until'] == deadline
+    assert {c['action'] for c in v.calls} == {'list', 'preview', 'allow', 'cancel'}
+
+
+def test_one_ready_does_not_override_denial_or_hide_single_target_status(manual):
+    v = manual
+    v.plan.update(ready=1, states=['ready', 'pending'], manual=[False, False],
+                  scheduled=True, single=True, running=1, eligible=False, until=int(time.time()) + 80)
+    v.show()
+    allow = v.content.get_by_role('button', name='10 dakikalık izin ver')
+    pw.expect(allow).to_have_count(0)
+    pw.expect(v.content).to_contain_text('Etkinleştirme sonucu bekleniyor')
+    v.data['ready'] = True
+    v.content.locator('button').last.click()
+    pw.expect(allow).to_be_enabled()
+    pw.expect(v.content).to_contain_text('Etkinleştirme sonucu bekleniyor')
+    pw.expect(v.content).to_contain_text('Başlamamış işlemleri durdur')
+    pw.expect(v.now).to_have_count(0)
+    v.plan.update(scheduled=False, single=False, running=-1, other_request=True)
+    v.content.locator('button').last.click()
+    pw.expect(v.content).to_contain_text('Başka bir hesap')
+    pw.expect(allow).to_be_enabled()
+    pw.expect(v.now).to_have_count(0)
+    assert all(c['action'] == 'list' for c in v.calls)

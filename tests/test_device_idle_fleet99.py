@@ -171,8 +171,9 @@ def test_mixed_fleet_idle_rollout_enroll_revoke_and_preserve_passwords(gateways)
     assert all(not service.launches for service in services)
     done = set()
     for i in (2, 0, 3, 1):
-        assert not operation()['ready']
-        operation('allow', status=400)
+        assert operation()['ready'] is bool(done)
+        if not done:
+            operation('allow', status=400)
         service = services[i]
         service.busy = False
         lab.tick()
@@ -389,7 +390,9 @@ def test_existing_device_follows_new_explicit_server_only_after_activation(gatew
     lab.tick()
     before = h.META.read_bytes()
     assert not added.service.launches and not session(added.traffic, 603, group)
-    assert not lab.operation()['ready']
+    partial = lab.operation()
+    assert partial['ready'] and partial['activation']['ready'] == 1
+    assert not partial['until'] and len(partial['devices']) == 1
     activate(added)
     assert profile(lab.client, 2) == {'east.example.test', 'west.example.test'}
     assert session(added.traffic, 604, group) and session(added.traffic, 604, event='disconnect')
@@ -463,10 +466,12 @@ def test_new_assignment_to_already_active_node_waits_for_current_account_revisio
         # Before the first heartbeat the panel still has the old ack. The
         # first heartbeat sends new credentials; the second acknowledges them.
         state = lab.operation()
-        assert not state['ready'] and state['activation']['ready'] == 1
-        lab.operation('allow', status=400)
+        assert state['ready'] and state['activation']['ready'] == 1
+        assert state['activation']['states'].count('unavailable') == 1
+        assert not state['until']
         added.agent.synchronize()
     assert 'alice:' in added.agent.PASSWD.read_text()
+    assert lab.operation()['activation']['ready'] == 2
     assert lab.operation()['ready'] and not lab.operation()['until']
     assert h.META.read_bytes() == before and not h._activation_file().exists()
 
@@ -493,3 +498,30 @@ def test_local_hook_loss_after_success_blocks_device_enrollment_only(gateways):
     assert lab.operation()['ready'] and not lab.operation()['until']
     assert [s.restarts for s in lab.services] == [1, 0, 0, 0]
     assert protected_files(lab) == before
+
+
+@pytest.mark.parametrize('block', ['move', 'conversion', 'unassigned'])
+def test_partial_readiness_does_not_override_account_boundaries(gateways, block):
+    lab = gateways
+    h = lab.h
+    lab.nodes[0].agent.synchronize(enable_devices=True)
+    lab.tick()
+    assert lab.operation()['ready'] and lab.operation()['activation']['ready'] == 1
+    if block == 'conversion':
+        registry = h.load_nodes()
+        registry['conversion'] = {'id': 'in-progress'}
+        h.load_nodes = lambda: registry
+    else:
+        meta = h.load_meta()
+        row = meta['users']['alice']
+        if block == 'move':
+            row['pending_move'] = {'id': 'in-progress'}
+        else:
+            row['nodes'].remove(lab.nodes[0].id)
+        h.save_meta(meta)
+    before = protected_files(lab)
+    state = lab.operation()
+    assert not state['ready'] and not state['until']
+    assert state['activation']['ready'] == (0 if block == 'unassigned' else 1)
+    lab.operation('allow', status=400)
+    assert not lab.operation()['devices'] and protected_files(lab) == before
