@@ -5571,7 +5571,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.102' and node.get('admission') is True
+    return (node.get('version') == '1.8.103' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -5643,7 +5643,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.102'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.103'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -8302,7 +8302,7 @@ def _activation_current(job, records, registry):
 
 # Upgrading the panel before the agents is supported. Preserve the
 # same inventory and one-use manual confirmation protocol.
-_MANUAL_DEVICE_VERSIONS = ('1.8.100', '1.8.101', '1.8.102')
+_MANUAL_DEVICE_VERSIONS = ('1.8.100', '1.8.101', '1.8.102', '1.8.103')
 
 
 def _activation_compatible(node, now):
@@ -12296,7 +12296,7 @@ _RELAY_DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 _RELAY_HISTORY = Path('/var/lib/userrtm-ocserv-transition')
 _RELAY_HUB_LOCK = Path('/run/userrtm-hub.lock')
 _RELAY_MARK = b'iOS relay bounded DPD retry active'
-_RELAY_VERSION = '1.8.102'
+_RELAY_VERSION = '1.8.103'
 
 
 def _relay_require(condition, message='Ana sunucunun mevcut motoru bu geçişe uygun değil.'):

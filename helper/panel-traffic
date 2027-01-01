@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
 """Collect VPN traffic, reported client information and server utilization."""
 import fcntl
+import http.client
 import ipaddress
 import json
 import os
@@ -342,6 +343,23 @@ def ingress_ip(value):
     return str(address)
 
 
+def _release_grant(send, body):
+    """Retry a lost disconnect once, never a new reservation or a different grant."""
+    started = time.monotonic()
+    try:
+        if send(body.copy()) is True:
+            return True
+    except (OSError, http.client.HTTPException, json.JSONDecodeError) as error:
+        # Do not retry a refused credential, rate limit or redirect.
+        if getattr(error, "code", 500) < 500:
+            return False
+    # No sleep or new alarm. A saturated helper has already used its lock
+    # budget. Leave slow failures to normal complete-inventory reconciliation.
+    if time.monotonic() - started >= 1:
+        return False
+    return send(body) is True
+
+
 def admit_session(env):
     """Reserve before ocserv accepts a connection. Do not hold a telemetry DB lock while waiting."""
     event = env.get("REASON")
@@ -372,6 +390,8 @@ def admit_session(env):
             grant, issued = path.read_text(encoding="ascii").split()
         except FileNotFoundError:
             return True  # A pre-upgrade session. The next complete inventory reconciles it.
+        if not re.fullmatch(r"[a-f0-9]{32}", grant) or not re.fullmatch(r"[0-9]{1,12}", issued):
+            return False
         duration = env.get("STATS_DURATION", "")
         if re.fullmatch(r"[0-9]{1,12}", duration) and int(time.time()) - int(duration) < int(issued) - 5:
             return True  # Do not release a newer worker on a delayed disconnect callback.
@@ -382,17 +402,23 @@ def admit_session(env):
     release_required = True
     try:
         if remote:
-            allowed = runpy.run_path(NODE_AGENT)["request_admission"](body)
+            send = runpy.run_path(NODE_AGENT)["request_admission"]
+            if event == "disconnect":
+                return _release_grant(send, body)
+            allowed = send(body)
         else:
-            if event == "connect":
-                body["ingress_ip"] = ingress_ip(env.get("IP_REAL"))
-                body["vhost"] = env.get("VHOST", "").lower()
             respond = runpy.run_path(PANEL_HELPER)["locked_action"]
+            if event == "disconnect":
+                def release(payload):
+                    return respond({"op": "session_admission", "admission": payload}).get("allowed")
+                return _release_grant(release, body)
+            body["ingress_ip"] = ingress_ip(env.get("IP_REAL"))
+            body["vhost"] = env.get("VHOST", "").lower()
             reply = respond({"op": "session_admission", "admission": body})
             allowed = reply.get("allowed") is True and (not device or reply.get("device_allowed") is True)
             # Old helpers and shared slots always keep the release marker.
             release_required = reply.get("release_required") is not False
-        if event == "connect" and allowed and release_required:
+        if allowed and release_required:
             staged.replace(path)
         return allowed
     finally:
@@ -403,7 +429,8 @@ def admit_session(env):
 
 
 def admission_timeout(signum, frame):
-    raise TimeoutError("Session admission timed out.")
+    # The hook deadline is final. A socket TimeoutError may be retried.
+    raise RuntimeError("Session admission timed out.")
 
 
 def check_admission(env):
@@ -414,7 +441,7 @@ def check_admission(env):
                 fcntl.flock(gate, fcntl.LOCK_SH | fcntl.LOCK_NB)
                 return admit_session(env)
         return admit_session(env)
-    except (OSError, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError):
+    except (OSError, http.client.HTTPException, ValueError, RuntimeError, KeyError, TypeError, subprocess.SubprocessError):
         # A failed release is recovered by the next complete inventory.
         return False
 
