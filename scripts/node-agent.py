@@ -643,7 +643,71 @@ def validate_accounts(accounts, revision):
         raise ValueError('VPN account snapshot revision does not match its contents.')
 
 
-def apply_accounts(accounts, *, reset_users=()):
+# A fresh login can be refused by ocserv before our connect hook runs.
+# Let the daemon probe a silent peer itself. Neither zero payload traffic
+# nor a TLS-only connection proves that a phone has gone away.
+ANDROID_DPD = b'dpd = 60\nmobile-dpd = 60\n'
+
+
+def android_openconnect(device):
+    if not isinstance(device, dict):
+        return False
+    platform, agent = device.get('platform'), device.get('agent')
+    return (isinstance(platform, str) and isinstance(agent, str)
+            and bool(re.fullmatch(r'android(?:[ /_-][0-9.]+)?', platform, re.I))
+            and bool(re.match(r'^OpenConnect VPN Agent \(Java\)(?:\s|/|$)', agent, re.I)))
+
+
+def android_dpd_targets(usage, accounts):
+    """Local timing hint only. Never use client-reported identity to admit or revoke."""
+    if not isinstance(usage, dict) or usage.get('available') is not True:
+        return set()
+    users = usage.get('users')
+    if not isinstance(users, dict):
+        return set()
+    # Do not override administrator timing, mixed policies or other backends.
+    try:
+        config = OCSERV.read_text()
+    except (OSError, UnicodeError):
+        return set()
+    settings = {}
+    for line in config.splitlines():
+        line = line.partition('#')[0].partition(';')[0].strip()
+        key, sep, value = line.partition('=')
+        if not sep:
+            continue
+        key, value = key.strip().lower(), value.strip()
+        if key in ('config-per-group', 'default-user-config', 'default-group-config', 'supplemental-config'):
+            return set()
+        if key in ('dpd', 'mobile-dpd', 'config-per-user'):
+            settings.setdefault(key, []).append(value.rstrip('/') if key == 'config-per-user' else value)
+    if settings != {'dpd': ['90'], 'mobile-dpd': ['300'], 'config-per-user': [str(LIMITS)]}:
+        return set()
+
+    targets = set()
+    now = int(time.time())
+    for name, row in users.items():
+        if name not in accounts or accounts[name][2] != 1 or not isinstance(row, dict):
+            continue
+        # A per-user file is read before the next login. Exclude unknown,
+        # mixed (including iOS), and multi-device histories. Limit decisions
+        # never depend on activity counters, the remote IP or the model.
+        devices = row.get('devices', [])
+        history = row.get('device_history', [])
+        # Node reports intentionally cap the list at 30, including repeated
+        # sessions of the same Java client. Check all 30 when it is full.
+        if (not isinstance(devices, list) or not isinstance(history, list)
+                or not history or len(history) > 30 or len(devices) != row.get('sessions')
+                or len(devices) > 1 or not android_openconnect(row.get('last_device'))
+                or not all(map(android_openconnect, devices + history))):
+            continue
+        if any(type(d.get('last_seen')) is int and now - 30 * 86400 <= d['last_seen'] <= now
+               for d in history):
+            targets.add(name)
+    return targets
+
+
+def apply_accounts(accounts, *, reset_users=(), android_dpd=None):
     now = int(time.time())
     current = {name: line for name, (line, expires, limit) in accounts.items() if not expires or expires > now}
     previous = {line.split(':', 1)[0]: line for line in PASSWD.read_text().splitlines()}
@@ -655,7 +719,13 @@ def apply_accounts(accounts, *, reset_users=()):
     for name in current:
         path = LIMITS / name
         value = f'max-same-clients = {accounts[name][2]}\n'.encode()
-        if not path.exists() or path.read_bytes() != value:
+        existing = path.read_bytes() if path.exists() else None
+        # The pre-heartbeat lease check must not undo the last decision
+        # between syncs. Never inherit a hint across a credential change.
+        use_dpd = existing == value + ANDROID_DPD if android_dpd is None else name in android_dpd
+        if use_dpd and accounts[name][2] == 1 and name not in revoked:
+            value += ANDROID_DPD
+        if existing != value:
             atomic_write(path, value)
     if previous != current:
         atomic_write(PASSWD, ''.join(line + '\n' for line in current.values()).encode())
@@ -893,7 +963,7 @@ def accept_engine(job, config):
             or job['build'] not in ENGINE_BUILDS or type(job['deadline']) is not int
             or not 0 < job['deadline'] - time.time() <= 180 or config.get('admission') is not True
             or config.get('next_host') or config.get('staged') or not has_admission_hooks()
-            or NODE_VERSION.read_text().strip() != '1.8.102'):
+            or NODE_VERSION.read_text().strip() != '1.8.103'):
         return
     run_id = job['id']
     if engine_state().get('engine_status', {}).get('id') == run_id:
@@ -975,7 +1045,7 @@ def prepare_and_align(build, directory, deadline):
     try:
         updater = runpy.run_path(str(NODE_VERSION.with_name('update_panel.py')))
         version, revision = updater['update_candidate']()
-        if version != '1.8.102' or NODE_VERSION.read_text().strip() != version:
+        if version != '1.8.103' or NODE_VERSION.read_text().strip() != version:
             raise ValueError('Node release changed.')
         updater['fetch_release'](version, revision, directory, files=ENGINE_FILES)
         scripts = directory / 'scripts'
@@ -1515,9 +1585,10 @@ def synchronize(*, enable_devices=False):
             # transport failure never reaches this point or disables the gate.
             config.pop('admission')
             write_json(CONFIG, config)
+        android_dpd = android_dpd_targets(sample.get('usage'), accounts)
         if guarded_refresh:
             # Keep the gate closed until old credentials and limits are replaced.
-            apply_accounts(accounts)
+            apply_accounts(accounts, android_dpd=android_dpd)
         refreshed = {'revision': revision, 'accounts': accounts, 'deadline': started + LEASE_SECONDS,
                      'usage_epoch': reply.get('usage_epoch', ''), 'usage_resets': reply.get('usage_resets', {})}
         # Keep the existing snapshot visible during a routine, unchanged
@@ -1530,7 +1601,7 @@ def synchronize(*, enable_devices=False):
         if not stable:
             write_json(SNAPSHOT, refreshed)
         if not guarded_refresh:
-            apply_accounts(accounts)
+            apply_accounts(accounts, android_dpd=android_dpd)
         if device_status != 'off' and not interrupted:
             # A missing manifest (including panel rollback) withdraws all
             # device grants. Publish fresh grants only after ocserv validation.

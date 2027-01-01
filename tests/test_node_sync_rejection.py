@@ -60,9 +60,9 @@ def test_expired_gate_requires_a_full_refresh_before_admitting_without_mass_revo
 
     apply = a.apply_accounts
 
-    def apply_while_closed(accounts):
+    def apply_while_closed(accounts, **kwargs):
         assert accounts and not hook(node.traffic, 101)
-        apply(accounts)
+        apply(accounts, **kwargs)
 
     a.fetch = refresh
     a.apply_accounts = apply_while_closed
