@@ -162,6 +162,15 @@ def test_browser_to_flask_and_temporary_node_registry(panel, gated, offline, old
                 assert node_call(h, 'sync_node', key=ctx.old.key)['accounts']
         response = client.open(req.url.removeprefix(BASE), base_url=BASE, method=req.method,
                                json=req.post_data_json, headers={'X-CSRF-Token':req.headers['x-csrf-token']})
+        if req.method == 'GET':
+            # Simulate the older helper while upgrading the panel. Keep both
+            # the original offline approval and the actual POST validation.
+            listing = response.get_json()
+            for node in listing['nodes']:
+                change = node.get('change') or {}
+                change.pop('replacement_revision', None)
+                change.pop('sessions_in_use', None)
+            return route.fulfill(status=response.status_code, json=listing)
         route.fulfill(status=response.status_code, body=response.data, content_type=response.content_type)
 
     page.route(BASE + '/api/nodes', forward)

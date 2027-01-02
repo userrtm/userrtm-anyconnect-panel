@@ -1040,7 +1040,7 @@
         <p id="node-same-host" class="notice warning" role="alert" data-i18n="nodeSameHost" hidden></p>
         <p id="node-install-status" role="status" class="node-step"></p>
         <div id="node-install-guide" class="node-fields" hidden>
-          <p class="muted" id="node-install-help"></p>
+          <p class="muted" id="node-install-help" role="status"></p>
           <button type="button" class="button ghost" id="node-copy-command" data-i18n="nodeCopyCommand"></button>
           <details id="node-retry-guide" hidden>
             <summary data-i18n="nodeRetryTitle"></summary>
@@ -1056,6 +1056,7 @@
           <button type="button" class="button ghost" data-close data-i18n="closeModal"></button>
           <button type="button" class="button danger" id="node-install-cancel" data-i18n="nodeDiscard" hidden></button>
           <button type="submit" class="button primary" id="node-install-submit"></button>
+          <button type="button" class="button danger" id="node-install-immediate" data-i18n="nodeImmediate" hidden></button>
         </div>
       </form>
     </dialog>

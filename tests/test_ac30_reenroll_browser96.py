@@ -108,7 +108,8 @@ def test_explicit_cancellation_warns_then_new_setup_uses_the_same_node(operator)
     page = op.page
     stage(op.ctx)
     open_action(op, 'node-continue-setup')
-    pw.expect(page.locator('#node-install-submit')).to_have_text('Şimdi geçir')
+    pw.expect(page.locator('#node-install-submit')).to_have_text('Güvenli geçiş')
+    pw.expect(page.locator('#node-install-immediate')).to_have_text('Hemen geçir')
     page.click('#node-install-cancel')
     pw.expect(page.locator('#action-message')).to_contain_text('geçersiz')
     page.click('#cancel-action')
@@ -173,7 +174,7 @@ def test_stale_review_cannot_revoke_a_just_exchanged_ticket(operator):
     assert node_call(op.h, 'sync_node', key=enrolled['key'])['staged']
 
 
-def test_active_session_error_keeps_ready_request_for_offline_switch(operator):
+def test_safe_wait_keeps_ready_request_when_old_heartbeat_expires(operator):
     op = operator
     page = op.page
     stage(op.ctx, age=1)
@@ -182,13 +183,16 @@ def test_active_session_error_keeps_ready_request_for_offline_switch(operator):
     page.click('#node-install-submit')
     page.click('#submit-action')
     error = page.locator('#node-install .modal-error')
-    pw.expect(error).to_contain_text('İsteği iptal etme')
-    assert 'aktif ve yedek' not in error.inner_text()
-    assert op.requests == [dict(action='apply', change_id=op.ctx.change_id)]
+    pw.expect(error).to_be_hidden()
+    pw.expect(page.locator('#node-install-help')).to_contain_text('Oturumların bitmesi bekleniyor')
+    pw.expect(page.locator('#node-install-immediate')).to_be_visible()
+    assert not op.requests
     op.ctx.now += 66
     assert node_call(op.h, 'sync_node', key=op.ctx.key, **op.ctx.health)['staged']
     page.evaluate('reloadAfterNodeWrite()')
-    pw.expect(page.locator('#node-install-submit')).to_have_text('Şimdi geçir')
+    pw.expect(page.locator('#node-install-submit')).to_be_hidden()
+    pw.expect(page.locator('#node-install-immediate')).to_have_text('Hemen geçir')
+    pw.expect(page.locator('#node-install-help')).to_contain_text('Oturumların bitmesi bekleniyor')
     pw.expect(error).to_be_hidden()
     pw.expect(page.locator('#node-renew-replace')).to_be_hidden()
-    assert len(op.requests) == 1
+    assert not op.requests

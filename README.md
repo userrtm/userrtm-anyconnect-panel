@@ -4,6 +4,10 @@
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
+## v1.8.104 · Node için güvenli ve hemen geçiş
+
+[Yeni VPS’e geçiş](RELEASE-1.8.104.md) sırasında açık oturumların bitmesini bekleyebilir veya kesinti riskini onaylayarak hemen geçebilirsiniz. Müşteri atamaları iki seçenekte de korunur.
+
 ## v1.8.103 · Android OpenConnect oturumlarının otomatik kapanması
 
 [Tek cihazlı Node hesapları](RELEASE-1.8.103.md) için yanıt vermeyen telefonun oturumunu daha erken kapatır. Aktif bağlantılar ve cihaz sınırı korunur.
@@ -695,10 +699,10 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 
 ## Tek komutla kurulum
 
-Önce [v1.8.103 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.103) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
+Önce [v1.8.104 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.104) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.103 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.103/install.sh)
+USERRTM_INSTALL_REF=v1.8.104 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.104/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.
@@ -723,8 +727,10 @@ Node yaklaşık 15 saniye arayla müşteri adı, parola özeti, hesap süresi ve
 1. **VPN sunucuları** ekranında mevcut Node’u düzenleyin. **Yeni VPS’e geç** seçeneğini kullanın. Yalnız IP değişikliği aynı sunucuda çalışan ajan içindir.
 2. Alan adı ve yeni IPv4 adresini doğrulayın. Paneldeki tek kullanımlık kodu yeni VPS’te yalnız gizli isteme girin. Kodu komuta eklemeyin. Bekleyen kodu kaybettiyseniz aynı işlemden yenileyin. Eski kod geçersiz olur.
 3. Kayıt başarıyla tamamlandıysa bir daha kayıt yapmayın. İlk eşitleme başarısız olursa güncel sonucu ve zamanlayıcının sonraki çalışmasını kontrol edin. Eşitleme veya sertifika kontrolü sürerken isteği iptal etmeyin.
-4. Yeni VPS hazır olduğunda ve eski VPS kapalıysa hedefi kontrol ederek geçişi onaylayın. Eski oturum kaydı geçişi engelliyorsa ve eski VPS’ten 65 saniyeden uzun süredir haber alınmadıysa **Şimdi geçir** seçeneği çıkabilir. Eski VPS’in kapalı olduğunu sağlayıcıdan doğrulayın. Ağ kesintisi tek başına yeterli kanıt değildir.
-5. Geçişten sonra hesap eşitlemesini ve ilk müşteri bağlantısını kontrol edin. Oturumlar aktarılmaz. Aynı alan adı ve port korunuyorsa müşteriler mevcut profille yeniden bağlanabilir.
+4. Yeni VPS **Hazır** olduğunda DNS kaydını kontrol edin. Yeni bir adrese geçerken iki seçenek görünür. İkisi de Node kimliğini, müşteri atamalarını, abonelik sürelerini, parolaları ve cihaz sınırlarını korur.
+   - **Güvenli geçiş** için onay verin ve sunucular ekranındaki pencereyi açık tutun. Panel açık oturumlar bittiğinde güncel durumu kontrol edip geçişi uygular. Pencereyi kapatırsanız bekleme durur ve VPS isteği saklanır.
+   - **Hemen geçir** için eski ve yeni adresleri kontrol edin. **Kesintiyi kabul et ve geçir** ile onay verirseniz eski VPS çevrimiçiyken de oturumların bitmesini veya 65 saniye geçmesini beklemeden geçiş yapılır. Açık oturumlar aktarılmaz. Eski VPS’in panel erişimi iptal edilir. Eski oturumlar ajan eşitlemesine veya yerel yetki süresinin sonuna kadar devam edebilir.
+5. Her iki seçenekte de panel hedefin hazır olduğunu, DNS’i ve TLS sertifikasını doğrular. İstek veya sunucu değiştiyse yeniden onay gerekir. Geçişten sonra yeni ajanın hesap eşitlemesini ve ilk müşteri bağlantısını kontrol edin. Aynı alan adı ve port korunuyorsa müşteriler mevcut profille yeniden bağlanabilir. Etkin veya yedek Node değiştirildiğinde mevcut otomatik geçiş ayarını yeniden kontrol edin.
 
 Node’da eşitleme günlüğünü `sudo journalctl -u userrtm-node-sync.service -n 40` ile kontrol edebilirsin.
 

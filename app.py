@@ -3929,6 +3929,18 @@ def node_admin_command(operation, keys, node_id=None):
                 raise ValueError("node_invalid")
         elif "offline_revision" in body:
             raise ValueError("node_invalid")
+        if operation == "node_setup" and (body.get("action") == "apply_immediate"
+                                           or "replacement_revision" in body or "confirm_disconnect" in body):
+            fields = {"action", "change_id", "replacement_revision"}
+            if body.get("action") == "apply_immediate" and body.get("confirm_disconnect") is True:
+                fields.add("confirm_disconnect")
+            elif body.get("action") != "apply":
+                raise ValueError("node_invalid")
+            if (set(body) != fields or not isinstance(body["change_id"], str)
+                    or not re.fullmatch(r"[a-f0-9]{24}", body["change_id"])
+                    or not isinstance(body["replacement_revision"], str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", body["replacement_revision"])):
+                raise ValueError("node_invalid")
         if "routing_revision" in body and (not isinstance(body["routing_revision"], str)
                                              or not re.fullmatch(r"[a-f0-9]{64}", body["routing_revision"])):
             raise ValueError("node_invalid")
@@ -3980,7 +3992,8 @@ def api_server_convert():
 @login_required
 def api_node_setup(node_id):
     return node_admin_command("node_setup", {"action", "host", "ip", "change_id", "scope",
-                                              "node_revision", "offline_revision"}, node_id)
+                                              "node_revision", "offline_revision", "replacement_revision",
+                                              "confirm_disconnect"}, node_id)
 
 
 @app.post("/api/nodes/<node_id>/settings")

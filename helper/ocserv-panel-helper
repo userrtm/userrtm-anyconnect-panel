@@ -5571,7 +5571,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.103' and node.get('admission') is True
+    return (node.get('version') == '1.8.104' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -5643,7 +5643,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.103'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.104'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -5805,14 +5805,27 @@ def node_setup_target(node_id, change, port):
     return node_id, change['id'], change['host'], change['ip'], port, change.get('fingerprint')
 
 
+def replacement_revision(registry, key, now):
+    """Pin both choices to the reviewed VPS pair, not to routine session reports."""
+    node = registry['nodes'][key]
+    change = node.get('change') or {}
+    if (change.get('action') != 'replace' or node_setup_view(node, now)['status'] != 'ready'
+            or not change.get('token_digest') or not change.get('encrypted_token')
+            or change['token_digest'] == node.get('token_digest') or change['ip'] == node.get('ip')
+            or not change.get('fingerprint')):
+        return None
+    reviewed = [node_editor_revision(key, node), bool(node.get('private')), failover_pair(registry),
+                bool(registry.get('auto_failover')), node_setup_target(key, change, node['port']),
+                change['token_digest'], change['expires_at']]
+    return hashlib.sha256(json.dumps(reviewed, separators=(',', ':')).encode()).hexdigest()
+
+
 def offline_replacement_revision(registry, key, now, report):
     """Bind the operator's power-off confirmation to a single stale source and verified target."""
     node = registry['nodes'][key]
     change = node.get('change') or {}
     seen = node.get('last_seen')
-    if (change.get('action') != 'replace' or node_setup_view(node, now)['status'] != 'ready'
-            or not change.get('token_digest') or not change.get('encrypted_token')
-            or change['token_digest'] == node.get('token_digest') or change['ip'] == node.get('ip')
+    if (not replacement_revision(registry, key, now)
             or type(seen) is not int or seen <= 0 or now - seen <= NODE_HEARTBEAT_MAX_AGE):
         return None
     # Loss of contact alone never authorizes switching. A more recent usage report
@@ -5840,13 +5853,20 @@ def offline_replacement_revision(registry, key, now, report):
 def node_setup_admin_view(registry, key, now):
     node = registry['nodes'][key]
     view = node_setup_view(node, now)
-    if view and view['action'] == 'replace' and view['status'] == 'ready' and not fresh_node_check(node, now):
+    if view and view['action'] == 'replace' and view['status'] == 'ready':
+        revision = replacement_revision(registry, key, now)
+        if not revision:
+            return view
         try:
-            revision = offline_replacement_revision(registry, key, now, read_node_usage(key, strict=True))
+            report = read_node_usage(key, strict=True)
+            slots = (admission_state(registry) or {}).get('slots', {}).get(key, {})
+            busy = node_sessions_in_use(node, slots, report, now)
+            offline = None if fresh_node_check(node, now) else offline_replacement_revision(registry, key, now, report)
         except (ValueError, KeyError, TypeError, AttributeError):
             return view  # Do not advertise a shortcut on unverifiable records.
-        if revision:
-            view['offline_revision'] = revision
+        view.update(replacement_revision=revision, sessions_in_use=busy)
+        if offline:
+            view['offline_revision'] = offline  # Older panels still require proof of lost contact.
     return view
 
 
@@ -5862,6 +5882,8 @@ def prepare_node_setup(req):
     now = int(time.time())
     if node_setup_view(node, now)['status'] != 'ready':
         raise ValueError('node_setup_wait')
+    if 'replacement_revision' in req and req['replacement_revision'] != replacement_revision(registry, node_id, now):
+        raise ValueError('node_setup_stale')
     if req.get('action') == 'apply_offline':
         # Reject stale requests before external I/O. Repeat under the account lock.
         if (change['action'] != 'replace' or not req.get('offline_revision')
@@ -5882,13 +5904,22 @@ def prepare_node_setup(req):
     return target
 
 
-def activate_node_replacement(registry, node_id, change, now, *, offline_revision=None):
+def activate_node_replacement(registry, node_id, change, now, req):
     node = registry['nodes'][node_id]
     previous = read_node_usage(node_id, strict=True)
-    if offline_revision is None:
+    # Recheck the reviewed pair under the same lock as the credential swap.
+    # A heartbeat during DNS/TLS must not prevent a deliberate immediate switch.
+    if 'replacement_revision' in req and req['replacement_revision'] != replacement_revision(registry, node_id, now):
+        raise ValueError('node_setup_stale')
+    if req['action'] == 'apply_immediate':
+        if req.get('confirm_disconnect') is not True or not req.get('replacement_revision'):
+            raise ValueError('node_setup_invalid')
+    elif req['action'] == 'apply_offline':
+        if (not req.get('offline_revision')
+                or req['offline_revision'] != offline_replacement_revision(registry, node_id, now, previous)):
+            raise ValueError('node_offline_changed')
+    else:
         guard_node_sessions(registry, node_id, now)
-    elif not offline_revision or offline_revision != offline_replacement_revision(registry, node_id, now, previous):
-        raise ValueError('node_offline_changed')
     # Keep the node ID, selection and customer ACLs. The replacement has a
     # separate counter generation, no old grants, pending jobs or sessions.
     if admission_state(registry) is not None:
@@ -5954,7 +5985,7 @@ def node_setup(registry, req, now):
                            or 'node_revision' not in req):
         raise ValueError('node_setup_invalid')
     change = node.get('change')
-    if action in ('cancel', 'apply', 'apply_offline'):
+    if action in ('cancel', 'apply', 'apply_offline', 'apply_immediate'):
         if not change or change['id'] != req.get('change_id'):
             raise ValueError('node_setup_stale')
         if action == 'cancel':
@@ -5967,12 +5998,10 @@ def node_setup(registry, req, now):
                 or req.get('_verified_change') != node_setup_target(node_id, change, node['port'])):
             raise ValueError('node_setup_stale')
         node_setup_endpoint(nodes, node_id, change['host'], change['ip'], change['action'])
-        if action == 'apply_offline':
-            if change['action'] != 'replace' or not req.get('offline_revision'):
-                raise ValueError('node_offline_changed')
-            activate_node_replacement(registry, node_id, change, now, offline_revision=req['offline_revision'])
-        elif change['action'] == 'replace':
-            activate_node_replacement(registry, node_id, change, now)
+        if change['action'] == 'replace':
+            activate_node_replacement(registry, node_id, change, now, req)
+        elif action != 'apply' or 'replacement_revision' in req:
+            raise ValueError('node_setup_stale')
         else:
             if node_status(node, node_accounts(node_id)[1], now) != 'ready':
                 raise ValueError('node_setup_wait')
@@ -8302,7 +8331,7 @@ def _activation_current(job, records, registry):
 
 # Upgrading the panel before the agents is supported. Preserve the
 # same inventory and one-use manual confirmation protocol.
-_MANUAL_DEVICE_VERSIONS = ('1.8.100', '1.8.101', '1.8.102', '1.8.103')
+_MANUAL_DEVICE_VERSIONS = ('1.8.100', '1.8.101', '1.8.102', '1.8.103', '1.8.104')
 
 
 def _activation_compatible(node, now):
@@ -12296,7 +12325,7 @@ _RELAY_DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 _RELAY_HISTORY = Path('/var/lib/userrtm-ocserv-transition')
 _RELAY_HUB_LOCK = Path('/run/userrtm-hub.lock')
 _RELAY_MARK = b'iOS relay bounded DPD retry active'
-_RELAY_VERSION = '1.8.103'
+_RELAY_VERSION = '1.8.104'
 
 
 def _relay_require(condition, message='Ana sunucunun mevcut motoru bu geçişe uygun değil.'):
@@ -17130,7 +17159,18 @@ def locked_action(req):
                 raise ValueError('node_setup_invalid')
         elif 'offline_revision' in req:
             raise ValueError('node_setup_invalid')
-        if req.get('action') in ('apply', 'apply_offline'):
+        if req.get('action') == 'apply_immediate' or 'replacement_revision' in req or 'confirm_disconnect' in req:
+            fields = {'op', 'id', 'action', 'change_id', 'replacement_revision'}
+            if req.get('action') == 'apply_immediate' and req.get('confirm_disconnect') is True:
+                fields.add('confirm_disconnect')
+            elif req.get('action') != 'apply':
+                raise ValueError('node_setup_invalid')
+            if (set(req) != fields or not isinstance(req['change_id'], str)
+                    or not NODE_ID.fullmatch(req['change_id'])
+                    or not isinstance(req['replacement_revision'], str)
+                    or not re.fullmatch(r'[a-f0-9]{64}', req['replacement_revision'])):
+                raise ValueError('node_setup_invalid')
+        if req.get('action') in ('apply', 'apply_offline', 'apply_immediate'):
             req['_verified_change'] = prepare_node_setup(req)
     if req.get('op') == 'tunnel_replace':
         return replace_gateway(req)
