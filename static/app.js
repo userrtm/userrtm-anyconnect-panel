@@ -5115,6 +5115,29 @@ const managedNodeWords = {
   nodeVerify:['Doğrula ve uygula','Verify and apply','Проверить и применить','Barla we ulan'],
   nodeDiscard:['İsteği iptal et','Cancel request','Отменить запрос','Talaby ýatyr'],
   nodeSwitchNow:['Şimdi geçir','Switch now','Переключить сейчас','Häzir geçir'],
+  nodeSafe:['Güvenli geçiş','Safe switch','Безопасный переход','Howpsuz geçiş'],
+  nodeImmediate:['Hemen geçir','Switch now','Переключить сейчас','Derrew geçir'],
+  nodeSwitchGuide:['Güvenli geçiş açık oturumların bitmesini bekler. Hemen geçersen bağlantılar kesilebilir. Her iki seçenekte de müşteri atamaları korunur.',
+    'Safe switch waits for sessions to end. Switching now may interrupt connections. Both options keep customer assignments.',
+    'Безопасный переход дождётся завершения сеансов. При немедленном переходе связь может прерваться. Оба варианта сохраняют назначения клиентов.',
+    'Howpsuz geçiş açyk sessiýalaryň gutarmagyna garaşýar. Derrew geçilse, baglanyşyklar kesilip biler. Iki ýagdaýda-da müşderileriň serwer sazlamalary saklanar.'],
+  nodeSafeConsent:['DNS ve sertifika doğrulandıktan sonra açık oturum kalmadığında geçiş yapılır. Müşteri atamaları korunur. Beklerken pencereyi açık tut. Kapatırsan otomatik geçiş durur.',
+    'The switch runs when no sessions remain and DNS and certificate checks pass. Customer assignments stay in place. Keep this window open while waiting. Closing it stops the automatic switch.',
+    'После завершения сеансов и проверки DNS и сертификата сервер сменится. Назначения клиентов сохранятся. Оставьте окно открытым. Закрытие окна остановит ожидание.',
+    'Açyk sessiýalar gutaranda DNS we sertifikat barlanyp, geçiş amala aşyrylar. Müşderileriň serwer sazlamalary saklanar. Garaşýan wagtyň penjiräni açyk sakla. Ýapsaň, awtomatik geçiş durar.'],
+  nodeSafeWaiting:['Oturumların bitmesi bekleniyor. Bu pencere açıkken geçiş otomatik yapılacak. Beklemeyi durdurmak için pencereyi kapat.',
+    'Waiting for sessions to end. The switch will run automatically while this window is open. Close it to stop waiting.',
+    'Ожидание завершения сеансов. Переход произойдёт автоматически, пока окно открыто. Закройте его, чтобы прекратить ожидание.',
+    'Sessiýalaryň gutarmagyna garaşylýar. Penjire açyk bolsa, geçiş awtomatik amala aşyrylar. Garaşmagy bes etmek üçin penjiräni ýap.'],
+  nodeImmediateConsent:['Oturumların bitmesi beklenmez. Bağlantılar kesilebilir ve müşterilerin yeniden bağlanması gerekebilir. Eski VPS’in panel erişimi iptal edilir. Eski oturumlar bir sonraki eşitlemeye kadar sürebilir. Müşteri atamaları korunur.',
+    'Switch without waiting for sessions to end. Connections may drop and customers may need to reconnect. The old VPS loses panel access. Existing sessions may last until its next sync. Customer assignments stay in place.',
+    'Переход без ожидания завершения сеансов. Связь может прерваться, и клиентам придётся подключиться заново. Старый VPS потеряет доступ к панели. Сеансы могут сохраняться до следующей синхронизации. Назначения клиентов сохранятся.',
+    'Sessiýalaryň gutarmagyna garaşylmaz. Baglanyşyklar kesilip, müşderilere täzeden birikmek gerek bolup biler. Öňki VPS-iň panele girişi ýapylar. Öňki sessiýalar indiki sinhronlaşma çenli dowam edip biler. Müşderileriň serwer sazlamalary saklanar.'],
+  nodeImmediateConfirm:['Kesintiyi kabul et ve geçir','Accept interruption and switch','Принять риск разрыва и перейти','Arakesmä razy bolup geçir'],
+  nodeSafeBlocked:['Eski VPS’te hâlâ açık oturum görünüyor. Geçiş durdu. Atamaları değiştirmeden tekrar deneyebilirsin.',
+    'The old VPS still shows open sessions. The switch stopped. You can try again without changing customer assignments.',
+    'На старом VPS ещё есть сеансы. Переход остановлен. Повторите попытку, не меняя назначения клиентов.',
+    'Öňki VPS-de heniz açyk sessiýa görünýär. Geçiş saklandy. Müşderileriň serwer sazlamalaryny üýtgetmän gaýtadan synanyşyp bilersiň.'],
   nodeOfflineHelp:['Eski VPS çevrimdışı görünüyor. Yalnızca kapalı olduğundan eminsen şimdi geçir. Müşteri atamaları korunur, eski VPS’in panel erişimi iptal edilir.',
     'The old VPS appears offline. Switch now only if you know it is powered off. Customer assignments stay in place and the old VPS loses panel access.',
     'Старый VPS не выходит на связь. Переключайтесь, только если уверены, что он выключен. Назначения клиентов сохранятся, а старый VPS потеряет доступ к панели.',
@@ -9852,6 +9875,7 @@ function openNodeSetup(original, scope = '') {
   const form = dialog.querySelector('form');
   const fields = form.elements;
   const submit = $('#node-install-submit'), cancel = $('#node-install-cancel');
+  const immediate = $('#node-install-immediate');
   const copyCode = $('#node-copy-code'), copyCommand = $('#node-copy-command');
   const retryGuide = $('#node-retry-guide'), copyRetry = $('#node-copy-retry'), renew = $('#node-renew-replace');
   const result = $('#node-copy-result');
@@ -9859,7 +9883,12 @@ function openNodeSetup(original, scope = '') {
   const pending = original.status === 'pending';
   let code = '', timer, command, retryCommand, action;
   let change = original.change;
-  let reviewKey, reviewVersion = 0;
+  let reviewKey, reviewVersion = 0, waiting = null;
+  function replacementRevision(c) {
+    return !pending && c?.action === 'replace' && c.status === 'ready' &&
+      typeof c.replacement_revision === 'string' && /^[a-f0-9]{64}$/.test(c.replacement_revision)
+      ? c.replacement_revision : '';
+  }
   function offlineRevision(node) {
     const c = node?.change;
     return node?.status === 'offline' && c?.action === 'replace' && c.status === 'ready' &&
@@ -9868,7 +9897,10 @@ function openNodeSetup(original, scope = '') {
   }
   function reviewTarget(node) {
     const c = node?.change;
-    return JSON.stringify([node?.id,node?.port,c?.id,c?.action,c?.host,c?.ip,c?.status,c?.expires_at,offlineRevision(node)]);
+    // Session counts and heartbeats can change without changing the reviewed VPS pair.
+    const revision = replacementRevision(c);
+    return JSON.stringify([node?.id,node?.port,c?.id,c?.action,c?.host,c?.ip,c?.status,c?.expires_at,
+      revision ? [revision,node.name,node.host,node.ip,node.node_revision] : offlineRevision(node)]);
   }
   form.reset();
   fields.host.value = original.host;
@@ -9880,7 +9912,6 @@ function openNodeSetup(original, scope = '') {
   $('#node-ip-needed').hidden = scope !== 'domain' || Boolean(original.ip);
   const hint = $('#node-address-hint');
   nodeError(dialog);
-  $('#node-install-host').textContent = nodeTitle(original) + ':' + original.port;
   function forgetCode() {
     clearTimeout(timer);
     code = '';
@@ -9901,9 +9932,15 @@ function openNodeSetup(original, scope = '') {
   fields.host.oninput = fields.operation.onchange = sameHostWarning;
   function paint(node) {
     const currentTarget = reviewTarget(node);
-    if (currentTarget !== reviewKey) reviewVersion++;
+    if (currentTarget !== reviewKey) {
+      reviewVersion++;
+      if (waiting) nodeError(dialog,t('node_setup_stale'));
+      waiting = null;
+    }
     reviewKey = currentTarget;
-    const offline = !pending && Boolean(offlineRevision(node));
+    $('#node-install-host').textContent = nodeTitle(node) + ':' + node.port;
+    const dual = Boolean(replacementRevision(change));
+    const offline = !dual && !pending && Boolean(offlineRevision(node));
     sameHostWarning();
     if (offline) {
       $('#node-same-host').hidden = true;
@@ -9926,7 +9963,8 @@ function openNodeSetup(original, scope = '') {
     const starting = installer && c?.status === 'syncing';
     const needsCert = finished && node.status === 'certificate' || c?.status === 'certificate';
     $('#node-install-guide').hidden = editing || (finished && !needsCert) || (expired && renew.hidden) || starting;
-    $('#node-install-help').textContent = offline ? t('nodeOfflineHelp') :
+    $('#node-install-help').textContent = dual ? t(waiting ? 'nodeSafeWaiting' : 'nodeSwitchGuide') :
+      offline ? t('nodeOfflineHelp') :
       reissue ? t(expired ? 'nodeReplaceExpired' : 'nodeCodeLost') :
       addDomain ? t('nodeDomainHint') : needsCert ? t('nodeTlsHelp') :
       ipOnly && c.status !== 'ready' ? t('nodeSameVpsPending') :
@@ -9941,8 +9979,10 @@ function openNodeSetup(original, scope = '') {
     }
     status.hidden = !status.textContent;
     action = finished ? '' : pending ? 'install' : offline ? 'apply_offline' : c ? 'apply' : fields.operation.value;
-    submit.hidden = finished || starting || (c && !pending && c.status !== 'ready') || Boolean(code);
-    submit.textContent = t(offline ? 'nodeSwitchNow' : pending ? (c ? 'nodeRenew' : 'nodeStart') : c ? 'nodeVerify' : 'nodePrepare');
+    submit.hidden = Boolean(waiting) || finished || starting || (c && !pending && c.status !== 'ready') || Boolean(code);
+    submit.textContent = t(dual ? 'nodeSafe' : offline ? 'nodeSwitchNow' : pending ? (c ? 'nodeRenew' : 'nodeStart') : c ? 'nodeVerify' : 'nodePrepare');
+    immediate.hidden = !dual;
+    immediate.parentElement.classList.toggle('node-switch-actions',dual);
     cancel.hidden = !c;
     copyCode.hidden = !code;
     command = retryCommand = '';
@@ -9962,17 +10002,25 @@ function openNodeSetup(original, scope = '') {
     copyCommand.textContent = t(copyCommand.dataset.i18n);
     copyCommand.hidden = !command;
   }
-  renderNodeSetup = node => {
-    if (node?.id !== original.id || dialog.hasAttribute('data-busy')) return;
-    if (change?.id !== node.change?.id && !(pending && node.status !== 'pending' && !node.change)) {
+  renderNodeSetup = fresh => {
+    if (!dialog.open || dialog.classList.contains('is-closing') || dialog.hasAttribute('data-busy')) return;
+    const node = registeredNode(original.id);
+    if (!node || (change?.id !== node.change?.id && !(pending && node.status !== 'pending' && !node.change))) {
       forgetCode();
       action = '';
+      waiting = null;
       reviewVersion++;
-      submit.hidden = cancel.hidden = $('#node-install-guide').hidden = true;
+      immediate.hidden = submit.hidden = cancel.hidden = $('#node-install-guide').hidden = true;
       return nodeError(dialog,t('node_setup_stale'));
     }
     change = node.change;
     paint(node);
+    // Only a new node read may complete safe mode. A language change or cached
+    // repaint cannot authorize a switch, and closing this dialog abandons it.
+    if (waiting && fresh && nodesVisible()) {
+      if (change.sessions_in_use === true) waiting.sawBusy = true;
+      if (change.sessions_in_use === false) void send('apply',waiting);
+    }
   };
   const copy = async (value, label, title) => {
     if (!value) return;
@@ -9982,38 +10030,73 @@ function openNodeSetup(original, scope = '') {
   copyCommand.onclick = () => copy(command,'tunnelInstallerCopied',copyCommand.dataset.i18n);
   copyCode.onclick = () => copy(code,'nodeCopied','nodeCopyCode');
   copyRetry.onclick = () => copy(retryCommand,'tunnelInstallerCopied','nodeCopyRetry');
-  async function send(operation) {
-    if (dialog.hasAttribute('data-busy') || !operation) return;
+  function waitForIdle(sawBusy) {
+    waiting = {version:reviewVersion,sawBusy};
+    nodeError(dialog);
+    paint(registeredNode(original.id));
+  }
+  async function send(operation, resume = null) {
+    if (!operation || !dialog.open || dialog.classList.contains('is-closing') ||
+        dialog.hasAttribute('data-busy') || $('#action-dialog').open) return;
     const current = change?.id;
+    const force = operation === 'apply_immediate';
     const offline = operation === 'apply_offline';
-    const applying = offline || operation === 'apply';
+    const applying = force || offline || operation === 'apply';
     const renewing = operation === 'renew_replace';
     const revision = change?.offline_revision, version = reviewVersion;
-    if (applying || renewing || operation === 'cancel' || (operation === 'install' && change && change.status !== 'expired')) {
+    const proof = replacementRevision(change);
+    const dual = proof && (force || operation === 'apply');
+    const reviewed = () => dialog.open && !dialog.classList.contains('is-closing') && version === reviewVersion &&
+      reviewTarget(registeredNode(original.id)) === reviewKey;
+    if (force && !proof) return;
+    if (resume) {
+      if (!dual || operation !== 'apply' || resume !== waiting || resume.version !== version ||
+          change.sessions_in_use !== false || !reviewed()) return;
+      waiting = null;
+    } else if (applying || renewing || operation === 'cancel' || (operation === 'install' && change && change.status !== 'expired')) {
+      // Starting another action abandons safe mode, even if its prompt is dismissed.
+      if (waiting) {
+        waiting = null;
+        if (!reviewed()) return nodeError(dialog,t('node_setup_stale'));
+        paint(registeredNode(original.id));
+      }
       const title = operation === 'cancel' ? 'nodeDiscard' : applying ? 'nodeVerify' : 'nodeRenew';
       const discard = change.action === 'replace' ? 'nodeCancelVps' : 'nodeDiscardHint';
       const hint = applying ? 'nodeVerifyConsent' : operation === 'cancel' ? discard : 'nodeReplaceCode';
-      const prompt = renewing ? {
+      const source = registeredNode(original.id);
+      if (dual && !reviewed()) return nodeError(dialog,t('node_setup_stale'));
+      const prompt = dual ? {
+        title:force ? 'nodeImmediate' : 'nodeSafe', approveLabel:force ? 'nodeImmediateConfirm' : 'nodeSafe', danger:force,
+        message:nodeTitle(source) + ':' + source.port + (source.ip ? ' · ' + source.ip : '') +
+          '\n→ ' + change.host + ':' + source.port + ' · ' + change.ip + '\n\n' +
+          t(force ? 'nodeImmediateConsent' : 'nodeSafeConsent')
+      } : renewing ? {
         title:change.action === 'address' ? 'nodeReplace' : 'nodeRenew', approveLabel:'nodeRenew',
         message:change.host + ' · ' + change.ip + '\n\n' + t(change.action === 'address' ? 'nodeToVpsConsent' : 'nodeReplaceCode')
       } : offline ? {
         title:'nodeSwitchNow', approveLabel:'nodeOfflineConfirm', danger:true,
         message:change.host + ' · ' + change.ip + '\n\n' + t('nodeOfflineConsent')
       } : {title,message:t(hint),danger:operation === 'cancel'};
-      if (!await askAction(prompt) || !dialog.open) return;
+      if (!await askAction(prompt) || !dialog.open || dialog.classList.contains('is-closing')) return;
       // A poll can replace the target or report that the old server has come back
       // while the administrator reads the confirmation. Never reuse that approval.
-      if (applying && (version !== reviewVersion || operation !== action ||
-          (offline && reviewTarget(registeredNode(original.id)) !== reviewKey))) {
+      if (applying && (version !== reviewVersion || (!force && operation !== action) ||
+          ((dual || offline) && !reviewed()))) {
         return nodeError(dialog,t(offline ? 'node_offline_changed' : 'node_setup_stale'));
       }
       if (change?.id !== current || ((renewing || operation === 'cancel') && version !== reviewVersion)) {
         return nodeError(dialog,t('node_setup_stale'));
       }
+      if (dual && !force && change.sessions_in_use !== false) return waitForIdle(true);
     }
     nodeDialogLock(dialog,true);
+    if (force) {
+      submit.classList.remove('is-loading');
+      setBusy(immediate,true);
+    }
     try {
-      const details = offline ? {change_id:current,offline_revision:revision} :
+      const details = dual ? {change_id:current,replacement_revision:proof,...(force ? {confirm_disconnect:true} : {})} :
+        offline ? {change_id:current,offline_revision:revision} :
         ['apply','cancel','renew_replace'].includes(operation) ? {change_id:current} :
         operation === 'install' ? {} : {host:fields.host.value.trim(),ip:fields.ip.value.trim(),
           node_revision:original.node_revision,...(scope && scope !== 'replace' ? {scope} : {})};
@@ -10039,19 +10122,28 @@ function openNodeSetup(original, scope = '') {
         submit.hidden = true;
       }
       const blocked = applying && change?.action === 'replace' && error.code === 'node_in_use';
-      nodeError(dialog,blocked ? t('nodeSwitchBlocked') : error.message);
-    } finally { nodeDialogLock(dialog,false); }
+      // A new connection can win the race with a safe apply. After a rejection,
+      // do not keep posting on successive idle reports with no intervening usage.
+      if (dual && !force && blocked && reviewed() && (!resume || resume.sawBusy)) return waitForIdle(false);
+      if (resume && reviewed()) paint(registeredNode(original.id));
+      nodeError(dialog,blocked ? t(dual ? 'nodeSafeBlocked' : 'nodeSwitchBlocked') : error.message);
+    } finally {
+      nodeDialogLock(dialog,false);
+      if (force) setBusy(immediate,false);
+    }
   }
   form.onsubmit = event => {
     event.preventDefault();
     if (!submit.hidden) void send((change || pending) ? action : fields.operation.value);
   };
   cancel.onclick = () => send('cancel');
+  immediate.onclick = () => { if (!immediate.hidden) void send('apply_immediate'); };
   renew.onclick = () => { if (!renew.hidden) void send('renew_replace'); };
   dialog.addEventListener('close', () => {
     forgetCode();
     retryGuide.open = false;
-    renew.onclick = copyRetry.onclick = null;
+    waiting = null;
+    immediate.onclick = renew.onclick = copyRetry.onclick = null;
     fields.host.oninput = fields.operation.onchange = null;
     copyCommand.onclick = copyCode.onclick = form.onsubmit = cancel.onclick = renderNodeSetup = null;
     form.reset();
@@ -10580,7 +10672,7 @@ $('#fleet81').ontoggle = renderFleet81;
 $('#fleet81-find').oninput = $('#fleet81-outdated').onchange = renderFleet81;
 $('#fleet81-batch').onclick = () => $('#node-batch-open').click();
 
-function renderNodes(reset = false) {
+function renderNodes(reset = false, fresh = false) {
   if (!nodeRouting) return;
   renderSystemCompatibility(nodeRouting);
   renderFleet81();
@@ -10626,7 +10718,7 @@ function renderNodes(reset = false) {
     [recent.from,recent.to].map(id => registeredNode(id)?.name || id).join(' → ')].join(' · ');
   $('#node-batch-open').hidden = !nodeRouting.nodes.some(n => nodeEligible(n,updateInfo?.latest));
   // The installation dialog must also receive updates for a filtered or paginated node.
-  for (const node of nodeRouting.nodes) renderNodeSetup?.(node);
+  renderNodeSetup?.(fresh);
   renderTunnelCards();
 }
 
@@ -11412,7 +11504,7 @@ async function refreshNodeView() {
     if (changed && !savedSelection && $('#general-access').open) toast(t('node_changed'), true);
     nodeRouting = result;
     fleetReadAt = performance.now();
-    renderNodes(savedSelection || changed);
+    renderNodes(savedSelection || changed,true);
   } catch (error) { toast(error.message, true); }
   if (!nodesVisible() || nodeMutation) return;
   if (syncAccounts && !presenceDialog.open) await syncCustomers();

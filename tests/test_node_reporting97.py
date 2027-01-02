@@ -15,7 +15,7 @@ from test_node_settings86 import current, view, fleet, panel, setup, fingerprint
 
 CHECKS = dict(listener_probe=True, tcp=True, udp=True, session_limit=253,
               pool_checked=True, pool_slots=253, pool_id='a'*16, client_limit=1024)
-TARGET = '1.8.103'
+TARGET = '1.8.104'
 
 
 @pytest.mark.parametrize('action', ['replace', 'address'])
@@ -82,7 +82,7 @@ def test_ip_change_keeps_traffic_and_grants_but_waits_for_new_sample(fleet, monk
     assert before == h.META.read_bytes()
 
 
-@pytest.mark.parametrize('previous', ['1.8.95', '1.8.96', '1.8.97', '1.8.102'])
+@pytest.mark.parametrize('previous', ['1.8.95', '1.8.96', '1.8.97', '1.8.102', '1.8.103'])
 def test_queue_rechecks_approved_endpoint_and_fresh_heartbeat(nodes, previous):
     h = nodes
     reg = h.load_nodes()
@@ -114,7 +114,7 @@ def test_update_api_passes_optional_review_to_helper(web, monkeypatch):
         web.helper.assert_called_with(dict(op='queue_node_update', id=WEST, version=TARGET, **review))
 
 
-@pytest.mark.parametrize('previous', ['1.8.95', '1.8.96', '1.8.97', '1.8.102'])
+@pytest.mark.parametrize('previous', ['1.8.95', '1.8.96', '1.8.97', '1.8.102', '1.8.103'])
 @pytest.mark.parametrize('fault', ['none', 'before', 'after', 'fsync'])
 def test_update_handoff_keeps_complete_current_release(tmp_path, monkeypatch, previous, fault):
     u = updater
