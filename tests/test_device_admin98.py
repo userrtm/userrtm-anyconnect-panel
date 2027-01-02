@@ -12,6 +12,7 @@ from test_tunnel_policy import call, installed, customer, hub
 from test_personal59 import personal
 from test_update_safety import installation
 from test_ui_browser import panel, browser, dashboard, fits, pw, LABELS
+from test_settings_drafts_browser97 import settings_page
 
 HERE = Path(__file__).resolve().parents[1]
 URI = '/api/users/sam/device-login'
@@ -287,3 +288,112 @@ def test_legacy_dotted_login_keeps_private_profile_without_enrollment(personal, 
         with pytest.raises(ValueError):
             h.device_window('sam.lab', row, h.users_list()['sam.lab'], set_until=123)
     assert (h.META.read_bytes(), h.PASSWD.read_bytes()) == before
+
+
+# Personal subscription enrollment for existing and future customers.
+URL = '/api/customer-link-policy'
+PIN = 'a' * 64
+
+
+@pytest.mark.parametrize('action', ['status', 'enable', 'disable'])
+def test_link_policy_only_https_admin_with_exact_payload(web, action):
+    body = dict(action=action)
+    if action != 'status':
+        body['revision'] = PIN
+    assert login(web, name=None).post(URL, base_url=BASE, json=body,headers=HEADERS).status_code == 401
+    client = login(web)
+    def post(data, suffix=''):
+        return client.post(URL + suffix, base_url=BASE, headers=HEADERS, json=data)
+    assert client.post(URL, base_url=BASE, json=body).status_code == 400
+    assert client.post(URL, base_url=BASE.replace('https:', 'http:'), json=body, headers=HEADERS).status_code in (401,403)
+    assert post(body, '?action=disable').status_code == 400
+    assert post(dict(body, restart=True)).status_code == 400
+    assert post(dict(body, action='device_now')).status_code == 400
+    for invalid in [True, [], 0, 'g'*64, 'b'*63, 'b'*65]:
+        assert post(dict(body, revision=invalid)).status_code == 400
+    web.helper.assert_not_called()
+    web.helper.return_value = dict(enabled=action == 'enable', revision='c'*64)
+    assert post(body).status_code == 200
+    body.pop('action')
+    web.helper.assert_called_once_with(dict(op='customer_link_' + action, **body))
+
+
+def test_single_policy_record_and_stale_tabs(hub, monkeypatch):
+    h = hub
+    monkeypatch.setattr(h.os, 'geteuid', os.geteuid)
+    def no_service(*a, **k):
+        raise AssertionError('No VPN service changes allowed.')
+    h.run = h.refresh_local_devices = h.service_local_activation = no_service
+    folder = h.META.parent / 'device-login'
+    def files():
+        return {p:p.read_bytes() for p in (h.META, h.PASSWD, h.CONFIG, h.HUB_CONFIG)}
+    initial = files()
+    before = call(h, 'customer_link_status')
+    assert before['enabled'] is False
+    assert not (folder / 'customer-links-v1').exists()
+    for change in (dict(),dict(revision='a'*64),dict(revision=before['revision'],restart=True)):
+        with pytest.raises(ValueError):
+            call(h, 'customer_link_enable', **change)
+    enabled = call(h, 'customer_link_enable', revision=before['revision'])
+    assert enabled['enabled'] and enabled == call(h, 'customer_link_status')
+    assert h.customer_link_enabled() is True
+    assert files() == initial
+    saved = folder / 'customer-links-v1'
+    assert saved.stat().st_mode & 0o777 == 0o600
+    for op in ('customer_link_disable','customer_link_enable'):
+        with pytest.raises(ValueError):
+            call(h, op, revision=before['revision'])
+    after = call(h, 'customer_link_disable', revision=enabled['revision'])
+    assert not after['enabled'] and after != before and not h.customer_link_enabled()
+    assert files() == initial
+    with pytest.raises(ValueError):
+        call(h, 'customer_link_enable', revision=before['revision'])
+    saved.write_bytes(b'1:' + b'x'*32)
+    with pytest.raises(ValueError):
+        h.customer_link_enabled()
+    saved.write_bytes(b'1:' + b'f'*32)
+    saved.chmod(0o644)
+    with pytest.raises(ValueError):
+        h.customer_link_enabled()
+    saved.chmod(0o600)
+    saved.rename(folder / 'other')
+    saved.symlink_to(folder / 'other')
+    with pytest.raises(ValueError):
+        h.customer_link_enabled()
+    assert files() == initial
+
+
+def test_subscription_control_does_not_save_other_settings(panel):
+    page, _ = panel
+    calls = []
+    def answer(route):
+        body = route.request.post_data_json
+        calls.append(body)
+        enabled = body['action'] == 'enable'
+        route.fulfill(json=dict(enabled=enabled, revision='b'*64 if enabled else PIN))
+    page.route('**'+URL, answer)
+    settings_page(page)
+    page.click('#settings-sub > summary')
+    page.fill('#primary-host','unchanged-draft.example.test')
+    read = page.locator('#customer-link-read')
+    edit = page.locator('#customer-link-edit')
+    assert not edit.is_visible()
+    read.click()
+    pw.expect(edit).to_be_visible()
+    edit.click()
+    pw.expect(page.locator('#action-dialog')).to_be_visible()
+    assert PIN not in page.locator('#action-dialog').inner_text()
+    page.click('#cancel-action')
+    pw.expect(edit).to_be_enabled()
+    assert calls == [{'action':'status'}]
+    edit.click()
+    page.click('#submit-action')
+    pw.expect(edit).to_have_attribute('data-i18n','linkDisable107')
+    assert calls[-1] == dict(action='enable',revision=PIN)
+    assert page.input_value('#primary-host')=='unchanged-draft.example.test'
+    assert page.locator('#settings-sub').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    edit.click()
+    page.click('#submit-action')
+    pw.expect(edit).to_have_attribute('data-i18n','linkEnable107')
+    assert calls[-1] == dict(action='disable',revision='b'*64)
+    assert len(calls)==3

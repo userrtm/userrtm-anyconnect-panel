@@ -898,6 +898,8 @@ EVENT_LABELS = {
     "device_cancel": "Cihaz kayıt izni kapatıldı",
     "device_revoke": "Cihaz sertifikası iptal edildi",
     "device_now": "Parolasız giriş için anında etkinleştirme istendi",
+    "customer_link_enable": "Mevcut ve yeni müşterilere bağlantıyla sertifika kaydı açıldı",
+    "customer_link_disable": "Müşterilere bağlantıyla yeni sertifika kaydı kapatıldı",
     "device_pilot_on": "Kişisel bağlantıyla sertifika kaydı açıldı",
     "device_pilot_off": "Kişisel bağlantıyla yeni sertifika kaydı kapatıldı",
     "device_autonodes_on": "Yetkili Node’larda boşken sertifika hazırlığı açıldı",
@@ -1132,6 +1134,13 @@ def _device_origin(value):
 
 def _device_page_binding(token, public):
     return [sha256(token.encode()).hexdigest(), request.host.lower(), public]
+
+
+def _device_page_owner(token, username):
+    # Bind the direct form to the principal rendered on this subscription.
+    # Flask sessions are signed but readable, so don't store a login or a URL.
+    message = "enroll-owner\0" + token + "\0" + username
+    return hmac.digest(_recovery_key(), message.encode(), "sha256").hex()
 
 
 def _device_check16(token):
@@ -1429,7 +1438,7 @@ def agent_json(limit, *, object_pairs_hook=None):
     if (length is None and request.endpoint == "setup_device_issue" and getattr(g, "phone_bound16", False)
             and request.environ.get("wsgi.input_terminated") is True
             and not request.environ.get("CONTENT_LENGTH")):
-        # Only the bound pilot form can use a server-delimited stream.
+        # Only a bound certificate form can use a server-delimited stream.
         payload = request.stream.read(limit + 1)
         if not 0 < len(payload) <= limit:
             raise ValueError("Invalid agent payload.")
@@ -1963,7 +1972,7 @@ def phone_destinations(endpoints, available, labels, username, language):
         label = labels.get(host)
         if not customer_server_name(label, node_label=True):
             label = f"{CISCO_PHONE_COPY[language]['server']} {names[host]:02}"
-        native = {"name": "Userrtm " + key.upper(), "host": host}
+        native = {"name": username + " " + key.upper(), "host": host}
         create = {**native, "usecert": "true", "certcommonname": username}
         flag = _PHONE_FLAGS.get(label.split()[0].split("-")[0].casefold())
         rows.append({"key": key, "host": host, "label": label, "profile": native["name"], "flag": flag,
@@ -2084,6 +2093,9 @@ def setup_page(token):
             query.update(check_only=True, skip_web_login=True)
         elif token and (selected_client != "cisco" or preferred is not None):
             query["skip_web_login"] = True
+        if token and selected_client != "cisco":
+            # Keep the password-based OpenConnect and OneConnect flows intact.
+            query["other_client"] = True
         ios_setup = bool(token and platform == "ios" and selected_client in ("oneconnect", "cisco"))
         if ios_setup:
             query["prefer_stable_ios"] = True
@@ -2093,8 +2105,11 @@ def setup_page(token):
             raise SubscriptionNotConfigured()
         username = details.get("username") if token else None
         device_login = bool(username and (details.get("device_login") is True or details.get("device_enrollment") is True))
-        single = bool(device_login and username == "Userrtm" and selected_client == "cisco"
+        subscription = username == "Userrtm" or details.get("device_subscription") is True
+        single = bool(device_login and subscription and selected_client == "cisco"
                       and request.is_secure and "certificate_nodes" in details)
+        if single and (not isinstance(username, str) or not USERNAME_RE.fullmatch(username)):
+            raise ValueError("Invalid certificate owner.")
         try:
             endpoints = profile_servers(details, retry=preferred)
         except CustomerProfileNotFound:
@@ -2107,7 +2122,7 @@ def setup_page(token):
             if (token and selected_client == "cisco" and request.is_secure
                     and verify and re.fullmatch(r"[a-f0-9]{16}", verify)
                     and "certificate_nodes" in details and details.get("device_login") is True
-                    and username in (None, "Userrtm")):
+                    and (username is None or subscription)):
                 # The check-only helper returns no username or credentials.
                 available, revision = certificate_selection(token, details, endpoints)
                 ready = any(endpoint_key(e) == verify and vpn_server_address(e) in available for e in endpoints)
@@ -2156,10 +2171,12 @@ def setup_page(token):
             profile += "?" + urlencode(options)
         enroll = device_login and selected_client == "cisco" and details.get("device_enrollment") is True and request.is_secure
         # An older or unverified helper must not enable direct issuance.
-        if username == "Userrtm":
-            enroll = single and enroll and details.get("device_direct") is True
+        if subscription:
+            enroll = (single and enroll and details.get("device_direct") is True
+                      and details.get("device_self_service") is True)
             if enroll:
                 session["phone16"] = _device_page_binding(token, _device_origin(base.removesuffix("/")))
+                session["phone_owner107"] = _device_page_owner(token, username)
         destinations = (phone_destinations(endpoints, available, details.get("certificate_labels"), username, language)
                         if single and server else [])
         create_uri = destinations[0]["create"] if destinations else None
@@ -2177,7 +2194,9 @@ def setup_page(token):
             "device_login": device_login,
             "single_node": single,
             "destinations": destinations,
-            "first_phone": single and not destinations and not preferred and enroll and not _phone_cookie(),
+            # A browser can hold records for several accounts. Its cookie alone
+            # does not mean that this account has a phone on this browser.
+            "first_phone": single and not destinations and not preferred and enroll,
             "create_uri": create_uri,
             "profile_name": connect["name"] if create_uri else None,
             "selected_key": endpoint_key(endpoints[0]) if single else None,
@@ -2509,7 +2528,9 @@ def _read_receipt(token, body):
 
 
 def certificate_pickup_authorized(grant):
-    result = helper({"op": "device_check", "username": "Userrtm", "token": grant["token"],
+    # Resolve the current account and its certificate inventory from the
+    # private link under the helper lock, never from a browser-supplied name.
+    result = helper({"op": "device_check", "token": grant["token"],
                      "device_id": grant["device_id"]})
     return result.get("active") is True
 
@@ -2535,7 +2556,7 @@ def _phone_action(token, body):
         raise ValueError()
     # Read-only: require an unrevoked, unexpired ID for the current account
     # generation. Never call device_issue or consume an approval on recovery.
-    check = helper({"op": "device_check", "username": "Userrtm", "token": token, "device_id": uid})
+    check = helper({"op": "device_check", "token": token, "device_id": uid})
     if check.get("active") is not True:
         raise ValueError()
     return _with_pickup(token, uid, dict(pkcs12=bundle, export_password=_file_password(nonce),
@@ -2564,7 +2585,7 @@ def setup_device_issue(token):
                 return jsonify(code="recovery_failed"), 403
             except (OSError, sqlite3.Error, subprocess.TimeoutExpired):
                 return jsonify(code="temporarily_unavailable"), 503
-        direct = body.get("username") == "Userrtm"
+        direct = "direct" in body or body.get("username") == "Userrtm"
         expected = {"username", "label", "direct" if direct else "password"}
         size = getattr(g, "phone_stream_size", request.content_length)
         if size > 4096 or set(body) != expected or (request.content_length is None and not direct):
@@ -2577,6 +2598,11 @@ def setup_device_issue(token):
         if direct:
             if body["direct"] is not True:
                 raise ValueError()
+            owner = session.get("phone_owner107")
+            # An open pre-upgrade form can only be the original pilot.
+            if not g.phone_bound16 or (owner != _device_page_owner(token, username)
+                                       and not (owner is None and username == "Userrtm")):
+                return jsonify(code="invalid_csrf"), 403
             proof = {"direct": True}
         else:
             password = body["password"]
@@ -2596,7 +2622,7 @@ def setup_device_issue(token):
         if not direct and export_password == proof["password"]:
             export_password += secrets.token_hex(4)
         # Re-authorize token ownership, opt-in and gateway readiness under
-        # the customer lock. Only the exact pilot account uses link access.
+        # the customer lock. A signed form alone is never permission to issue.
         result = helper({"op": "device_issue", "token": token, "username": username,
                          "label": label.strip(), "export_password": export_password, **proof})
         bundle = result["pkcs12"]
@@ -3921,6 +3947,24 @@ def panel_customer_edit(body, username, op, **changes):
     if not isinstance(token, str) or not PROFILE_TOKEN_RE.fullmatch(token):
         return jsonify(error="Refresh the panel and select the customer again.", code="customer_changed"), 400
     return api_operation({"op": op, "username": username, "expected_profile": token, **changes})
+
+
+@app.post("/api/customer-link-policy")
+@login_required
+def api_customer_link_policy():
+    if not request.is_secure:
+        return jsonify(error="HTTPS required."), 403
+    try:
+        body = node_admin_body(512)
+        action = body.get("action")
+        if action == "status" and set(body) == {"action"}:
+            return api_operation({"op": "customer_link_status"})
+        if (action not in ("enable", "disable") or set(body) != {"action", "revision"}
+                or not isinstance(body["revision"], str) or not re.fullmatch(r"[a-f0-9]{64}", body["revision"])):
+            raise ValueError
+        return api_operation({"op": "customer_link_" + action, "revision": body["revision"]})
+    except (ValueError, RecursionError):
+        return jsonify(error="Invalid customer link policy."), 400
 
 
 @app.post("/api/users/<username>/device-login")

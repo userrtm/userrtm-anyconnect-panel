@@ -60,7 +60,7 @@ def test_three_choices_and_independent_clients(oneconnect_web, path):
         ('vpn.example.test', '443')]
     if path == URL:
         web.helper.assert_called_with(dict(op='customer_setup', token=TOKEN, include_usage=False,
-                                           skip_web_login=True))
+                                           skip_web_login=True, other_client=True))
         assert data['password'] in page.text
     else:
         web.helper.assert_called_with(dict(op='profile'))

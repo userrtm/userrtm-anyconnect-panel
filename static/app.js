@@ -5368,6 +5368,21 @@ function dateText(value, options = { dateStyle: 'medium' }) {
 }
 
 const accountWords = {
+  linkTitle107:['Abonelikten telefon sertifikası','Phone certificates by subscription','Сертификаты через подписку','Abuna arkaly telefon şahadatnamasy'],
+  linkScope107:['Mevcut ve yeni müşteriler Cisco için kendi abonelik bağlantısından telefon ekleyebilir. Userrtm hesabının ayrı izni korunur.',
+    'Existing and future customers can enroll phones for Cisco from their own subscription links. Userrtm keeps its separate permission.',
+    'Текущие и новые клиенты могут добавить телефон для Cisco по своей ссылке подписки. Для Userrtm сохраняется отдельное разрешение.',
+    'Öňki we täze müşderiler öz abuna salgysy arkaly Cisco üçin telefon goşup biler. Userrtm hasabynyň aýratyn rugsady saklanýar.'],
+  linkRead107:['Durumu kontrol et','Check status','Проверить статус','Ýagdaýy barla'],
+  linkOn107:['Bağlantıyla kayıt açık','Link enrollment is on','Регистрация по ссылке включена','Salgy arkaly ýazgy açyk'],
+  linkOff107:['Bağlantıyla kayıt kapalı','Link enrollment is off','Регистрация по ссылке отключена','Salgy arkaly ýazgy ýapyk'],
+  linkEnable107:['Mevcut ve yeni müşterilere aç','Enable for existing and future customers','Включить для текущих и новых клиентов','Öňki we täze müşderiler üçin aç'],
+  linkDisable107:['Yeni telefon kaydını kapat','Disable new phone enrollment','Отключить регистрацию новых телефонов','Täze telefon ýazgysyny ýap'],
+  linkWarn107:['Her müşterinin kişisel bağlantısını bilen herkes o hesaba VPN parolası girmeden telefon ekleyebilir. Süresi bitmiş veya durdurulmuş hesaplar kapalı kalır.',
+    'Anyone with a customer’s private link can add a phone to that account without the VPN password. Expired and suspended accounts stay inactive.',
+    'Любой владелец личной ссылки клиента сможет добавить телефон к его аккаунту без пароля VPN. Приостановленные и просроченные аккаунты останутся неактивными.',
+    'Müşderiniň şahsy salgysyny bilýän her kim VPN parolyny girizmezden şol hasaba telefon goşup biler. Möhleti gutaran we togtadylan hasaplar ýapyk galar.'],
+  linkError107:['Durum doğrulanamadı. Tekrar kontrol et.','Could not verify the status. Check again.','Не удалось подтвердить статус. Проверьте ещё раз.','Ýagdaýy tassyklap bolmady. Gaýtadan barlaň.'],
   pilotOn:['Bağlantıyla sertifika kaydını aç','Enable certificate enrollment by link','Разрешить выпуск сертификатов по ссылке','Salgy bilen sertifikat ýazgysyny aç'],
   pilotOff:['Bağlantıyla yeni kaydı kapat','Disable new enrollment by link','Отключить новые регистрации по ссылке','Salgy bilen täze ýazgyny ýap'],
   pilotConfirm:['Kişisel abonelik bağlantısına sahip herkes VPN parolası girmeden yeni telefon sertifikası alabilir. İzni kapatana kadar bu hesapta geçerlidir.',
@@ -7716,7 +7731,8 @@ function openDeviceLogin98(account) {
       item.onclick = () => update(action,fields,approval,targetName);
       if (targetName) item.setAttribute('aria-label',t(label) + ' · ' + targetName);
     }
-    if (pilot) {
+    const subscription = data.subscription === true;
+    if (pilot || subscription) {
       // The session limit is independent of the number of registered certificates.
       line(panel,username,'strong');
       line(panel,t('deviceRegistered14') + ' · ' + data.devices.length,'strong');
@@ -7818,10 +7834,10 @@ function openDeviceLogin98(account) {
              {targets:data.idle_nodes.targets}, {title:label,approveLabel:label,message:username + '\n' + prompt});
     }
     if (!data.ready) line(panel,t('deviceWait98')).className = 'muted';
-    if (!pilot && data.until) {
+    if (!pilot && !subscription && data.until) {
       line(panel,t('deviceAllowed98') + ' ' + dateText(data.until, {hour:'2-digit', minute:'2-digit'}));
       button(panel,'deviceCancel98','cancel');
-    } else if (!pilot && data.ready && data.devices.length < data.limit) {
+    } else if (!pilot && !subscription && data.ready && data.devices.length < data.limit) {
       line(panel,t('deviceHow98')).className = 'muted';
       button(panel,'deviceAllow98','allow');
     }
@@ -13665,6 +13681,45 @@ function clearDiagnostics() {
 
 // Settings directory. Only translated control labels are searchable, never form
 // values, event text, server names or secrets.
+// Separate confirmation and endpoint. Never save network fields or an open draft here.
+{
+  const read = $('#customer-link-read'), edit = $('#customer-link-edit'), status = $('#customer-link-status');
+  let view = null;
+  function label(element, key) {
+    element.dataset.i18n = key;
+    element.textContent = t(key);
+  }
+  async function policy(change) {
+    if (read.disabled || (change && !view)) return;
+    read.disabled = edit.disabled = true;
+    try {
+      let body = {action:'status'};
+      if (change) {
+        const title = view.enabled ? 'linkDisable107' : 'linkEnable107';
+        const message = [t('linkScope107'), !view.enabled && t('linkWarn107'), t('pilotKeep')].filter(Boolean).join('\n\n');
+        if (!await askAction({title, message, approveLabel:title}) || !$('#settings-sub').open) return;
+        body = {action:view.enabled ? 'disable' : 'enable', revision:view.revision};
+      }
+      const result = await api('/api/customer-link-policy','POST',body);
+      if (typeof result?.enabled !== 'boolean' || typeof result.revision !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(result.revision) ||
+          (change && (result.enabled === view.enabled || result.revision === view.revision))) throw new Error();
+      view = result;
+      label(status, view.enabled ? 'linkOn107' : 'linkOff107');
+      label(edit, view.enabled ? 'linkDisable107' : 'linkEnable107');
+      edit.className = 'button ' + (view.enabled ? 'ghost' : 'primary');
+    } catch {
+      view = null;
+      label(status,'linkError107');
+    } finally {
+      read.disabled = false;
+      edit.hidden = edit.disabled = !view;
+    }
+  }
+  read.onclick = () => policy(false);
+  edit.onclick = () => policy(true);
+}
+
 const settingGroups = Array.from(document.querySelectorAll('#settings-groups > details'));
 const retentionChoice = $('#retention-days');
 const retentionKeys = {0:'retentionManual', 3:'retentionThree', 7:'retentionSeven'};

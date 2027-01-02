@@ -484,6 +484,13 @@
           </summary>
           <div class="compact-setting-body">
             <div class="setting-block profile-settings"><h3 data-i18n="subscriptionAndServers">Sabit abonelik ve VPN sunucuları</h3><p class="muted" data-i18n="subscriptionNote">Bu adres ortak ve kişisel kurulum linklerinde kullanılır. XML, seçtiğin aktif VPN sunucusunu önce, yedeği sonra gösterir.</p><label><span data-i18n="subscriptionBase">Ana abonelik adresi</span><small data-i18n="subscriptionExample">Örnek: https://sub.example.com. HTTPS kullanan Fly.io gibi bir ters proxy adresi de girebilirsin.</small><input id="subscription-base" type="url" required placeholder="https://sub.example.com" autocomplete="url"></label><div class="endpoint-grid"><label><span data-i18n="primaryVpn">Birincil VPN domain/IP</span><input id="primary-host" placeholder="vpn.example.com or IP" data-i18n-placeholder="hostPlaceholder" autocomplete="off"></label><label><span data-i18n="port">Port</span><input id="primary-port" type="number" min="1" max="65535" value="443"></label><label><span data-i18n="backupVpn">Yedek VPN domain/IP</span><input id="backup-host" placeholder="Backup domain or IP" data-i18n-placeholder="backupPlaceholder" autocomplete="off"></label><label><span data-i18n="backupPort">Yedek port</span><input id="backup-port" type="number" min="1" max="65535" value="443"></label></div><label><span data-i18n="activeServer">Profilde ilk gösterilecek sunucu</span><select id="active-endpoint"><option value="primary" data-i18n="primary">Birincil</option><option value="backup" data-i18n="backup">Yedek</option></select></label><button id="save-profile-settings" class="button primary" type="button" data-i18n="saveServers">Abonelik ve sunucuları kaydet</button></div>
+            <section class="setting-block" aria-labelledby="customer-link-title">
+              <h3 id="customer-link-title" data-i18n="linkTitle107"></h3>
+              <p class="muted" data-i18n="linkScope107"></p>
+              <p id="customer-link-status" role="status"></p>
+              <button id="customer-link-read" type="button" class="button ghost" data-i18n="linkRead107"></button>
+              <button id="customer-link-edit" type="button" class="button primary" disabled hidden></button>
+            </section>
           </div>
         </details>
         <details id="settings-retention" name="settings-group" class="setting-block compact-setting setting-group">
