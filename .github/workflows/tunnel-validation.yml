@@ -415,8 +415,8 @@ jobs:
           sudo bash scripts/prepare-ocserv-161.sh "--$build" --verify
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tests/check-node-engine75.sh "$build"
 
-  release-18105:
-    name: Publish v1.8.105 after main checks
+  release-18106:
+    name: Publish v1.8.106 after main checks
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'userrtm/userrtm-anyconnect-panel'
     needs: [ubuntu, multi-server, youtube-linux, capacity, five-tunnels, transition, node-engine, hub-resolute]
     runs-on: ubuntu-24.04
@@ -451,10 +451,10 @@ jobs:
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
           value=$(gh api "$repo/contents/VERSION?ref=$GITHUB_SHA" --jq .content | base64 -d)
-          [[ "$value" == 1.8.105 ]] || exit 0
+          [[ "$value" == 1.8.106 ]] || exit 0
           [[ "$(gh api "$repo/commits/main" --jq .sha)" == "$GITHUB_SHA" ]] || exit 0
-          if gh release view v1.8.105 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
-          gh api "$repo/contents/RELEASE-1.8.105.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
+          if gh release view v1.8.106 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          gh api "$repo/contents/RELEASE-1.8.106.md?ref=$GITHUB_SHA" --jq .content | base64 -d > "$RUNNER_TEMP/notes.md"
           test -s "$RUNNER_TEMP/notes.md"
           asset="ocserv-1.6.1-ubuntu24-amd64-$GITHUB_SHA.tar.gz"
           mv "$RUNNER_TEMP/engines.tar.gz" "$RUNNER_TEMP/$asset"
@@ -467,6 +467,6 @@ jobs:
           printf '%s  %s\n' "$RESOLUTE_SHA" "$worker26" | sha256sum --strict -c -
           [[ "$WORKER_SHA" =~ ^[0-9a-f]{64}$ && "$SOURCE_SHA" =~ ^[0-9a-f]{64}$ ]]
           printf '%s  %s\n' "$WORKER_SHA" "$worker" "$SOURCE_SHA" "$sources" | sha256sum --strict -c -
-          gh release create v1.8.105 "$RUNNER_TEMP/$asset" "$RUNNER_TEMP/$jammy" "$worker" "$worker26" "$sources" \
+          gh release create v1.8.106 "$RUNNER_TEMP/$asset" "$RUNNER_TEMP/$jammy" "$worker" "$worker26" "$sources" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "UserrTM AnyConnect Panel v1.8.105 · Sertifikalı giriş ve güncel sunucu seçimi" --notes-file "$RUNNER_TEMP/notes.md"
+            --title "UserrTM AnyConnect Panel v1.8.106 · Ana VPN’de sertifikalı giriş" --notes-file "$RUNNER_TEMP/notes.md"

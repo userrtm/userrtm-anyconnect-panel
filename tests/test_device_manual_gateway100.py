@@ -122,3 +122,57 @@ def test_admission_blocks_confirmed_transition(lab):
         with pytest.raises(BlockingIOError):
             lab.apply(EMPTY, confirmed=g.activation_inventory(ROWS), command=command_for(lab, ROWS, ROWS))
     assert not lab.calls and not lab.ca.exists() and lab.config.read_text() == CONFIG
+
+
+def test_pending_hub_workers_are_counted_and_bound_to_process_birth(tmp_path, monkeypatch):
+    from pathlib import Path
+    proc = tmp_path / 'proc'
+    worker = proc / '16'
+    worker.mkdir(parents=True)
+    (worker / 'cgroup').write_text('0::/system.slice/ocserv.service\n')
+    monkeypatch.setattr(g, 'Path', lambda path: proc if path == '/proc' else Path(path))
+
+    def birth(tick, state='S'):
+        (worker / 'stat').write_text(f'16 (worker) {state} ' + '1 ' * 18 + str(tick))
+
+    birth(150)
+    waiting = dict(State='pre-auth', ID=16)
+    rows = [*ROWS, waiting]
+    with pytest.raises(ValueError):
+        g.activation_inventory(rows)
+    checked = g.activation_inventory(rows, local=True)
+    assert checked['count'] == 3 and set(checked) == {'count', 'stamp'}
+    assert g.activation_inventory(rows[::-1], local=True) == checked
+    for new in [dict(waiting, State='auth'), dict(waiting, Username='user'), dict(CURRENT, ID=16)]:
+        assert g.activation_inventory([*ROWS, new], local=True) != checked
+    for new in [waiting, dict(waiting, State='unknown'), dict(waiting, ID=True),
+                dict(waiting, ID=1), dict(waiting, ID='../16'), dict(waiting, Username=[])]:
+        with pytest.raises(ValueError):
+            g.activation_inventory([*rows, new], local=True)
+    birth(151)
+    assert g.activation_inventory(rows, local=True) != checked
+    for tick, state in [(0, 'S'), ('bad', 'S'), (150, 'Z')]:
+        birth(tick, state)
+        with pytest.raises(ValueError):
+            g.activation_inventory(rows, local=True)
+    birth(150)
+    (worker / 'cgroup').write_text('0::/system.slice/other.service\n')
+    with pytest.raises(ValueError):
+        g.activation_inventory(rows, local=True)
+    (worker / 'stat').unlink()
+    with pytest.raises(ProcessLookupError):
+        g.activation_inventory(rows, local=True)
+
+
+def test_pending_hub_worker_changes_while_fenced_never_restart(lab, monkeypatch):
+    monkeypatch.setattr(g, '_pending_worker', lambda pid: 987)
+    waiting = dict(ID=39, State='pre-auth')
+    rows = [*ROWS, waiting]
+    agreed = g.activation_inventory(rows, local=True)
+    for after in [ROWS, [*ROWS, dict(waiting, State='auth')], [*ROWS, dict(CURRENT, ID=39)]]:
+        with pytest.raises(RuntimeError):
+            lab.apply(EMPTY, confirmed=agreed, local=True, command=command_for(lab, rows, after))
+        assert not lab.ca.exists() and RESTART not in lab.calls
+    with pytest.raises(RuntimeError):
+        lab.apply(EMPTY, local=True, command=command_for(lab, [waiting]))
+    assert RESTART not in lab.calls

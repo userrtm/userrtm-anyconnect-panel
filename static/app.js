@@ -5268,6 +5268,8 @@ const toast = (message, error = false) => {
   el.hideTimer = setTimeout(() => el.classList.remove('show'), 3500);
 };
 
+const localPreviewCodes = new Set(['device_local_config', 'device_local_inventory', 'device_local_transition']);
+
 async function api(path, method = 'GET', body, {customerRef, signal, snapshot, deferService} = {}) {
   const response = await fetch(path, {
     method, signal, cache: 'no-store',
@@ -5287,6 +5289,9 @@ async function api(path, method = 'GET', body, {customerRef, signal, snapshot, d
   }
   if (!response.ok && data.code === 'node_usage_unreadable') throw new Error(t('nodeUsageUnreadable'));
   if (!response.ok && data.code === 'customer_changed') throw Object.assign(new Error(t('deleteRefresh')), {code:data.code});
+  if (response.status === 400 && path.endsWith('/device-login') && body?.action === 'preview' && localPreviewCodes.has(data.code)) {
+    throw Object.assign(new Error(t(data.code)), {code:data.code});
+  }
   if (!response.ok && path === '/api/settings/expiry-retention') {
     throw Object.assign(new Error(t(data.code === 'retention_changed' ? 'retentionChanged' : 'retentionFailed')), {code:data.code});
   }
@@ -5462,6 +5467,26 @@ const accountWords = {
   deviceInterrupt100:['{n} oturumu kes ve etkinleştir','Disconnect {n} and enable','Прервать сеансы ({n}) и включить','{n} seansy kes we işjeňleşdir'],
   deviceRunning100:['Etkinleştirme sonucu bekleniyor','Awaiting activation result','Ожидается результат активации','Işjeňleşdirmegiň netijesine garaşylýar'],
   deviceCheckTime100:['Oturumlar değişmezse onay için 60 saniyen var.','Confirm within 60 seconds. Sessions must stay unchanged.','Подтвердите в течение 60 секунд. Сеансы не должны измениться.','Seanslar üýtgemese, 60 sekuntda tassyklaň.'],
+  deviceLocalReview106:[
+    'Giriş yapmaya çalışanlar da bu sayıya dahil. 60 saniye içinde onayla. Tek bir oturum bile değişirse işlem iptal edilir.',
+    'The total includes users signing in. Confirm within 60 seconds. Any session change cancels activation.',
+    'Учтены и те, кто сейчас входит в систему. Подтвердите в течение 60 секунд. Любое изменение сеансов отменит активацию.',
+    'Häzir ulgama girýänler hem hasaba alyndy. 60 sekuntda tassyklaň. Bir seans üýtgese-de, işjeňleşdirme ýatyrylýar.'],
+  device_local_config:[
+    'Ana VPN’in mevcut sertifika ayarları uyumsuz. Ayarlar değiştirilmedi.',
+    'The current certificate settings on the main VPN are incompatible. They were left unchanged.',
+    'Текущие настройки сертификатов основного VPN несовместимы. Они остались без изменений.',
+    'Esasy VPN-iň häzirki sertifikat sazlamalary gabat gelmeýär. Sazlamalar üýtgedilmedi.'],
+  device_local_inventory:[
+    'Ana VPN’de oturum sayısı veya durumu doğrulanamadı. Listeyi yenile ve tekrar dene.',
+    'The session count or status on the main VPN could not be verified. Refresh the list and try again.',
+    'Не удалось проверить число или состояние сеансов основного VPN. Обновите список и повторите попытку.',
+    'Esasy VPN-däki seanslaryň sanyny ýa-da ýagdaýyny barlap bolmady. Sanawy täzeläp, gaýtadan synanyşyň.'],
+  device_local_transition:[
+    'Ana VPN’de bekleyen bir bakım işlemi var. Bitince tekrar dene.',
+    'Maintenance is pending on the main VPN. Try again when it finishes.',
+    'На основном VPN ожидается обслуживание. Повторите попытку после его завершения.',
+    'Esasy VPN-de tehniki hyzmat garaşylýar. Ol gutarandan soň gaýtadan synanyşyň.'],
   deviceRequested100:['Parolasız giriş için anında etkinleştirme istendi','Immediate passwordless activation requested','Запрошено немедленное включение входа без пароля','Parolsyz girişi derrew işjeňleşdirmek soraldy'],
   devicePartial101:[
     'Hazır sunucularda sertifikayla giriş yapabilirsin. Diğerlerinde şimdilik parolanı kullan. Onlar da hazır olduğunda aynı sertifika geçerli olacak.',
@@ -7662,7 +7687,7 @@ function openDeviceLogin98(account) {
         !Number.isSafeInteger(sampled) || sampled <= 0 || typeof remote !== 'boolean') throw new Error();
     const interrupt = sessions > 0;
     const summary = [name,fill('deviceCount100',{n:sessions}),t(pilot ? 'deviceRestart14' : 'deviceRestart100'),
-                     remote && t('deviceRemote100'),t('deviceCheckTime100')].filter(Boolean).join('\n\n');
+                     remote && t('deviceRemote100'),t(remote ? 'deviceCheckTime100' : 'deviceLocalReview106')].filter(Boolean).join('\n\n');
     if (!await askAction({title:'deviceNow100', message:summary,
                           approveLabel:interrupt ? 'deviceReview100' : 'deviceNow100'}) || !active()) return null;
     if (interrupt && (!await askAction({
@@ -7826,6 +7851,7 @@ function openDeviceLogin98(account) {
       if (!signal.signal.aborted) {
         polling = false;
         error.textContent = e.code === 'customer_changed' ? t('deleteRefresh') :
+          action === 'preview' && localPreviewCodes.has(e.code) ? t(e.code) :
           t(action === 'preview' ? 'deviceRetry100' : 'deviceReadFailed98');
         error.hidden = false;
       }

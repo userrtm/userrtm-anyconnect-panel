@@ -372,3 +372,79 @@ def test_real_admission_route_across_two_nodes_and_recreation(gated):
     assert enter(b, 408, GROUPNAME='')  # Ordinary password path remains open.
     assert enter(b, 408, REASON='disconnect')
     assert h.load_meta()['users']['alice'] == row
+
+
+_STOCK_CA = 'ca-cert = /etc/ssl/certs/ssl-cert-snakeoil.pem\n'
+_STOCK_UID = 'cert-user-oid = 0.9.2342.19200300.100.1.1\n'
+_STOCK_HUB = CONFIG.replace(AUTH, PANEL) + _STOCK_CA + _STOCK_UID
+_STOCK_DOMAINS = {f'hub{i}.example' for i in range(7)}
+
+
+def test_stock_hub_preserves_passwords_tls_and_rebuilt_vhosts(lab):
+    import runpy
+    hub = load('tunnel-hub')
+    original = hub.vhost_config(_STOCK_HUB, _STOCK_DOMAINS)
+
+    def prepare(text, enabled):
+        return g.prepare_config(text, lab.directory, enabled=enabled)
+
+    assert prepare(original, False) == original
+    active = prepare(original, True)
+    embedded = runpy.run_path(str(ROOT / 'helper' / 'ocserv-panel-helper'))['device_gateway_module']()
+    assert embedded['prepare_config'](original, lab.directory, enabled=True) == active
+    rebuilt = hub.vhost_config(active, _STOCK_DOMAINS | {'new.example'})
+    for text, count in ((active, 8), (rebuilt, 9)):
+        assert prepare(text, True) == text
+        for line in ('enable-auth = "certificate"', f'ca-cert = {lab.ca}',
+                     'cert-user-oid = 2.5.4.3', 'cert-group-oid = 2.5.4.11'):
+            assert text.splitlines().count(line) == count
+        disabled = prepare(text, False)
+        assert str(lab.directory) not in disabled and 'enable-auth =' not in disabled
+        assert text.count(PANEL) == disabled.count(PANEL) == count
+        assert prepare(disabled, False) == disabled
+        assert prepare(disabled, True) == text
+
+    def tls(text):
+        return [s for s in text.splitlines() if s.startswith(('server-cert = ', 'server-key = '))]
+
+    assert tls(active) == tls(original)
+    assert tls(prepare(rebuilt, False)) == tls(hub.vhost_config(_STOCK_HUB, _STOCK_DOMAINS | {'new.example'}))
+
+
+@pytest.mark.parametrize('before,after,count', [
+    (_STOCK_CA, 'ca-cert = /opt/custom.pem\n', -1),
+    (_STOCK_UID, 'cert-user-oid = 1.2.3.4\n', -1),
+    (_STOCK_UID, '', -1), (_STOCK_CA, '', -1),
+    (_STOCK_CA + _STOCK_UID, '', 1),
+    (_STOCK_HUB, CONFIG.replace(AUTH, PANEL), 1),
+    (_STOCK_UID, _STOCK_UID * 2, 1),
+    (_STOCK_CA, _STOCK_CA + 'enable-auth = "certificate"\n', -1),
+    (PANEL, AUTH, -1), (PANEL, 'auth = "pam"\n', -1),
+    ('[vhost:hub3.example]\n' + PANEL, '[vhost:hub3.example]\n' + AUTH, 1),
+])
+def test_stock_hub_rejects_unmanaged_or_partial_policy(lab, before, after, count):
+    original = load('tunnel-hub').vhost_config(_STOCK_HUB, _STOCK_DOMAINS)
+    changed = after.join(original.rsplit(before, count))
+    assert changed != original
+    lab.config.write_text(changed)
+    with pytest.raises(ValueError):
+        lab.apply(EMPTY)
+    assert lab.config.read_text() == changed and not lab.calls and not lab.directory.exists()
+
+
+def test_stock_hub_failed_restart_restores_exact_original(issued, lab):
+    original = load('tunnel-hub').vhost_config(_STOCK_HUB, _STOCK_DOMAINS).encode()
+    lab.config.write_bytes(original)
+    restarts = []
+
+    def command(*args, **kwargs):
+        if args == ('systemctl', 'restart', 'ocserv.service'):
+            restarts.append(lab.config.read_bytes())
+            if len(restarts) == 1:
+                raise subprocess.CalledProcessError(1, args)
+        return SimpleNamespace(returncode=0, stdout='[]')
+
+    with pytest.raises(subprocess.CalledProcessError):
+        lab.apply(issued[0][0], command=command)
+    assert len(restarts) == 2 and restarts[0].count(b'enable-auth = "certificate"') == 8
+    assert restarts[1] == lab.config.read_bytes() == original and not lab.ca.exists()

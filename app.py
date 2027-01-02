@@ -1478,6 +1478,10 @@ def poll_error(exc):
 
 def operation_error(exc):
     code = str(exc)
+    if request.endpoint == "api_device_login" and code in {
+        "device_local_transition", "device_local_config", "device_local_inventory"
+    }:
+        return jsonify(error=code, code=code), 400
     if code == "Subscription changed. Refresh the customer list.":
         return jsonify(error=code, code="expiry_changed"), 409
     if code == "Expiry date must be in the future and within 10 years.":
