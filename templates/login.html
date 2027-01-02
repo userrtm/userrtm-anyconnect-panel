@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{ setup_language|default('tr') }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% if setup is defined %}{% if not setup_selected_client %}{{ portal.title }}{% elif setup_selected_client == 'oneconnect' %}{{ one_copy.title }}{% elif setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %} · UserrTM{% else %}Giriş · Sunucu Paneli{% endif %}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=panel_version|default(None)) }}">{% if setup is not defined %}<link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('panel_icon') }}">
+<html lang="{{ setup_language|default('tr') }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% if setup is defined %}{% if not setup_selected_client %}{{ portal.title }}{% elif setup_selected_client == 'oneconnect' %}{{ one_copy.title }}{% elif setup_selected_client == 'openconnect' %}{{ setup_client_copy.openconnect_title }}{% else %}{{ setup_copy.title }}{% endif %} · UserrTM{% else %}Giriş · Sunucu Paneli{% endif %}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=(panel_version|default('')) ~ '-ac2') }}">{% if setup is not defined %}<link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('panel_icon') }}">
   <link rel="apple-touch-icon" href="{{ url_for('panel_icon') }}">
   <link rel="manifest" href="{{ url_for('panel_manifest') }}">{% endif %}</head>
 {% if setup is defined %}
@@ -39,7 +39,7 @@
   {% endfor %}
 </div>
 {%- endmacro %}
-<body class="login-page setup-page{% if landing %} portal{% endif %}" data-theme="auto">
+<body class="login-page setup-page{% if setup.single_node %} ac2-page{% endif %}{% if landing %} portal{% endif %}" data-theme="auto">
   <main class="login-card setup-card">
     {% if landing %}
     <header class="portal-hero{% if not setup.summary %} portal-shared{% endif %}">
@@ -55,7 +55,7 @@
       </div>
       {% endif %}
     </header>
-    {% else %}
+    {% elif not setup.single_node %}
     <div class="setup-card-header">
       {% if setup.connect_uri %}
       <div class="setup-stores">
@@ -129,6 +129,173 @@
       </a>
       {% endfor %}
     </nav>
+    {% elif setup.single_node %}
+    {% macro acicon(sym) -%}
+    <svg class="ac2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      {% if sym == 'server' %}<rect x="3" y="3" width="18" height="7.5" rx="2.5"/><rect x="3" y="13.5" width="18" height="7.5" rx="2.5"/><path d="M7 6.75h.1M7 17.25h.1M12 6.75h5m-5 10.5h5"/>
+      {% elif sym == 'key' %}<path d="M9.3 13.5a6.1 6.1 0 1 1 3.2 2.4L10 18H7v3H3v-4z"/><circle cx="16.5" cy="7.5" r="1"/>
+      {% elif sym == 'refresh' %}<path d="M20 5v6h-6M4 19v-6h6M5 9a7.5 7.5 0 0 1 12.6-2.1L20 10M4 14l2.4 3A7.5 7.5 0 0 0 19 15"/>
+      {% elif sym == 'plus' %}<path d="M12 4v16M4 12h16"/>
+      {% elif sym == 'help' %}<circle cx="12" cy="12" r="9.3"/><path d="M9.1 9a3 3 0 1 1 4.8 2.4c-1.6 1.1-1.9 1.5-1.9 2.5M12 17h.01"/>
+      {% elif sym == 'go' %}<path d="m9 6 6 6-6 6"/>
+      {% elif sym == 'copy' %}<rect x="8" y="8" width="12" height="13" rx="2.2"/><path d="M15.5 5.2V5a2 2 0 0 0-2-2H5.8a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/>
+      {% elif sym == 'connect' %}<path d="M12 2v9M6.5 5.8a8.6 8.6 0 1 0 11 0"/>
+      {% endif %}
+    </svg>
+    {%- endmacro %}
+    {% set ac2_multi = setup.destinations|length > 1 %}
+<div class="ac2-hero{% if ac2_multi|default(false) %} ac2-hero-many{% endif %}">
+  <div class="ac2-head">
+    <a class="ac2-back" href="{{ url_for('setup_page', token=page_token) }}" aria-label="{{ setup_client_copy.change_app }}" title="{{ setup_client_copy.change_app }}">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+    </a>
+    <div class="ac2-brand">
+    <svg viewBox="0 0 60 64" aria-hidden="true">
+    <defs><linearGradient id="ac2-uBlue" x2="1" y2=".75"><stop stop-color="#3ddbd9"/><stop offset=".52" stop-color="#8bebff"/><stop offset="1" stop-color="#499bfc"/></linearGradient></defs>
+    <path d="M30 2C23 8 15 11 3 12c.5 21 7 39 27 50 20-11 26.5-29 27-50C45 11 37 8 30 2Z" fill="#05122d" stroke="url(#ac2-uBlue)" stroke-width="3.5"/>
+    <path d="M13 18h7v19q0 7 6.5 7t6.5-7V27h7v11q0 12-13.5 13.5Q13 50 13 38Z" fill="url(#ac2-uBlue)"/>
+    <path d="M25 17h24l-.7 7h-8v13h-7V24H25Z" fill="#f3f8ff"/>
+    </svg><span>UserrTM Servers</span>
+    </div>
+    <details class="ac2-language">
+      <summary aria-label="{{ setup_copy.language }}: {{ setup_copy.name }}">
+        <svg class="ac2-globe" aria-hidden="true" viewBox="0 0 24 24"><circle cx='12' cy='12' r='9.5'/><ellipse cx='12' cy='12' rx='4' ry='9.5'/><path d='M2.5 12h19'/></svg>
+        <span>{{ setup_copy.name }}</span>
+        <svg class="ac2-down" aria-hidden="true" viewBox="0 0 24 24"><path d='m6 9 6 6 6-6'/></svg>
+      </summary>
+      <ul aria-label="{{ setup_copy.language }}">
+        {% for code, option in setup_languages.items() %}
+        <li><a href="?lang={{ code }}{% if setup_selected_client %}&amp;client={{ setup_selected_client }}{% endif %}{% if setup.pick %}&amp;pick={{ setup.pick }}{% elif setup.retry %}&amp;retry={{ setup.retry }}{% endif %}" lang="{{ code }}"{% if code == setup_language %} aria-current="true"{% endif %}>{{ option.name }}</a></li>
+        {% endfor %}
+      </ul>
+    </details>
+  </div>
+  <div class="ac2-crest" aria-hidden="true">
+  <svg viewBox="0 0 128 128" fill="none">
+  <defs>
+  <linearGradient id="ac2-glass" x1="0" y1="0" x2="0.8" y2="1"><stop stop-color="#b9fff4" stop-opacity=".42"/><stop offset=".5" stop-color="#072444" stop-opacity=".74"/><stop offset="1" stop-color="#0a214d" stop-opacity=".45"/></linearGradient>
+  <linearGradient id="ac2-metal" x1="0" y1="0" x2=".6" y2="1"><stop stop-color="white"/><stop offset=".46" stop-color="#d0fffb"/><stop offset="1" stop-color="#38f3d9"/></linearGradient>
+  <linearGradient id="ac2-tint" x1=".2" y1="0" x2=".65" y2="1"><stop stop-color="#aefffb" stop-opacity=".65"/><stop offset="1" stop-color="#19c9d5" stop-opacity=".55"/></linearGradient>
+  </defs>
+  <circle cx="64" cy="64" r="62" stroke="#cfedff" stroke-opacity=".38" stroke-width=".8"/>
+  <circle cx="64" cy="64" r="51.5" fill="url(#ac2-glass)" stroke="url(#ac2-metal)" stroke-opacity=".64" stroke-width="1.25"/>
+  <path d="M64 31C56 37 45 40 36.5 42.5V57C36.5 74 46 86.5 64 96.5C82 86.5 91.5 74 91.5 57V42.5C82 40 72 37 64 31Z" fill="url(#ac2-metal)" stroke="#efffff" stroke-width="1.3" stroke-linejoin="round"/>
+  <path d="M64 32V96C82 86.5 91 74 91 57V43C82 40 72 37 64 32Z" fill="url(#ac2-tint)"/>
+  <path d="M64 52a7.7 7.7 0 0 0-3.25 14.7l-2 9a1.2 1.2 0 0 0 1.2 1.4h8.1a1.2 1.2 0 0 0 1.2-1.4l-2-9A7.7 7.7 0 0 0 64 52Z" fill="#04496a"/>
+  </svg>
+  </div>
+</div>
+
+    <div class="ac2-content{% if ac2_multi %} ac2-many{% endif %}">
+      <h1>{{ setup_copy.title }}</h1>
+      {% macro refresh_link() -%}
+        <a class="ac2-refresh" href="?client=cisco" rel="noreferrer">{{ acicon('refresh') }}{{ ac2.refresh }}</a>
+      {%- endmacro %}
+      <div id="single-node">
+        <div id="node-recheck" hidden>
+          <p role="status">{{ ac2.retry }}</p>{{ refresh_link() }}
+        </div>
+        <div id="ac2-servers"{% if not setup.destinations %} hidden{% endif %}>
+          {% if ac2_multi %}
+          <div class="ac2-top"><h2>{{ ac2.list }}</h2>{{ refresh_link() }}</div>
+          {% endif %}
+          {% if setup.destinations %}
+          <ul class="ac2-rows" aria-label="{{ ac2.list }}">
+          {% for item in setup.destinations %}
+            <li class="ac2-target">
+              {% if ac2_multi and item.flag %}
+              <span class="ac2-country ac2-{{ item.flag }}" aria-hidden="true"></span>
+              {% else %}
+              <span class="ac2-badge" aria-hidden="true">{{ acicon('server') }}</span>
+              {% endif %}
+              {% if loop.first %}<div class="ac2-name" id="setup-cisco-target">
+              {% else %}<a class="ac2-name tunnel-pick" href="?client=cisco&amp;pick={{ item.key }}" aria-label="{{ ac2.choose }} · {{ item.label }} · {{ item.host }}" rel="noreferrer">
+              {% endif %}
+                {% if not ac2_multi %}<small>{{ ac2.current }}</small>{% endif %}
+                <b>{{ item.label }}</b><strong dir="ltr">{{ item.host }}</strong>
+              {% if loop.first %}</div>{% else %}</a>{% endif %}
+              {% if not ac2_multi %}{{ refresh_link() }}{% endif %}
+              <button type="button" class="ac2-add ac2-btn" data-key="{{ item.key }}" data-create="{{ item.create }}" data-connect="{{ item.connect }}" data-profile="{{ item.profile }}"
+                {% if loop.first %}id="device-add-node"{% endif %} aria-label="{{ ac2.add }} · {{ item.label }} · {{ item.host }}" disabled>
+                {{ acicon('plus') }}{{ ac2.short_add if ac2_multi else ac2.add }}
+              </button>
+            </li>
+          {% endfor %}
+          </ul>
+          {% if not ac2_multi %}<p id="node-instructions">{{ ac2.hint }}</p>{% endif %}
+          {% endif %}
+        </div>
+        {% if not setup.destinations and not setup.first_phone %}
+        <div class="ac2-empty"><p>{{ ac2.empty }}</p>{{ refresh_link() }}</div>
+        {% endif %}
+        <p id="ac2-status" role="status"></p>
+      </div>
+      <details class="ac2-panel" id="phone-wizard"{% if setup.first_phone %} open{% endif %}>
+        <summary>{{ acicon('key') }}<span><b id="ac2-first">{{ ac2.first }}</b><small>{{ ac2.cert_info }}</small></span>{{ acicon('go') }}</summary>
+        <section class="phone-certificate ac2-inner" aria-labelledby="device-title" id="device-enrollment">
+          <h2 id="device-title">{{ device_copy.certificate }}</h2>
+          <p id="phone-help"{% if setup.can_enroll and not setup.create_uri %} hidden{% endif %}>{{ device_copy.reuse }}</p>
+          {% if not setup.can_enroll %}
+          <details id="phone-lost" hidden>
+            <summary>{{ device_copy.restore }}</summary><p>{{ device_copy.missing }}</p>
+          </details>
+          {% endif %}
+          <button class="ac2-btn" type="button" id="phone-restore" hidden>{{ device_copy.restore }}</button>
+          {% if setup.can_enroll %}
+          <button class="ac2-secondary" type="button" id="phone-new" hidden>{{ device_copy.new }}</button>
+          <form method="post" id="device-form" autocomplete="off">
+            <p>{{ ac2.cert_intro }}</p>
+            <input id="device-user" type="hidden" value="{{ setup.username }}">
+            <label>{{ device_copy.label }}
+              <input id="device-label" maxlength="64" required value="{{ 'iPhone / iPad' if setup_platform == 'ios' else 'Android' if setup_platform == 'android' else device_copy.phone }}">
+            </label>
+            <button type="submit" class="ac2-btn" disabled>{{ ac2.cert }}</button>
+          </form>
+          {% endif %}
+          <div id="device-result" hidden>
+            <label for="device-export">{{ ac2.file_pin }}</label>
+            <div class="ac2-pin">
+              <input id="device-export" readonly autocomplete="off" spellcheck="false" dir="ltr">
+              <button type="button" data-copy="device-export" data-copied="{{ ac2.copied }}" data-selected="{{ ac2.select }}">{{ acicon('copy') }}{{ ac2['copy'] }}</button>
+            </div>
+            <p class="setup-copy-status" role="status"></p>
+            <p id="phone-paste">{{ ac2.paste }}</p>
+            <a class="ac2-btn" id="phone-open" rel="noreferrer" hidden>{{ device_copy.open_cisco }}</a>
+            <details id="phone-manual">
+              <summary>{{ ac2.manual }}</summary>
+              <a class="ac2-secondary" id="device-download" download="UserrTM.p12">{{ device_copy.download }}</a>
+              {% if setup_platform != 'android' %}<p>{{ device_copy.ios }}</p>{% endif %}
+              {% if setup_platform != 'ios' %}<p>{{ device_copy.android }}</p>{% endif %}
+              <p>{{ device_copy.import }}</p>
+            </details>
+            <p>{{ device_copy.keep }}</p>
+            <button type="button" class="ac2-secondary" id="device-done" disabled>{{ device_copy.imported }}</button>
+          </div>
+          <p role="status" id="device-status"></p>
+        </section>
+      </details>
+      <details class="ac2-panel" id="ac2-help">
+        <summary>{{ acicon('help') }}<span><b>{{ ac2.help }}</b></span>{{ acicon('go') }}</summary>
+        <div class="ac2-inner">
+          <p>{{ ac2.help_steps }}</p>
+          {% if setup_platform == 'ios' %}<p>{{ tunnel_copy.fips }}</p>{% endif %}
+          <p>{{ setup_copy.external_control }}</p>
+          <div class="ac2-stores">
+          {% if setup_platform != 'android' %}<a href="https://apps.apple.com/app/id1135064690" rel="noreferrer">App Store</a>{% endif %}
+          {% if setup_platform != 'ios' %}<a class="setup-store-play" href="https://play.google.com/store/apps/details?id=com.cisco.anyconnect.vpn.android.avf" rel="noreferrer">Google Play</a>{% endif %}
+          </div>
+        </div>
+      </details>
+      {% if setup.destinations %}
+      <details class="ac2-panel" id="saved-profile">
+        <summary>{{ acicon('connect') }}<span><b>{{ ac2.saved }}</b></span>{{ acicon('go') }}</summary>
+        <div class="ac2-inner">
+          <p id="pilot-profile"><span>{{ device_copy.profile_label }}</span><br><b id="pilot-profile-name" dir="ltr">{{ setup.profile_name }}</b></p>
+          <button type="button" class="setup-connect ac2-btn" data-key="{{ setup.selected_key }}" disabled>{{ setup_copy.connect }}</button>
+        </div>
+      </details>
+      {% endif %}
+    </div>
     {% elif setup.connect_uri %}
     <div class="setup-client-head">
     <a class="setup-change-app" href="{{ url_for('setup_page', token=page_token) }}"><span aria-hidden="true">‹</span> {{ setup_client_copy.change_app }}</a>
@@ -159,7 +326,7 @@
     {% endif %}
     {% else %}
     {% set is_cisco = setup_selected_client == 'cisco' %}
-    {% if is_cisco and page_token %}
+    {% if is_cisco and page_token and not setup.single_node %}
     <p class="setup-current" id="setup-cisco-target">
       <span>{{ tunnel_copy.target }}</span><strong dir="ltr">{{ setup.server }}</strong>
     </p>
@@ -211,7 +378,7 @@
     </div>
     {% endif %}
     {% endmacro %}
-    {% if setup.device_login %}{{ personal_profile() }}{% endif %}
+    {% if setup.device_login and not setup.single_node %}{{ personal_profile() }}{% endif %}
     {% if setup_selected_client == 'openconnect' %}
     <p class="setup-openconnect-note muted" id="setup-openconnect-target">
       <span lang="en">Connect → Selected server</span>
@@ -222,7 +389,7 @@
       <img class="setup-connect-app-icon" src="{{ setup_app_logos.openconnect }}" alt="" width="62" height="62">
       <span>{{ setup_client_copy.openconnect_add }}</span>
     </a>
-    {% else %}
+    {% elif not setup.single_node %}
     <a class="setup-connect" href="{{ setup.connect_uri }}" aria-label="{{ setup_copy.connect }}"{% if combined %} id="setup-combined"{% endif %}>
       <img class="setup-connect-app-icon" src="{{ setup_app_logos.cisco }}" alt="" width="62" height="62">
       <span>{{ setup_copy.connect }}</span>
@@ -230,14 +397,14 @@
     {% endif %}
     {% if not setup.device_login %}{{ personal_profile() }}{% endif %}
     {% if setup.alternates %}
-    <details class="setup-guide setup-tunnels"{% if setup.alternates|length <= 2 %} open{% endif %}>
-      <summary id="setup-backups-title">{{ tunnel_copy.others if is_cisco else setup_client_copy.backup_servers }} · {{ setup.alternates|length }}</summary>
+    <details class="setup-guide setup-tunnels"{% if setup.alternates|length <= 2 or (setup.single_node and not setup.create_uri) %} open{% endif %}>
+      <summary id="setup-backups-title">{{ tunnel_copy.others if is_cisco and not setup.single_node else setup_client_copy.backup_servers }} · {{ setup.alternates|length }}</summary>
       {% for item in setup.alternates %}
       <div class="setup-tunnel-row">
         <a class="tunnel-pick" href="?client={{ setup_selected_client }}&amp;pick={{ item.key }}" rel="noreferrer">
-          <strong dir="ltr">{{ item.address }}</strong><span>{{ tunnel_copy.select }}</span>
+          <strong dir="ltr">{{ item.address }}</strong><span>{{ (device_copy.ready ~ " · ") if item.certificate_ready else "" }}{{ tunnel_copy.select }}</span>
         </a>
-        {% if not is_cisco or setup.assigned_tunnels %}
+        {% if not setup.single_node and (not is_cisco or setup.assigned_tunnels) %}
         <a class="tunnel-launch{% if setup.ios_cisco %} ios-backup-link{% endif %}" href="{{ item.uri }}"{% if not is_cisco %} data-openconnect{% endif %} rel="noreferrer"
            aria-label="{{ setup_copy.connect_label if is_cisco else setup_client_copy.openconnect_add }} · {{ item.address }}">{{ setup_copy.connect_label if is_cisco else setup_client_copy.openconnect_add }}</a>
         {% endif %}
@@ -253,7 +420,7 @@
     </details>
     {% endif %}
     {% endif %}
-    {% if setup.username is not none %}
+    {% if setup.username is not none and not setup.single_node %}
     <section class="setup-account" aria-labelledby="setup-account-title">
       <h2 id="setup-account-title">{{ setup_copy.account }}</h2>
       <label for="setup-username">{{ setup_copy.username }}</label>
@@ -325,7 +492,7 @@
       {% elif setup_selected_client != 'openconnect' %}
       {% set platforms = [('ios', 'iPhone / iPad'), ('android', 'Android')] if setup_platform == 'ios' else [('android', 'Android'), ('ios', 'iPhone / iPad')] %}
       {% for platform, name in platforms %}
-      <details class="setup-guide" data-platform="{{ platform }}"{% if setup_platform == platform %} open{% endif %}>
+      <details class="setup-guide" data-platform="{{ platform }}"{% if setup_platform == platform and not setup.single_node %} open{% endif %}>
         <summary>{{ name }}</summary>
         <ol>
           <li>{{ setup_copy[platform ~ '_settings'] }}</li>
@@ -342,8 +509,8 @@
             <input id="setup-server-address" value="{{ setup.server }}" readonly dir="ltr" autocomplete="off" spellcheck="false">
             <button type="button" class="button ghost" data-copy="setup-server-address" data-copied="{{ setup_copy.server_copied }}" data-selected="{{ setup_copy.server_selected }}">{{ setup_copy.copy_server }}</button>
           </div>
-          <p class="muted">{{ setup_copy.edit_server }}</p>
-          {% if setup.standby_servers %}
+          <p class="muted">{{ (device_copy.single_server if setup.create_uri else device_copy.not_ready) if setup.single_node else setup_copy.edit_server }}</p>
+          {% if setup.standby_servers and not setup.single_node %}
           <ul class="setup-standby" aria-label="{{ setup_copy.server_address }}">
             {% for server in setup.standby_servers %}<li><code>{{ server }}</code></li>{% endfor %}
           </ul>
@@ -351,6 +518,7 @@
           <p class="setup-copy-status muted" role="status"></p>
         </section>
       </details>
+      {% if not setup.single_node %}
       <details class="setup-guide">
         <summary>{{ setup_copy.xml_options }}</summary>
         <div class="setup-guide-xml">
@@ -358,6 +526,7 @@
           <p class="setup-xml"><code>{{ setup.profile }}</code></p>
         </div>
       </details>
+      {% endif %}
       {% else %}
       <details class="setup-guide" open>
         <summary>{{ setup_client_copy.openconnect }}</summary>
@@ -375,8 +544,10 @@
       {% endif %}
     </section>
     {% else %}
-    <p class="muted">{{ setup_copy.unavailable }}</p>
-    {% if setup_can_retry %}
+    <p class="muted">{{ device_copy.not_ready if setup.retired_node else setup_copy.unavailable }}</p>
+    {% if setup.retired_node %}
+    <a class="setup-connect" href="?client=cisco" rel="noreferrer">{{ device_copy.check_server }}</a>
+    {% elif setup_can_retry %}
     <a class="setup-connect" href="" rel="noreferrer">{{ card_copy.retry }}</a>
     {% endif %}
     {% endif %}
@@ -441,7 +612,7 @@
       }
     }
     {% endif %}
-    const languages = document.querySelector('.setup-language');
+    const languages = document.querySelector('.setup-language,.ac2-language');
     document.addEventListener('click', event => {
       if (languages && !languages.contains(event.target)) languages.open = false;
     });
@@ -520,7 +691,243 @@
     const initialSubscription = {{ setup.summary|tojson }};
     showSubscription(initialSubscription);
     {% endif %}
-    {% if setup.device_csrf %}
+    {% if setup.single_node %}
+    // The issuing service retains only public issuers. Store a protected copy
+    // on this browser, with neither the file password nor the VPN password.
+    const phone = id => document.getElementById(id);
+    const phoneBox = phone('device-enrollment'), phoneInfo = phone('device-status');
+    const registration = phone('device-form'), restore = phone('phone-restore');
+    const manual = phone('phone-manual'), nativeImport = phone('phone-open');
+    const done = phone('device-done'), createNew = phone('phone-new');
+    const fileLink = phone('device-download'), filePassword = phone('device-export');
+    const vaultScope = {{ setup.phone_scope|tojson }};
+    let downloadUrl, clearTimer, clearAt, pickupTimer;
+    let requested = false, issuing = false, disposed = false;
+    const validPage = () => !disposed && !subscriptionRevoked && phoneBox.isConnected;
+    async function vault(slot, change) {
+      // IndexedDB structured-clones the non-extractable CryptoKey. No fallback
+      // to Web Storage, URL parameters or unencrypted caches.
+      const index = vaultScope + slot;
+      const db = await new Promise((resolve, reject) => {
+        const open = indexedDB.open('oc-phone-v13', 1);
+        open.onupgradeneeded = () => open.result.createObjectStore('certificates');
+        open.onerror = open.onblocked = () => reject(new Error());
+        open.onsuccess = () => resolve(open.result);
+      });
+      try {
+        return await new Promise((resolve, reject) => {
+          const transaction = db.transaction('certificates', change === undefined ? 'readonly' : 'readwrite');
+          const store = transaction.objectStore('certificates');
+          const work = change === undefined ? store.get(index) : change === null ? store.delete(index) : store.put(change, index);
+          if (slot === 'live' && change) store.delete(vaultScope + 'next');
+          transaction.oncomplete = () => resolve(work.result);
+          transaction.onabort = transaction.onerror = () => reject(new Error());
+        });
+      } finally { db.close(); }
+    }
+    async function savePhone(data) {
+      const slot = 'live';
+      const plain = {pkcs12:data.pkcs12, receipt:data.receipt};
+      const key = await crypto.subtle.generateKey({name:'AES-GCM',length:256}, false, ['encrypt','decrypt']);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const encoder = new TextEncoder();
+      const sealed = await crypto.subtle.encrypt({name:'AES-GCM', iv, additionalData:encoder.encode(vaultScope + slot)},
+        key, encoder.encode(JSON.stringify(plain)));
+      await vault(slot, {key,iv,sealed});
+    }
+    async function readPhone(slot) {
+      const row = await vault(slot);
+      if (!row || row.key.extractable) throw new Error();
+      const bytes = await crypto.subtle.decrypt({name:'AES-GCM',iv:row.iv,
+        additionalData:new TextEncoder().encode(vaultScope + slot)}, row.key, row.sealed);
+      try { return JSON.parse(new TextDecoder().decode(bytes)); }
+      finally { new Uint8Array(bytes).fill(0); }
+    }
+    async function phonePost(body) {
+      const response = await fetch(window.location.pathname, {
+        method:'POST', cache:'no-store', credentials:'same-origin', redirect:'error',
+        headers:{'Content-Type':'application/json','X-CSRF-Token':{{ setup.device_csrf|tojson }}},
+        body:JSON.stringify(body)
+      });
+      if (!response.ok) {
+        const error = new Error(String(response.status));
+        if (body.direct) {
+          let code;
+          try { code = (await response.json()).code; } catch {}
+          error.reason = response.status === 403 && code === 'invalid_csrf' ? 'session' :
+            response.status === 403 && code === 'enrollment_failed' ? 'panel' :
+            response.status === 400 && code === 'invalid_request' ? 'form' :
+            response.status >= 500 ? 'unconfirmed' : 'route';
+        }
+        throw error;
+      }
+      return response.json();
+    }
+    function issueFailure(error) {
+      const messages = {{ device_copy.issue_errors|default({})|tojson }};
+      const reason = error.reason || 'unconfirmed';
+      const status = /^[45][0-9]{2}$/.test(error.message) ? ' · HTTP ' + error.message : '';
+      return (messages[reason] || {{ device_copy.self_error|tojson }}) + status;
+    }
+    function clearDeviceFile() {
+      clearTimeout(pickupTimer);
+      clearTimeout(clearTimer);
+      nativeImport.removeAttribute('href');
+      if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+      fileLink.removeAttribute('href');
+      filePassword.value = '';
+      downloadUrl = null;
+      phone('device-result').hidden = true;
+      phoneBox.querySelector('.setup-copy-status').textContent = '';
+      phone('phone-wizard').classList.remove('ac2-importing');
+      requested = false;
+      done.disabled = true;
+      phoneBox.dataset.busy = '0';
+      phoneInfo.textContent = {{ device_copy.expired|tojson }};
+    }
+    function requestedFile() {
+      requested = true;
+      done.disabled = false;
+      phoneInfo.textContent = {{ device_copy.finish|tojson }};
+    }
+    fileLink.addEventListener('click', event => {
+      if (!validPage() || !downloadUrl || Date.now() >= clearAt) { event.preventDefault(); return; }
+      requestedFile();
+    });
+    nativeImport.addEventListener('click', event => {
+      if (!event.isTrusted || !validPage() || !nativeImport.hasAttribute('href') || Date.now() >= clearAt) {
+        event.preventDefault();
+        return;
+      }
+      requestedFile();
+      function copyFailed() {
+        if (!downloadUrl) return;
+        manual.open = true;
+        phoneInfo.textContent = {{ device_copy.copy_failed|tojson }};
+      }
+      try {
+        navigator.clipboard.writeText(filePassword.value).then(() => {
+          if (downloadUrl) phoneBox.querySelector('.setup-copy-status').textContent = {{ ac2.copied|tojson }};
+        }, copyFailed);
+      }
+      catch { copyFailed(); }
+      setTimeout(() => {
+        nativeImport.removeAttribute('href');
+        nativeImport.hidden = true;
+      }, 0);
+    });
+    function showPhone(data) {
+      const bytes = Uint8Array.from(atob(data.pkcs12), c => c.charCodeAt(0));
+      fileLink.href = downloadUrl = URL.createObjectURL(new Blob([bytes], {type:'application/x-pkcs12'}));
+      bytes.fill(0);
+      filePassword.value = data.export_password;
+      const pickup = typeof data.pickup === 'string' && /^[A-Za-z0-9_-]{43}$/.test(data.pickup);
+      manual.open = !pickup;
+      nativeImport.hidden = !pickup;
+      if (pickup) {
+        const destination = location.origin + '/setup/' + data.pickup + '?cert13=download';
+        nativeImport.href = 'anyconnect' + ':import?type=pkcs12&uri=' + encodeURIComponent(destination);
+        pickupTimer = setTimeout(() => {
+          nativeImport.removeAttribute('href');
+          nativeImport.hidden = true;
+          if (!requested) manual.open = true;
+        }, 115000);
+      }
+      restore.hidden = true;
+      if (createNew) createNew.hidden = true;
+      if (registration) registration.hidden = true;
+      phone('phone-help').hidden = true;
+      phone('phone-wizard').open = true;
+      phone('phone-wizard').classList.add('ac2-importing');
+      phone('device-result').hidden = false;
+      clearAt = Date.now() + 300000;
+      clearTimer = setTimeout(() => { clearDeviceFile(); findCopy(); }, 300000);
+      (pickup ? nativeImport : fileLink).focus();
+    }
+    async function getPhone(mode) {
+      if (issuing || !validPage() || downloadUrl) return;
+      issuing = restore.disabled = true;
+      if (registration) registration.querySelector('button').disabled = createNew.disabled = true;
+      phoneBox.dataset.busy = '1';
+      phoneInfo.textContent = '';
+      try {
+        let data;
+        if (mode === 'issue') {
+          const body = {username:phone('device-user').value, direct:true,
+                        label:phone('device-label').value.trim()};
+          data = await phonePost(body);
+        } else {
+          const saved = await readPhone(mode);
+          data = await phonePost({action:'restore',pkcs12:saved.pkcs12,receipt:saved.receipt});
+        }
+        if (!validPage()) return;
+        showPhone(data);
+        if (mode === 'issue' || mode === 'next') {
+          try { await savePhone(data); }
+          catch { phoneInfo.textContent = {{ device_copy.unsaved|tojson }}; }
+        }
+      } catch (error) {
+        phoneInfo.textContent = error.message === '429' ? {{ device_copy.retry|tojson }} :
+          mode === 'issue' ? issueFailure(error) :
+          error.message === '403' ? {{ (device_copy.self_missing if setup.self_service else device_copy.missing)|tojson }} : {{ device_copy.unknown|tojson }};
+        if (registration && mode !== 'issue') {
+          registration.hidden = false;
+          createNew.hidden = true;
+        }
+      } finally {
+        issuing = restore.disabled = false;
+        if (registration) registration.querySelector('button').disabled = createNew.disabled = false;
+        if (!downloadUrl) phoneBox.dataset.busy = '0';
+      }
+    }
+    done.onclick = async () => {
+      if (!requested || issuing || !validPage() || !downloadUrl || Date.now() >= clearAt) return;
+      clearDeviceFile();
+      {% if setup.create_uri %}
+      location.replace('?client=cisco&pick=' + currentNode);
+      {% else %}
+      location.reload();
+      {% endif %}
+    };
+    async function findCopy() {
+      if (disposed || downloadUrl) return;
+      let slot = '';
+      try {
+        if ({{ setup.known_browser|tojson }}) {
+          if (await vault('live')) slot = 'live';
+          else if (await vault('next')) slot = 'next';
+        }
+      } catch { /* The issue form and existing native profiles remain usable. */ }
+      if (!phoneBox.isConnected || downloadUrl) return;
+      if (slot) {
+        phone('ac2-first').textContent = {{ ac2.manage|tojson }};
+        phone('ac2-first').nextElementSibling.textContent = {{ ac2.restore_hint|tojson }};
+        restore.hidden = false;
+        restore.onclick = () => getPhone(slot);
+        if (phone('phone-lost')) phone('phone-lost').hidden = true;
+        if (registration) {
+          createNew.hidden = false;
+          createNew.onclick = () => getPhone('issue');
+          registration.hidden = true;
+          phone('phone-help').hidden = false;
+        }
+      } else if (!registration) {
+        phone('phone-lost').hidden = false;
+      } else {
+        registration.hidden = false;
+      }
+      if (registration) registration.querySelector('button').disabled = false;
+    }
+    if (registration) {
+      registration.addEventListener('input', () => { phoneBox.dataset.busy = '1'; });
+      phone('phone-wizard').addEventListener('toggle', () => {
+        if (!phone('phone-wizard').open && !issuing && !downloadUrl) phoneBox.dataset.busy = '0';
+      });
+      registration.onsubmit = event => { event.preventDefault(); getPhone('issue'); };
+    }
+    window.addEventListener('pagehide', () => { disposed = true; clearDeviceFile(); });
+    findCopy();
+    {% elif setup.device_csrf %}
     // The certificate and its independent import password only live in the
     // current page. No bearer download URL, local storage or retry on timeout.
     const registration = document.getElementById('device-form');
@@ -589,14 +996,99 @@
     {% endif %}
     {% if setup.summary or (setup_selected_client and setup.username) %}
     let subscriptionTimer, checkingSubscription = false, subscriptionRevoked = false;
-    async function refreshSubscription(initial = false) {
+    {% if setup.single_node %}
+    let currentNode = {{ setup.selected_key|tojson }};
+    // Keep an immutable pair per approved endpoint. Never forward a URI
+    // supplied by the URL, browser storage, or a button's edited attributes.
+    const actionRows = Array.from(document.querySelectorAll('button.ac2-add'), button =>
+      Object.freeze({button, key:button.dataset.key, create:button.dataset.create,
+                     connect:button.dataset.connect, profile:button.dataset.profile}));
+    const savedProfile = phone('saved-profile');
+    const connectSaved = savedProfile?.querySelector('button.setup-connect');
+    const statusText = phone('ac2-status');
+    let permitted = true, navigationId = 0;
+    function remember(row) {
+      currentNode = row.key;
+      if (connectSaved) connectSaved.dataset.key = currentNode;
+      if (phone('pilot-profile-name')) phone('pilot-profile-name').textContent = row.profile;
+      try {
+        const shown = new URL(location.href);
+        shown.searchParams.delete('retry');
+        shown.searchParams.set('pick', currentNode);
+        history.replaceState(history.state, '', shown.href);
+        for (const link of document.querySelectorAll('.ac2-language a')) {
+          const languageURL = new URL(link.href);
+          languageURL.searchParams.delete('retry');
+          languageURL.searchParams.set('pick', currentNode);
+          link.href = languageURL;
+        }
+      } catch { /* A restricted WebView may not allow URL changes. */ }
+    }
+    function allowNodeLinks(ready, message = '') {
+      permitted = ready;
+      for (const row of actionRows) {
+        row.button.disabled = !ready;
+        if (!ready) {
+          delete row.button.dataset.create;
+          delete row.button.dataset.connect;
+        } else {
+          row.button.dataset.create = row.create;
+          row.button.dataset.connect = row.connect;
+        }
+      }
+      if (connectSaved) {
+        connectSaved.disabled = !ready;
+        savedProfile.hidden = !ready;
+        if (!ready) savedProfile.open = false;
+      }
+      phone('ac2-servers').hidden = !ready || !actionRows.length;
+      phone('node-recheck').hidden = ready || !actionRows.length;
+      phone('node-recheck').querySelector('p').textContent = message || {{ ac2.retry|tojson }};
+    }
+    function stillVisible(request) {
+      return !disposed && !subscriptionRevoked && !document.hidden &&
+        navigationId === request && !issuing && !downloadUrl && phoneBox.dataset.busy !== '1';
+    }
+    function requestCisco(row, connect) {
+      if (!row || !permitted || checkingSubscription || !stillVisible(navigationId)) return;
+      void refreshSubscription(false, {row, connect, observed: navigationId});
+    }
+    for (const row of actionRows) row.button.addEventListener('click', () => requestCisco(row, false));
+    if (connectSaved) connectSaved.addEventListener('click', () => {
+      requestCisco(actionRows.find(row => row.key === currentNode), true);
+    });
+    window.addEventListener('pagehide', () => { navigationId++; });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) navigationId++; });
+    document.addEventListener('click', event => {
+      if (event.target.closest('.ac2-back,.ac2-language,.tunnel-pick,#phone-wizard summary,.ac2-refresh')) navigationId++;
+    }, true);
+    for (const refresh of document.querySelectorAll('.ac2-refresh')) {
+      refresh.addEventListener('click', event => {
+        if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        if (issuing || downloadUrl) return;
+        if (!checkingSubscription) void refreshSubscription(false, null, true);
+      });
+    }
+    phone('phone-wizard').querySelector('summary').addEventListener('click', event => {
+      if (issuing || downloadUrl) event.preventDefault();
+    });
+    if (actionRows.length) remember(actionRows[0]);
+    allowNodeLinks(true);
+    {% endif %}
+    async function refreshSubscription(initial = false, launch = null, manualRefresh = false) {
       if (checkingSubscription || subscriptionRevoked || document.visibilityState !== 'visible') return;
       clearTimeout(subscriptionTimer);
       checkingSubscription = true;
+      {% if setup.single_node %}
+      const observedAtStart = navigationId;
+      const requestedKey = launch ? launch.row.key : currentNode;
+      statusText.textContent = (launch || manualRefresh) ? {{ ac2.checking|tojson }} : '';
+      {% endif %}
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 9000);
       try {
-        const response = await fetch('?status=1', {
+        const response = await fetch({% if setup.single_node %}'?client=cisco&verify=' + requestedKey{% else %}'?status=1'{% endif %}, {
           method: '{{ "GET" if setup.summary else "HEAD" }}',
           cache:'no-store', credentials:'same-origin', redirect:'error', signal:controller.signal
         });
@@ -622,20 +1114,50 @@
         // A committed move may have removed the server pinned by pick or retry.
         // Stay on the same customer page and let the server choose an allowed endpoint.
         const revision = response.headers.get('X-Access-Revision');
+        {% if setup.single_node %}
+        const verified = response.headers.get('X-Selection-Ready');
+        if (response.status !== 200 || !/^[a-f0-9]{32}$/.test(revision) ||
+            !['0', '1'].includes(verified)) throw new Error();
+        const changed = revision !== {{ setup.access_revision|tojson }};
+        const ready = verified === '1';
+        const stale = changed || !ready;
+        allowNodeLinks(!stale, changed ? {{ ac2.changed|tojson }} : '');
+        if (launch) {
+          const {row, connect, observed} = launch;
+          if (!stale && stillVisible(observed) && row.button.isConnected &&
+              row.key === requestedKey && (!connect || row.key === currentNode)) {
+            remember(row);
+            location.assign(connect ? row.connect : row.create);
+          }
+        } else if (stillVisible(observedAtStart) && (changed || (manualRefresh && !ready))) {
+          // A fresh list is safe. Selecting a different profile or opening
+          // a native app always requires a separate customer action.
+          window.location.replace('?client=cisco' + (ready ? '&pick=' + currentNode : ''));
+          return;
+        } else if (manualRefresh && ready) {
+          statusText.textContent = {{ ac2.refresh_done|tojson }};
+        }
+        {% else %}
         if (response.status === 200 && /^[a-f0-9]{32}$/.test(revision) &&
             revision !== {{ setup.access_revision|tojson }}) {
           window.location.replace({{ ('?client=' ~ setup_selected_client)|tojson }});
           return;
         }
         {% endif %}
+        {% endif %}
       } catch {
         {% if setup.summary %}
         // A slow usage sample doesn't invalidate the account check just made.
         if (!initial) showSubscription({stale:true});
+        {% elif setup.single_node %}
+        allowNodeLinks(false);
         {% endif %}
       } finally {
         clearTimeout(timeout);
         checkingSubscription = false;
+        {% if setup.single_node %}
+        if (statusText.textContent === {{ ac2.checking|tojson }}) statusText.textContent = '';
+        {% endif %}
       }
       subscriptionTimer = window.setTimeout(refreshSubscription, 30000);
     }
@@ -673,7 +1195,7 @@
       {% if setup.device_csrf %}
       // Returning from Files or Cisco should not discard the import password.
       if (document.visibilityState === 'visible') {
-        if (downloadUrl && Date.now() >= clearAt) clearDeviceFile();
+        if (downloadUrl && Date.now() >= clearAt) { clearDeviceFile(); {% if setup.single_node %}findCopy();{% endif %} }
         refreshSubscription();
       }
       {% elif setup.summary %}
@@ -761,6 +1283,11 @@
       button.addEventListener('click', async () => {
         const field = document.getElementById(button.dataset.copy);
         const copyStatus = button.closest('section').querySelector('.setup-copy-status');
+        {% if setup.single_node %}
+        if (!validPage() || !downloadUrl || Date.now() >= clearAt || !field.value) {
+          clearDeviceFile(); findCopy(); return;
+        }
+        {% endif %}
         try {
           await navigator.clipboard.writeText(field.value);
           copyStatus.textContent = button.dataset.copied;

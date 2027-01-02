@@ -1527,6 +1527,19 @@ def seller_creator_label(dealer):
     return f"Oluşturan bayi — {name} ({dealer['username']})"
 
 
+def _public_server_name(value):
+    """An explicit customer label. Never interpret a URL, IP, markup or invisible text."""
+    if not isinstance(value, str) or len(value) > 48:
+        raise ValueError('tunnel_invalid')
+    if not value:
+        return ''
+    if (not any(ch.isalpha() for ch in value)
+            or not all(ch.isalpha() or ch in ' 0123456789' for ch in value)
+            or re.fullmatch(r'0[xX][a-fA-F0-9]+', value.strip())):
+        raise ValueError('tunnel_invalid')
+    return ' '.join(value.split())
+
+
 def display_options(data):
     if not isinstance(data, dict) or set(data) != {'alias', 'capacity', 'pinned'}:
         raise ValueError('tunnel_invalid')
@@ -1539,11 +1552,13 @@ def display_options(data):
 
 
 def set_tunnel_display(req):
-    # Local presentation data never becomes part of the routing request.
+    # The existing alias stays panel-only. Neither label controls routing.
     key = req.get('gateway')
-    if not isinstance(key, str) or not key or set(req) != {'op','gateway','revision','alias','capacity','pinned'}:
+    fields = {'op', 'gateway', 'revision', 'alias', 'capacity', 'pinned'}
+    if not isinstance(key, str) or not key or set(req) not in (fields, fields | {'public_name'}):
         raise ValueError('tunnel_invalid')
     display = display_options({k: req[k] for k in ('alias', 'capacity', 'pinned')})
+    public_name = _public_server_name(req['public_name']) if 'public_name' in req else None
     meta, registry = load_meta(), load_tunnels()
     gateways = registry['gateways']
     view = tunnel_policy_view(meta, gateways)
@@ -1552,6 +1567,12 @@ def set_tunnel_display(req):
         raise ValueError('tunnel_changed')
     if gateways[key].get('converting'):
         raise ValueError('conversion_busy')
+    # Keep the exact legacy display schema so older panels can still
+    # read the registry and its backups. An omitted label preserves it.
+    if public_name:
+        gateways[key]['setup_public_name'] = public_name
+    elif public_name == '':
+        gateways[key].pop('setup_public_name', None)
     gateways[key]['display'] = display
     save_tunnels(registry)
     return tunnel_policy_view(meta, gateways)
@@ -1586,6 +1607,8 @@ def tunnel_policy_view(meta, gateways, *, now=None, hook=None):
                     and (gateway.get('progress') or {}).get('gateway_applied_at')):
                 issue['recheck'] = True
         display = display_options(gateway.get('display', {'alias': '', 'capacity': 0, 'pinned': False}))
+        if public_name := _public_server_name(gateway.get('setup_public_name', '')):
+            display['public_name'] = public_name
         registered = gateway.get('registered_at')
         rows.append({'id': key, 'domain': host, 'managed': key in members, 'ready': ready, **display,
                      'backup_ready': ready and wireguard is True and personal_tunnel_state(gateway, now) is True,
@@ -4505,6 +4528,12 @@ def node_report(req):
             # A historic admission bit can outlive a removed connect hook.
             clean['device_gateway'] = (checks['device_gateway'] if checks.get('admission') is True
                                        else 'error')
+        if checks.get('device_trust_capable') is True and checks.get('admission') is True:
+            clean['device_trust_capable'] = True
+            reported = checks.get('device_trust_digest')
+            if (clean.get('device_gateway') == 'ready' and isinstance(reported, str)
+                    and re.fullmatch('[a-f0-9]{64}', reported)):
+                clean['device_trust_digest'] = reported
         inventory = checks.get('device_inventory')
         if (_valid_inventory(inventory) and telemetry and inventory['count'] == telemetry['sessions']
                 and clean.get('device_gateway') == 'off'):
@@ -4795,7 +4824,8 @@ def isolate_restored_nodes(staged, restored_meta):
         if node_registered(node):
             node['ever_registered'] = True
         # A restore never resumes a queued operation or a pre-restore heartbeat.
-        for key in ('change', 'usage_ticket', 'usage_epoch', 'pending_disconnects', 'last_seen', 'revision', 'update_job', 'engine_job',
+        for key in ('device_reprovision', 'device_auto_sent',
+                    'change', 'usage_ticket', 'usage_epoch', 'pending_disconnects', 'last_seen', 'revision', 'update_job', 'engine_job',
                     'telemetry', 'checks', 'vpn_ready', 'certificate_expires', 'profile_load',
                     'slot_samples', 'awaiting_endpoint_sync', 'at_client_limit', 'path_down', 'path_since'):
             node.pop(key, None)
@@ -5571,7 +5601,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.104' and node.get('admission') is True
+    return (node.get('version') == '1.8.105' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -5643,7 +5673,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.104'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.105'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -5904,6 +5934,31 @@ def prepare_node_setup(req):
     return target
 
 
+def _device_registration(key, node):
+    # A fresh binding to the replacement, not the previous VPS or its grants.
+    target = [key, node['host'], node['port'], node.get('ip'), node['token_digest'], node.get('usage_epoch')]
+    return hashlib.sha256(json.dumps(target, separators=(',', ':')).encode()).hexdigest()
+
+
+def _preserve_device_intent(node, change, now):
+    # The reviewed replacement itself is the only allowed pending change.
+    if (change.get('action') != 'replace' or node.get('change') != change
+            or not change.get('token_digest') or change['token_digest'] == node.get('token_digest')):
+        return False
+    # For an offline handover accept evidence from the last authenticated
+    # heartbeat at the instant it was sampled. Never use an expired source
+    # status as evidence about today's target. Missing reports fail closed.
+    seen, expiry = node.get('last_seen'), node.get('certificate_expires')
+    checks = node.get('checks')
+    return (type(seen) is int and 0 < seen <= now and type(expiry) is int and expiry > seen
+            and node.get('admission') is True and isinstance(checks, dict)
+            and checks.get('device_gateway') == 'ready' and node_vpn_ready(node)
+            and isinstance(node.get('revision'), str) and bool(re.fullmatch('[a-f0-9]{64}', node['revision']))
+            and (not checks.get('device_trust_capable')
+                 or isinstance(checks.get('device_trust_digest'), str)
+                 and bool(re.fullmatch('[a-f0-9]{64}', checks['device_trust_digest']))))
+
+
 def activate_node_replacement(registry, node_id, change, now, req):
     node = registry['nodes'][node_id]
     previous = read_node_usage(node_id, strict=True)
@@ -5947,6 +6002,8 @@ def activate_node_replacement(registry, node_id, change, now, req):
         'certificate_expires': change['certificate_expires'], 'vpn_ready': True,
         'token_digest': change['token_digest'], 'encrypted_token': change['encrypted_token'],
     }
+    if _preserve_device_intent(node, change, now):
+        registry['nodes'][node_id]['device_reprovision'] = _device_registration(node_id, registry['nodes'][node_id])
     try:
         save_nodes(registry)
     except Exception:
@@ -7148,8 +7205,10 @@ def device_identity_module():
     """
     import base64
     import hashlib
+    import hmac
     import os
     import re
+    import secrets
     import sqlite3
     import stat
     import time
@@ -7288,6 +7347,7 @@ def device_identity_module():
                 db.row_factory = sqlite3.Row
                 db.text_factory = lambda raw: raw.decode('utf-8', 'surrogateescape')
                 db.execute('PRAGMA trusted_schema = OFF')
+                db.execute('PRAGMA foreign_keys = ON')
                 db.execute('PRAGMA synchronous = FULL')
                 with db:
                     if write:
@@ -7350,26 +7410,35 @@ def device_identity_module():
             with self._connection() as db:
                 return [d for d, _ in self._records(db, {username: generation}, int(time.time()), username)]
 
-        def issue(self, username, generation, label, password, limit, *, days=90):
-            _account(username, generation)
-            label = _label(label)
+        @staticmethod
+        def _options(password, limit, days, *, subscription=False):
             if not isinstance(password, str) or not re.fullmatch(r'[!-~]{16,128}', password):
                 raise DeviceError('Invalid device import password.')
-            if type(limit) is not int or not 1 <= limit <= 10 or type(days) is not int or not 1 <= days <= 365:
+            if ((not subscription and (type(limit) is not int or not 1 <= limit <= 10))
+                    or type(days) is not int or not 1 <= days <= 365):
                 raise DeviceError('Invalid device limit or lifetime.')
+
+        def issue(self, username, generation, label, password, limit, *, days=90, subscription=False):
+            if type(subscription) is not bool or (subscription and (username != 'Userrtm' or limit is not None)):
+                raise DeviceError('Invalid subscription enrollment.')
+            _account(username, generation)
+            label = _label(label)
+            self._options(password, limit, days, subscription=subscription)
             # Initialize under the writer lock so competing first enrollments
             # cannot observe an empty schema. Do not hold it during key generation.
             with self._connection(write=True, create=True) as db:
-                if sum(1 for _ in self._records(db, {username: generation}, int(time.time()), username)) >= limit:
+                if not subscription and sum(1 for _ in self._records(
+                        db, {username: generation}, int(time.time()), username)) >= limit:
                     raise DeviceError('Device limit reached.')
             now = int(time.time())
             expires = now + days * 86400
             identifier, issuer, package = _credential(username, generation, label, password, now, expires)
             with self._connection(write=True, create=True) as db:
-                db.execute('DELETE FROM devices WHERE username = ? AND (generation <> ? OR expires_at <= ?)',
-                           (username, generation, now))
-                if sum(1 for _ in self._records(db, {username: generation}, now, username)) >= limit:
-                    raise DeviceError('Device limit reached.')
+                if not subscription:
+                    db.execute('DELETE FROM devices WHERE username = ? AND (generation <> ? OR expires_at <= ?)',
+                               (username, generation, now))
+                    if sum(1 for _ in self._records(db, {username: generation}, now, username)) >= limit:
+                        raise DeviceError('Device limit reached.')
                 # A later reassignment can place every registered device on one
                 # gateway. Never commit an inventory above its TLS CA name budget.
                 if db.execute('SELECT COUNT(*) FROM devices WHERE expires_at > ?', (now,)).fetchone()[0] >= 640:
@@ -7378,6 +7447,101 @@ def device_identity_module():
                            ' VALUES (?, ?, ?, ?, ?, ?, ?)',
                            (identifier, username, generation, label, now, expires, issuer))
             return {'id': identifier, 'label': label, 'created_at': now, 'expires_at': expires, 'pkcs12': package}
+
+        def _target(self, db, username, generation, device_id, limit, now):
+            if not isinstance(device_id, str) or not re.fullmatch(r'[0-9a-f]{40}', device_id):
+                raise DeviceError('Invalid device identifier.')
+            if type(limit) is not int or not 1 <= limit <= 10:
+                raise DeviceError('Invalid device limit.')
+            items = {d['id']: d for d, _ in self._records(db, {username: generation}, now, username)}
+            if device_id not in items or len(items) > limit:
+                raise DeviceError('Device replacement unavailable.')
+            return items[device_id]
+
+        @staticmethod
+        def _pending_table(db):
+            # A legacy registry is usable without running a migration on startup.
+            return db is not None and db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pending_replacements'").fetchone()
+
+        def prepare_replacement(self, username, generation, device_id, password, limit, *, days=365):
+            """Stage a single public issuer, leaving all trusted devices intact.
+
+            The helper must first authorize this exact old ID under its customer
+            lock. Device labels, IP addresses and handset models are not proof.
+            """
+            _account(username, generation)
+            self._options(password, limit, days)
+            with self._connection() as db:
+                prior = self._target(db, username, generation, device_id, limit, int(time.time()))
+            now = int(time.time())
+            expires = now + days * 86400
+            label = prior['label']
+            identifier, issuer, package = _credential(username, generation, label, password, now, expires)
+            ticket = secrets.token_hex(32)
+            proof = hmac.digest(bytes.fromhex(ticket), device_id.encode('ascii') + issuer, 'sha256')
+            with self._connection(write=True) as db:
+                current = int(time.time())
+                if (not 0 <= current - now < 600 or
+                        self._target(db, username, generation, device_id, limit, current) != prior):
+                    raise DeviceError('Device replacement unavailable.')
+                # The active table is the only source of trust. One pending entry per
+                # account, invalidated on a new preparation, revocation or deletion.
+                db.execute('CREATE TABLE IF NOT EXISTS pending_replacements ('
+                           'username TEXT NOT NULL, generation TEXT NOT NULL, '
+                           'old_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE, '
+                           'new_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, '
+                           'issuer BLOB NOT NULL, proof BLOB NOT NULL, PRIMARY KEY(username, generation))')
+                db.execute('DELETE FROM pending_replacements WHERE created_at <= ?', (current - 600,))
+                db.execute('INSERT OR REPLACE INTO pending_replacements '
+                           '(username, generation, old_id, new_id, created_at, expires_at, issuer, proof) '
+                           'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                           (username, generation, device_id, identifier, now, expires, issuer, proof))
+            return {'id': identifier, 'label': label, 'created_at': now, 'expires_at': expires,
+                    'pkcs12': package, 'ticket': ticket}
+
+        def cancel_replacement(self, username, generation):
+            _account(username, generation)
+            with self._connection(write=True) as db:
+                if not self._pending_table(db):
+                    return False
+                return db.execute('DELETE FROM pending_replacements WHERE username=? AND generation=?',
+                                  (username, generation)).rowcount == 1
+
+        def confirm_replacement(self, username, generation, device_id, ticket, limit):
+            """Swap only the selected grant once, after explicit import confirmation."""
+            _account(username, generation)
+            if not isinstance(ticket, str) or not re.fullmatch(r'[0-9a-f]{64}', ticket):
+                raise DeviceError('Invalid device confirmation.')
+            with self._connection(write=True) as db:
+                now = int(time.time())
+                prior = self._target(db, username, generation, device_id, limit, now)
+                if not self._pending_table(db):
+                    raise DeviceError('Device replacement unavailable.')
+                pending = db.execute('SELECT * FROM pending_replacements '
+                                     'WHERE username=? AND generation=? AND old_id=?',
+                                     (username, generation, device_id)).fetchone()
+                if (not pending or type(pending['created_at']) is not int or
+                        not 0 <= now - pending['created_at'] < 600 or
+                        not isinstance(pending['issuer'], bytes) or len(pending['issuer']) > 4096 or
+                        not isinstance(pending['proof'], bytes) or not hmac.compare_digest(
+                            pending['proof'], hmac.digest(bytes.fromhex(ticket),
+                                                          device_id.encode('ascii') + pending['issuer'], 'sha256'))):
+                    raise DeviceError('Device replacement unavailable.')
+                # Deleting this row consumes the pending proof via ON DELETE CASCADE.
+                # Any failure restores both rows. No reader sees a gap or a 7th grant.
+                if db.execute('DELETE FROM devices WHERE username=? AND generation=? AND id=?',
+                              (username, generation, device_id)).rowcount != 1:
+                    raise DeviceError('Device replacement unavailable.')
+                identifier = pending['new_id']
+                db.execute('INSERT INTO devices(id, username, generation, label, created_at, expires_at, issuer)'
+                           ' VALUES (?, ?, ?, ?, ?, ?, ?)',
+                           (identifier, username, generation, prior['label'], pending['created_at'],
+                            pending['expires_at'], pending['issuer']))
+                # Apply the same validity checks used by gateway synchronization
+                # before committing, including issuer signature and account binding.
+                self._target(db, username, generation, identifier, limit, now)
+            return {'id': identifier}
 
         def revoke(self, username, generation, device_id):
             _account(username, generation)
@@ -7773,7 +7937,9 @@ def device_gateway_module():
 # account password or setup URL is stored in this registry. The allowlists in
 # v1.8.98 fetch the existing helper only, including for the dedicated Node.
 DEVICE_OPERATIONS = {'device_list', 'device_allow', 'device_cancel', 'device_revoke', 'device_issue',
-                     'device_schedule', 'device_unschedule', 'device_preview', 'device_now'}
+                     'device_replace', 'device_confirm', 'device_check',
+                     'device_schedule', 'device_unschedule', 'device_preview', 'device_now',
+                     'device_pilot_on', 'device_pilot_off', 'device_autonodes_on', 'device_autonodes_off'}
 CUSTOMER_OPERATIONS.update(DEVICE_OPERATIONS)
 DEVICE_GROUP = re.compile(r'ac98-([0-9a-f]{40})')
 DEVICE_GATE = Path('/run/ocserv-panel-device-admission.lock')
@@ -7801,7 +7967,58 @@ def device_active(row, entry):
             and (expires is None or type(expires) is int and (not expires or expires > now)))
 
 
-def device_window(username, row, entry, *, set_until=None):
+def _replacement_mac(generation, payload):
+    return hmac.digest(bytes.fromhex(generation), b'userrtm-device-replacement-v13\0' + payload, 'sha256')
+
+
+def _pack_replacement(username, generation, until, plan):
+    # Stock 1.8.103 requires <=256 bytes and reads profile/until. A replacement
+    # must look like an opted-in account with *no* generic enrollment window.
+    if (username != 'Userrtm' or type(until) is not int or not 0 < until < 2**64
+            or not isinstance(plan, dict)):
+        raise ValueError('Invalid device replacement.')
+    if set(plan) == {'id', 'salt', 'code'}:
+        tag, fields = b'C', (('id', 40), ('salt', 32), ('code', 64))
+    elif set(plan) == {'id', 'pending'}:
+        tag, fields = b'P', (('id', 40), ('pending', 40))
+    else:
+        raise ValueError('Invalid device replacement.')
+    payload = tag + until.to_bytes(8, 'big')
+    for key, size in fields:
+        value = plan[key]
+        if not isinstance(value, str) or len(value) != size or not re.fullmatch('[a-f0-9]+', value):
+            raise ValueError('Invalid device replacement.')
+        payload += bytes.fromhex(value)
+    return base64.b64encode(payload + _replacement_mac(generation, payload)).decode('ascii')
+
+
+def _read_replacement(username, generation, doc, state):
+    if (username != 'Userrtm' or set(doc) != {'profile', 'until', 'r'} or type(doc['until']) is not int
+            or doc['until'] != 0 or not isinstance(doc['r'], str)):
+        return 0
+    try:
+        raw = base64.b64decode(doc['r'], validate=True)
+    except ValueError:
+        return 0
+    payload, signature = raw[:-32], raw[-32:]
+    if (base64.b64encode(raw).decode('ascii') != doc['r']
+            or not hmac.compare_digest(signature, _replacement_mac(generation, payload))):
+        return 0
+    until = int.from_bytes(payload[1:9], 'big')
+    if not 0 < until - int(time.time()) <= 600:
+        return 0
+    if payload[:1] == b'C' and len(payload) == 77:
+        plan = {'id': payload[9:29].hex(), 'salt': payload[29:45].hex(), 'code': payload[45:].hex()}
+    elif payload[:1] == b'P' and len(payload) == 49:
+        plan = {'id': payload[9:29].hex(), 'pending': payload[29:].hex()}
+    else:
+        return 0
+    if state is not None:
+        state.update(plan)
+    return until
+
+
+def device_window(username, row, entry, *, set_until=None, replacement=None, state=None, pilot=None):
     """The marker persists after consumption: never re-expose the VPN password
     via an old subscription link after a customer opts in."""
     # Legacy ocpasswd accounts can still read their original personal links.
@@ -7822,16 +8039,43 @@ def device_window(username, row, entry, *, set_until=None):
     owner = hashlib.sha256(row.get('profile_token', '').encode()).hexdigest()
     if set_until is not None:
         data = {'generation': device_generation(row, entry), 'profile': owner, 'until': set_until}
-        write_config_file(marker, json.dumps(data).encode(), 0o600, owner=(os.geteuid(), os.getegid()))
+        if pilot is not None:
+            if username != 'Userrtm' or replacement is not None or set_until != 0 or type(pilot) is not bool:
+                raise ValueError('Invalid enrollment policy.')
+            # This explicit decision is distinct from a spent or cancelled legacy window.
+            # Older versions see a closed window. A fresh nonce invalidates stale confirmations.
+            data['pilot'] = ('1:' if pilot else '0:') + secrets.token_hex(16)
+        if replacement is None:
+            encoded = json.dumps(data).encode()
+        else:
+            packed = _pack_replacement(username, data['generation'], set_until, replacement)
+            encoded = json.dumps({'profile': owner, 'until': 0, 'r': packed}, separators=(',', ':')).encode()
+            if len(encoded) > 256:
+                raise ValueError('Invalid device replacement.')
+        write_config_file(marker, encoded, 0o600, owner=(os.geteuid(), os.getegid()))
     try:
         info = marker.lstat()
     except FileNotFoundError:
         return None
-    if not filemode.S_ISREG(info.st_mode) or info.st_size > 256 or info.st_mode & 0o077:
+    if (not filemode.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1
+            or info.st_size > 256 or info.st_mode & 0o077):
         raise ValueError('Invalid device registration.')
     doc = json.loads(marker.read_bytes())
     if doc.get('profile') != owner:
         return None  # A reused name never inherits the previous customer's opt-in.
+    if 'r' in doc:
+        return _read_replacement(username, device_generation(row, entry), doc, state) if entry else 0
+    if set(doc) == {'generation', 'profile', 'until', 'pilot'}:
+        consent = doc['pilot']
+        if (username == 'Userrtm' and state is not None and entry and row.get('profile_token')
+                and doc['generation'] == device_generation(row, entry)
+                and type(doc['until']) is int and doc['until'] == 0
+                and isinstance(consent, str) and re.fullmatch(r'[01]:[a-f0-9]{32}', consent)):
+            state['pilot'] = consent
+            state['self_service'] = consent.startswith('1:')
+        return 0
+    if set(doc) != {'generation', 'profile', 'until'}:
+        return 0
     until = doc.get('until')
     if (entry and doc.get('generation') == device_generation(row, entry) and type(until) is int
             and 0 < until - int(time.time()) <= 600):
@@ -7840,9 +8084,14 @@ def device_window(username, row, entry, *, set_until=None):
 
 
 def device_setup_flags(username, row, entry):
-    until = device_window(username, row, entry)
+    state = {}
+    until = device_window(username, row, entry, state=state)
     if until is None:
         return {}
+    if username == 'Userrtm':
+        enabled = state.get('self_service') is True and device_active(row, entry)
+        return {'device_login': True, 'device_enrollment': enabled,
+                'device_self_service': enabled, 'device_direct': enabled}
     return {'device_login': True, 'device_enrollment': bool(until)}
 
 
@@ -7959,6 +8208,149 @@ def device_admitted(name, row, group):
 # repeatedly restarting the VPN. Neither file belongs to a portable backup.
 _LOCAL_IDLE_ERRORS = (ValueError, RuntimeError, OSError, TypeError, KeyError, ImportError,
                       sqlite3.Error, subprocess.SubprocessError)
+
+
+def _auto_policy_path():
+    # Pilot consent is a separate, local control. No writes to user metadata,
+    # portable backups, enrollment tickets or existing device records.
+    root = META.parent / 'device-login'
+    info = root.lstat()
+    if not filemode.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise ValueError('Unsafe device registry.')
+    return root / 'idle-all-nodes-v1'
+
+
+def _policy_record():
+    try:
+        path = _auto_policy_path()
+        info = path.lstat()
+    except FileNotFoundError:
+        return b''
+    if (not filemode.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1
+            or info.st_mode & 0o077 or info.st_size > 256):
+        raise ValueError('Unsafe activation consent.')
+    doc = path.read_bytes()
+    if not re.fullmatch(rb'[01]:[a-f0-9]{64}:[a-f0-9]{32}', doc):
+        raise ValueError('Invalid activation consent.')
+    return doc
+
+
+def _auto_binding(name, row, entry):
+    # Does not depend on host/IP, time-to-live or the changing list of Nodes.
+    # A recreated account, profile or password cannot inherit this permission.
+    return hashlib.sha256(json.dumps([name, device_generation(row, entry),
+                          row.get('created_at')], separators=(',', ':')).encode()).hexdigest().encode()
+
+
+def device_auto_policy(name, row, entry):
+    try:
+        if (name != 'Userrtm' or row.get('node_all') is not True or move_id(row)
+                or not device_active(row, entry)
+                or not _policy_record().startswith(b'1:' + _auto_binding(name, row, entry) + b':')):
+            return False
+        state = {}
+        device_window(name, row, entry, state=state)
+        return state.get('self_service') is True
+    except _LOCAL_IDLE_ERRORS:
+        return False
+
+
+def _auto_controls(req, result, row, entry, registry):
+    name, op = req['username'], req['op']
+    editing = op in ('device_autonodes_on', 'device_autonodes_off')
+    if name != 'Userrtm':
+        if editing:
+            raise ValueError('Unavailable.')
+        return
+    can_enable = (row.get('node_all') is True and device_active(row, entry)
+                  and not move_id(row) and not registry.get('conversion')
+                  and result.get('direct') is True and bool(result.get('devices')))
+    record = _policy_record()
+    binding = _auto_binding(name, row, entry)
+    enabled = record.startswith(b'1:' + binding + b':')
+    if not (can_enable or enabled or editing):
+        return
+    def pin(value):
+        return hashlib.sha256(b'node-auto-v1:' + value + b':' + binding
+                              + b':' + result['activation']['targets'].encode()).hexdigest()
+    if editing:
+        new = op == 'device_autonodes_on'
+        if (new == enabled or (new and not can_enable)
+                or req.get('targets') != pin(record)):
+            raise ValueError('Refresh the device login screen.')
+        record = (b'1:' if new else b'0:') + binding + b':' + secrets.token_hex(16).encode()
+        write_config_file(_auto_policy_path(), record, 0o600, owner=(os.geteuid(), os.getegid()))
+        enabled = new
+    result['idle_nodes'] = {'enabled': enabled, 'targets': pin(record)}
+
+
+def _current_ca_digest(bundle):
+    if not bundle.get('count') or not bundle.get('ca'):
+        return None
+    return hashlib.sha256(bundle['ca'].encode('ascii')).hexdigest()
+
+
+def certificate_node_trust_ready(node, records, key, trust_cache=None):
+    """Compare with this exact registration's authorized public issuer set."""
+    checks = node.get('checks') or {}
+    reported = checks.get('device_trust_digest')
+    if (checks.get('device_trust_capable') is not True or checks.get('device_gateway') != 'ready'
+            or not isinstance(reported, str) or not re.fullmatch('[a-f0-9]{64}', reported)):
+        return False
+    cache = {} if trust_cache is None else trust_cache
+    try:
+        if 'snapshots' not in cache:
+            nodes = cache.get('nodes') or {key: node}
+            cache['snapshots'] = dict(node_snapshot_groups(nodes, records, users_list()))
+        if key not in cache['snapshots']:
+            cache['snapshots'].update(node_snapshot_groups({key: node}, records, users_list()))
+        accounts, revision = cache['snapshots'][key]
+        if node.get('revision') != revision:
+            return False
+        if revision not in cache:
+            cache[revision] = _current_ca_digest(device_trust(records, accounts))
+        return bool(cache[revision] and hmac.compare_digest(reported, cache[revision]))
+    except _LOCAL_IDLE_ERRORS:
+        return False
+
+
+def certificate_local_trust_ready(records):
+    """A local tunnel trusts the serving hub's CA, never an old remote Node."""
+    try:
+        # Never wait behind a running activation (opposite lock ordering).
+        with CONFIG_LOCK.open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            if not local_device_enabled():
+                return False
+            expected = _current_ca_digest(device_trust(records))
+            target = CONFIG.parent / 'userrtm-devices' / 'device-ca.pem'
+            return bool(expected and hmac.compare_digest(expected, hashlib.sha256(target.read_bytes()).hexdigest()))
+    except _LOCAL_IDLE_ERRORS:
+        return False
+
+
+def _verified_activation_view(activation, row, registry, records, devices):
+    # Display only post-enrollment evidence for the pilot. Do not feed this
+    # filtered count to the scheduler or restart an already enabled gateway.
+    if not devices or not activation['ready']:
+        return
+    nodes = registry['nodes']
+    keys = (['local'] if local_device_access(row) else []) + _device_node_ids(row, nodes)
+    newest = max(device['created_at'] for device in devices)
+    cache = {'nodes': {key: nodes[key] for key, state in zip(keys, activation['states'])
+                       if key in nodes and state == 'ready'}}
+    for index, key in enumerate(keys):
+        if activation['states'][index] != 'ready':
+            continue
+        if key == 'local':
+            current = certificate_local_trust_ready(records)
+        else:
+            node = nodes[key]
+            current = (type(node.get('last_seen')) is int and node['last_seen'] > newest
+                       and certificate_node_trust_ready(node, records, key, cache))
+        if not current:
+            activation['states'][index] = 'unavailable'
+            activation['ready'] -= 1
 
 
 def _local_activation_marker(*, create=False):
@@ -8315,7 +8707,29 @@ def _activation_routes(name, row, entry, registry):
     return keys, digest
 
 
-def _activation_current(job, records, registry):
+def _one_idle_pin(digest, key, consent):
+    # Separate from both the all-target pin and the immediate confirmation.
+    # Dropping or changing the index must never expand a request.
+    return hashlib.sha256(f'idle-one-v1:{digest}:{key}:{consent}'.encode()).hexdigest()
+
+
+def _one_idle_review(pin, minute):
+    # A stale review cannot refresh a 24h job. Keep its confirmation separate
+    # from the saved plan and allow for a minute boundary during the dialog.
+    return hashlib.sha256(f'idle-review-v1:{pin}:{minute}'.encode()).hexdigest()
+
+
+def _one_idle_owner(name, row, entry):
+    if name != 'Userrtm' or general_access(row) or not device_active(row, entry):
+        return False
+    state = {}
+    device_window(name, row, entry, state=state)
+    if state.get('self_service') is True and device_store().list_devices(name, device_generation(row, entry)):
+        return state.get('pilot')
+    return None
+
+
+def _activation_current(job, records, registry, *, scope=None):
     if not job or registry.get('conversion'):
         return False
     name = job['owner']
@@ -8326,12 +8740,24 @@ def _activation_current(job, records, registry):
     if not device_active(row, entry):
         return False
     keys, digest = _activation_routes(name, row, entry, registry)
-    return digest == job['targets'] and set(job['pending']).issubset(keys)
+    if digest == job['targets']:
+        return set(job['pending']).issubset(keys)
+    # A previous panel sees an unknown digest and discards this request.
+    if len(job['pending']) != 1 or 'manual' in job:
+        return False
+    key = job['pending'][0]
+    consent = _one_idle_owner(name, row, entry)
+    if (not consent or key == 'local' or key not in keys
+            or job['targets'] != _one_idle_pin(digest, key, consent)):
+        return False
+    if scope is not None:
+        scope.append(key)
+    return True
 
 
 # Upgrading the panel before the agents is supported. Preserve the
 # same inventory and one-use manual confirmation protocol.
-_MANUAL_DEVICE_VERSIONS = ('1.8.100', '1.8.101', '1.8.102', '1.8.103', '1.8.104')
+_MANUAL_DEVICE_VERSIONS = ('1.8.100', '1.8.101', '1.8.102', '1.8.103', '1.8.104', '1.8.105')
 
 
 def _activation_compatible(node, now):
@@ -8384,8 +8810,25 @@ def _activation_admin(req, records, entry, registry, ready_keys, local_sample=No
     def pin(plan):
         return hashlib.sha256((digest + ':' + (plan['id'] if plan else '')).encode()).hexdigest()
 
+    idle_pins = [None] * len(keys)
+    consent = _one_idle_owner(name, row, entry) if can_request and not active else None
+    if consent:
+        for i, key in enumerate(keys):
+            node = nodes.get(key, {})
+            checks = node.get('checks') or {}
+            if (key != 'local' and states[i] == 'pending' and checks.get('device_trust_capable') is True
+                    and _valid_inventory(checks.get('device_inventory'))
+                    and 0 <= now - node.get('last_seen', 0) <= 45):
+                idle_pins[i] = _one_idle_review(_one_idle_pin(digest, key, consent), now // 60)
     if req['op'] in ('device_schedule', 'device_unschedule'):
-        if (not isinstance(req['targets'], str) or not re.fullmatch('[a-f0-9]{64}', req['targets'])
+        scoped = 'index' in req
+        if scoped:
+            i = req['index']
+            if (req['op'] != 'device_schedule' or type(i) is not int or not 0 <= i < len(keys)
+                    or not idle_pins[i] or req['targets'] not in (
+                        idle_pins[i], _one_idle_review(_one_idle_pin(digest, keys[i], consent), now // 60 - 1))):
+                raise ValueError('Refresh the device login screen.')
+        elif (not isinstance(req['targets'], str) or not re.fullmatch('[a-f0-9]{64}', req['targets'])
                 or req['targets'] != pin(job)):
             raise ValueError('Refresh the device login screen.')
         if req['op'] == 'device_unschedule':
@@ -8395,17 +8838,19 @@ def _activation_admin(req, records, entry, registry, ready_keys, local_sample=No
             job = None
             return _activation_admin(dict(req, op='device_list'), records, entry, registry, ready_keys)
         else:
-            if not eligible:
+            if not scoped and not eligible:
                 raise ValueError('Activation requires current, healthy gateways and no other request.')
             job = {'id': secrets.token_hex(16), 'owner': name, 'expires': now + 86400,
-                   'targets': digest, 'pending': pending, 'failed': []}
+                   'targets': _one_idle_pin(digest, keys[i], consent) if scoped else digest,
+                   'pending': [keys[i]] if scoped else pending, 'failed': []}
             _activation_write(job)
             eligible = False
     failed = set(job['failed']) if job else set()
     if job and 'local' in job['pending'] and local_activation_status(job['id']) == 'failed':
         failed.add('local')
     current = _manual_activation(job)
-    manual = [bool(can_request and not current and (not active or job and k in job['pending'])
+    idle_index = keys.index(job['pending'][0]) if job and job['targets'] != digest else -1
+    manual = [bool(idle_index < 0 and can_request and not current and (not active or job and k in job['pending'])
                    and state == 'pending' and k not in failed
                    and (k == 'local' or (nodes[k].get('version') in _MANUAL_DEVICE_VERSIONS
                         and _valid_inventory(nodes[k].get('checks', {}).get('device_inventory')))))
@@ -8439,7 +8884,8 @@ def _activation_admin(req, records, entry, registry, ready_keys, local_sample=No
         _activation_write(job)
         eligible = False
         manual = [False] * len(keys)
-    return {'targets': pin(job), 'names': names, 'ready': len(ready_keys),
+    one = {'idle_index': idle_index, 'idle_pins': [] if job else idle_pins} if name == 'Userrtm' else {}
+    return {**one, 'targets': pin(job), 'names': names, 'ready': len(ready_keys),
             'manual': manual, 'running': keys.index(current['key']) if current else -1,
             'single': bool(current and current['single']),
             'states': ['failed' if k in failed else state for k, state in zip(keys, states)],
@@ -8546,14 +8992,119 @@ def _service_local_activation(expected_id, manual):
         print('Device activation unavailable. Existing access retained.', file=sys.stderr)
 
 
+def _auto_receipt(value):
+    # A sent request can only continue an unclaimed, local ticket. No secret
+    # or certificate is recorded here, and a restore discards the receipt.
+    if isinstance(value, str):
+        return re.fullmatch(r'([rp]):([0-9]{10}):([a-f0-9]{32}):([a-f0-9]{64})', value)
+    return None
+
+
+def _device_auto_owner(key, node, records, accounts, *, resuming=False):
+    # Explicit selection alone cannot opt a new gateway in. A replacement
+    # resumes the same gateway's prior intent, never a saved authorization.
+    replacing = 'device_reprovision' in node
+    if replacing and node['device_reprovision'] != _device_registration(key, node):
+        return False
+    candidates = {}
+    if not replacing and not resuming:
+        # An existing or future gateway has one possible pilot owner.
+        if 'Userrtm' not in accounts:
+            return False
+        accounts = {'Userrtm': accounts['Userrtm']}
+    for name, value in accounts.items():
+        row = records.get(name)
+        if not isinstance(row, dict) or move_id(row) or not device_active(row, value[0]):
+            continue
+        if not replacing and not resuming and row.get('node_all') is not True:
+            continue
+        try:
+            if key not in _device_node_ids(row, {key: node}):
+                continue
+            generation = device_generation(row, value[0])
+            if replacing or resuming or device_auto_policy(name, row, value[0]) is True:
+                candidates[name] = generation
+        except (ValueError, TypeError):
+            continue  # Unmanaged password-only accounts have no device generation.
+    # A grant in the password snapshot is insufficient. Require a live,
+    # non-revoked certificate in the current account generation as well.
+    return bool(candidates and (META.parent / 'device-login' / 'devices.sqlite3').exists()
+                and device_store().access_bundle(candidates)['count'] > 0)
+
+
+def _idle_device_reprovision(key, registry, records, accounts, revision, count, req, busy, *, selected=None):
+    node = registry['nodes'][key]
+    now = int(time.time())
+    checks = req.get('checks')
+    saved = node.get('checks') or {}
+    state = admission_state(registry)
+    receipt = _auto_receipt(node.get('device_auto_sent'))
+    if (busy or registry.get('conversion')
+            or ('device_auto_sent' in node and (not receipt or not now < int(receipt[2]) <= now + 60))
+            or node.get('change') or node.get('converting') or node.get('pending_disconnects')
+            or type(count) is not int or count != 0 or state is None
+            or not isinstance(checks, dict) or 'device_activation_failed' in checks
+            or checks.get('device_trust_capable') is not True or saved.get('device_trust_capable') is not True
+            or checks.get('admission') is not True or checks.get('device_gateway') != 'off'
+            or not revision or node.get('revision') != revision or req.get('revision') != revision
+            or not _activation_compatible(node, now) or node.get('usage_pending')
+            or node.get('usage_scoped') is not True or node.get('at_client_limit')
+            or not _valid_inventory(saved.get('device_inventory'))
+            or checks.get('device_inventory') != saved['device_inventory']
+            or saved['device_inventory'] != device_gateway_module()['activation_inventory']([])):
+        return {}
+    # Use both the raw current heartbeat count and independent, scoped usage.
+    # A missing sample, a recent admission, or a stale report must defer.
+    report = read_node_usage(key, strict=True)
+    if (not node_usage_fresh(report, now) or not report.get('sampled_at')
+            or report.get('available') is not True or report.get('session_control') is not True
+            or not isinstance(state.get('slots'), dict) or node_sessions_in_use(
+                node, state['slots'].get(key, {}), report, now)):
+        return {}
+    if selected:
+        # Owner, live certificate and exact registration are checked on each
+        # heartbeat. Never dispatch a peer, a busy node or a stale inventory.
+        if (key in selected['failed'] or selected['pending'] != [key]
+                or selected['owner'] not in accounts or receipt or selected['expires'] <= now):
+            return {}
+    elif not _device_auto_owner(key, node, records, accounts, resuming=bool(receipt and receipt[1] == 'r')):
+        return {}
+    trust = device_trust(records, accounts)
+    if not trust['count'] or not trust['ca']:
+        return {}
+    if selected:
+        return {'device_activation': {'id': selected['id'], 'expires': min(selected['expires'], now + 60),
+                                      'host': node['host'], 'port': node['port']}, 'device_trust': trust}
+    # The worker rechecks local users under the admission lock and installs
+    # an inert CA first. A lost reply or failed restart requires review.
+    # Persist the one-shot fence before dispatch, never an old job or CA.
+    kind = receipt[1] if receipt else ('r' if 'device_reprovision' in node else 'p')
+    consent = b'' if kind == 'r' else _policy_record()
+    binding = hashlib.sha256((_device_registration(key, node) + revision
+                              + _current_ca_digest(trust)).encode() + consent).hexdigest()
+    if receipt:
+        if not hmac.compare_digest(binding, receipt[4]):
+            return {}
+        return {'device_activation_hold': receipt[3], 'device_trust': trust}
+    order = {'id': secrets.token_hex(16), 'expires': now + 60,
+             'host': node['host'], 'port': node['port']}
+    node.pop('device_reprovision', None)
+    node['device_auto_sent'] = f"{kind}:{order['expires']}:{order['id']}:{binding}"
+    save_nodes(registry)
+    return {'device_activation': order, 'device_trust': trust}
+
+
 def _activation_for_node(key, registry, records, accounts, revision, count, req, busy):
     # Only called from the authenticated agent heartbeat, under CUSTOMER_LOCK.
     # Rollout errors cannot affect ordinary password sync or device revocation.
     try:
         job = _activation_read()
-        if not job or key not in job['pending']:
+        if not job:
+            return _idle_device_reprovision(key, registry, records, accounts, revision, count, req, busy)
+        if key not in job['pending']:
             return {}
-        if not _activation_current(job, records, registry):
+        scope = []
+        if not _activation_current(job, records, registry, scope=scope):
             _activation_write(None)
             return {}
         node = registry['nodes'][key]
@@ -8574,6 +9125,9 @@ def _activation_for_node(key, registry, records, accounts, revision, count, req,
             job['failed'].append(key)
             _activation_write(job)
             return {}
+        if scope:
+            return _idle_device_reprovision(key, registry, records, accounts, revision, count, req, busy,
+                                            selected=job)
         if (busy or state != 'off' or type(count) is not int
                 or job['owner'] not in accounts or node.get('revision') != revision
                 or checks.get('admission') is not True
@@ -8609,17 +9163,67 @@ def _activation_for_node(key, registry, records, accounts, revision, count, req,
         return {}
 
 
+def _pilot_issuers(name, version, devices):
+    identity = device_identity_module()
+    return {
+        d['id']: identity['_issuer'](name, version, d['id'], d['created_at'], d['expires_at'])
+        .get_attributes_for_oid(identity['NameOID'].COMMON_NAME)[0].value
+        for d in devices
+    }
+
+
 def device_action(req, *, local_sample=None):
     op = req['op']
     name = req.get('username')
     validate_username(name)
-    if op == 'device_issue':
-        if set(req) != {'op', 'token', 'username', 'password', 'label', 'export_password'}:
-            raise ValueError('Invalid device enrollment.')
+    if op in ('device_confirm', 'device_replace') or (
+            name == 'Userrtm' and op in ('device_allow', 'device_cancel')):
+        raise ValueError('Unsupported device action.')
+    if op == 'device_check':
+        required = {'op', 'token', 'username', 'device_id'}
+        if (set(req) != required or name != 'Userrtm' or not isinstance(req['device_id'], str)
+                or not re.fullmatch('[0-9a-f]{40}', req['device_id'])):
+            raise ValueError('Invalid device request.')
         owner, row, entry = active_customer(req['token'], 'setup_token')
-        validate_password(req['password'])
-        if (owner != name or not device_window(name, row, entry) or not device_readiness(name, row, load_nodes())[0]
-                or req['password'] == req['export_password']
+        state = {}
+        window = device_window(name, row, entry, state=state)
+        if (owner != name or window is None or not device_active(row, entry)
+                or not device_readiness(name, row, load_nodes())[0]):
+            raise ValueError('Device no longer available.')
+        store, version = device_store(), device_generation(row, entry)
+        devices = store.list_devices(name, version)
+        items = {d['id'] for d in devices}
+        return {'active': req['device_id'] in items, 'pending': False}
+
+    if op == 'device_issue':
+        # In this pilot the private setup URL is a bearer credential. A
+        # profile URL, a device label and the request flag confer no rights.
+        direct = name == 'Userrtm'
+        keys = {'op', 'token', 'username', 'label', 'export_password', 'direct' if direct else 'password'}
+        if set(req) != keys or (direct and req['direct'] is not True):
+            raise ValueError('Invalid device enrollment.')
+        if direct:
+            # Resolve the current unique owner without a cached lookup. The
+            # customer lock covers both verification and the device insert.
+            meta = load_meta()
+            owner, row, entry = active_customer(req['token'], 'setup_token', meta)
+            if (owner != name or any(r.get('profile_token') == req['token'] for r in meta['users'].values())
+                    or sum(r.get('profile_token') == row.get('profile_token')
+                           for r in meta['users'].values()) != 1):
+                raise ValueError('Cannot enroll this device.')
+        else:
+            owner, row, entry = active_customer(req['token'], 'setup_token')
+            validate_password(req['password'])
+        state = {}
+        window = device_window(name, row, entry, state=state)
+        allowed = state.get('self_service') is True if direct else bool(window)
+        if (owner != name or not allowed or not device_active(row, entry)
+                or not device_readiness(name, row, load_nodes())[0]):
+            raise ValueError('Cannot enroll this device.')
+        if direct:
+            return device_store().issue(name, device_generation(row, entry), req['label'],
+                                        req['export_password'], None, days=365, subscription=True)
+        if (req['password'] == req['export_password']
                 or not verify_vpn_password(req['password'].encode(), entry.rsplit(':', 1)[-1])):
             raise ValueError('Cannot enroll this device.')
         # All checks and consumption run under the same exclusive customer lock.
@@ -8630,11 +9234,18 @@ def device_action(req, *, local_sample=None):
                                     req['export_password'], limit, days=365)
 
     expected_keys = {'op', 'username', 'expected_profile'}
+    pilot_edit = op in ('device_pilot_on', 'device_pilot_off')
+    if pilot_edit:
+        if name != 'Userrtm':
+            raise ValueError('Invalid enrollment policy.')
+        expected_keys.add('targets')
     if op == 'device_revoke':
         expected_keys.add('device_id')
-    if op in ('device_schedule', 'device_unschedule', 'device_preview', 'device_now'):
+    if op in ('device_schedule', 'device_unschedule', 'device_preview', 'device_now',
+              'device_autonodes_on', 'device_autonodes_off'):
         expected_keys.add('targets')
-    if op in ('device_preview', 'device_now'):
+    if op in ('device_preview', 'device_now') or (
+            name == 'Userrtm' and op == 'device_schedule' and 'index' in req):
         expected_keys.add('index')
     if op == 'device_now':
         expected_keys.update({'sessions', 'proof', 'sampled', 'interrupt'})
@@ -8649,30 +9260,64 @@ def device_action(req, *, local_sample=None):
     registry = load_nodes()
     can_enroll, ready_keys = device_readiness(name, row, registry, records=records, passwords=passwords)
     ready = device_active(row, entry) and can_enroll
-    limit = min(10, validate_connection_limit(row.get('max_same_clients', 1)))
+    connections = validate_connection_limit(row.get('max_same_clients', 1))
+    limit = connections if name == 'Userrtm' else min(10, connections)
     if op == 'device_allow':
-        if not ready or len(store.list_devices(name, version)) >= limit:
+        state = {}
+        device_window(name, row, entry, state=state)
+        if state or not ready or len(store.list_devices(name, version)) >= limit:
             raise ValueError('Device gateway unavailable or limit reached.')
         device_window(name, row, entry, set_until=int(time.time()) + 600)
     elif op == 'device_cancel':
         device_window(name, row, entry, set_until=0)
     elif op == 'device_revoke':
+        # Revoke just the chosen certificate. Close any temporary enrollment
+        # window, but keep the account owner's explicit enrollment decision.
+        # Rotate its nonce so a pending idle action cannot use old consent.
+        consent = {}
+        if name == 'Userrtm':
+            device_window(name, row, entry, state=consent)
         if not store.revoke(name, version, req['device_id']):
             raise ValueError('Device no longer registered.')
-        device_window(name, row, entry, set_until=0)
+        device_window(name, row, entry, set_until=0, pilot=consent.get('self_service'))
+    state = {}
     result = {'ready': bool(ready), 'limit': limit, 'devices': store.list_devices(name, version),
-              'until': device_window(name, row, entry) or 0}
+              'until': device_window(name, row, entry, state=state) or 0}
+    if name == 'Userrtm':
+        def pilot_pin():
+            return hashlib.sha256(b'pilot-v1:' + _auto_binding(name, row, entry)
+                                  + b':' + state.get('pilot', '').encode()).hexdigest()
+        if pilot_edit:
+            enable = op == 'device_pilot_on'
+            if (req['targets'] != pilot_pin() or enable == (state.get('self_service') is True)
+                    or (enable and (not device_active(row, entry) or move_id(row)
+                                    or registry.get('conversion')))):
+                raise ValueError('Refresh the certificate screen.')
+            state.clear()
+            device_window(name, row, entry, set_until=0, state=state, pilot=enable)
+        result['pilot_control'] = pilot_pin()
+        result['self_service'] = state.get('self_service') is True
+        result['direct'] = result['self_service'] and device_active(row, entry)
+        result['until'] = 0
+        # Cisco presents the issuer name, while the OU uses the ID. An admin
+        # can distinguish even phones with identical names and expiry dates.
+        issuers = _pilot_issuers(name, version, result['devices'])
+        result['issuer_refs'] = {uid: issuer[-8:] for uid, issuer in issuers.items()}
     try:
         activation = _activation_admin(req, records, entry, registry, ready_keys, local_sample)
         if op == 'device_preview':
             return activation
+        if name == 'Userrtm':
+            _verified_activation_view(activation, row, registry, records, result['devices'])
         result['activation'] = activation
+        _auto_controls(req, result, row, entry, registry)
         if op == 'device_now' and req['index'] == 0 and local_device_access(row):
             job = _activation_read()
             if _manual_activation(job, 'local'):
                 result['_dispatch_local'] = job['id']
     except _LOCAL_IDLE_ERRORS as error:
-        if op in ('device_schedule', 'device_unschedule', 'device_preview', 'device_now'):
+        if op in ('device_schedule', 'device_unschedule', 'device_preview', 'device_now',
+                   'device_autonodes_on', 'device_autonodes_off'):
             raise ValueError('Device activation is unavailable. Refresh and verify all servers.') from error
     return result
 
@@ -8949,6 +9594,179 @@ def setup_access_revision(token, record):
     return hmac.digest(token.encode(), b'setup-access-v1\0' + payload, 'sha256').hex()[:32]
 
 
+def _certificate_node_label(node):
+    # Existing Node names predate explicit customer labels. Only publish
+    # conventional server/location labels, never arbitrary operator text.
+    # A converted tunnel may have inherited the panel-only alias as its name.
+    value = node.get('name')
+    if node.get('conversion_display') is not None or not isinstance(value, str):
+        return ''
+    value = value.strip(' ')
+    if len(value) > 48 or not re.fullmatch(
+            r'(?:Node|VPN|Server|Sunucu|Serwer|Сервер|UserrTM|North|South|East|West|'
+            r'Almanya|Germany|Deutschland|Germaniýa|Германия|Frankfurt|Berlin|'
+            r'Hollanda|Netherlands|Niderlandlar|Нидерланды|Amsterdam|'
+            r'Fransa|France|Fransiýa|Франция|Paris|'
+            r'Finlandiya|Finland|Finlýandiýa|Финляндия|Helsinki|'
+            r'Türkiye|Turkey|Türkiýe|Турция|İstanbul|Istanbul|Ankara|'
+            r'İngiltere|England|London|ABD|USA|Russia|Rusya|Russiýa|Россия|'
+            r'Polonya|Poland|Sweden|İsveç|DE|NL|FR|FI|TR|RU|GB|UK|US|PL|SE)'
+            r'(?:[ -]?[0-9]{1,3})?', value, re.IGNORECASE):
+        return ''
+    return value
+
+
+def _certificate_public_domain(host):
+    # The customer list accepts DNS names only, never raw IPs from an
+    # enrollment or an internal host used during an address replacement.
+    return ('.' in host and ':' not in host and any(ch.isalpha() for ch in host.rsplit('.', 1)[-1])
+            and validate_endpoint_host(host) == host.lower())
+
+
+def _certificate_tunnel_addresses(row, nodes, now):
+    """Reuse the hub timer's successful public TLS checks. No probing under CUSTOMER_LOCK."""
+    keys = selected_tunnels(row)
+    if not (keys or row.get('tunnel_all')) or not tunnel_hook_ready():
+        return []
+    gateways = load_tunnels()['gateways']
+    if row.get('tunnel_all'):
+        keys = sorted(gateways)
+    if not HEALTH_DB.is_file() or HEALTH_DB.is_symlink():
+        return []
+    accepted = []
+    with closing(sqlite3.connect(HEALTH_DB.as_uri() + '?mode=ro', uri=True, timeout=0.05)) as db:
+        db.execute('PRAGMA trusted_schema = OFF')
+        for key in keys:
+            if not verified_ingress(gateways, key):
+                continue
+            gate = gateways[key]
+            host = gate['applied']['domain']
+            if (not gate.get('key_hash') or not gate['applied'].get('id') or len(host) > 65
+                    or not _certificate_public_domain(host)
+                    or personal_tunnel_state(gate, now) is not True
+                    or gateway_health(gate, now)[2] is not True
+                    or any(n['host'].lower() == host and n['port'] == 443 for n in nodes.values())
+                    or sum((g.get('applied') or {}).get('domain') == host for g in gateways.values()) != 1):
+                continue
+            progress = gate.get('progress') or {}
+            forwarded = progress.get('gateway_applied_at')
+            if type(forwarded) is not int or forwarded <= 0 or not progress.get('forwarding_id'):
+                continue
+            since = max(forwarded, gate.get('registered_at', 0), progress.get('requested_at', 0))
+            # The hub records public probes every 45s, never use pre-replacement
+            # measurements or trust a stale, expired or unknown TLS certificate.
+            sample = db.execute('SELECT at,expires,error FROM samples WHERE domain=? '
+                                'ORDER BY at DESC,rowid DESC LIMIT 1', (host,)).fetchone()
+            if (not sample or sample[2] is not None or type(sample[0]) is not int
+                    or not 0 <= now - sample[0] <= 180 or sample[0] < since
+                    or type(sample[1]) is not int or sample[1] <= now):
+                continue
+            identity = health_link_identity(gateways, key, host)
+            if identity:
+                # Only a name explicitly published by the admin may leave the panel.
+                try:
+                    label = _public_server_name(gate.get('setup_public_name', ''))
+                except (ValueError, AttributeError):
+                    label = ''
+                accepted.append((host, 'tunnel', tunnel_registration(gate, now), identity, label))
+    return accepted
+
+
+def _certificate_local_address(row, nodes, now):
+    # A tunnel uses the local authenticator but never grants the main host.
+    if 'local' not in selected_nodes(row):
+        return []
+    endpoint = local_vpn_endpoint()
+    if not endpoint:
+        return []
+    host, port = endpoint['host'], endpoint['port']
+    address = host if port == 443 else f'{host}:{port}'
+    gateways = load_tunnels()['gateways']
+    configured = VPN_DOMAIN.read_text().strip().lower() if VPN_DOMAIN.is_file() else ''
+    if configured and host != configured:
+        return []
+    if (len(address) > 65 or not _certificate_public_domain(host) or host in private_tunnel_hosts(set(gateways), gateways)
+            or any(n['host'].lower() == host and n['port'] == port for n in nodes.values())):
+        return []
+    # Resolve only the global server certificate, never a tunnel vhost or a
+    # network target, and require a matching DNS SAN and current validity.
+    from cryptography import x509
+    global_config = ''.join(global_config_lines(CONFIG.read_text())[0])
+    cert = re.search(r'(?m)^[ 	]*server-cert[ 	]*=[ 	]*(.+?)\s*$', global_config)
+    if not cert:
+        return []
+    cert_file = Path(cert[1].strip("\"'"))
+    if not cert_file.is_file():
+        return []
+    leaf = x509.load_pem_x509_certificate(cert_file.read_bytes())
+    try:
+        san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    except (x509.ExtensionNotFound, x509.DuplicateExtension):
+        return []
+    if hasattr(leaf, 'not_valid_before_utc'):
+        begin, end = leaf.not_valid_before_utc, leaf.not_valid_after_utc
+    else:
+        begin = leaf.not_valid_before.replace(tzinfo=timezone.utc)
+        end = leaf.not_valid_after.replace(tzinfo=timezone.utc)
+    if (host not in {n.lower() for n in san.get_values_for_type(x509.DNSName)}
+            or not begin.timestamp() <= now < end.timestamp()):
+        return []
+    return [(address, 'local', leaf.serial_number, '')]
+
+
+def ready_certificate_nodes(name, record, entry, records, *, incarnations=None):
+    """Resolve piloted addresses for the existing identity. Never change grants or issue a certificate."""
+    if not device_active(record, entry):
+        return []
+    devices = device_store().list_devices(name, device_generation(record, entry))
+    if not devices:
+        return []
+    registry = load_nodes()
+    usable, ready = device_readiness(name, record, registry, records=records)
+    if not usable:
+        return []
+    nodes = registry['nodes']
+    accepted = []
+    newest = max(device['created_at'] for device in devices)
+    trust_cache = {"nodes": {k: nodes[k] for k in ready if k in nodes}}
+    now = int(time.time())
+    for key in sorted(ready - {'local'}):
+        node = nodes[key]
+        # Neither the previous peer's trust nor a pre-enrollment report
+        # can make this incarnation ready.
+        if (type(node.get('last_seen')) is not int or node['last_seen'] <= newest
+                or personal_node_state(node, now) is not True or not node.get('token_digest')
+                or not certificate_node_trust_ready(node, records, key, trust_cache)):
+            continue
+        raw = node['host']
+        port = validate_endpoint_port(node['port'])
+        if not _certificate_public_domain(raw) or type(node['port']) is not int:
+            continue
+        host = raw.lower()
+        if sum(1 for n in nodes.values() if n['host'].lower() == host and n['port'] == port) != 1:
+            continue
+        address = raw if port == 443 else f'{raw}:{port}'
+        if len(address) <= 65:
+            accepted.append((address, 'node', key, node['token_digest'], node.get('ip'), _certificate_node_label(node)))
+    if 'local' in ready and name == 'Userrtm':
+        # A failed local read must not discard an independently ready Node.
+        errors = (ValueError, KeyError, TypeError, OSError, RuntimeError, sqlite3.Error)
+        try:
+            trusted = certificate_local_trust_ready(records)
+        except errors:
+            trusted = False
+        if trusted:
+            now = int(time.time())
+            for resolve in (_certificate_local_address, _certificate_tunnel_addresses):
+                try:
+                    accepted.extend(resolve(record, nodes, now))
+                except errors:
+                    continue
+    if incarnations is not None:
+        incarnations.extend(accepted)
+    return [item[0] for item in accepted]
+
+
 def customer_setup(token, *, include_usage=False, skip_web_login=False, prefer_stable_ios=False,
                    check_only=False):
     meta = load_meta()
@@ -8956,11 +9774,35 @@ def customer_setup(token, *, include_usage=False, skip_web_login=False, prefer_s
     if entry.rsplit(':', 1)[-1].startswith('!'):
         raise ValueError('Profile is inactive or expired.')
     details = profile_details(meta, record, prefer_stable_ios=prefer_stable_ios)
-    if check_only:
-        # Allow HEAD to verify a pinned endpoint without handling credentials.
+    if check_only and username != 'Userrtm':
         return details
     password = None
     details.update(device_setup_flags(username, record, entry))
+    # Private pilot. No additional inventory reads for other customers.
+    if username == 'Userrtm' and details.get('device_login') and not general_access(record):
+        try:
+            incarnations = []
+            ready_certificate_nodes(username, record, entry, meta['users'], incarnations=incarnations)
+            # Eligibility never grants access. Intersect the live readiness snapshot
+            # with the same restricted profile used by GET and check-only HEAD.
+            assigned = {item['host'] if item['port'] == 443 else f"{item['host']}:{item['port']}"
+                        for item in details['endpoints']}
+            incarnations = [item for item in incarnations if item[0] in assigned]
+            details['certificate_nodes'] = [item[0] for item in incarnations]
+            details['certificate_labels'] = {item[0]: item[-1] for item in incarnations if item[-1]}
+            # Opaque incarnation marker shared by GET and HEAD. Never send
+            # enrollment tokens, peer IDs or IP addresses to the web layer.
+            payload = json.dumps(sorted(incarnations), separators=(',', ':')).encode()
+            details['certificate_generation'] = hashlib.sha256(payload).hexdigest()
+        except (ValueError, KeyError, TypeError, OSError, RuntimeError, sqlite3.Error):
+            details['certificate_nodes'] = []
+            details['certificate_labels'] = {}
+    if check_only:
+        # A certificate-only page rechecks its assigned addresses and current
+        # readiness without ever reading a setup password or issuing a code.
+        if 'certificate_nodes' in details:
+            details['access_revision'] = setup_access_revision(token, record)
+        return details
     if not details.get('device_login') and has_setup_password(record, entry):
         cipher = setup_cipher()
         from cryptography.fernet import InvalidToken
@@ -10042,6 +10884,10 @@ def backup_node_ids(names, read):
     for node_id, node in nodes.items():
         if (not NODE_ID.fullmatch(node_id) or not isinstance(node, dict)
                 or any(type(node.get(field, False)) is not bool for field in ('private', 'pinned', 'maintenance'))
+                or ('device_auto_sent' in node and node['device_auto_sent'] is not True
+                    and not _auto_receipt(node['device_auto_sent']))
+                or ('device_reprovision' in node and (not isinstance(node['device_reprovision'], str)
+                    or not re.fullmatch('[0-9a-f]{64}', node['device_reprovision'])))
                 or not isinstance(node.get('name'), str) or not node['name'].strip()
                 or not isinstance(node.get('token_digest'), str)
                 or not re.fullmatch(r'[0-9a-f]{64}', node['token_digest'])
@@ -10279,6 +11125,8 @@ def validate_backup_data(names, read, *, missing_passwords=()):
         for item in backup_json(read(BACKUP_TUNNELS)).get('gateways', {}).values():
             if 'display' in item:
                 display_options(item['display'])
+            if 'setup_public_name' in item:
+                _public_server_name(item['setup_public_name'])
     if 'tunnel_policy' in meta or any(set(row).intersection(('tunnel', 'tunnels', 'tunnel_all')) for row in records.values()):
         saved = backup_json(read(BACKUP_TUNNELS)) if BACKUP_TUNNELS in names else {}
         tunnel_membership(meta, saved.get('gateways', {}), strict=True)
@@ -12325,7 +13173,7 @@ _RELAY_DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 _RELAY_HISTORY = Path('/var/lib/userrtm-ocserv-transition')
 _RELAY_HUB_LOCK = Path('/run/userrtm-hub.lock')
 _RELAY_MARK = b'iOS relay bounded DPD retry active'
-_RELAY_VERSION = '1.8.104'
+_RELAY_VERSION = '1.8.105'
 
 
 def _relay_require(condition, message='Ana sunucunun mevcut motoru bu geçişe uygun değil.'):
@@ -17235,7 +18083,7 @@ def locked_action(req):
                 result = action(req, include_service=False)
     if req['op'] == 'device_now' and '_dispatch_local' in result:
         service_local_activation(expected_id=result.pop('_dispatch_local'), manual=True)
-    if req.get('op') in ('device_revoke', 'device_issue'):
+    if req.get('op') in ('device_revoke', 'device_issue', 'device_confirm') and 'ticket' not in result:
         refresh_local_devices()
     if req.get('op') in ('node_usage', 'expire'):
         try_server_moves()

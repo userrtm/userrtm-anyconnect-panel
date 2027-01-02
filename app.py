@@ -52,6 +52,29 @@ CONTENT_SECURITY_POLICY = (
 )
 DEVICE_SETUP_COPY = {
     "tr": {
+        "certificate": "Telefon sertifikası",
+        "reuse": "Cisco’da sertifikan varsa doğrudan sunucu ekle. Sertifikayı sildiysen aynı tarayıcıdan tekrar yükleyebilirsin.",
+        "restore": "Sertifikayı tekrar ekle",
+        "new": "Yeni sertifika oluştur",
+        "self_intro": "Bu bağlantıyı gizli tut. Bağlantıyı bilen herkes sertifika oluşturabilir. Diğer telefonların kayıtları korunur.",
+        "self_missing": "Bu kopya kullanılamıyor. Yeni sertifika oluşturabilirsin.",
+        "self_error": "Sertifika oluşturulamadı. Aboneliğini ve hazır sunucuları kontrol et.",
+        "issue_errors": {"session": "Oturum doğrulanamadı. Aboneliği aynı tarayıcıda yeniden aç.", "form": "Form panele eksik veya hatalı ulaştı.", "panel": "Panel sertifika isteğini reddetti.", "route": "Abonelik adresi sertifika isteğini kabul etmedi.", "unconfirmed": "Panelden yanıt alınamadı. Tekrar denemeden önce cihaz kayıtlarını kontrol et."},
+        "open_cisco": "Cisco’ya ekle ve parolayı kopyala",
+        "paste": "Cisco dosya parolası isterse yapıştır. Sonra bu sayfaya dön. Bağlantı 2 dakika boyunca bir kez kullanılabilir.",
+        "manual": "Parolayı elle kopyala veya dosyayı indir",
+        "missing": "Bu tarayıcıda kullanılabilir kopya bulunamadı. Cisco’da sertifika yoksa yöneticiden yalnız bu telefon için yenileme iste.",
+        "unsaved": "Bu telefonda şifreli kopya saklanamadı. Kurulumu bu sayfayı kapatmadan tamamla.",
+        "unknown": "Doğrulama tamamlanamadı. Sayfayı yenile ve sertifika durumunu kontrol et.",
+        "local": "Bu tarayıcıda şifreli bir kopya saklanır. Sadece kendi telefonunda kurulum yap.",
+        "copy_failed": "Kopyalanamadı. Dosya parolasını aşağıdan kopyala.",
+        "imported": "Cisco’ya aktardım",
+        "finish": "Kurulumu tamamlamak için bu sayfaya dön ve onayla.",
+        "ready": "Hazır",
+        "add_server": "Sunucuyu ekle", "check_server": "Tekrar kontrol et",
+        "profile_label": "Cisco profil adı", "profile_saved": "Kayıtlı profille bağlan",
+        "single_server": "Sertifikan yüklüyse sunucuyu Cisco’da kaydet. Bağlantılar listesinden yukarıdaki profili seç.",
+        "not_ready": "Bu sunucuda sertifikayla giriş henüz doğrulanamadı. Hazır bir sunucu seç veya kayıt ve eşitleme sonrasında tekrar kontrol et.",
         "title": "Bu telefonu kaydet", "label": "Cihaz adı", "phone": "Telefon",
         "intro": "İlk kurulumda VPN bilgilerini doğrula. Her telefon için ayrı bir sertifika kullan.",
         "issue": "Sertifika oluştur", "download": "Sertifikayı indir (.p12)",
@@ -66,6 +89,29 @@ DEVICE_SETUP_COPY = {
         "retry": "Çok fazla deneme. 15 dakika sonra tekrar dene.",
     },
     "tk": {
+        "certificate": "Telefon sertifikaty",
+        "reuse": "Cisco-da sertifikat bar bolsa, göni serwer goş. Sertifikaty pozan bolsaň, şol brauzerden täzeden ýükläp bilersiň.",
+        "restore": "Sertifikaty täzeden goş",
+        "new": "Täze sertifikat döret",
+        "self_intro": "Bu salgyny gizlin sakla. Salgyny bilýän her kim sertifikat döredip biler. Beýleki telefonlaryň ýazgylary saklanar.",
+        "self_missing": "Bu nusgany ulanmak mümkin däl. Täze sertifikat döredip bilersiň.",
+        "self_error": "Sertifikat döredilmedi. Abunalygyňy we taýýar serwerleri barla.",
+        "issue_errors": {"session": "Sessiýa tassyklanmady. Abunalyk salgysyny şol brauzerde täzeden aç.", "form": "Maglumat panele doly ýa-da dogry ýetmedi.", "panel": "Panel sertifikat islegini ret etdi.", "route": "Abunalyk salgysy sertifikat islegini kabul etmedi.", "unconfirmed": "Panelden jogap gelmedi. Täzeden synanyşmazdan öň enjamlaryň ýazgylaryny barla."},
+        "open_cisco": "Cisco-a goş we paroly göçür",
+        "paste": "Cisco faýl parolyny sorasa, ony goý we şu sahypa dolan. Salgy 2 minut içinde diňe bir gezek işleýär.",
+        "manual": "Paroly el bilen göçür ýa-da faýly ýükle",
+        "missing": "Bu brauzerde ulanyp boljak nusga ýok. Cisco-da sertifikat ýok bolsa, diňe şu telefon üçin dolandyryjydan täzeleme sora.",
+        "unsaved": "Şifrlenen nusgany saklap bolmady. Sahypany ýapman gurnamany tamamla.",
+        "unknown": "Netijäni tassyklap bolmady. Sahypany täzeläp sertifikaty barla.",
+        "local": "Bu brauzerde şifrlenen nusga saklanar. Diňe öz telefonyňda gurna.",
+        "copy_failed": "Göçürip bolmady. Aşakdaky faýl parolyny göçür.",
+        "imported": "Cisco-a geçirdim",
+        "finish": "Geçireniňden soň tassyklamak üçin şu sahypa dolan.",
+        "ready": "Taýýar",
+        "add_server": "Serweri goş", "check_server": "Gaýtadan barla",
+        "profile_label": "Cisco profiliniň ady", "profile_saved": "Ýatda saklanan profil bilen birik",
+        "single_server": "Sertifikatyň gurnalan bolsa, serweri Cisco-da ýatda sakla. Birikmeler sanawyndan ýokardaky profili saýla.",
+        "not_ready": "Bu serwerde sertifikat bilen giriş heniz tassyklanmady. Taýýar serweri saýla ýa-da bellige alyşdan we sinhronlaşmadan soň gaýtadan barla.",
         "title": "Bu telefony bellige al", "label": "Enjamyň ady", "phone": "Telefon",
         "intro": "Ilkinji gurnamada VPN maglumatlaryňy tassykla. Her telefon üçin aýratyn sertifikat ulan.",
         "issue": "Sertifikat döret", "download": "Sertifikaty ýükle (.p12)",
@@ -80,6 +126,32 @@ DEVICE_SETUP_COPY = {
         "retry": "Synanyşyk köp boldy. 15 minutdan gaýtadan synanyş.",
     },
     "ru": {
+        "certificate": "Сертификат телефона",
+        "reuse": "Если в Cisco уже есть сертификат, просто добавьте сервер. Удалённый сертификат можно восстановить в том же браузере.",
+        "restore": "Добавить сертификат заново",
+        "new": "Создать новый сертификат",
+        "self_intro": "Не делитесь ссылкой. С её помощью любой может создать сертификат. Регистрации других телефонов сохранятся.",
+        "self_missing": "Эта копия недоступна. Можно создать новый сертификат.",
+        "self_error": "Не удалось создать сертификат. Проверьте подписку и доступность серверов.",
+        "issue_errors": {"session": "Сеанс не подтверждён. Откройте ссылку подписки заново в том же браузере.", "form": "Форма получена не полностью или с ошибкой.", "panel": "Панель отклонила запрос сертификата.", "route": "Адрес подписки не принял запрос сертификата.", "unconfirmed": "Нет ответа от панели. Перед повтором проверьте список устройств."},
+        "open_cisco": "Добавить в Cisco и скопировать пароль",
+        "paste": "Если Cisco запросит пароль файла, вставьте его и вернитесь сюда. Одноразовая ссылка действует 2 минуты.",
+        "manual": "Скопировать пароль вручную или скачать файл",
+        "success": "Готово. Выберите сервер.",
+        "missing": "В этом браузере нет доступной копии. Если в Cisco нет сертификата, попросите администратора обновить только этот телефон.",
+        "unsaved": "Не удалось сохранить зашифрованную копию. Завершите установку, не закрывая страницу.",
+        "unknown": "Результат не подтверждён. Обновите страницу и проверьте состояние сертификата.",
+        "local": "Браузер сохранит зашифрованную копию. Устанавливайте только на свой телефон.",
+        "first": "Первая настройка",
+        "saved": "Восстановите сертификат в том же браузере. Записи других телефонов сохранятся.",
+        "copy_failed": "Не удалось скопировать. Скопируйте пароль файла ниже.",
+        "imported": "Сертификат импортирован в Cisco",
+        "finish": "После импорта вернитесь для подтверждения.",
+        "ready": "Готов",
+        "add_server": "Добавить сервер", "check_server": "Проверить ещё раз",
+        "profile_label": "Имя профиля Cisco", "profile_saved": "Подключиться через сохранённый профиль",
+        "single_server": "Если сертификат установлен, сохраните сервер в Cisco и выберите указанный выше профиль в списке подключений.",
+        "not_ready": "Вход по сертификату на этом сервере пока не подтверждён. Выберите готовый сервер или повторите проверку после регистрации и синхронизации.",
         "title": "Регистрация телефона", "label": "Название устройства", "phone": "Телефон",
         "intro": "Подтвердите данные VPN при первой настройке. Используйте отдельный сертификат на каждом телефоне.",
         "issue": "Создать сертификат", "download": "Скачать сертификат (.p12)",
@@ -94,6 +166,32 @@ DEVICE_SETUP_COPY = {
         "retry": "Слишком много попыток. Повторите через 15 минут.",
     },
     "en": {
+        "certificate": "Phone certificate",
+        "reuse": "Already installed in Cisco? Add a server directly. If you deleted the certificate, restore it in the same browser.",
+        "restore": "Reinstall certificate",
+        "new": "Create a new certificate",
+        "self_intro": "Keep this link private. Anyone with the link can create a certificate. Other phones keep their certificates.",
+        "self_missing": "This copy is unavailable. You can create a new certificate.",
+        "self_error": "Could not create a certificate. Check your subscription and server availability.",
+        "issue_errors": {"session": "Session verification failed. Reopen the subscription link in this browser.", "form": "The form arrived incomplete or invalid.", "panel": "The panel rejected the certificate request.", "route": "The subscription address did not accept the certificate request.", "unconfirmed": "No reply from the panel. Check the device list before trying again."},
+        "open_cisco": "Add to Cisco and copy password",
+        "paste": "Paste the file password if Cisco asks, then return here. This link works once within 2 minutes.",
+        "manual": "Copy password manually or download file",
+        "success": "Setup complete. Select a server.",
+        "missing": "No usable copy in this browser. If Cisco has no certificate, ask the administrator to renew only this phone.",
+        "unsaved": "Could not save an encrypted copy on this phone. Complete setup before leaving this page.",
+        "unknown": "Could not verify the result. Refresh the page and check the certificate status.",
+        "local": "This browser stores an encrypted copy. Set up only on your own phone.",
+        "first": "First setup",
+        "saved": "Tap to restore in this browser. Other phones keep their registrations.",
+        "copy_failed": "Copy failed. Copy the file password below.",
+        "imported": "I imported it into Cisco",
+        "finish": "Return here after importing to confirm.",
+        "ready": "Ready",
+        "add_server": "Add server", "check_server": "Check again",
+        "profile_label": "Cisco profile name", "profile_saved": "Connect with a saved profile",
+        "single_server": "If your certificate is installed, save the server in Cisco and select the profile shown above from Connections.",
+        "not_ready": "Certificate sign-in is unconfirmed for this server. Select a ready server or check again after enrollment and sync.",
         "title": "Register this phone", "label": "Device name", "phone": "Phone",
         "intro": "Confirm your VPN credentials once during setup. Use a separate certificate for each phone.",
         "issue": "Create certificate", "download": "Download certificate (.p12)",
@@ -795,9 +893,15 @@ EVENT_LABELS = {
     "set_tunnel_display": "Tünel görünümü güncellendi",
     "set_customer_note": "Müşteri notu güncellendi",
     "device_allow": "Tek kullanımlık cihaz kaydı açıldı",
+    "device_replace": "Seçili cihaz için sertifika yenileme izni açıldı",
+    "device_confirm": "Seçili cihazın sertifikası yenilendi",
     "device_cancel": "Cihaz kayıt izni kapatıldı",
     "device_revoke": "Cihaz sertifikası iptal edildi",
     "device_now": "Parolasız giriş için anında etkinleştirme istendi",
+    "device_pilot_on": "Kişisel bağlantıyla sertifika kaydı açıldı",
+    "device_pilot_off": "Kişisel bağlantıyla yeni sertifika kaydı kapatıldı",
+    "device_autonodes_on": "Yetkili Node’larda boşken sertifika hazırlığı açıldı",
+    "device_autonodes_off": "Yeni otomatik Node hazırlıkları durduruldu",
     "device_schedule": "Sunucular boşken parolasız girişin açılması planlandı",
     "device_unschedule": "Parolasız giriş için bekleyen etkinleştirmeler durduruldu",
     "vpn_health_accounts": "Abonelik uyarıları güncellendi",
@@ -1012,6 +1116,48 @@ def expire_admin_session():
             session.clear()
 
 
+def _device_origin(value):
+    """Only an HTTPS authority. Never derive the public site from forwarding headers."""
+    if not isinstance(value, str) or not re.fullmatch(
+            r"https://(?:[a-zA-Z0-9._-]+|\[[0-9a-fA-F:]+\])(?::[0-9]{1,5})?", value):
+        return ""
+    try:
+        parts = urlsplit(value)
+        if not parts.hostname or parts.port == 0:
+            return ""
+        return "https://" + parts.netloc.lower().removesuffix(":443")
+    except ValueError:
+        return ""
+
+
+def _device_page_binding(token, public):
+    return [sha256(token.encode()).hexdigest(), request.host.lower(), public]
+
+
+def _device_check16(token):
+    if not hasattr(g, "phone_check16"):
+        g.phone_check16 = helper({"op": "customer_setup", "token": token,
+                                  "include_usage": False, "skip_web_login": True, "check_only": True})
+    return g.phone_check16
+
+
+def _device_origin_allowed(token):
+    origin = request.headers.get("Origin", "")
+    if origin == "https://" + request.host:
+        return True
+    public = _device_origin(origin)
+    if not public or session.get("phone16") != _device_page_binding(token, public):
+        return False
+    # The signed GET binding is necessary but not sufficient after a domain change.
+    try:
+        details = _device_check16(token)
+        return (details.get("device_direct") is True
+                and _device_origin(details["network"]["subscription_base_url"].removesuffix("/")) == public)
+    except (CustomerProfileNotFound, RuntimeError, ValueError, TypeError, KeyError, AttributeError,
+            OSError, sqlite3.Error, subprocess.TimeoutExpired):
+        return False
+
+
 @app.before_request
 def protect_posts():
     if request.endpoint == "setup_device_issue" and request.method == "POST":
@@ -1020,9 +1166,15 @@ def protect_posts():
         token = request.view_args["token"]
         nonce = session.get("device_nonce")
         supplied = request.headers.get("X-CSRF-Token", "")
-        if (not request.is_secure or request.headers.get("Origin") != "https://" + request.host
+        if (not request.is_secure
                 or not nonce or len(token) > 128 or not PROFILE_TOKEN_RE.fullmatch(token)
-                or not supplied.isascii() or not secrets.compare_digest(supplied, device_csrf(nonce, token))):
+                or not supplied.isascii() or not secrets.compare_digest(supplied, device_csrf(nonce, token))
+                or not _device_origin_allowed(token)):
+            return jsonify(code="invalid_csrf"), 403
+        binding = session.get("phone16")
+        g.phone_bound16 = (isinstance(binding, list) and len(binding) == 3
+                           and binding == _device_page_binding(token, binding[2]))
+        if g.phone_bound16 and request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
             return jsonify(code="invalid_csrf"), 403
         return None
     if request.path.startswith("/api/v1/") or request.endpoint in {"api_server_convert", "api_sync_node", "api_node_enroll", "api_node_intent", "api_node_usage", "api_node_admission", "api_tunnel_sync", "api_youtube_agent", "report_setup_device"}:
@@ -1272,11 +1424,22 @@ def json_body():
 def agent_json(limit, *, object_pairs_hook=None):
     """Bound the read as well as the declared length, including on Ubuntu Flask 3.0."""
     length = request.content_length
-    if not request.is_json or not length or length > limit:
+    if not request.is_json:
         raise ValueError("Invalid agent payload.")
-    payload = request.stream.read(length + 1)
-    if len(payload) != length:
-        raise ValueError("Inconsistent agent payload length.")
+    if (length is None and request.endpoint == "setup_device_issue" and getattr(g, "phone_bound16", False)
+            and request.environ.get("wsgi.input_terminated") is True
+            and not request.environ.get("CONTENT_LENGTH")):
+        # Only the bound pilot form can use a server-delimited stream.
+        payload = request.stream.read(limit + 1)
+        if not 0 < len(payload) <= limit:
+            raise ValueError("Invalid agent payload.")
+        g.phone_stream_size = len(payload)
+    else:
+        if not length or length > limit:
+            raise ValueError("Invalid agent payload.")
+        payload = request.stream.read(length + 1)
+        if len(payload) != length:
+            raise ValueError("Inconsistent agent payload length.")
     body = json.loads(payload, object_pairs_hook=object_pairs_hook)
     if not isinstance(body, dict):
         raise ValueError("Invalid agent payload.")
@@ -1709,6 +1872,121 @@ def setup_access_revision(details):
     return marker if isinstance(marker, str) and re.fullmatch(r"[a-f0-9]{32}", marker) else None
 
 
+# Compact copy for the private setup page only. Values follow tr, tk, ru, en.
+_CISCO_PHONE_TEXT = {
+    "list": ("Sunucularım", "Serwerlerim", "Мои серверы", "My servers"),
+    "current": ("Güncel sunucu", "Häzirki serwer", "Текущий сервер", "Current server"),
+    "server": ("Sunucu", "Serwer", "Сервер", "Server"),
+    "refresh": ("Yenile", "Täzele", "Обновить", "Refresh"),
+    "short_add": ("Ekle", "Goş", "Добавить", "Add"),
+    "add": ("Cisco’ya ekle", "Cisco-a goş", "Добавить в Cisco", "Add to Cisco"),
+    "hint": ("Cisco’da Kaydet’e dokun, sonra VPN’i aç.", "Cisco-da Ýatda sakla bas, soň VPN-i aç.",
+             "В Cisco нажмите «Сохранить», затем включите VPN.", "Tap Save in Cisco, then turn on the VPN."),
+    "first": ("İlk kez kuruyorum", "Ilkinji gezek gurnaýaryn", "Первая настройка", "First-time setup"),
+    "cert_info": ("Sertifika ve kurulum parolası", "Sertifikat we gurnama paroly",
+                  "Сертификат и пароль для установки", "Certificate and setup password"),
+    "manage": ("Telefon sertifikam", "Telefonymyň sertifikaty", "Сертификат телефона", "Phone certificate"),
+    "restore_hint": ("Silindiyse buradan tekrar ekle.", "Pozulan bolsa, şu ýerden täzeden goş.",
+                     "Если сертификат удалён, добавьте его заново.", "Add it again if you removed it."),
+    "cert": ("Sertifika ekle", "Sertifikat goş", "Добавить сертификат", "Add certificate"),
+    "cert_intro": ("Bu adımı her telefonda bir kez yap. Abonelik bağlantını ve parolanı paylaşma.",
+                   "Her telefonda muny bir gezek et. Abuna salgyny we parolyňy paýlaşma.",
+                   "Выполните этот шаг один раз на каждом телефоне. Не делитесь ссылкой на подписку и паролем.",
+                   "Do this once on each phone. Keep your subscription link and password private."),
+    "file_pin": ("Kurulum parolası", "Gurnama paroly", "Пароль для установки", "Setup password"),
+    "paste": ("Cisco parola isterse bu parolayı yapıştır. Sonra buraya dön.",
+              "Cisco parol sorasa, şu paroly goý. Soň şu ýere dolan.",
+              "Если Cisco запросит пароль, вставьте его и вернитесь сюда.",
+              "If Cisco asks for a password, paste this one. Then return here."),
+    "copy": ("Kopyala", "Göçür", "Копировать", "Copy"),
+    "copied": ("Kopyalandı", "Göçürildi", "Скопировано", "Copied"),
+    "select": ("Parolayı seçip kopyala.", "Paroly saýlap göçür.", "Выделите и скопируйте пароль.", "Select and copy the password."),
+    "manual": ("Dosyayı kendim yükleyeceğim", "Faýly özüm ýüklärin", "Установить файл вручную", "Install the file manually"),
+    "help": ("Bağlanamadım", "Birikdirip bilmedim", "Не удаётся подключиться", "I can’t connect"),
+    "help_steps": ("Önce Yenile’ye dokun. Güncel sunucuyu ekle ve Cisco’da Kaydet’i seç. Sertifikan bu telefondaysa tekrar yüklemene gerek yok.",
+                   "Ilki Täzele bas. Häzirki serweri goş we Cisco-da Ýatda sakla saýla. Sertifikat bu telefonda bar bolsa, täzeden ýüklemek gerek däl.",
+                   "Нажмите «Обновить», добавьте актуальный сервер и сохраните его в Cisco. Если сертификат уже на телефоне, повторная установка не нужна.",
+                   "Tap Refresh, add the current server and tap Save in Cisco. If this phone already has a certificate, you can reuse it."),
+    "empty": ("Hazır sunucu görünmüyor. Biraz sonra yenile.", "Taýýar serwer ýok. Biraz wagtdan täzele.",
+              "Пока нет доступных серверов. Обновите список чуть позже.", "No servers are ready yet. Refresh in a moment."),
+    "retry": ("Sunucu bilgileri doğrulanamadı. Listeyi yenile.", "Serwer maglumatlary tassyklanmady. Sanawy täzele.",
+              "Не удалось проверить сервер. Обновите список.", "We couldn’t verify the server. Refresh the list."),
+    "changed": ("Sunucu listesi değişti. Güncel listeden tekrar seç.", "Serwerleriň sanawy üýtgedi. Täze sanawdan ýene saýla.",
+                "Список серверов изменился. Обновите его и выберите сервер снова.", "The server list changed. Refresh and choose again."),
+    "checking": ("Kontrol ediliyor…", "Barlanýar…", "Проверка…", "Checking…"),
+    "saved": ("Kayıtlı profille bağlan", "Ýatda saklanan profil bilen birik", "Подключиться по профилю", "Connect with a saved profile"),
+    "refresh_done": ("Liste güncel.", "Sanaw täzelendi.", "Список обновлён.", "List is up to date."),
+    "choose": ("Bu sunucuyu seç", "Şu serweri saýla", "Выбрать сервер", "Select this server"),
+    "please_wait": ("Aktarımı tamamladıktan sonra sunucu seçebilirsin.", "Geçiriş tamamlanandan soň serwer saýlap bilersiň.",
+                    "После импорта выберите сервер.", "Finish importing before choosing a server."),
+}
+CISCO_PHONE_COPY = {code: {key: values[i] for key, values in _CISCO_PHONE_TEXT.items()}
+                    for i, code in enumerate(("tr", "tk", "ru", "en"))}
+
+
+def customer_server_name(value, *, node_label=False):
+    # An admin-only alias must never become a public label implicitly.
+    return (isinstance(value, str) and 1 <= len(value) <= 48
+            and any(c.isalpha() for c in value) and value == value.strip()
+            and not re.fullmatch(r"0[xX][a-fA-F0-9]+", value)
+            and (all(c.isalpha() or c in "0123456789 " for c in value)
+                 or (node_label and bool(re.fullmatch(r"[^\W_]+-[0-9]{1,3}", value)))))
+
+
+_PHONE_FLAGS = {
+    country.casefold(): flag
+    for flag, countries in {
+        "de": ("Almanya", "Germaniýa", "Германия", "Germany", "Deutschland"),
+        "fr": ("Fransa", "Fransiýa", "Франция", "France"),
+        "nl": ("Hollanda", "Niderlandlar", "Нидерланды", "Netherlands", "Nederland"),
+        "fi": ("Finlandiya", "Finlýandiýa", "Финляндия", "Finland"),
+    }.items() for country in countries
+}
+
+
+def phone_destinations(endpoints, available, labels, username, language):
+    # Only the already-authorized intersection may produce a native action.
+    keys = [endpoint_key(e) for e in endpoints]
+    if len(set(keys)) != len(keys):
+        raise ValueError("Ambiguous server selection.")
+    labels = labels if isinstance(labels, dict) else {}
+    names = {address: i for i, address in enumerate(sorted(available), 1)}
+    rows = []
+    for item, key in zip(endpoints, keys):
+        host = vpn_server_address(item)
+        if host not in available:
+            continue
+        label = labels.get(host)
+        if not customer_server_name(label, node_label=True):
+            label = f"{CISCO_PHONE_COPY[language]['server']} {names[host]:02}"
+        native = {"name": "Userrtm " + key.upper(), "host": host}
+        create = {**native, "usecert": "true", "certcommonname": username}
+        flag = _PHONE_FLAGS.get(label.split()[0].split("-")[0].casefold())
+        rows.append({"key": key, "host": host, "label": label, "profile": native["name"], "flag": flag,
+                     "create": "anyconnect:create?" + urlencode(create, quote_via=quote),
+                     "connect": "anyconnect:connect?" + urlencode(native, quote_via=quote)})
+    return rows
+
+
+def certificate_selection(token, details, endpoints):
+    """Track only assigned addresses and their readiness, never load or sort order."""
+    offered = details.get("certificate_nodes")
+    if not isinstance(offered, list) or not all(isinstance(item, str) for item in offered):
+        offered = []
+    addresses = {vpn_server_address(item) for item in endpoints}
+    available = addresses.intersection(offered)
+    labels = details.get("certificate_labels")
+    visible = sorted((address, labels[address]) for address in available
+                     if isinstance(labels, dict) and customer_server_name(labels.get(address), node_label=True))
+    state = [setup_access_revision(details), details.get("certificate_generation"), visible,
+             sorted(addresses), sorted(available),
+             details.get("device_enrollment") is True, details.get("device_self_service") is True,
+             details.get("device_direct") is True]
+    payload = json.dumps(state, separators=(",", ":")).encode()
+    revision = hmac.digest(token.encode(), b"setup-certificate-v1\0" + payload, "sha256").hex()[:32]
+    return available, revision
+
+
 def setup_status_response(token):
     if not token or len(token) > 128 or not PROFILE_TOKEN_RE.fullmatch(token):
         return jsonify({}), 404
@@ -1754,6 +2032,8 @@ def setup_landing(token):
 @app.get("/setup", defaults={"token": None})
 @app.get("/setup/<token>")
 def setup_page(token):
+    if "cert13" in request.args:
+        return certificate_pickup_response(token)
     # A speculative visit must not mint a single-use code, disclose a password
     # or store a device report before the customer actually opens the page.
     if token and any("prefetch" in request.headers.get(header, "").lower()
@@ -1807,12 +2087,47 @@ def setup_page(token):
         base = details["network"]["subscription_base_url"]
         if not base:
             raise SubscriptionNotConfigured()
-        endpoints = profile_servers(details, retry=preferred)
+        username = details.get("username") if token else None
+        device_login = bool(username and (details.get("device_login") is True or details.get("device_enrollment") is True))
+        single = bool(device_login and username == "Userrtm" and selected_client == "cisco"
+                      and request.is_secure and "certificate_nodes" in details)
+        try:
+            endpoints = profile_servers(details, retry=preferred)
+        except CustomerProfileNotFound:
+            if single and preferred and request.method == "GET":
+                # Never silently reinterpret a retired link as another endpoint.
+                return render_setup_response({"retired_node": True}, 404, language, platform, selected_client)
+            raise
         if request.method == "HEAD":
+            verify = request.args.get("verify")
+            if (token and selected_client == "cisco" and request.is_secure
+                    and verify and re.fullmatch(r"[a-f0-9]{16}", verify)
+                    and "certificate_nodes" in details and details.get("device_login") is True
+                    and username in (None, "Userrtm")):
+                # The check-only helper returns no username or credentials.
+                available, revision = certificate_selection(token, details, endpoints)
+                ready = any(endpoint_key(e) == verify and vpn_server_address(e) in available for e in endpoints)
+                return "", 200, {"X-Access-Revision": revision, "X-Selection-Ready": "1" if ready else "0"}
             return "", 200
+        available = set()
+        revision = setup_access_revision(details)
+        if single:
+            available, revision = certificate_selection(token, details, endpoints)
+            # Keep assignment validation separate from the certificate view.
+            # A retired or pending explicit choice must never select a neighbour.
+            ready_endpoints = [e for e in endpoints if vpn_server_address(e) in available]
+            if preferred and vpn_server_address(endpoints[0]) not in available:
+                ready_endpoints = []
+            if ready_endpoints:
+                endpoints = ready_endpoints
+            else:
+                # A non-reversible selection hint allows the existing HEAD
+                # polling path to notice provisioning; never display this host.
+                endpoints = endpoints[:1]
         profile = customer_profile_url(details["profile_token"], base) if token else shared_profile_url(base)
         server = vpn_server_address(endpoints[0])
-        username = details.get("username") if token else None
+        if single and server not in available:
+            server = ""
         # A shared link has no account to associate with the browser report.
         model = android_setup_model() if username and selected_client == "openconnect" else ""
         model_saved = False
@@ -1835,31 +2150,51 @@ def setup_page(token):
             options["pick"] = endpoint_key(endpoints[0])
         if options:
             profile += "?" + urlencode(options)
-        device_login = bool(username and (details.get("device_login") is True or details.get("device_enrollment") is True))
         enroll = device_login and selected_client == "cisco" and details.get("device_enrollment") is True and request.is_secure
+        # An older or unverified helper must not enable direct issuance.
+        if username == "Userrtm":
+            enroll = single and enroll and details.get("device_direct") is True
+            if enroll:
+                session["phone16"] = _device_page_binding(token, _device_origin(base.removesuffix("/")))
+        destinations = (phone_destinations(endpoints, available, details.get("certificate_labels"), username, language)
+                        if single and server else [])
+        create_uri = destinations[0]["create"] if destinations else None
+        if destinations:
+            connect = {"name": destinations[0]["profile"], "host": destinations[0]["host"]}
         web_login_code = (details.get("web_login_code") if username and selected_client == "cisco"
                           and not preferred and not device_login else None)
         if web_login_code:
             connect["prefill_password"] = web_login_code
         content = {
             "username": username,
-            "access_revision": setup_access_revision(details) if private_client else None,
+            "access_revision": revision if private_client else None,
             "summary": None,
             "password": details.get("password") if username and not device_login else None,
             "device_login": device_login,
-            "device_csrf": device_csrf(session.setdefault("device_nonce", secrets.token_urlsafe(32)), token) if enroll else None,
+            "single_node": single,
+            "destinations": destinations,
+            "first_phone": single and not destinations and not preferred and enroll and not _phone_cookie(),
+            "create_uri": create_uri,
+            "profile_name": connect["name"] if create_uri else None,
+            "selected_key": endpoint_key(endpoints[0]) if single else None,
+            "phone_scope": _recovery_scope(token) if single else None,
+            "known_browser": single and bool(_phone_cookie()),
+            "can_enroll": enroll,
+            "self_service": single and details.get("device_self_service") is True,
+            "device_csrf": device_csrf(session.setdefault("device_nonce", secrets.token_urlsafe(32)), token) if enroll or single else None,
             "server": server,
             "standby_servers": standby,
             "ios_cisco": ios_cisco,
             "assigned_tunnels": bool(token and details.get("tunnel_domains")),
             "retry": retry if pick is None else None,
-            "pick": pick,
+            "pick": endpoint_key(endpoints[0]) if create_uri else pick,
             "alternates": [
                 {"address": address, "key": endpoint_key(endpoint),
+                 "certificate_ready": single and address in available,
                  "uri": ("openconnect://" + address if selected_client == "openconnect" else
                          "anyconnect:connect?" + urlencode(cisco_connection(address, username), quote_via=quote))}
                 for endpoint, address in zip(endpoints[1:], standby)
-            ] if private_client else [],
+            ] if private_client and not single else [],
             "ios_retry_link": url_for("setup_page", token=token, client="cisco", retry=endpoint_key(endpoints[0]))
                               if ios_setup and selected_client == "oneconnect" else None,
             "ios_reordered": ios_setup and not preferred and details.get("ios_reordered") is True,
@@ -1886,7 +2221,7 @@ def render_setup_response(content, status, language, platform, selected_client):
                                         setup_language=language, setup_copy=SETUP_LANGUAGES[language],
                                         card_copy=SETUP_CARD_COPY[language], portal=SETUP_PORTAL[language],
                                         setup_client_copy=SETUP_CLIENT_COPY[language],
-                                        device_copy=DEVICE_SETUP_COPY[language],
+                                        device_copy=DEVICE_SETUP_COPY[language], ac2=CISCO_PHONE_COPY[language],
                                         tunnel_copy=SETUP_TUNNEL_COPY[language],
                                         setup_languages=SETUP_LANGUAGES, setup_copy_nonce=nonce,
                                         setup_app_logos=SETUP_APP_LOGOS, setup_clients=SETUP_CLIENTS,
@@ -1931,37 +2266,347 @@ def device_attempt_delay(token):
     return 0
 
 
+# Workers share a bounded, short-lived, encrypted delivery queue. The URL
+# contains a random one-time capability, never the setup token or a password.
+from contextlib import contextmanager as _pickup_contextmanager
+import stat as _pickup_stat
+
+_PICKUP_LIMIT = 64
+_PICKUP_TTL = 120
+_PICKUP_MAX = 140000
+
+
+def _pickup_root():
+    # Never fall back to a persistent filesystem if shared memory is unavailable.
+    parent = Path('/dev/shm')
+    info = parent.lstat()
+    device = f'{os.major(info.st_dev)}:{os.minor(info.st_dev)}'
+    if _pickup_stat.S_ISDIR(info.st_mode):
+        with open('/proc/self/mountinfo', encoding='ascii', errors='replace') as mounts:
+            for line in mounts:
+                fields = line.split()
+                if len(fields) >= 10 and fields[2] == device and fields[4] == '/dev/shm' and ' - tmpfs ' in line:
+                    return parent
+    raise ValueError('Certificate delivery unavailable.')
+
+
+@_pickup_contextmanager
+def _pickup_dir(create=False):
+    root = _pickup_root()
+    path = root / ('ocserv-panel-pickup-' + str(os.geteuid()))
+    if create:
+        path.mkdir(mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+    try:
+        info = os.fstat(fd)
+        if (info.st_uid != os.geteuid() or _pickup_stat.S_IMODE(info.st_mode) != 0o700
+                or info.st_dev != root.stat().st_dev):
+            raise ValueError('Certificate delivery unavailable.')
+        yield fd
+    finally:
+        os.close(fd)
+
+
+# Some existing panel venvs expose Flask and Gunicorn only. In this case
+# the unprivileged web process can use the OS cryptography package. The
+# child gets one derived key via stdin and no panel environment or argv data.
+_PICKUP_FERNET_SCRIPT = """
+import sys
+from cryptography.fernet import Fernet
+data = sys.stdin.buffer.read(150000)
+cipher = Fernet(data[3:47])
+if data[:1] == b"D":
+    result = cipher.decrypt(data[47:], ttl=int.from_bytes(data[1:3], "big"))
+elif data[:1] == b"E":
+    result = cipher.encrypt(data[47:])
+else:
+    raise ValueError()
+sys.stdout.buffer.write(result)
+"""
+
+
+def _pickup_fernet(ticket, data, *, decrypt=False):
+    server = app.secret_key.encode() if isinstance(app.secret_key, str) else app.secret_key
+    key = base64.urlsafe_b64encode(hmac.digest(server, b'certificate-pickup-v13\0' + ticket.encode('ascii'), 'sha256'))
+    if len(data) > _PICKUP_MAX:
+        raise ValueError()
+    try:
+        from cryptography.fernet import Fernet
+    except ImportError:
+        if os.geteuid() == 0:
+            raise ValueError()
+        payload = (b'D' if decrypt else b'E') + (_PICKUP_TTL - 1).to_bytes(2, 'big') + key + data
+        result = subprocess.run(['/usr/bin/python3', '-I', '-c', _PICKUP_FERNET_SCRIPT],
+                                input=payload, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                timeout=3, check=True, env={'PATH': '/usr/bin:/bin'})
+        if not 0 < len(result.stdout) <= _PICKUP_MAX:
+            raise ValueError()
+        return result.stdout
+    cipher = Fernet(key)
+    return cipher.decrypt(data, ttl=_PICKUP_TTL - 1) if decrypt else cipher.encrypt(data)
+
+
+def _pickup_host():
+    host = request.host.lower()
+    if (not request.is_secure or request.scheme != 'https' or len(host) > 260
+            or not re.fullmatch(r'(?:[a-z0-9._-]+|\[[0-9a-f:]+\])(?::[0-9]{1,5})?', host)):
+        raise ValueError()
+    parsed = urlsplit('https://' + host)
+    if not parsed.hostname or parsed.port == 0:
+        raise ValueError()
+    return host
+
+
+def _pickup_sweep(directory):
+    count = 0
+    now = time.time()
+    for name in os.listdir(directory):
+        if not re.fullmatch('[a-f0-9]{64}', name):
+            continue
+        try:
+            info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+            if (_pickup_stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid() and info.st_nlink == 1
+                    and now - info.st_mtime >= _PICKUP_TTL):
+                os.unlink(name, dir_fd=directory)
+            else:
+                count += 1
+        except FileNotFoundError:
+            pass
+    return count
+
+
+def certificate_pickup_create(bundle: str, grant: dict) -> str:
+    """Stage an authenticated issuance for direct import on this HTTPS origin."""
+    try:
+        host = _pickup_host()
+        if (not isinstance(bundle, str) or not 0 < len(bundle) <= 98304
+                or not base64.b64decode(bundle, validate=True) or not isinstance(grant, dict)
+                or set(grant) not in ({'token', 'device_id'}, {'token', 'device_id', 'pending_id'})):
+            raise ValueError()
+        ticket = secrets.token_urlsafe(32)
+        name = sha256(ticket.encode('ascii')).hexdigest()
+        body = json.dumps({'host': host, 'grant': grant, 'bundle': bundle,
+                           'born': time.monotonic()}, separators=(',', ':')).encode()
+        encrypted = _pickup_fernet(ticket, body)
+        if len(encrypted) > _PICKUP_MAX:
+            raise ValueError()
+        with _pickup_dir(create=True) as directory:
+            fcntl.flock(directory, fcntl.LOCK_EX)
+            if _pickup_sweep(directory) >= _PICKUP_LIMIT:
+                raise ValueError()
+            fd = os.open(name, os.O_EXCL | os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW,
+                         0o600, dir_fd=directory)
+            try:
+                with os.fdopen(fd, 'wb') as stream:
+                    stream.write(encrypted)
+            except OSError:
+                os.unlink(name, dir_fd=directory)
+                raise
+        return ticket
+    except Exception:
+        # Never pass the ticket, an OS path or the setup grant to a log handler.
+        raise ValueError('Certificate delivery unavailable.') from None
+
+
+def certificate_pickup_response(ticket):
+    headers = {'Cache-Control': 'no-store, private', 'Pragma': 'no-cache',
+               'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
+               'X-Robots-Tag': 'noindex, nofollow, noarchive'}
+    try:
+        host = _pickup_host()
+        if (request.method not in ('GET', 'HEAD') or request.query_string != b'cert13=download'
+                or not isinstance(ticket, str) or not re.fullmatch('[A-Za-z0-9_-]{43}', ticket)
+                or any(k in request.headers for k in ('Purpose', 'Sec-Purpose', 'X-Moz', 'Transfer-Encoding'))
+                or request.headers.get('Origin', 'https://' + host).lower() != 'https://' + host):
+            raise ValueError()
+        partial = request.headers.get('Range')
+        if partial is not None and (partial != 'bytes=0-' or request.method == 'HEAD'):
+            return Response(status=416, headers=headers)
+        name = sha256(ticket.encode('ascii')).hexdigest()
+        with _pickup_dir() as directory:
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+            with os.fdopen(fd, 'rb') as stream:
+                # A concurrent reader may have opened this inode before unlink.
+                # Check link count *after* obtaining the per-ticket lock.
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                info = os.fstat(fd)
+                if (not _pickup_stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                        or _pickup_stat.S_IMODE(info.st_mode) != 0o600 or info.st_uid != os.geteuid()
+                        or not 0 < info.st_size <= _PICKUP_MAX):
+                    raise ValueError()
+                if time.time() - info.st_mtime >= _PICKUP_TTL:
+                    os.unlink(name, dir_fd=directory)
+                    raise ValueError()
+                data = _pickup_fernet(ticket, stream.read(_PICKUP_MAX + 1), decrypt=True)
+                item = json.loads(data)
+                if (item['host'] != host or not 0 <= time.monotonic() - item['born'] < _PICKUP_TTL
+                        or certificate_pickup_authorized(item['grant']) is not True
+                        or not 0 <= time.monotonic() - item['born'] < _PICKUP_TTL):
+                    raise ValueError()
+                raw = base64.b64decode(item['bundle'], validate=True)
+                if request.method == 'GET':
+                    os.unlink(name, dir_fd=directory)
+        headers['Content-Disposition'] = 'attachment; filename="Userrtm.p12"'
+        headers['Accept-Ranges'] = 'bytes'
+        if partial:
+            headers['Content-Range'] = f'bytes 0-{len(raw) - 1}/{len(raw)}'
+        out = Response(raw if request.method == 'GET' else b'', status=206 if partial else 200,
+                       headers=headers, mimetype='application/x-pkcs12')
+        out.content_length = len(raw)
+        return out
+    except Exception:
+        return Response(status=404, headers=headers)
+
+
+def _recovery_key():
+    key = app.secret_key.encode() if isinstance(app.secret_key, str) else app.secret_key
+    return hmac.digest(key, b"ocserv-phone-restore-v13", "sha256")
+
+
+def _recovery_scope(token):
+    # A setup link alone is not a recovery receipt. Never send its text to storage.
+    return hmac.digest(_recovery_key(), (request.host.lower() + "\0" + token).encode(), "sha256").hex()
+
+
+def _file_password(nonce):
+    # An independent random nonce per issuance. No password is kept in the vault.
+    raw = hmac.digest(_recovery_key(), b"bundle\0" + nonce.encode(), "sha256")
+    return base64.urlsafe_b64encode(raw[:18]).decode()
+
+
+_RECOVERY_COOKIE = "__Host-oc-phone-v13"
+
+
+def _phone_cookie():
+    values = request.cookies.getlist(_RECOVERY_COOKIE)
+    if len(values) == 1 and re.fullmatch("[a-f0-9]{64}", values[0]):
+        return values[0]
+    return None
+
+
+def _recovery_receipt(token, bundle, nonce, device_id, browser):
+    claim = ".".join([device_id, nonce, sha256(bundle.encode()).hexdigest()])
+    tag = hmac.digest(_recovery_key(), ("receipt\0" + _recovery_scope(token) + browser + claim).encode(), "sha256")
+    return claim + "." + tag.hex()
+
+
+def _read_receipt(token, body):
+    receipt = body.get("receipt")
+    if not isinstance(receipt, str) or not re.fullmatch(r"[a-f0-9]{40}(?:\.[a-f0-9]{64}){3}", receipt):
+        raise ValueError()
+    browser = _phone_cookie()
+    if not browser:
+        raise ValueError()
+    uid, nonce, digest, supplied = receipt.split(".")
+    tag = hmac.digest(_recovery_key(), ("receipt\0" + _recovery_scope(token) + browser + receipt.rsplit(".", 1)[0]).encode(), "sha256")
+    if not secrets.compare_digest(supplied, tag.hex()):
+        raise ValueError()
+    return uid, nonce, digest
+
+
+def certificate_pickup_authorized(grant):
+    result = helper({"op": "device_check", "username": "Userrtm", "token": grant["token"],
+                     "device_id": grant["device_id"]})
+    return result.get("active") is True
+
+
+def _with_pickup(token, uid, data):
+    grant = {"token": token, "device_id": uid}
+    try:
+        # A manual, local download is still available if the native handoff fails.
+        ticket = certificate_pickup_create(data["pkcs12"], grant)
+        data["pickup"] = ticket
+    except ValueError:
+        pass
+    return jsonify(data)
+
+
+def _phone_action(token, body):
+    if body["action"] != "restore" or set(body) != {"action", "receipt", "pkcs12"}:
+        raise ValueError()
+    uid, nonce, digest = _read_receipt(token, body)
+    bundle = body["pkcs12"]
+    if (not isinstance(bundle, str) or not 0 < len(bundle) <= 98304
+            or not secrets.compare_digest(sha256(bundle.encode()).hexdigest(), digest)):
+        raise ValueError()
+    # Read-only: require an unrevoked, unexpired ID for the current account
+    # generation. Never call device_issue or consume an approval on recovery.
+    check = helper({"op": "device_check", "username": "Userrtm", "token": token, "device_id": uid})
+    if check.get("active") is not True:
+        raise ValueError()
+    return _with_pickup(token, uid, dict(pkcs12=bundle, export_password=_file_password(nonce),
+                                         receipt=body["receipt"]))
+
+
 @app.post("/setup/<token>")
 def setup_device_issue(token):
     """Deliver the password-protected bundle only in the authenticated POST response."""
     try:
-        body = agent_json(4096)
-        if request.query_string or set(body) != {"username", "password", "label"}:
+        body = node_admin_body(102400)
+        if body == {"action": "check16"} and g.phone_bound16:
+            # No enrollment, OTP, pickup or attempt reservation on a diagnostic POST.
+            try:
+                info = _device_check16(token)
+                if info.get("device_direct") is True and info.get("certificate_nodes"):
+                    return jsonify(checked=True), 200, {"Cache-Control": "no-store"}
+                return jsonify(code="not_ready"), 409
+            except (CustomerProfileNotFound, RuntimeError, ValueError, TypeError, KeyError,
+                    OSError, sqlite3.Error, subprocess.TimeoutExpired):
+                return jsonify(code="temporarily_unavailable"), 503
+        if "action" in body:
+            try:
+                return _phone_action(token, body)
+            except (CustomerProfileNotFound, RuntimeError, ValueError, TypeError, KeyError):
+                return jsonify(code="recovery_failed"), 403
+            except (OSError, sqlite3.Error, subprocess.TimeoutExpired):
+                return jsonify(code="temporarily_unavailable"), 503
+        direct = body.get("username") == "Userrtm"
+        expected = {"username", "label", "direct" if direct else "password"}
+        size = getattr(g, "phone_stream_size", request.content_length)
+        if size > 4096 or set(body) != expected or (request.content_length is None and not direct):
             raise ValueError()
-        username, password, label = body["username"], body["password"], body["label"]
+        username, label = body["username"], body["label"]
         if (not isinstance(username, str) or not USERNAME_RE.fullmatch(username)
-                or not isinstance(password, str) or not 1 <= len(password) <= 128
-                or any(c in password for c in "\0\r\n")
                 or not isinstance(label, str) or not 1 <= len(label.strip()) <= 64
                 or not label.isprintable()):
             raise ValueError()
-        password.encode("utf-8")  # Reject unpaired surrogates before invoking the helper.
+        if direct:
+            if body["direct"] is not True:
+                raise ValueError()
+            proof = {"direct": True}
+        else:
+            password = body["password"]
+            if (not isinstance(password, str) or not 1 <= len(password) <= 128
+                    or any(c in password for c in "\0\r\n")):
+                raise ValueError()
+            password.encode("utf-8")
+            proof = {"password": password}
     except (ValueError, RecursionError):
         return jsonify(code="invalid_request"), 400
     try:
         delay = device_attempt_delay(token)
         if delay:
             return jsonify(code="try_later"), 429, {"Retry-After": str(delay)}
-        export_password = secrets.token_urlsafe(16)
-        if export_password == password:
+        nonce = secrets.token_hex(32) if direct else None
+        export_password = _file_password(nonce) if nonce else secrets.token_urlsafe(16)
+        if not direct and export_password == proof["password"]:
             export_password += secrets.token_hex(4)
-        # The helper rechecks account identity, password, current grants,
-        # device limit and the administrator's single-use enrollment window.
+        # Re-authorize token ownership, opt-in and gateway readiness under
+        # the customer lock. Only the exact pilot account uses link access.
         result = helper({"op": "device_issue", "token": token, "username": username,
-                         "password": password, "label": label.strip(), "export_password": export_password})
+                         "label": label.strip(), "export_password": export_password, **proof})
         bundle = result["pkcs12"]
         if not isinstance(bundle, str) or not 0 < len(bundle) <= 98304 or not base64.b64decode(bundle, validate=True):
             raise ValueError()
+        if nonce:
+            uid = result["id"]
+            browser = _phone_cookie() or secrets.token_hex(32)
+            receipt = _recovery_receipt(token, bundle, nonce, uid, browser)
+            data = dict(pkcs12=bundle, export_password=export_password, receipt=receipt)
+            response = _with_pickup(token, uid, data)
+            response.set_cookie(_RECOVERY_COOKIE, browser, secure=True, httponly=True,
+                                samesite="Strict", path="/", max_age=365 * 86400)
+            return response
         return jsonify(pkcs12=bundle, export_password=export_password)
     except (CustomerProfileNotFound, RuntimeError, ValueError, TypeError, KeyError):
         # Never echo helper diagnostics, account existence or credentials.
@@ -2228,7 +2873,7 @@ def local_health():
             con.close()
     except (OSError, sqlite3.Error):
         return jsonify(error="Panel database is unavailable."), 503
-    return jsonify(version=PANEL_VERSION)
+    return jsonify(version=PANEL_VERSION), 200, {"X-Userrtm-Pilot": "17"}
 
 
 @app.get("/api/telemetry")
@@ -3284,15 +3929,22 @@ def api_device_login(username):
         body = node_admin_body(1024)
         op = body.get("action")
         changes = {}
+        if username == "Userrtm" and op in ("allow", "cancel", "replace"):
+            raise ValueError
         if op == "revoke":
             if not isinstance(body.get("device_id"), str) or not re.fullmatch(r"[a-f0-9]{40}", body["device_id"]):
                 raise ValueError
             changes["device_id"] = body["device_id"]
+        elif op in ("pilot_on", "pilot_off", "autonodes_on", "autonodes_off"):
+            if (username != "Userrtm" or not isinstance(body.get("targets"), str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", body["targets"])):
+                raise ValueError
+            changes["targets"] = body["targets"]
         elif op in ("schedule", "unschedule", "preview", "now"):
             if not isinstance(body.get("targets"), str) or not re.fullmatch(r"[a-f0-9]{64}", body["targets"]):
                 raise ValueError
             changes["targets"] = body["targets"]
-            if op in ("preview", "now"):
+            if op in ("preview", "now") or (username == "Userrtm" and op == "schedule" and "index" in body):
                 if type(body.get("index")) is not int or not 0 <= body["index"] <= 32:
                     raise ValueError
                 changes["index"] = body["index"]
@@ -3727,7 +4379,8 @@ def api_tunnel_display():
         return jsonify(error="HTTPS required."), 403
     try:
         body = agent_json(2048)
-        if (set(body) != {"gateway", "revision", "alias", "capacity", "pinned"}
+        if (set(body) - {"public_name"} != {"gateway", "revision", "alias", "capacity", "pinned"}
+                or ("public_name" in body and body["public_name"] != "" and not customer_server_name(body["public_name"]))
                 or not valid_tunnel_id(body["gateway"]) or not body["gateway"]
                 or not valid_tunnel_revision(body["revision"])
                 or not isinstance(body["alias"], str) or len(body["alias"]) > 48

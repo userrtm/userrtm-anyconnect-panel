@@ -4285,6 +4285,19 @@ const cardWords = {
     'До 48 символов. Имя видно только в панели. Адрес VPN не изменится.',
     'Iň köp 48 nyşan. Diňe panelde görünýär. VPN salgysy üýtgemeýär.'
   ],
+  cardPublicName:['Müşterinin göreceği ad (isteğe bağlı)','Customer-facing name (optional)','Имя для клиентов (необязательно)','Müşderä görünýän at (hökmany däl)'],
+  cardPublicHint:[
+    'Kurulum ekranında görünür. En fazla 48 karakter. Alan adı ve bağlantı değişmez.',
+    'Shown on the setup screen. Up to 48 characters. The domain and connection stay the same.',
+    'Отображается при настройке. До 48 символов. Домен и подключение не изменятся.',
+    'Gurnama ekranynda görünýär. Iň köp 48 nyşan. Domen we birikme üýtgemeýär.'
+  ],
+  cardPublicInvalid:[
+    'En az bir harf kullanın. Yalnızca harf, rakam ve boşluk girin. Örneğin Almanya 2 yazabilirsiniz.',
+    'Use at least one letter. Only letters, digits and spaces are allowed. Try Germany 2.',
+    'Нужна хотя бы одна буква. Допускаются только буквы, цифры и пробелы. Например, Германия 2.',
+    'Iň azyndan bir harp ulanyň. Diňe harplara, sanlara we boşluklara rugsat berilýär. Mysal üçin, Germaniýa 2.'
+  ],
   cardTarget:['Müşteri hedefi','Customer target','Плановое число клиентов','Müşderi sanynyň maksady'],
   cardTargetHint:[
     'Doluluk atanan müşterilere göre hesaplanır. 0 ile gösterge kapanır. Hedef, bağlantıları veya müşteri atamalarını kısıtlamaz.',
@@ -5350,6 +5363,17 @@ function dateText(value, options = { dateStyle: 'medium' }) {
 }
 
 const accountWords = {
+  pilotOn:['Bağlantıyla sertifika kaydını aç','Enable certificate enrollment by link','Разрешить выпуск сертификатов по ссылке','Salgy bilen sertifikat ýazgysyny aç'],
+  pilotOff:['Bağlantıyla yeni kaydı kapat','Disable new enrollment by link','Отключить новые регистрации по ссылке','Salgy bilen täze ýazgyny ýap'],
+  pilotConfirm:['Kişisel abonelik bağlantısına sahip herkes VPN parolası girmeden yeni telefon sertifikası alabilir. İzni kapatana kadar bu hesapta geçerlidir.',
+    'Anyone with the private subscription link can enroll new phones without the VPN password until you turn this permission off for this account.',
+    'Любой владелец личной ссылки сможет добавлять телефоны без пароля VPN, пока вы не отключите это разрешение для данной учётной записи.',
+    'Bu hasapda rugsady ýapýançaňyz, şahsy abuna salgysy bolan her kim VPN parolyny girizmezden täze telefon sertifikatyny alyp biler.'],
+  pilotKeep:['Kayıtlı telefonlar ve bağlantılar korunur. Sunucular yeniden başlatılmaz.',
+    'Existing phones and connections are preserved. No server restarts.',
+    'Зарегистрированные телефоны и подключения сохранятся. Серверы не перезапускаются.',
+    'Hasaba alnan telefonlar we birikmeler saklanýar. Serwerler täzeden işledilmeýär.'],
+  deviceCertificates:['Sertifikalar','Certificates','Сертификаты','Sertifikatlar'],
   deviceTitle98:['Parolasız giriş','Passwordless access','Вход без пароля','Parolsyz giriş'],
   deviceHow98:['Yalnızca müşteri hazırken aç. Kişisel Cisco kurulum sayfasında 10 dakika içinde bir cihaz kaydedilebilir. Sayfa artık VPN parolasını göstermez.','Open only when the customer is ready. Register one device on the personal Cisco setup page within 10 minutes. The page will stop showing the VPN password.','Откройте доступ, когда клиент готов. На личной странице Cisco можно зарегистрировать одно устройство за 10 минут. Пароль VPN больше не будет отображаться.','Müşderi taýýar bolanda açyň. Şahsy Cisco sahypasynda 10 minutda bir enjam bellige alnyp bilner. VPN paroly mundan beýläk görkezilmez.'],
   deviceAllow98:['10 dakikalık izin ver','Allow for 10 minutes','Разрешить на 10 минут','10 minut rugsat ber'],
@@ -5360,6 +5384,21 @@ const accountWords = {
     'Enjamy hasaba almak üçin işjeň hasap we azyndan bir taýýar serwer gerek.'],
   deviceAllowed98:['Tek kayıt için son saat','One registration allowed until','Одна регистрация до','Bir enjam üçin soňky wagt'],
   deviceCancel98:['İzni kapat','Close enrollment','Закрыть регистрацию','Rugsady ýap'],
+  deviceRegistered14:['Kayıtlı sertifika sayısı','Registered certificates','Число зарегистрированных сертификатов','Hasaba alnan sertifikatlaryň sany'],
+  deviceConcurrent14:['Aynı anda bağlantı sınırı','Simultaneous connection limit','Лимит одновременных подключений','Bir wagtda birikmeleriň çägi'],
+  deviceDirect15:[
+    'Abonelik bağlantısını gizli tut. Bağlantıya sahip herkes VPN parolası veya yönetici onayı olmadan sertifika oluşturabilir. Mevcut kayıtlar korunur.',
+    'Keep the subscription link private. Anyone with the link can create certificates without a VPN password or admin approval. Existing records are preserved.',
+    'Храните ссылку на подписку в секрете. Любой, у кого есть ссылка, может создать сертификат без пароля VPN и одобрения администратора. Прежние записи сохранятся.',
+    'Abuna salgysyny gizlin saklaň. Salgyny alan her bir adam VPN parolyny girizmezden we administratoryň rugsadyny almazdan sertifikat döredip biler. Öňki ýazgylar saklanýar.'],
+  deviceSelfService14:[
+    'Müşteri abonelik sayfasında VPN parolasıyla sertifika oluşturabilir. Yönetici onayı gerekmez. Mevcut kayıtlar korunur.',
+    'Customers can use their VPN password to create certificates on their subscription page without admin approval. Existing records are preserved.',
+    'Клиент может создать сертификат на странице подписки с помощью пароля VPN без одобрения администратора. Прежние записи сохранятся.',
+    'Müşderi abuna sahypasynda VPN parolyny ulanyp, administratoryň rugsadyny almazdan sertifikat döredip biler. Öňki ýazgylar saklanýar.'],
+  deviceReload13:['Listeyi yenile','Refresh list','Обновить список','Sanawy täzele'],
+  deviceReplaceOpened13:['Seçili cihaz için sertifika yenileme izni açıldı','Certificate renewal allowed for the selected device','Разрешено обновление сертификата выбранного устройства','Saýlanan enjamyň sertifikatyny täzelemäge rugsat berildi'],
+  deviceReplaced13:['Seçili cihazın sertifikası yenilendi','Certificate renewed for the selected device','Сертификат выбранного устройства обновлён','Saýlanan enjamyň sertifikaty täzelendi'],
   deviceUntil98:['Geçerlilik sonu','Valid until','Действует до','Möhleti'],
   deviceRevoke98:['Sertifikayı iptal et','Revoke certificate','Отозвать сертификат','Sertifikaty ýatyr'],
   deviceRevInfo98:['İptal, bu sertifikayla yeni girişleri engeller. Açık oturumlar ve parola ile giriş korunur.','Revocation blocks new sign-ins with this certificate. Existing sessions and password access remain available.','Отзыв блокирует новые входы с этим сертификатом. Текущие сеансы и вход по паролю сохраняются.','Ýatyrmak bu sertifikat bilen täze girişi saklaýar. Açyk sessiýalar we parolly giriş saklanýar.'],
@@ -5370,6 +5409,17 @@ const accountWords = {
   deviceUpgrade99:['Node ajanını güncelle','Update the Node agent','Обновите агент Node','Node agentini täzeläň'],
   deviceCheck99:['Durumu ve eşitlemeyi kontrol et','Check status and sync','Проверьте состояние и синхронизацию','Ýagdaýy we sinhronlaşmagy barlaň'],
   deviceError99:['Etkinleştirilemedi','Activation failed','Не удалось включить','Işjeňleşdirip bolmady'],
+  oneIdle105:['Boşken hazırla','Prepare when idle','Включить без сеансов','Boşanda taýýarla'],
+  oneWait105:['Bu Node’un boşalması bekleniyor','Waiting for this Node to be idle','Ожидание освобождения узла','Şu Node-yň boşamagyna garaşylýar'],
+  oneConfirm105:[
+    'Yalnız bu Node için 24 saat beklenir. VPN hizmeti ancak açık oturum kalmadığında yeniden başlar. Yeni bağlantılar kısa süre bekleyebilir.',
+    'Wait up to 24 hours for this Node only. Its VPN service will restart only when no sessions remain. New connections may briefly wait.',
+    'Ожидание до 24 часов только для этого узла. Служба VPN перезапустится без активных сеансов. Новые подключения могут ненадолго задержаться.',
+    'Diňe şu Node üçin 24 sagada çenli garaşylýar. VPN hyzmaty diňe açyk seans galmadyk wagty gaýtadan başlar. Täze birikmeler biraz garaşyp biler.'],
+  autoNodesEnable:['Boş Node’ları otomatik hazırla','Prepare idle Nodes automatically','Готовить свободные узлы автоматически','Boş Node-lary awtomatik taýýarla'],
+  autoNodesDisable:['Otomatik hazırlığı durdur','Stop automatic preparation','Остановить автоподготовку','Awtomatik taýýarlygy duruz'],
+  autoNodesInfo:['Bu hesabın mevcut ve gelecekteki yetkili Node’larında sertifikalı giriş yalnız boşken hazırlanır. İlk etkinleştirme ilgili VPN hizmetini yeniden başlatır. Ana VPN ve tüneller kapsam dışıdır.','Prepare certificate sign-in only on idle Nodes assigned to this account, including future ones. First activation restarts that VPN service. Excludes the main VPN and tunnels.','Вход по сертификату готовится только на свободных узлах аккаунта, включая будущие. Первая активация перезапускает службу VPN. Основной VPN и туннели исключены.','Şu hasaba degişli häzirki we geljekki Node-larda sertifikat bilen giriş diňe boş wagty taýýarlanýar. Ilkinji işjeňleşdirme şol VPN hyzmatyny täzeden başladýar. Esasy VPN we tuneller girmeýär.'],
+  autoNodesStopInfo:['Yeni otomatik hazırlık istekleri durur. Gönderilen istekler, açık bağlantılar ve mevcut sertifikalar korunur.','Stop new requests. Already dispatched jobs, active sessions and certificates are preserved.','Новых запросов не будет. Отправленные запросы, подключения и сертификаты сохранятся.','Täze haýyşlar duruzylýar. Iberilen işler, birikmeler we sertifikatlar saklanýar.'],
   deviceOther99:['Başka bir hesap için etkinleştirme bekliyor. Tamamlanınca yenile.','Another account has an activation in progress. Refresh when it finishes.','Для другой учётной записи идёт активация. После завершения обновите список.','Başga bir hasap üçin işjeňleşdirme garaşylýar. Tamamlananda täzeläň.'],
   deviceSchedule99:['Boşken etkinleştir','Enable when idle','Включить без активных сеансов','Boş wagty işjeňleşdir'],
   deviceUnschedule99:['Başlamamış işlemleri durdur','Stop unstarted tasks','Остановить незапущенные задания','Başlamadyk işleri duruz'],
@@ -5383,6 +5433,11 @@ const accountWords = {
     'Over the next 24 hours, each server will restart its VPN service for initial activation only when no sessions are open. New connections may briefly wait. All accounts keep password access and server assignments. Phone enrollment requires separate approval.',
     'В ближайшие 24 часа для первого включения каждый сервер перезапустит службу VPN только при отсутствии активных сеансов. Новые подключения могут ненадолго задержаться. Вход по паролю и назначения серверов сохранятся для всех аккаунтов. Для регистрации телефона нужно отдельное разрешение.',
     'Indiki 24 sagadyň dowamynda her serwerde VPN hyzmaty ilkinji gezek işjeňleşdirmek üçin diňe açyk seans galmadyk wagty gaýtadan başlar. Täze birikmeler biraz garaşyp biler. Ähli hasaplaryň parolly girişi we bellenen serwerleri saklanar. Telefony hasaba almak üçin aýratyn rugsat gerek.'],
+  deviceConfirm14:[
+    'Önümüzdeki 24 saat içinde her sunucuda ilk etkinleştirme için VPN servisi yalnızca açık oturum kalmadığında yeniden başlar. Yeni bağlantılar kısa süre bekleyebilir. Tüm hesapların parola ile girişi ve sunucu atamaları korunur.',
+    'Over the next 24 hours, each server will restart its VPN service for initial activation only when no sessions are open. New connections may briefly wait. All accounts keep password access and server assignments.',
+    'В ближайшие 24 часа для первого включения каждый сервер перезапустит службу VPN только при отсутствии активных сеансов. Новые подключения могут ненадолго задержаться. Вход по паролю и назначения серверов сохранятся для всех аккаунтов.',
+    'Indiki 24 sagadyň dowamynda her serwerde VPN hyzmaty ilkinji gezek işjeňleşdirmek üçin diňe açyk seans galmadyk wagty gaýtadan başlar. Täze birikmeler biraz garaşyp biler. Ähli hasaplaryň parolly girişi we bellenen serwerleri saklanar.'],
   deviceStop99:['Başlayan veya Node’a gönderilen işlemler devam eder. Hazır sunucularda parolasız giriş açık kalır.','Activations already started or sent to a Node will continue. Passwordless access stays enabled on ready servers.','Запущенные или отправленные на Node задания продолжатся. Вход без пароля на готовых серверах останется включённым.','Başlanan ýa-da Node-a iberilen işler dowam eder. Taýýar serwerlerde parolsyz giriş açyk galar.'],
   deviceNow100:['Şimdi etkinleştir','Enable now','Включить сейчас','Häzir işjeňleşdir'],
   deviceCount100:['Açık oturum sayısı · {n}','Open sessions · {n}','Активные сеансы · {n}','Açyk seanslar · {n}'],
@@ -5391,6 +5446,11 @@ const accountWords = {
     'Enabling passwordless access restarts the VPN service on this server. New connections may briefly wait. Device registration requires separate approval.',
     'Для входа без пароля служба VPN на этом сервере перезапустится. Новые подключения могут ненадолго задержаться. Регистрация устройства требует отдельного разрешения.',
     'Parolsyz giriş üçin bu serwerde VPN hyzmaty täzeden başlar. Täze birikmeler biraz garaşyp biler. Enjamy hasaba almak üçin aýratyn rugsat gerek.'],
+  deviceRestart14:[
+    'Parolasız giriş için bu sunucunun VPN hizmeti yeniden başlar. Yeni bağlantılar kısa süre bekleyebilir.',
+    'Enabling passwordless access restarts the VPN service on this server. New connections may briefly wait.',
+    'Для входа без пароля служба VPN на этом сервере перезапустится. Новые подключения могут ненадолго задержаться.',
+    'Parolsyz giriş üçin bu serwerde VPN hyzmaty täzeden başlar. Täze birikmeler biraz garaşyp biler.'],
   deviceRemote100:['Node isteği bir sonraki eşitlemede alır.','The Node receives the request at its next sync.','Node получит запрос при следующей синхронизации.','Node haýyşy indiki sinhronlaşmada alar.'],
   deviceReview100:['Kesintiyi incele','Review interruption','Проверить последствия','Kesilmäni gözden geçir'],
   deviceWarn100:['VPN bağlantıları kesilecek','VPN connections will drop','Соединения VPN будут прерваны','VPN birikmeleri kesiler'],
@@ -5481,6 +5541,8 @@ for (const [index, code] of ['tr','en','ru','tk'].entries()) {
 }
 
 const eventLabels = {
+  'Seçili cihaz için sertifika yenileme izni açıldı':'deviceReplaceOpened13',
+  'Seçili cihazın sertifikası yenilendi':'deviceReplaced13',
   'Parolasız giriş için anında etkinleştirme istendi':'deviceRequested100',
   'Sunucular boşken parolasız girişin açılması planlandı':'deviceScheduled99',
   'Parolasız giriş için bekleyen etkinleştirmeler durduruldu':'deviceUnscheduled99',
@@ -6123,7 +6185,7 @@ function customerDetails(user, inspecting = false) {
                     data-action="server-access" data-user="${name}" aria-expanded="false">
                     ${customerActionIcon('nodes')}<span>${label('accessTitle90')}</span><small aria-live="polite">${escapeHtml(selectedAccess90(user))}</small>
                   </button>
-                  ${actionButton('device-login','deviceTitle98','aria-haspopup="dialog"',true)}
+                  ${user.username === 'Userrtm' ? '' : actionButton('device-login','deviceTitle98','aria-haspopup="dialog"',true)}
                   ${actionButton('password', 'password', '', true)}
                   <button type="button" class="button ghost customer-account-switch" role="switch" ${user.password_missing && status === 'disabled' ? 'disabled' : ''} aria-checked="${status === 'active'}" aria-label="${label('accountSwitch')}" data-action="account-switch" data-user="${name}" data-status="${escapeHtml(status)}" data-expires="${expiry}"><span class="account-switch-copy"><strong>${label('accountSwitch')}</strong><small>${label(status === 'disabled' ? 'accountPaused' : status)}</small></span><i class="account-switch-track" aria-hidden="true"></i></button>
                   ${actionButton('delete', 'delete', '', true)}
@@ -7577,6 +7639,10 @@ function openDeviceLogin98(account) {
   const dialog = $('#device-login-dialog');
   if (dialog.open) return;
   const {username, profile_token:expected_profile} = account;
+  const pilot = username === 'Userrtm';
+  const heading = $('#device-login-title');
+  heading.dataset.i18n = pilot ? 'deviceCertificates' : 'deviceTitle98';
+  heading.textContent = t(heading.dataset.i18n);
   const form = dialog.querySelector('form');
   const panel = $('#device-login-panel');
   const error = $('#device-login-error');
@@ -7595,7 +7661,7 @@ function openDeviceLogin98(account) {
         typeof proof !== 'string' || !/^[a-f0-9]{64}$/.test(proof) ||
         !Number.isSafeInteger(sampled) || sampled <= 0 || typeof remote !== 'boolean') throw new Error();
     const interrupt = sessions > 0;
-    const summary = [name,fill('deviceCount100',{n:sessions}),t('deviceRestart100'),
+    const summary = [name,fill('deviceCount100',{n:sessions}),t(pilot ? 'deviceRestart14' : 'deviceRestart100'),
                      remote && t('deviceRemote100'),t('deviceCheckTime100')].filter(Boolean).join('\n\n');
     if (!await askAction({title:'deviceNow100', message:summary,
                           approveLabel:interrupt ? 'deviceReview100' : 'deviceNow100'}) || !active()) return null;
@@ -7625,17 +7691,35 @@ function openDeviceLogin98(account) {
       item.onclick = () => update(action,fields,approval,targetName);
       if (targetName) item.setAttribute('aria-label',t(label) + ' · ' + targetName);
     }
-    line(panel, username + ' · ' + data.devices.length + ' / ' + data.limit, 'strong');
+    if (pilot) {
+      // The session limit is independent of the number of registered certificates.
+      line(panel,username,'strong');
+      line(panel,t('deviceRegistered14') + ' · ' + data.devices.length,'strong');
+      const direct = data.direct === true;
+      if (direct || data.self_service === true) {
+        line(panel,t('deviceConcurrent14') + ' · ' + data.limit,'strong');
+        if (direct) line(panel,t('deviceDirect15'));
+        else if (data.ready) line(panel,t('deviceSelfService14')).className = 'muted';
+      }
+    } else {
+      line(panel, username + ' · ' + data.devices.length + ' / ' + data.limit, 'strong');
+    }
     for (const device of data.devices) {
       const row = line(panel,'','div');
       row.className = 'cert-device-row';
       const cell = line(row,'','div');
-      line(cell,device.label,'strong');
+      // Show the same short reference in both dialogs to distinguish identical phone names.
+      const issuer = data.issuer_refs?.[device.id];
+      const hint = typeof issuer === 'string' && /^[A-Za-z0-9_-]{8}$/.test(issuer) ? ' · CA …' + issuer : '';
+      const name = pilot && typeof device.id === 'string' ? device.label + ' · #' + device.id.slice(-8) + hint : device.label;
+      line(cell,name,'strong');
       line(cell,t('deviceUntil98') + ' ' + dateText(device.expires_at),'small');
-      button(row, 'deviceRevoke98', 'revoke', {device_id:device.id},
-             {title:'deviceRevoke98',message:t('deviceRevInfo98'),danger:true});
+      if (!pilot) {
+        button(row, 'deviceRevoke98', 'revoke', {device_id:device.id},
+               {title:'deviceRevoke98',message:t('deviceRevInfo98'),danger:true});
+      }
     }
-    if (data.devices.length) line(panel,t('deviceRevInfo98')).className = 'muted';
+    if (!pilot && data.devices.length) line(panel,t('deviceRevInfo98')).className = 'muted';
     const plan = data.activation;
     if (plan?.failed === true) line(panel,t('deviceFailed99')).className = 'modal-error';
     if (plan && typeof plan.targets === 'string' && /^[a-f0-9]{64}$/.test(plan.targets) &&
@@ -7649,6 +7733,8 @@ function openDeviceLogin98(account) {
                               ['upgrade','deviceUpgrade99'],['failed','deviceError99'],['unavailable','deviceCheck99']]);
       const manual = Array.isArray(plan.manual) && plan.manual.length === plan.names.length &&
                      plan.manual.every(v=>typeof v === 'boolean');
+      const scoped = pilot && plan.scheduled && Number.isInteger(plan.idle_index) &&
+                     plan.idle_index >= 0 && plan.idle_index < plan.names.length;
       const running = Number.isInteger(plan.running) && plan.running >= 0 && plan.running < plan.names.length;
       if (Array.isArray(plan.states) && plan.states.length === plan.names.length && plan.states.every(v=>states.has(v))) {
         const list = line(panel,'','div');
@@ -7657,38 +7743,64 @@ function openDeviceLogin98(account) {
           const row = line(list,'','div');
           const label = manual ? line(row,'','div') : row;
           line(label,name,'strong');
-          const status = i === plan.running ? 'deviceRunning100' : states.get(plan.states[i]);
+          const waiting = scoped && i === plan.idle_index && plan.states[i] === 'pending';
+          const status = waiting ? 'oneWait105' : i === plan.running ? 'deviceRunning100' : states.get(plan.states[i]);
           line(label,(manual ? '' : ' · ') + t(status),'span').className = 'muted';
+          const idlePin = plan.idle_pins?.[i];
+          if (pilot && !plan.scheduled && !plan.other_request && !running && plan.states[i] === 'pending' &&
+              typeof idlePin === 'string' && /^[a-f0-9]{64}$/.test(idlePin)) {
+            button(label,'oneIdle105','schedule',{targets:idlePin,index:i},{
+              title:'oneIdle105', approveLabel:'oneIdle105',
+              message:username + '\n' + name + '\n\n' + t('oneConfirm105')
+            },name);
+          }
           if (remaining && plan.states[i] === 'pending' && manual && plan.manual[i] && !running && !plan.other_request) {
             button(row,'deviceNow100','preview',{targets:plan.targets,index:i},null,name);
           }
         });
       } else line(panel,plan.names.join(' · ')).className = 'muted';
-      polling = running;
+      polling = running || Boolean(scoped && !plan.failed);
       if (plan.other_request === true && remaining) line(panel,t('deviceOther99')).className = 'muted';
       const pending = plan.scheduled === true;
       if (pending || (remaining && plan.scheduled === false && plan.eligible === true && !plan.other_request && !running)) {
         const label = pending ? 'deviceUnschedule99' : 'deviceSchedule99';
-        const hint = plan.single ? t('deviceRequested100') : pending ? t('deviceUntil99') + ' ' + dateText(plan.until,
+        const hint = scoped ? plan.names[plan.idle_index] + ' · ' + dateText(plan.until,
+          {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) :
+          plan.single ? t('deviceRequested100') : pending ? t('deviceUntil99') + ' ' + dateText(plan.until,
           {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) : t('deviceWindow99');
         line(panel,hint).className = 'muted';
-        const names = plan.single && running ? plan.names[plan.running] :
+        const names = scoped ? plan.names[plan.idle_index] : plan.single && running ? plan.names[plan.running] :
           plan.names.map((name,i) => (i + 1) + '. ' + name).join('\n');
         button(panel,label,pending ? 'unschedule' : 'schedule',{targets:plan.targets}, {
           title:label, approveLabel:label,
-          message:username + '\n' + names + '\n\n' + t(pending ? 'deviceStop99' : 'deviceConfirm99')
+          message:username + '\n' + names + '\n\n' + t(pending ? 'deviceStop99' : pilot ? 'deviceConfirm14' : 'deviceConfirm99')
         });
       }
     }
+    if (pilot && typeof data.pilot_control === 'string' && /^[0-9a-f]{64}$/.test(data.pilot_control)) {
+      const enabled = data.self_service === true;
+      const label = enabled ? 'pilotOff' : 'pilotOn';
+      const notice = (enabled ? '' : t('pilotConfirm') + '\n\n') + t('pilotKeep');
+      button(panel,label,enabled ? 'pilot_off' : 'pilot_on',{targets:data.pilot_control},
+             {title:label,approveLabel:label,message:username + '\n\n' + notice});
+    }
+    if (pilot && data.idle_nodes && /^[0-9a-f]{64}$/.test(data.idle_nodes.targets)) {
+      const enabled = data.idle_nodes.enabled === true;
+      const label = enabled ? 'autoNodesDisable' : 'autoNodesEnable';
+      const prompt = t(enabled ? 'autoNodesStopInfo' : 'autoNodesInfo');
+      line(panel,t('autoNodesInfo')).className = 'muted';
+      button(panel,label,enabled ? 'autonodes_off' : 'autonodes_on',
+             {targets:data.idle_nodes.targets}, {title:label,approveLabel:label,message:username + '\n' + prompt});
+    }
     if (!data.ready) line(panel,t('deviceWait98')).className = 'muted';
-    if (data.until) {
+    if (!pilot && data.until) {
       line(panel,t('deviceAllowed98') + ' ' + dateText(data.until, {hour:'2-digit', minute:'2-digit'}));
       button(panel,'deviceCancel98','cancel');
-    } else if (data.ready && data.devices.length < data.limit) {
+    } else if (!pilot && data.ready && data.devices.length < data.limit) {
       line(panel,t('deviceHow98')).className = 'muted';
       button(panel,'deviceAllow98','allow');
     }
-    button(panel,'refresh','list');
+    button(panel,pilot ? 'deviceReload13' : 'refresh','list');
   }
   async function update(action, fields = {}, approval, targetName) {
     if (busy || !active()) return;
@@ -7700,8 +7812,16 @@ function openDeviceLogin98(account) {
     try {
       if (approval && !await askAction(approval)) return;
       if (!active()) return;
+      if (pilot && !currentHistoryAccount({username, profile_token:expected_profile})) {
+        throw Object.assign(new Error(),{code:'customer_changed'});
+      }
       const result = action === 'preview' ? await manualActivation(fields,targetName) : await send(action,fields);
-      if (active() && result !== null) show(result);
+      if (active() && result !== null) {
+        if (pilot && !currentHistoryAccount({username, profile_token:expected_profile})) {
+          throw Object.assign(new Error(),{code:'customer_changed'});
+        }
+        show(result);
+      }
     } catch (e) {
       if (!signal.signal.aborted) {
         polling = false;
@@ -7919,13 +8039,31 @@ function sessionTime(device) {
   return [transport === 'DTLS' || transport === 'TLS' ? transport : '', start].filter(Boolean).join(' · ');
 }
 let clientHistoryUser = null;
+function currentHistoryAccount(user) {
+  return cachedState?.users?.some(item => item.username === user.username && item.profile_token === user.profile_token);
+}
+// An older dashboard document may be open while the updated script loads.
+const historyCertificates = $('#client-certificates');
+historyCertificates?.addEventListener('click', () => {
+  const account = clientHistoryUser;
+  const dialog = $('#client-history-dialog');
+  if (!dialog.open || dialog.classList.contains('is-closing') || account?.username !== 'Userrtm') return;
+  if (!account.profile_token || !currentHistoryAccount(account)) return renderClientHistory(account);
+  openDeviceLogin98(account);
+});
 $('#client-history-dialog').addEventListener('close', () => {
   clientHistoryUser = null;
+  if (historyCertificates) historyCertificates.hidden = historyCertificates.disabled = true;
   $('#client-history-list').replaceChildren();
 });
 function renderClientHistory(user) {
   const box = $('#client-history-list');
-  if (!cachedState?.users.some(item => item.username === user.username && item.profile_token === user.profile_token)) {
+  const sameAccount = currentHistoryAccount(user);
+  if (historyCertificates) {
+    historyCertificates.hidden = user.username !== 'Userrtm';
+    historyCertificates.disabled = historyCertificates.hidden || !sameAccount || !user.profile_token;
+  }
+  if (!sameAccount) {
     box.textContent = t('deleteRefresh');
     return;
   }
@@ -8635,11 +8773,13 @@ function editGatewayDisplay(id) {
   const item = policy?.gateways?.find(row => row.id === id);
   if (!item || !policy.revision || dialog.open) return;
   const form = $('#gateway-display-form');
-  const {alias, capacity, pinned} = form.elements;
+  const {alias, public_name:publicName, capacity, pinned} = form.elements;
+  const originalPublicName = item.public_name || '';
   const error = $('#gateway-display-error');
   const save = $('#gateway-display-save');
   $('#gateway-display-host').textContent = item.domain;
   alias.value = item.alias || '';
+  publicName.value = originalPublicName;
   capacity.value = item.capacity || '';
   pinned.checked = item.pinned === true;
   error.hidden = true;
@@ -8655,6 +8795,15 @@ function editGatewayDisplay(id) {
     const payload = {gateway:id, revision:policy.revision, alias:alias.value.trim(),
       capacity:Number(capacity.value), pinned:pinned.checked};
     if ([...payload.alias].length > 48 || /\p{Cc}/u.test(payload.alias)) return showError(t('cardAliasHint'));
+    const label = publicName.value.trim().replace(/ +/g, ' ');
+    if (label !== originalPublicName) {
+      if (label && ([...label].length > 48 || !/\p{L}/u.test(label) ||
+          /[^\p{L}0-9 ]/u.test(label) || /^0x[0-9a-f]+$/i.test(label))) {
+        publicName.focus();
+        return showError(t('cardPublicInvalid'));
+      }
+      payload.public_name = label;
+    }
     error.hidden = true;
     for (const control of form.elements) control.disabled = true;
     setBusy(save,true);
@@ -12215,7 +12364,12 @@ $('#users-body').onclick = async (event) => {
     return;
   }
   if (action === 'qr') { openProfileQr(user, button.dataset.url); return; }
-  if (action === 'clients') { void openClientHistory(user); return; }
+  if (action === 'clients') {
+    if (user !== 'Userrtm') return openClientHistory(user);
+    const original = customerRows.get(row);
+    if (!original || original.username !== user || !currentHistoryAccount(original)) return toast(t('deleteRefresh'), true);
+    return openClientHistory(user);
+  }
   if (action === 'disconnects') { void toggleDisconnects(row, button); return; }
   // Capture before the first dialog or await. A refresh can replace a
   // customer with a different account using the same username.
@@ -12245,7 +12399,7 @@ $('#users-body').onclick = async (event) => {
   }
   if (action === 'device-login') {
     const original = customerRows.get(row);
-    if (original?.profile_token !== expectedProfile) return toast(t('deleteRefresh'), true);
+    if (user === 'Userrtm' || original?.username !== user || original?.profile_token !== expectedProfile) return toast(t('deleteRefresh'), true);
     return openDeviceLogin98(original);
   }
   if (action === 'note') {

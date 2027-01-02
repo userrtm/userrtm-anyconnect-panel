@@ -7,8 +7,10 @@ Never install these issuers as system-wide trust anchors.
 """
 import base64
 import hashlib
+import hmac
 import os
 import re
+import secrets
 import sqlite3
 import stat
 import time
@@ -147,6 +149,7 @@ class DeviceStore:
             db.row_factory = sqlite3.Row
             db.text_factory = lambda raw: raw.decode('utf-8', 'surrogateescape')
             db.execute('PRAGMA trusted_schema = OFF')
+            db.execute('PRAGMA foreign_keys = ON')
             db.execute('PRAGMA synchronous = FULL')
             with db:
                 if write:
@@ -209,26 +212,35 @@ class DeviceStore:
         with self._connection() as db:
             return [d for d, _ in self._records(db, {username: generation}, int(time.time()), username)]
 
-    def issue(self, username, generation, label, password, limit, *, days=90):
-        _account(username, generation)
-        label = _label(label)
+    @staticmethod
+    def _options(password, limit, days, *, subscription=False):
         if not isinstance(password, str) or not re.fullmatch(r'[!-~]{16,128}', password):
             raise DeviceError('Invalid device import password.')
-        if type(limit) is not int or not 1 <= limit <= 10 or type(days) is not int or not 1 <= days <= 365:
+        if ((not subscription and (type(limit) is not int or not 1 <= limit <= 10))
+                or type(days) is not int or not 1 <= days <= 365):
             raise DeviceError('Invalid device limit or lifetime.')
+
+    def issue(self, username, generation, label, password, limit, *, days=90, subscription=False):
+        if type(subscription) is not bool or (subscription and (username != 'Userrtm' or limit is not None)):
+            raise DeviceError('Invalid subscription enrollment.')
+        _account(username, generation)
+        label = _label(label)
+        self._options(password, limit, days, subscription=subscription)
         # Initialize under the writer lock so competing first enrollments
         # cannot observe an empty schema. Do not hold it during key generation.
         with self._connection(write=True, create=True) as db:
-            if sum(1 for _ in self._records(db, {username: generation}, int(time.time()), username)) >= limit:
+            if not subscription and sum(1 for _ in self._records(
+                    db, {username: generation}, int(time.time()), username)) >= limit:
                 raise DeviceError('Device limit reached.')
         now = int(time.time())
         expires = now + days * 86400
         identifier, issuer, package = _credential(username, generation, label, password, now, expires)
         with self._connection(write=True, create=True) as db:
-            db.execute('DELETE FROM devices WHERE username = ? AND (generation <> ? OR expires_at <= ?)',
-                       (username, generation, now))
-            if sum(1 for _ in self._records(db, {username: generation}, now, username)) >= limit:
-                raise DeviceError('Device limit reached.')
+            if not subscription:
+                db.execute('DELETE FROM devices WHERE username = ? AND (generation <> ? OR expires_at <= ?)',
+                           (username, generation, now))
+                if sum(1 for _ in self._records(db, {username: generation}, now, username)) >= limit:
+                    raise DeviceError('Device limit reached.')
             # A later reassignment can place every registered device on one
             # gateway. Never commit an inventory above its TLS CA name budget.
             if db.execute('SELECT COUNT(*) FROM devices WHERE expires_at > ?', (now,)).fetchone()[0] >= 640:
@@ -237,6 +249,101 @@ class DeviceStore:
                        ' VALUES (?, ?, ?, ?, ?, ?, ?)',
                        (identifier, username, generation, label, now, expires, issuer))
         return {'id': identifier, 'label': label, 'created_at': now, 'expires_at': expires, 'pkcs12': package}
+
+    def _target(self, db, username, generation, device_id, limit, now):
+        if not isinstance(device_id, str) or not re.fullmatch(r'[0-9a-f]{40}', device_id):
+            raise DeviceError('Invalid device identifier.')
+        if type(limit) is not int or not 1 <= limit <= 10:
+            raise DeviceError('Invalid device limit.')
+        items = {d['id']: d for d, _ in self._records(db, {username: generation}, now, username)}
+        if device_id not in items or len(items) > limit:
+            raise DeviceError('Device replacement unavailable.')
+        return items[device_id]
+
+    @staticmethod
+    def _pending_table(db):
+        # A legacy registry is usable without running a migration on startup.
+        return db is not None and db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pending_replacements'").fetchone()
+
+    def prepare_replacement(self, username, generation, device_id, password, limit, *, days=365):
+        """Stage a single public issuer, leaving all trusted devices intact.
+
+        The helper must first authorize this exact old ID under its customer
+        lock. Device labels, IP addresses and handset models are not proof.
+        """
+        _account(username, generation)
+        self._options(password, limit, days)
+        with self._connection() as db:
+            prior = self._target(db, username, generation, device_id, limit, int(time.time()))
+        now = int(time.time())
+        expires = now + days * 86400
+        label = prior['label']
+        identifier, issuer, package = _credential(username, generation, label, password, now, expires)
+        ticket = secrets.token_hex(32)
+        proof = hmac.digest(bytes.fromhex(ticket), device_id.encode('ascii') + issuer, 'sha256')
+        with self._connection(write=True) as db:
+            current = int(time.time())
+            if (not 0 <= current - now < 600 or
+                    self._target(db, username, generation, device_id, limit, current) != prior):
+                raise DeviceError('Device replacement unavailable.')
+            # The active table is the only source of trust. One pending entry per
+            # account, invalidated on a new preparation, revocation or deletion.
+            db.execute('CREATE TABLE IF NOT EXISTS pending_replacements ('
+                       'username TEXT NOT NULL, generation TEXT NOT NULL, '
+                       'old_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE, '
+                       'new_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, '
+                       'issuer BLOB NOT NULL, proof BLOB NOT NULL, PRIMARY KEY(username, generation))')
+            db.execute('DELETE FROM pending_replacements WHERE created_at <= ?', (current - 600,))
+            db.execute('INSERT OR REPLACE INTO pending_replacements '
+                       '(username, generation, old_id, new_id, created_at, expires_at, issuer, proof) '
+                       'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                       (username, generation, device_id, identifier, now, expires, issuer, proof))
+        return {'id': identifier, 'label': label, 'created_at': now, 'expires_at': expires,
+                'pkcs12': package, 'ticket': ticket}
+
+    def cancel_replacement(self, username, generation):
+        _account(username, generation)
+        with self._connection(write=True) as db:
+            if not self._pending_table(db):
+                return False
+            return db.execute('DELETE FROM pending_replacements WHERE username=? AND generation=?',
+                              (username, generation)).rowcount == 1
+
+    def confirm_replacement(self, username, generation, device_id, ticket, limit):
+        """Swap only the selected grant once, after explicit import confirmation."""
+        _account(username, generation)
+        if not isinstance(ticket, str) or not re.fullmatch(r'[0-9a-f]{64}', ticket):
+            raise DeviceError('Invalid device confirmation.')
+        with self._connection(write=True) as db:
+            now = int(time.time())
+            prior = self._target(db, username, generation, device_id, limit, now)
+            if not self._pending_table(db):
+                raise DeviceError('Device replacement unavailable.')
+            pending = db.execute('SELECT * FROM pending_replacements '
+                                 'WHERE username=? AND generation=? AND old_id=?',
+                                 (username, generation, device_id)).fetchone()
+            if (not pending or type(pending['created_at']) is not int or
+                    not 0 <= now - pending['created_at'] < 600 or
+                    not isinstance(pending['issuer'], bytes) or len(pending['issuer']) > 4096 or
+                    not isinstance(pending['proof'], bytes) or not hmac.compare_digest(
+                        pending['proof'], hmac.digest(bytes.fromhex(ticket),
+                                                      device_id.encode('ascii') + pending['issuer'], 'sha256'))):
+                raise DeviceError('Device replacement unavailable.')
+            # Deleting this row consumes the pending proof via ON DELETE CASCADE.
+            # Any failure restores both rows. No reader sees a gap or a 7th grant.
+            if db.execute('DELETE FROM devices WHERE username=? AND generation=? AND id=?',
+                          (username, generation, device_id)).rowcount != 1:
+                raise DeviceError('Device replacement unavailable.')
+            identifier = pending['new_id']
+            db.execute('INSERT INTO devices(id, username, generation, label, created_at, expires_at, issuer)'
+                       ' VALUES (?, ?, ?, ?, ?, ?, ?)',
+                       (identifier, username, generation, prior['label'], pending['created_at'],
+                        pending['expires_at'], pending['issuer']))
+            # Apply the same validity checks used by gateway synchronization
+            # before committing, including issuer signature and account binding.
+            self._target(db, username, generation, identifier, limit, now)
+        return {'id': identifier}
 
     def revoke(self, username, generation, device_id):
         _account(username, generation)

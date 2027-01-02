@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('panel_icon') }}">
   <link rel="apple-touch-icon" href="{{ url_for('panel_icon') }}">
   <link rel="manifest" href="{{ url_for('panel_manifest') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=panel_version) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=panel_version ~ '-u15') }}">
 </head>
 <body class="admin-dashboard" data-theme="dark" data-view="customers">
 <div class="shell">
@@ -1206,6 +1206,10 @@
           <input name="alias" maxlength="96" autocomplete="off" spellcheck="false" aria-describedby="gateway-alias-hint">
           <small class="muted" id="gateway-alias-hint" data-i18n="cardAliasHint"></small>
         </label>
+        <label><span data-i18n="cardPublicName">Müşterinin göreceği ad (isteğe bağlı)</span>
+          <input name="public_name" maxlength="48" autocomplete="off" spellcheck="false" aria-describedby="gateway-public-hint">
+          <small class="muted" id="gateway-public-hint" data-i18n="cardPublicHint"></small>
+        </label>
         <label><span data-i18n="cardTarget">Müşteri hedefi</span>
           <input name="capacity" type="number" min="0" max="100000" step="1" inputmode="numeric" placeholder="0" aria-describedby="gateway-capacity-hint">
           <small class="muted" id="gateway-capacity-hint" data-i18n="cardTargetHint"></small>
@@ -1399,6 +1403,7 @@
     <dialog id="client-history-dialog" class="modal" aria-labelledby="client-history-title">
       <form method="dialog">
         <div class="modal-head"><h2 id="client-history-title"></h2></div>
+        <button type="button" class="button ghost" id="client-certificates" hidden disabled aria-haspopup="dialog" aria-controls="device-login-dialog" data-i18n="deviceCertificates">Sertifikalar</button>
         <p class="muted" data-i18n="clientHistoryHint">Son 30 bildirilen cihaz/istemci türü.</p>
         <div id="client-history-list" class="client-history-list" aria-live="polite"></div>
         <div class="modal-actions"><button type="submit" class="button primary" data-i18n="closeModal">Kapat</button></div>
@@ -1407,7 +1412,7 @@
     <div id="toast" class="toast" role="status" aria-live="polite"></div><footer>UserrTM Servers · <span data-i18n="panelVersion">Panel sürümü</span> v{{ panel_version }}</footer>
   </main>
 </div>
-<script src="{{ url_for('static', filename='app.js', v=panel_version) }}"></script>
+<script src="{{ url_for('static', filename='app.js', v=panel_version ~ '-u16') }}"></script>
 </body>
 </html>
 

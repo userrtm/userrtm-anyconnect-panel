@@ -20,7 +20,16 @@ def probe(tmp_path):
     agent = load_module('listener_node', 'scripts/node-agent.py')
     agent.OCSERV = tmp_path / 'ocserv.conf'
     agent.OCSERV.write_text('route = default\n')
-    agent.Path = lambda _: SimpleNamespace(read_text=lambda: '1')
+    # Both forwarding and the daemon's process start time must come from
+    # the fixture. Never use a matching process from the test host.
+    proc = tmp_path / 'proc'
+    forwarding = proc / 'sys/net/ipv4/ip_forward'
+    forwarding.parent.mkdir(parents=True)
+    forwarding.write_text('1')
+    stat = proc / '223/stat'
+    stat.parent.mkdir()
+    stat.write_text('223 (ocserv) S ' + '0 ' * 18 + '7425 0\n')
+    agent.Path = lambda name: {'/proc': proc, '/proc/sys/net/ipv4/ip_forward': forwarding}[name]
     agent.connectivity_tools = lambda: {'mtu_diagnostics': lambda _: {}}
     agent.runpy = SimpleNamespace(run_path=lambda _: {'recovery_checks': lambda _: {}})
     agent.socket = MagicMock()
@@ -79,6 +88,8 @@ def test_one_udp_reading_for_details_and_readiness(probe, socket, expected):
     assert ('udp' in checks) == (expected is not None)
     assert len(calls) == 2 and all('p' in flags for flags in calls)
     assert 'pid=' not in str(health)
+    assert health['_device_process'] == '223:7425'
+    assert '_device_process' not in checks
 
 
 @pytest.mark.parametrize('socket, expected', [
