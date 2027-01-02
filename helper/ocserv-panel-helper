@@ -5601,7 +5601,7 @@ def engine_node_ready(node, revision, now):
     target = (node.get('checks') or {}).get('engine_platform')
     if target is not None and target not in CUSTOM_ENGINE_TARGETS:
         return False
-    return (node.get('version') == '1.8.106' and node.get('admission') is True
+    return (node.get('version') == '1.8.107' and node.get('admission') is True
             and fresh_node_check(node, now) and node_status(node, revision, now) == 'ready'
             and not node_change_active(node, now)
             and node_update_phase(node.get('update_job', {}), now) not in NODE_UPDATE_PENDING)
@@ -5673,7 +5673,7 @@ def report_node_engine(node, req, now, revision):
     if job['phase'] == 'waiting':
         # No worker runs while waiting. Use this heartbeat only as a scheduling
         # hint. The node independently fences logins and checks occtl again.
-        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.106'
+        if ([node['host'], node['port']] != job['endpoint'] or node.get('version') != '1.8.107'
                 or node.get('maintenance')):
             job['phase'] = 'expired'
             return None
@@ -7418,9 +7418,15 @@ def device_identity_module():
                     or type(days) is not int or not 1 <= days <= 365):
                 raise DeviceError('Invalid device limit or lifetime.')
 
-        def issue(self, username, generation, label, password, limit, *, days=90, subscription=False):
-            if type(subscription) is not bool or (subscription and (username != 'Userrtm' or limit is not None)):
+        def issue(self, username, generation, label, password, limit, *, days=90,
+                  subscription=False, customer_subscription=False):
+            # The privileged helper has already bound the personal link to the
+            # current account. Keep the two enrollment policies disjoint.
+            if (type(subscription) is not bool or type(customer_subscription) is not bool
+                    or (subscription and (username != 'Userrtm' or limit is not None))
+                    or (customer_subscription and (username == 'Userrtm' or limit is not None))):
                 raise DeviceError('Invalid subscription enrollment.')
+            subscription = subscription or customer_subscription
             _account(username, generation)
             label = _label(label)
             self._options(password, limit, days, subscription=subscription)
@@ -7986,6 +7992,8 @@ DEVICE_OPERATIONS = {'device_list', 'device_allow', 'device_cancel', 'device_rev
                      'device_schedule', 'device_unschedule', 'device_preview', 'device_now',
                      'device_pilot_on', 'device_pilot_off', 'device_autonodes_on', 'device_autonodes_off'}
 CUSTOMER_OPERATIONS.update(DEVICE_OPERATIONS)
+CUSTOMER_LINK_OPS = {'customer_link_status', 'customer_link_enable', 'customer_link_disable'}
+CUSTOMER_OPERATIONS.update(CUSTOMER_LINK_OPS)
 DEVICE_GROUP = re.compile(r'ac98-([0-9a-f]{40})')
 DEVICE_GATE = Path('/run/ocserv-panel-device-admission.lock')
 
@@ -8128,9 +8136,83 @@ def device_window(username, row, entry, *, set_until=None, replacement=None, sta
     return 0
 
 
-def device_setup_flags(username, row, entry):
+def _customer_link_record():
+    # Local, explicit opt-in. The setting is never imported as part of a
+    # customer backup and is independent of every per-device approval.
+    try:
+        path = _auto_policy_path().with_name('customer-links-v1')
+        info = path.lstat()
+    except FileNotFoundError:
+        return b''
+    if (not filemode.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+            or info.st_nlink != 1 or info.st_mode & 0o077 or info.st_size != 34):
+        raise ValueError('Unsafe customer link policy.')
+    data = path.read_bytes()
+    if not re.fullmatch(rb'[01]:[a-f0-9]{32}', data):
+        raise ValueError('Invalid customer link policy.')
+    return data
+
+
+def customer_link_enabled():
+    return _customer_link_record().startswith(b'1:')
+
+
+def customer_link_policy(req):
+    # Executed under the same customer lock as device_issue. Do not iterate
+    # the customer database, synthesize device rows, or dispatch VPN work.
+    def status(data):
+        return {'enabled': data.startswith(b'1:'),
+                'revision': hashlib.sha256(b'customer-links-v1:' + data).hexdigest()}
+
+    op = req.get('op')
+    if op not in CUSTOMER_LINK_OPS:
+        raise ValueError('Invalid customer link action.')
+    current = status(_customer_link_record())
+    if op == 'customer_link_status' and set(req) == {'op'}:
+        return current
+    enabled = op == 'customer_link_enable'
+    if (op == 'customer_link_status' or set(req) != {'op', 'revision'}
+            or current['revision'] != req['revision'] or current['enabled'] == enabled):
+        raise ValueError('Refresh the customer link policy.')
+    (META.parent / 'device-login').mkdir(mode=0o700, exist_ok=True)
+    data = (b'1:' if enabled else b'0:') + secrets.token_hex(16).encode()
+    write_config_file(_auto_policy_path().with_name('customer-links-v1'), data, 0o600,
+                      owner=(os.geteuid(), os.getegid()))
+    if _customer_link_record() != data:
+        raise ValueError('Cannot confirm customer link policy.')
+    return status(data)
+
+
+def _subscription_account(username, row):
+    """Apply the local policy at read time, including to newly created accounts.
+
+    The pilot has its own explicit, generation-bound consent. Legacy unmanaged
+    names may still use their original profiles but cannot become device owners.
+    """
+    return (username != 'Userrtm' and isinstance(username, str) and USERNAME_RE.fullmatch(username) is not None
+            and customer_link_enabled() is True
+            and all(isinstance(row.get(k), str) and PROFILE_TOKEN_RE.fullmatch(row[k])
+                    for k in ('profile_token', 'setup_token')))
+
+
+def _check_link_binding(meta, row, token):
+    # active_customer with an explicit metadata snapshot already requires a
+    # single setup-token owner. A profile URL must never double as a setup URL.
+    profile = row.get('profile_token')
+    if (not isinstance(profile, str) or not PROFILE_TOKEN_RE.fullmatch(profile)
+            or any(r.get('profile_token') == token or r.get('setup_token') == profile
+                   for r in meta['users'].values())
+            or sum(r.get('profile_token') == profile for r in meta['users'].values()) != 1):
+        raise ValueError('Invalid subscription owner.')
+
+
+def device_setup_flags(username, row, entry, *, other_client=False):
     state = {}
     until = device_window(username, row, entry, state=state)
+    if not other_client and _subscription_account(username, row):
+        enabled = device_active(row, entry)
+        return {'device_login': True, 'device_subscription': True, 'device_enrollment': enabled,
+                'device_self_service': enabled, 'device_direct': enabled}
     if until is None:
         return {}
     if username == 'Userrtm':
@@ -8811,7 +8893,7 @@ def _activation_current(job, records, registry, *, scope=None):
 
 # Upgrading the panel before the agents is supported. Preserve the
 # same inventory and one-use manual confirmation protocol.
-_MANUAL_DEVICE_VERSIONS = ('1.8.100', '1.8.101', '1.8.102', '1.8.103', '1.8.104', '1.8.105', '1.8.106')
+_MANUAL_DEVICE_VERSIONS = ('1.8.100', '1.8.101', '1.8.102', '1.8.103', '1.8.104', '1.8.105', '1.8.106', '1.8.107')
 
 
 def _activation_compatible(node, now):
@@ -9241,30 +9323,35 @@ def _pilot_issuers(name, version, devices):
 def device_action(req, *, local_sample=None):
     op = req['op']
     name = req.get('username')
-    validate_username(name)
-    if op in ('device_confirm', 'device_replace') or (
-            name == 'Userrtm' and op in ('device_allow', 'device_cancel')):
-        raise ValueError('Unsupported device action.')
     if op == 'device_check':
-        required = {'op', 'token', 'username', 'device_id'}
-        if (set(req) != required or name != 'Userrtm' or not isinstance(req['device_id'], str)
+        # New recovery and native pickup claims carry only the private token
+        # and a device ID. Keep the old exact pilot request for rolling updates.
+        required = {'op', 'token', 'device_id'}
+        if (set(req) != required and not (set(req) == required | {'username'} and name == 'Userrtm')
+                or not isinstance(req['device_id'], str)
                 or not re.fullmatch('[0-9a-f]{40}', req['device_id'])):
             raise ValueError('Invalid device request.')
-        owner, row, entry = active_customer(req['token'], 'setup_token')
-        state = {}
-        window = device_window(name, row, entry, state=state)
-        if (owner != name or window is None or not device_active(row, entry)
-                or not device_readiness(name, row, load_nodes())[0]):
+        meta = load_meta()
+        owner, row, entry = active_customer(req['token'], 'setup_token', meta)
+        validate_username(owner)
+        _check_link_binding(meta, row, req['token'])
+        allowed = (device_window(owner, row, entry) is not None if owner == 'Userrtm'
+                   else _subscription_account(owner, row))
+        if (('username' in req and owner != name) or not allowed or not device_active(row, entry)
+                or not device_readiness(owner, row, load_nodes(), records=meta['users'])[0]):
             raise ValueError('Device no longer available.')
-        store, version = device_store(), device_generation(row, entry)
-        devices = store.list_devices(name, version)
-        items = {d['id'] for d in devices}
-        return {'active': req['device_id'] in items, 'pending': False}
+        devices = device_store().list_devices(owner, device_generation(row, entry))
+        return {'active': any(d['id'] == req['device_id'] for d in devices), 'pending': False}
+
+    validate_username(name)
+    if op in ('device_confirm', 'device_replace') or (
+            op in ('device_allow', 'device_cancel') and (name == 'Userrtm' or customer_link_enabled() is True)):
+        raise ValueError('Unsupported device action.')
 
     if op == 'device_issue':
-        # In this pilot the private setup URL is a bearer credential. A
-        # profile URL, a device label and the request flag confer no rights.
-        direct = name == 'Userrtm'
+        # Only the root-owned policy selects this path. A request flag, profile
+        # URL or label cannot enable direct issuance or select another owner.
+        direct = name == 'Userrtm' or customer_link_enabled() is True
         keys = {'op', 'token', 'username', 'label', 'export_password', 'direct' if direct else 'password'}
         if set(req) != keys or (direct and req['direct'] is not True):
             raise ValueError('Invalid device enrollment.')
@@ -9273,20 +9360,26 @@ def device_action(req, *, local_sample=None):
             # customer lock covers both verification and the device insert.
             meta = load_meta()
             owner, row, entry = active_customer(req['token'], 'setup_token', meta)
-            if (owner != name or any(r.get('profile_token') == req['token'] for r in meta['users'].values())
-                    or sum(r.get('profile_token') == row.get('profile_token')
-                           for r in meta['users'].values()) != 1):
+            _check_link_binding(meta, row, req['token'])
+            if owner != name:
                 raise ValueError('Cannot enroll this device.')
         else:
             owner, row, entry = active_customer(req['token'], 'setup_token')
             validate_password(req['password'])
         state = {}
         window = device_window(name, row, entry, state=state)
-        allowed = state.get('self_service') is True if direct else bool(window)
+        allowed = state.get('self_service') is True if name == 'Userrtm' else bool(window)
+        if direct and name != 'Userrtm':
+            allowed = _subscription_account(name, row)
         if (owner != name or not allowed or not device_active(row, entry)
                 or not device_readiness(name, row, load_nodes())[0]):
             raise ValueError('Cannot enroll this device.')
         if direct:
+            if name != 'Userrtm':
+                # Do not consume a temporary window, rotate any account fields
+                # or prune old phones. Only the new public issuer is persisted.
+                return device_store().issue(name, device_generation(row, entry), req['label'],
+                                            req['export_password'], None, days=365, customer_subscription=True)
             return device_store().issue(name, device_generation(row, entry), req['label'],
                                         req['export_password'], None, days=365, subscription=True)
         if (req['password'] == req['export_password']
@@ -9327,7 +9420,8 @@ def device_action(req, *, local_sample=None):
     can_enroll, ready_keys = device_readiness(name, row, registry, records=records, passwords=passwords)
     ready = device_active(row, entry) and can_enroll
     connections = validate_connection_limit(row.get('max_same_clients', 1))
-    limit = connections if name == 'Userrtm' else min(10, connections)
+    subscription = _subscription_account(name, row)
+    limit = connections if name == 'Userrtm' or subscription else min(10, connections)
     if op == 'device_allow':
         state = {}
         device_window(name, row, entry, state=state)
@@ -9349,6 +9443,8 @@ def device_action(req, *, local_sample=None):
     state = {}
     result = {'ready': bool(ready), 'limit': limit, 'devices': store.list_devices(name, version),
               'until': device_window(name, row, entry, state=state) or 0}
+    if subscription:
+        result.update(subscription=True, self_service=True, direct=device_active(row, entry), until=0)
     if name == 'Userrtm':
         def pilot_pin():
             return hashlib.sha256(b'pilot-v1:' + _auto_binding(name, row, entry)
@@ -9373,7 +9469,7 @@ def device_action(req, *, local_sample=None):
         activation = _activation_admin(req, records, entry, registry, ready_keys, local_sample)
         if op == 'device_preview':
             return activation
-        if name == 'Userrtm':
+        if name == 'Userrtm' or subscription:
             _verified_activation_view(activation, row, registry, records, result['devices'])
         result['activation'] = activation
         _auto_controls(req, result, row, entry, registry)
@@ -9438,7 +9534,7 @@ def customer_profile(token, *, prefer_stable_ios=False):
     username, record, entry = active_customer(token, 'profile_token', meta)
     details = profile_details(meta, record, prefer_stable_ios=prefer_stable_ios)
     details.pop('ios_reordered', None)
-    if device_window(username, record, entry) is not None:
+    if device_window(username, record, entry) is not None or _subscription_account(username, record):
         details['device_login'] = True
     return {'username': username, **details}
 
@@ -9691,13 +9787,14 @@ def _certificate_public_domain(host):
             and validate_endpoint_host(host) == host.lower())
 
 
-def _certificate_tunnel_addresses(row, nodes, now):
+def _certificate_tunnel_addresses(row, nodes, now, *, public_hosts=None):
     """Reuse the hub timer's successful public TLS checks. No probing under CUSTOMER_LOCK."""
     keys = selected_tunnels(row)
-    if not (keys or row.get('tunnel_all')) or not tunnel_hook_ready():
+    public = general_access(row) and bool(public_hosts)
+    if not (keys or row.get('tunnel_all') or public) or not tunnel_hook_ready():
         return []
     gateways = load_tunnels()['gateways']
-    if row.get('tunnel_all'):
+    if row.get('tunnel_all') or public:
         keys = sorted(gateways)
     if not HEALTH_DB.is_file() or HEALTH_DB.is_symlink():
         return []
@@ -9709,6 +9806,8 @@ def _certificate_tunnel_addresses(row, nodes, now):
                 continue
             gate = gateways[key]
             host = gate['applied']['domain']
+            if public and host not in public_hosts:
+                continue
             if (not gate.get('key_hash') or not gate['applied'].get('id') or len(host) > 65
                     or not _certificate_public_domain(host)
                     or personal_tunnel_state(gate, now) is not True
@@ -9740,15 +9839,18 @@ def _certificate_tunnel_addresses(row, nodes, now):
     return accepted
 
 
-def _certificate_local_address(row, nodes, now):
+def _certificate_local_address(row, nodes, now, *, public_hosts=None):
     # A tunnel uses the local authenticator but never grants the main host.
-    if 'local' not in selected_nodes(row):
+    public = general_access(row) and bool(public_hosts)
+    if 'local' not in selected_nodes(row) and not public:
         return []
     endpoint = local_vpn_endpoint()
     if not endpoint:
         return []
     host, port = endpoint['host'], endpoint['port']
     address = host if port == 443 else f'{host}:{port}'
+    if public and address not in public_hosts:
+        return []
     gateways = load_tunnels()['gateways']
     configured = VPN_DOMAIN.read_text().strip().lower() if VPN_DOMAIN.is_file() else ''
     if configured and host != configured:
@@ -9782,8 +9884,8 @@ def _certificate_local_address(row, nodes, now):
     return [(address, 'local', leaf.serial_number, '')]
 
 
-def ready_certificate_nodes(name, record, entry, records, *, incarnations=None):
-    """Resolve piloted addresses for the existing identity. Never change grants or issue a certificate."""
+def ready_certificate_nodes(name, record, entry, records, *, incarnations=None, public_hosts=None):
+    """Resolve addresses for an existing identity. Never change grants or issue a certificate."""
     if not device_active(record, entry):
         return []
     devices = device_store().list_devices(name, device_generation(record, entry))
@@ -9816,7 +9918,7 @@ def ready_certificate_nodes(name, record, entry, records, *, incarnations=None):
         address = raw if port == 443 else f'{raw}:{port}'
         if len(address) <= 65:
             accepted.append((address, 'node', key, node['token_digest'], node.get('ip'), _certificate_node_label(node)))
-    if 'local' in ready and name == 'Userrtm':
+    if 'local' in ready and (name == 'Userrtm' or _subscription_account(name, record)):
         # A failed local read must not discard an independently ready Node.
         errors = (ValueError, KeyError, TypeError, OSError, RuntimeError, sqlite3.Error)
         try:
@@ -9827,7 +9929,7 @@ def ready_certificate_nodes(name, record, entry, records, *, incarnations=None):
             now = int(time.time())
             for resolve in (_certificate_local_address, _certificate_tunnel_addresses):
                 try:
-                    accepted.extend(resolve(record, nodes, now))
+                    accepted.extend(resolve(record, nodes, now, public_hosts=public_hosts))
                 except errors:
                     continue
     if incarnations is not None:
@@ -9836,25 +9938,28 @@ def ready_certificate_nodes(name, record, entry, records, *, incarnations=None):
 
 
 def customer_setup(token, *, include_usage=False, skip_web_login=False, prefer_stable_ios=False,
-                   check_only=False):
+                   check_only=False, other_client=False):
     meta = load_meta()
     username, record, entry = active_customer(token, 'setup_token', meta)
     if entry.rsplit(':', 1)[-1].startswith('!'):
         raise ValueError('Profile is inactive or expired.')
     details = profile_details(meta, record, prefer_stable_ios=prefer_stable_ios)
-    if check_only and username != 'Userrtm':
+    subscription = not other_client and _subscription_account(username, record)
+    if check_only and username != 'Userrtm' and not subscription:
         return details
     password = None
-    details.update(device_setup_flags(username, record, entry))
-    # Private pilot. No additional inventory reads for other customers.
-    if username == 'Userrtm' and details.get('device_login') and not general_access(record):
+    if subscription:
+        _check_link_binding(meta, record, token)
+    details.update(device_setup_flags(username, record, entry, other_client=other_client))
+    if subscription or (username == 'Userrtm' and details.get('device_login') and not general_access(record)):
         try:
-            incarnations = []
-            ready_certificate_nodes(username, record, entry, meta['users'], incarnations=incarnations)
-            # Eligibility never grants access. Intersect the live readiness snapshot
-            # with the same restricted profile used by GET and check-only HEAD.
+            # Use the same assignment snapshot for GET and HEAD. General
+            # profiles already exclude private Nodes and reserved tunnels.
             assigned = {item['host'] if item['port'] == 443 else f"{item['host']}:{item['port']}"
                         for item in details['endpoints']}
+            incarnations = []
+            ready_certificate_nodes(username, record, entry, meta['users'], incarnations=incarnations,
+                                    public_hosts=assigned if general_access(record) else None)
             incarnations = [item for item in incarnations if item[0] in assigned]
             details['certificate_nodes'] = [item[0] for item in incarnations]
             details['certificate_labels'] = {item[0]: item[-1] for item in incarnations if item[-1]}
@@ -13241,7 +13346,7 @@ _RELAY_DROP = Path('/etc/systemd/system/ocserv.service.d/95-userrtm-161.conf')
 _RELAY_HISTORY = Path('/var/lib/userrtm-ocserv-transition')
 _RELAY_HUB_LOCK = Path('/run/userrtm-hub.lock')
 _RELAY_MARK = b'iOS relay bounded DPD retry active'
-_RELAY_VERSION = '1.8.106'
+_RELAY_VERSION = '1.8.107'
 
 
 def _relay_require(condition, message='Ana sunucunun mevcut motoru bu geçişe uygun değil.'):
@@ -17115,6 +17220,8 @@ def action(req, *, include_service=True, status_lock=None):
     if req.get('op') == 'conversion_code':
         return issue_conversion(req)
     op = req.get('op')
+    if op in CUSTOMER_LINK_OPS:
+        return customer_link_policy(req)
     if op in DEVICE_OPERATIONS:
         return device_action(req)
     if op == 'youtube_sync':
@@ -17354,6 +17461,7 @@ def action(req, *, include_service=True, status_lock=None):
     if op == 'customer_setup':
         return customer_setup(req.get('token'), include_usage=req.get('include_usage') is True,
                               check_only=req.get('check_only') is True,
+                              other_client=req.get('other_client') is True,
                               prefer_stable_ios=req.get('prefer_stable_ios') is True,
                               skip_web_login=req.get('skip_web_login') is True)
     if op == 'save_network':

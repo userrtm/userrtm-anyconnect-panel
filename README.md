@@ -4,6 +4,10 @@
 
 Ubuntu VPS üzerinde OpenConnect (`ocserv`) sunucusunu ve müşteri hesaplarını web panelinden yönetir. Panel telefon ve masaüstüne uyumludur; açık/koyu tema sunar.
 
+## v1.8.107 · Abonelikten telefon sertifikası
+
+[Ayarlar → Abonelik](RELEASE-1.8.107.md) bölümünde mevcut ve yeni müşteriler için Cisco sertifika kaydını açabilirsiniz. Kurulumda kapalıdır. Kişisel bağlantı bu izinle telefon ekleme yetkisi verir. Bağlantıyı gizli tutun. Hazır sunucular ve mevcut erişim sınırları kullanılır.
+
 ## v1.8.106 · Ana VPN’de sertifikalı giriş
 
 [Ana VPN ve yönetilen tüneller](RELEASE-1.8.106.md) için ilk etkinleştirmede eski Ubuntu ayarları denetlenir. Kesinti onayı, o sırada giriş yapanlar dahil aynı oturumlar için geçerlidir. Bekleyen bir bağlantı dahi varken boşta etkinleştirme yapılmaz.
@@ -707,10 +711,10 @@ JavaScript’in dil sözlüğü başlangıç hatası giderildi; panel verileri t
 
 ## Tek komutla kurulum
 
-Önce [v1.8.106 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.106) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
+Önce [v1.8.107 yayınının](https://github.com/userrtm/userrtm-anyconnect-panel/releases/tag/v1.8.107) hazır olduğunu doğrulayın. Ubuntu VPS’e root olarak SSH ile bağlanıp Bash’te çalıştırın.
 
 ```bash
-USERRTM_INSTALL_REF=v1.8.106 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.106/install.sh)
+USERRTM_INSTALL_REF=v1.8.107 bash <(curl -fsSL https://raw.githubusercontent.com/userrtm/userrtm-anyconnect-panel/v1.8.107/install.sh)
 ```
 
 Yeni VPS’te kurulum **Ana panel** veya **VPN node** seçimini sorar. Mevcut ana panel ve node kurulumlarında rol otomatik algılanır. Otomasyon için betiğe `--panel` veya `--node` verilebilir.

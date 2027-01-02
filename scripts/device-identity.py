@@ -220,9 +220,15 @@ class DeviceStore:
                 or type(days) is not int or not 1 <= days <= 365):
             raise DeviceError('Invalid device limit or lifetime.')
 
-    def issue(self, username, generation, label, password, limit, *, days=90, subscription=False):
-        if type(subscription) is not bool or (subscription and (username != 'Userrtm' or limit is not None)):
+    def issue(self, username, generation, label, password, limit, *, days=90,
+              subscription=False, customer_subscription=False):
+        # The privileged helper has already bound the personal link to the
+        # current account. Keep the two enrollment policies disjoint.
+        if (type(subscription) is not bool or type(customer_subscription) is not bool
+                or (subscription and (username != 'Userrtm' or limit is not None))
+                or (customer_subscription and (username == 'Userrtm' or limit is not None))):
             raise DeviceError('Invalid subscription enrollment.')
+        subscription = subscription or customer_subscription
         _account(username, generation)
         label = _label(label)
         self._options(password, limit, days, subscription=subscription)

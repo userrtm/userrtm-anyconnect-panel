@@ -17,6 +17,10 @@ from cryptography.x509.oid import NameOID
 from test_personal59 import BASE, TOKEN, URL, personal, private_web
 from test_tunnel_policy import call, customer, hub, installed
 from test_restore_integration import load_module
+from html import unescape
+from urllib.parse import parse_qs
+from test_certificate_ingress import ONE, TWO, PILOT, pilot
+from test_oneconnect60 import oneconnect_web
 
 POST = {"username": "demo", "password": "test-initial-credential", "label": "Phone 1"}
 CISCO = URL + "?client=cisco"
@@ -311,3 +315,195 @@ def test_real_helper_authentication_and_single_use_window(personal, private_web,
         assert 'id="device-form"' not in body and 'id="setup-password"' not in body
     assert not call(h, 'device_revoke', **admin, device_id=data['devices'][0]['id'])['devices']
     assert post().status_code == 403
+
+
+# Personal subscription enrollment for existing and future customers.
+HOST = 'vpn.example.test'
+
+
+def headers(page):
+    match = re.search(r"'X-CSRF-Token':\"([0-9a-f]{64})\"", page.text)
+    assert match
+    return {'Origin': BASE, 'X-CSRF-Token': match[1]}
+
+
+@pytest.fixture
+def direct_web(private_web):
+    web, client, data = private_web
+    data.update(device_subscription=True, device_enrollment=True, device_login=True, device_direct=True,
+                device_self_service=True, certificate_nodes=[HOST], access_revision='2' * 32)
+    return web, client, data
+
+
+@pytest.mark.parametrize('name', ['demo', 'iphone_2', 'userrtm', 'X' * 32, PILOT])
+def test_account_scoped_profile_and_private_ready_check(direct_web, name):
+    web, client, data = direct_web
+    data.update(username=name, device_subscription=name != PILOT, certificate_nodes=[HOST, ONE],
+                endpoints=[dict(host=HOST, port=443), dict(host=TWO, port=443)])
+    key = web.endpoint_key(data['endpoints'][0])
+    page = client.get(CISCO, base_url=BASE, headers={'User-Agent': 'iPhone'})
+    assert page.status_code == 200 and 'no-store' in page.cache_control
+    assert 'id="phone-wizard"' in page.text and 'id="device-form"' in page.text
+    for secret in ('id="device-password"', 'id="setup-password"', data['password'], data['profile_token'], ONE, TWO):
+        assert secret not in page.text
+    create, = re.findall(r'data-create="([^"]+)"', page.text)
+    fields = parse_qs(urlsplit(unescape(create)).query)
+    assert fields == {'host': [HOST], 'usecert': ['true'], 'certcommonname': [name],
+                      'name': [name + ' ' + key.upper()]}
+    data.pop('username')  # The check-only helper returns no customer name.
+    check = client.head(CISCO + '&verify=' + key, base_url=BASE)
+    assert check.status_code == 200 and check.headers['X-Selection-Ready'] == '1'
+    assert check.headers['X-Access-Revision'] in page.text
+    assert web.helper.call_args.args[0]['check_only'] is True
+    data['certificate_nodes'] = []
+    check = client.head(CISCO + '&verify=' + key, base_url=BASE)
+    assert check.headers['X-Selection-Ready'] == '0'
+    assert check.headers['X-Access-Revision'] not in page.text
+
+
+def test_only_authenticated_cisco_owner_can_post_direct(direct_web):
+    web, client, data = direct_web
+    form = {'username': data['username'], 'label': 'Phone', 'direct': True}
+    auth = headers(client.get(CISCO, base_url=BASE))
+    web.helper.reset_mock()
+    for tab, path, body, extra in (
+        (web.app.test_client(), URL, form, {}),
+        (client, URL + '9', form, {}),
+        (client, URL, dict(form, username=PILOT), {}),
+        (client, URL, dict(form, username='Demo'), {}),
+        (client, URL, form, {'Sec-Fetch-Site': 'cross-site'}),
+        (client, URL, form, {'Origin': 'https://unknown.example.test'}),
+    ):
+        result = tab.post(path, headers={**auth, **extra}, json=body, base_url=BASE)
+        assert result.status_code == 403
+    for bad in (dict(form, direct=1), dict(form, direct=False), dict(form, password='extra')):
+        assert client.post(URL, headers=auth, json=bad, base_url=BASE).status_code == 400
+    web.helper.assert_not_called()
+    # The signed form cannot grant permission if the operator disabled the mode.
+    web.helper.side_effect = ValueError('not enabled')
+    result = client.post(URL, headers=auth, json=form, base_url=BASE)
+    assert result.status_code == 403 and result.json == {'code': 'enrollment_failed'}
+    request = web.helper.call_args.args[0]
+    assert request == dict(form, token=TOKEN, op='device_issue', export_password=request['export_password'])
+
+
+def test_no_direct_capability_from_an_older_helper_or_shared_link(direct_web, oneconnect_web):
+    web, client, data = direct_web
+    data.pop('device_subscription')
+    page = client.get(CISCO, base_url=BASE)
+    assert 'id="phone-wizard"' not in page.text
+    auth = headers(page)
+    web.helper.reset_mock()
+    assert client.post(URL, headers=auth, json=dict(username='demo', label='Phone', direct=True),
+                       base_url=BASE).status_code == 403
+    web.helper.assert_not_called()
+    for path in ('/setup?client=cisco', URL + '?client=openconnect', URL + '?client=oneconnect'):
+        assert 'id="phone-wizard"' not in client.get(path, base_url=BASE).text
+        if path.startswith(URL):
+            assert web.helper.call_args.args[0]['other_client'] is True
+
+
+def test_active_customer_round_trip_and_revocation(pilot, private_web, monkeypatch, tmp_path):
+    h = pilot
+    web, client, _ = private_web
+    web.helper = h.locked_action
+    monkeypatch.setattr(web, '_pickup_root', lambda: tmp_path)
+    monkeypatch.setattr(h, 'refresh_local_devices', lambda: None)
+    monkeypatch.setattr(h, 'customer_link_enabled', lambda: True)
+    row = h.load_meta()['users']['alice']
+    path = '/setup/' + row['setup_token']
+    url = path + '?client=cisco'
+    protected = [h.PASSWD, h.CONFIG, h.META, h.TUNNEL, h.NETWORK]
+    saved = [p.read_bytes() for p in protected]
+    page = client.get(url, base_url=BASE)
+    assert 'id="phone-wizard" open' in page.text and 'id="device-password"' not in page.text
+    auth = headers(page)
+    form = dict(username='alice', label='Phone', direct=True)
+    result = client.post(path, headers=auth, json=form, base_url=BASE)
+    assert result.status_code == 200
+    ticket = '/setup/' + result.json['pickup'] + '?cert13=download'
+    pin = result.json['export_password']
+    bundle = base64.b64decode(result.json['pkcs12'])
+    key, cert, _ = pkcs12.load_key_and_certificates(bundle, pin.encode())
+    assert key and cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value == 'alice'
+    assert client.head(ticket, base_url=BASE).status_code == 200
+    assert client.get(ticket, base_url=BASE).data == bundle
+    assert client.get(ticket, base_url=BASE).status_code == 404
+    page = client.get(url, base_url=BASE)
+    assert 'certcommonname=alice' in page.text and TWO in page.text and ONE not in page.text
+    restore = dict(action='restore', pkcs12=result.json['pkcs12'], receipt=result.json['receipt'])
+    again = client.post(path, headers=auth, json=restore, base_url=BASE)
+    assert again.status_code == 200 and again.json['export_password'] == pin
+    assert [p.read_bytes() for p in protected] == saved
+    # Another subscription in the same browser cannot use the receipt.
+    other = '/setup/' + h.load_meta()['users'][PILOT]['setup_token']
+    alt = headers(client.get(other + '?client=cisco', base_url=BASE))
+    assert client.post(other, headers=alt, json=restore, base_url=BASE).status_code == 403
+    assert client.post(path, headers=auth, json=form, base_url=BASE).status_code == 403
+    version = h.device_generation(row, h.users_list()['alice'])
+    device, = h.device_store().list_devices('alice', version)
+    assert h.device_store().revoke('alice', version, device['id'])
+    assert client.post(path, headers=auth, json=restore, base_url=BASE).status_code == 403
+    assert client.get('/setup/' + again.json['pickup'] + '?cert13=download', base_url=BASE).status_code == 404
+
+
+@pytest.mark.parametrize('agent,width', [('iPhone', 375), ('Android', 360)])
+def test_mobile_customer_can_create_then_restore_without_new_record(
+        mobile_browser, pilot, private_web, monkeypatch, tmp_path, agent, width):
+    h = pilot
+    web, client, _ = private_web
+    web.helper = h.locked_action
+    monkeypatch.setattr(web, '_pickup_root', lambda: tmp_path)
+    monkeypatch.setattr(h, 'refresh_local_devices', lambda: None)
+    monkeypatch.setattr(h, 'customer_link_enabled', lambda: True)
+    row = h.load_meta()['users']['alice']
+    path = '/setup/' + row['setup_token']
+    errors, posts = [], []
+
+    def serve(route):
+        req = route.request
+        parts = urlsplit(req.url)
+        if parts.netloc != urlsplit(BASE).netloc or parts.path not in ('/static/style.css', path):
+            errors.append('unexpected request')
+            return route.abort()
+        values = {'User-Agent': agent, 'Accept-Language': 'tr'}
+        if req.method == 'POST':
+            assert not parts.query and req.headers['origin'] == BASE
+            values.update({'Origin': BASE, 'X-CSRF-Token': req.headers['x-csrf-token']})
+            body = req.post_data_json
+            posts.append(body.get('action', 'issue'))
+            assert 'password' not in body
+            response = client.post(path, headers=values, json=body, base_url=BASE)
+        else:
+            response = client.open(parts.path + '?' + parts.query, base_url=BASE,
+                                   method=req.method, headers=values)
+        route.fulfill(status=response.status_code, headers=dict(response.headers), body=response.data)
+
+    page = mobile_browser.new_page(viewport={'width': width, 'height': 820}, user_agent=agent,
+                                   is_mobile=True, has_touch=True)
+    page.set_default_timeout(7000)
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.route('**/*', serve)
+    try:
+        page.goto(BASE + path + '?client=cisco')
+        assert page.locator('#device-password,#setup-password').count() == 0
+        assert page.locator('#device-user').input_value() == 'alice'
+        page.locator('#device-form button').click()
+        page.locator('#device-result').wait_for(state='visible')
+        page.locator('#phone-restore:enabled').wait_for(state='attached')
+        pin = page.locator('#device-export').input_value()
+        assert len(pin) >= 16 and page.locator('button[data-copy="device-export"]').is_visible()
+        assert page.locator('#phone-open').get_attribute('href').startswith('anyconnect:import?type=pkcs12')
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+        page.reload()
+        assert page.locator('#device-add-node').get_attribute('data-profile').startswith('alice ')
+        assert page.locator('#setup-cisco-target strong').inner_text() == TWO
+        page.locator('#phone-wizard summary').first.click()
+        page.locator('#phone-restore').click()
+        page.locator('#device-result').wait_for(state='visible')
+        assert page.locator('#device-export').input_value() == pin
+        assert posts == ['issue', 'restore'] and not errors
+        version = h.device_generation(row, h.users_list()['alice'])
+        assert len(h.device_store().list_devices('alice', version)) == 1
+    finally:
+        page.close()

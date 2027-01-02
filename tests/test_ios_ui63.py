@@ -54,6 +54,7 @@ def test_private_ios_chooses_stable_authorized_servers(assigned, agent, app, req
     query = dict(op='customer_setup', token=TOKEN, include_usage=False, prefer_stable_ios=True)
     if app == 'oneconnect':
         query['skip_web_login'] = True
+        query['other_client'] = True
     web.helper.assert_called_once_with(query)
     actions = IOSActions(page)
     if app == 'oneconnect':
