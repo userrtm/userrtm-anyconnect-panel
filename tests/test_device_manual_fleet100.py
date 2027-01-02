@@ -181,3 +181,59 @@ def test_previous_agent_can_receive_one_confirmed_order_and_report_partial_progr
     assert current['ready'] and current['activation']['ready'] == 1
     assert not current['until'] and not current['activation']['scheduled']
     assert [s.restarts for s in lab.services] == [0, 1, 0, 0]
+
+
+@pytest.mark.parametrize('which', ['config', 'inventory', 'transition'])
+def test_local_review_returns_only_safe_failure_code(manual, which):
+    h = manual.h
+    if which == 'config':
+        h.CONFIG.write_text('ca-cert = /private/other.pem\n' + h.CONFIG.read_text())
+    elif which == 'inventory':
+        manual.rows[0].append({'ID': 338, 'State': 'unknown', 'Username': 'not-for-export'})
+    else:
+        h._local_transition_blocked = lambda: True
+    targets = manual.operation()['activation']['targets']
+    reply = manual.operation('preview', status=400, index=0, targets=targets)
+    code = 'device_local_' + which
+    assert reply == dict(code=code, error=code)
+    assert not h._activation_file().exists() and not any(s.launches for s in manual.services)
+
+
+@pytest.mark.parametrize('changed', [False, 'advance', 'closed'])
+def test_local_hub_pending_connections_and_legacy_settings(manual, tmp_path, monkeypatch, changed):
+    from pathlib import Path
+    from test_device_gateway98 import load, _STOCK_HUB, _STOCK_DOMAINS
+    h = manual.h
+    text = load('tunnel-hub').vhost_config(_STOCK_HUB, _STOCK_DOMAINS)
+    h.CONFIG.write_text('tcp-port = 443\nudp-port = 443\n' + text)
+    original = h.CONFIG.read_bytes()
+    proc = tmp_path / 'proc'
+    task = proc / '923'
+    task.mkdir(parents=True)
+    (task / 'cgroup').write_text('0::/system.slice/ocserv.service\n')
+    (task / 'stat').write_text('923 (worker) S ' + '1 ' * 18 + '665400')
+    manual.rows[0].append({'ID': 923, 'State': 'pre-auth'})
+    read = Path.read_bytes
+
+    def redirect(path):
+        if path.parent == Path('/proc/923'):
+            return read(task / path.name)
+        return read(path)
+
+    monkeypatch.setattr(Path, 'read_bytes', redirect)
+    before = protected_files(manual)
+    req = manual.preview(0)
+    assert req['sessions'] == 2 and req['interrupt'] and h.CONFIG.read_bytes() == original
+    manual.operation('now', **req)
+    unit, = manual.services[0].launches
+    if changed == 'closed':
+        (task / 'stat').unlink()
+    elif changed:
+        manual.rows[0][-1]['State'] = 'auth'
+    assert h.run_local_activation(unit[-1]) == ('waiting' if changed else 'ready')
+    assert [s.restarts for s in manual.services] == [int(not changed), 0, 0, 0]
+    assert protected_files(manual) == before
+    if changed:
+        assert h.CONFIG.read_bytes() == original
+    else:
+        assert h.CONFIG.read_text().count('enable-auth = "certificate"') == 8

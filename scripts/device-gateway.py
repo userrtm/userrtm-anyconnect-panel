@@ -106,6 +106,12 @@ def _settings(directory):
             'cert-user-oid': '2.5.4.3', 'cert-group-oid': '2.5.4.11'}
 
 
+# Dormant distribution defaults left by password-only installations. Never
+# import these as device issuers, merge with a custom CA or change server TLS.
+_UBUNTU_DEFAULTS = {'ca-cert': '/etc/ssl/certs/ssl-cert-snakeoil.pem',
+                    'cert-user-oid': '0.9.2342.19200300.100.1.1'}
+
+
 def prepare_config(text, directory, *, enabled):
     """Update the global policy and only the hub's managed copies of it."""
     policy = _settings(directory)
@@ -130,6 +136,8 @@ def prepare_config(text, directory, *, enabled):
         key, sep, value = stripped.partition('=')
         key = key.strip().lower()
         require(sep and key not in UNMANAGED)
+        if '_' in key:
+            require(key.replace('_', '-') not in UNMANAGED.union(POLICY))
         if key in {*POLICY, 'auth', 'connect-script', 'disconnect-script'}:
             require(key not in sections[-1])
             sections[-1][key] = (i, value.strip())
@@ -140,6 +148,12 @@ def prepare_config(text, directory, *, enabled):
     for hook in ('connect-script', 'disconnect-script'):
         require(original.get(hook, (None, None))[1] == HOOK)
     active = original.get('ca-cert', (None, None))[1] == policy['ca-cert']
+    expected = policy if active else {}
+    if (not active and original.get('auth', (None, None))[1] == '"plain[passwd=/etc/ocserv/ocpasswd]"'
+            and original.get('ca-cert', (None, None))[1] == _UBUNTU_DEFAULTS['ca-cert']):
+        # Require the complete, identical inactive pair on the hub and every
+        # managed vhost. Replacement is staged and rolled back by apply_gateway.
+        expected = _UBUNTU_DEFAULTS
     insert = set()
     for section in sections:
         auth_index, auth = section.get('auth', (None, None))
@@ -147,7 +161,7 @@ def prepare_config(text, directory, *, enabled):
         if section is not original:
             require('connect-script' not in section and 'disconnect-script' not in section)
         present = {key: pair[1] for key, pair in section.items() if key in policy}
-        require(present == (policy if active else {}))
+        require(present == expected)
         insert.add(auth_index)
     if active == enabled:
         return text
@@ -227,36 +241,67 @@ def _connection_start(row, now):
     return ('raw', raw) if raw is not None else ('minute', minute)
 
 
-def activation_inventory(rows):
-    """Bind explicit service interruption consent to the exact connected workers."""
+def _pending_worker(pid):
+    """Identify a local worker even before occtl can report a username or VPN start."""
+    require(pid > 1)
+    proc = Path('/proc') / str(pid)
+    try:
+        # occtl's worker ID is a PID. Only accept live processes in this
+        # service. Check the kernel birth time as well to catch PID reuse.
+        def birth():
+            raw = (proc / 'stat').read_bytes()
+            fields = raw.rsplit(b') ', 1)[1].split()
+            require(raw.startswith(str(pid).encode() + b' (') and fields[0] not in (b'Z', b'X', b'x'))
+            require(fields[19].isdigit() and int(fields[19]) > 0)
+            return int(fields[19])
+        started = birth()
+        groups = (proc / 'cgroup').read_bytes().splitlines()
+        require(any(line.endswith(b'/ocserv.service') for line in groups))
+        require(birth() == started)
+        return started
+    except (FileNotFoundError, ProcessLookupError):
+        raise ProcessLookupError('VPN worker departed.') from None
+    except (OSError, IndexError):
+        raise ValueError('VPN worker identity unavailable.') from None
+
+
+def activation_inventory(rows, *, local=False):
+    """Count every reviewed worker. State transitions invalidate consent."""
     require(isinstance(rows, list) and len(rows) <= 1_000_000)
     workers = {}
     now = int(time.time())
     for row in rows:
-        require(isinstance(row, dict) and row.get('State') == 'connected')
-        name = row.get('Username')
-        require(isinstance(name, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', name))
+        require(isinstance(row, dict))
         worker = _session_number(row.get('ID'), 2**31 - 1)
         require(worker not in workers)
-        workers[worker] = (name, _connection_start(row, now))
+        state, name = row.get('State'), row.get('Username')
+        if local and state in ('pre-auth', 'auth'):
+            # No authenticated account yet. Bind the state and any supplied
+            # name to the live worker. Never skip this row or treat it as idle.
+            require(name is None or isinstance(name, str) and len(name) <= 128)
+            workers[worker] = (state, name, _pending_worker(worker))
+        else:
+            require(state == 'connected')
+            require(isinstance(name, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', name))
+            workers[worker] = (name, _connection_start(row, now))
     payload = json.dumps(sorted(workers.items()), separators=(',', ':')).encode('ascii')
     return {'count': len(workers), 'stamp': hashlib.sha256(payload).hexdigest()}
 
 
-def _check_sessions(command, confirmed):
+def _check_sessions(command, confirmed, *, local=False):
     result = command('occtl', '--json', 'show', 'users', timeout=3)
     if result.returncode:
         raise RuntimeError('VPN session inventory unavailable.')
     rows = json.loads(result.stdout)
     if confirmed is not None:
-        if activation_inventory(rows) != confirmed:
+        if activation_inventory(rows, local=local) != confirmed:
             raise RuntimeError('VPN sessions changed. Check active sessions again.')
     elif rows != []:
         raise RuntimeError('VPN sessions still active. Wait for an empty session list.')
 
 
 def apply_gateway(bundle, *, config_path, directory, command, admission,
-                  allow_restart=False, gate=None, health=None, confirmed=None):
+                  allow_restart=False, gate=None, health=None, confirmed=None, local=False):
     """A first enable requires idle or individually confirmed active sessions.
     Removal still requires idle. Timer calls can replace public CAs using HUP.
     A revoked group is also refused by the online gate, even for cached TLS."""
@@ -311,7 +356,7 @@ def apply_gateway(bundle, *, config_path, directory, command, admission,
         if transition:
             lock = stack.enter_context(Path(gate).open('a'))
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            _check_sessions(command, confirmed)
+            _check_sessions(command, confirmed, local=local)
         command('systemctl', 'is-active', '--quiet', SERVICE, timeout=3)
         require(config_path.read_bytes() == old)
         with tempfile.TemporaryDirectory(dir=directory) as folder:
@@ -322,7 +367,7 @@ def apply_gateway(bundle, *, config_path, directory, command, admission,
             staged.write_bytes(candidate.replace(str(target).encode(), str(scratch / CA_FILE).encode()))
             command('ocserv', '-t', '-c', str(staged), timeout=8)
         if transition:
-            _check_sessions(command, confirmed)
+            _check_sessions(command, confirmed, local=local)
         require(config_path.read_bytes() == old)
 
         def activate():

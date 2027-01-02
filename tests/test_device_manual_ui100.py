@@ -25,6 +25,9 @@ def manual(panel):
         body = route.request.post_data_json
         calls.append(body)
         if body['action'] == 'preview':
+            if 'code' in patch:
+                return route.fulfill(status=patch.get('status', 400),
+                                     json={'code': patch['code'], 'error': 'private details'})
             i = body['index']
             preview = dict(name=plan['names'][i], sessions=3 if i else 0, proof=PROOF,
                            sampled=int(time.time()), remote=bool(i))
@@ -74,6 +77,7 @@ def test_manual_busy_node_named_two_confirmations_and_cancel(manual):
         pw.expect(v.action).to_be_visible()
         assert v.plan['names'][1] in v.action.inner_text() and '3' in v.action.inner_text()
         assert 'VPN' in v.action.inner_text() and '60' in v.action.inner_text()
+        assert v.page.evaluate("t('deviceLocalReview106')") not in v.action.inner_text()
         assert not v.action.locator('img').count() and PROOF not in v.action.inner_text()
         assert v.calls[-1] == dict(action='preview', expected_profile=PROFILE, targets=PIN, index=1)
         v.submit.click()
@@ -100,6 +104,52 @@ def test_manual_busy_node_named_two_confirmations_and_cancel(manual):
                         proof=PROOF, sampled=call['sampled'], interrupt=True)
     assert not v.content.get_by_role('button', name='10 dakikalık izin ver', exact=True).count()
     assert v.now.count() == 0
+
+
+def test_local_preview_accounts_for_sign_ins_and_changes_in_every_language(manual):
+    v = manual
+    v.patch.update(sessions=4)
+    hints = {'tr': ('Giriş yapmaya', 'iptal edilir'), 'en': ('signing in', 'Any session change'),
+             'ru': ('входит в систему', 'отменит активацию'), 'tk': ('ulgama girýänler', 'ýatyrylýar')}
+    for lang in LABELS:
+        v.page.evaluate('lang=>{ language=lang; applyLanguage(); }', lang)
+        v.show()
+        v.now.first.click()
+        for fragment in ('Ana VPN', '4', '60', *hints[lang]):
+            pw.expect(v.action).to_contain_text(fragment)
+        assert v.action.evaluate('el=>el.scrollWidth <= el.clientWidth')
+        v.cancel.click()
+        pw.expect(v.now.first).to_be_enabled()
+        v.close.click()
+        pw.expect(v.box).to_be_hidden()
+    assert {call['action'] for call in v.calls} == {'list', 'preview'}
+
+
+def test_local_preview_errors_show_only_known_localized_reasons(manual):
+    v = manual
+    error = v.box.locator('#device-login-error')
+    hints = {'tr': ('değiştirilmedi', 'oturum sayısı', 'bakım'),
+             'en': ('unchanged', 'session count', 'Maintenance'),
+             'ru': ('без изменений', 'сеансов', 'обслуживание'),
+             'tk': ('üýtgedilmedi', 'seanslaryň sanyny', 'tehniki hyzmat')}
+    for lang in LABELS:
+        v.page.evaluate('lang=>{ language=lang; applyLanguage(); }', lang)
+        v.show()
+        for reason, fragment in zip(('config', 'inventory', 'transition'), hints[lang]):
+            v.patch.update(code='device_local_' + reason, status=400)
+            v.now.first.click()
+            pw.expect(error).to_contain_text(fragment)
+            assert 'private details' not in error.inner_text()
+            assert not v.action.is_visible()
+            assert v.box.evaluate('el=>el.scrollWidth <= el.clientWidth')
+        for code, status in (('device_local_config', 500), ('device_local_unknown', 400)):
+            v.patch.update(code=code, status=status)
+            v.now.first.click()
+            pw.expect(v.now.first).to_be_enabled()
+            pw.expect(error).to_have_text(v.page.evaluate("t('deviceRetry100')"))
+        v.close.click()
+        pw.expect(v.box).to_be_hidden()
+    assert {call['action'] for call in v.calls} == {'list', 'preview'}
 
 
 def test_idle_preview_single_request_and_list_only_polling(manual):

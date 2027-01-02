@@ -71,7 +71,7 @@ def load_node():
         # The managed tools are symlinks into the current immutable release.
         trusted(path.parent.resolve(strict=True), directory=True)
         trusted(path.resolve(strict=True))
-    require(VERSION.read_text().strip() == '1.8.105' and b'engine-admission.lock' in AGENT.read_bytes())
+    require(VERSION.read_text().strip() == '1.8.106' and b'engine-admission.lock' in AGENT.read_bytes())
     node = json.loads(NODE.read_bytes())
     require(isinstance(node, dict) and node.get('admission') is True
             and not any(node.get(key) for key in ('staged', 'reenroll', 'next_host'))
