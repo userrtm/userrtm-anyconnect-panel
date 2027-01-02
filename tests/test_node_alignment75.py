@@ -23,7 +23,7 @@ def fixture(h):
 def heartbeat(h, node, engine=OTHER, status=None):
     before = h.load_nodes()['nodes'][node['id']]
     return call(h, 'sync_node', key=node['key'], revision=before['revision'],
-                checks={'admission': True, 'engine': engine}, version='1.8.104', vpn_ready=True,
+                checks={'admission': True, 'engine': engine}, version='1.8.105', vpn_ready=True,
                 certificate_expires=int(time.time()) + 5000, engine_status=status)
 
 
@@ -40,7 +40,7 @@ def test_one_node_alignment_requires_fresh_runtime_evidence(hub):
     with pytest.raises(ValueError, match='busy'):
         call(h, 'node_align_engine', id=key)
     with pytest.raises(ValueError, match='busy'):
-        call(h, 'queue_node_update', id=key, version='1.8.104')
+        call(h, 'queue_node_update', id=key, version='1.8.105')
     job = heartbeat(h, node)['engine_job']
     assert set(job) == {'id', 'build', 'deadline'} and job['build'] == BASE['build']
     assert not heartbeat(h, node).get('engine_job')
@@ -103,7 +103,7 @@ def agent(tmp_path):
     a.SNAPSHOT = tmp_path / 'snapshot.json'
     a.ENGINE_LOCK = tmp_path / 'install.lock'
     a.NODE_VERSION = tmp_path / 'VERSION'
-    a.NODE_VERSION.write_text('1.8.104')
+    a.NODE_VERSION.write_text('1.8.105')
     a.command = Mock()
     a.has_admission_hooks = lambda: True
     return a
@@ -153,7 +153,7 @@ def test_unavailable_platform_never_launches_downloads_or_activates(agent, tmp_p
     agent.runpy.run_path.assert_not_called()
     fetch = Mock()
     with pytest.raises(ValueError):
-        agent.download_engines({'api_json': fetch}, '1.8.104', 'a' * 40, tmp_path / 'dest', target)
+        agent.download_engines({'api_json': fetch}, '1.8.105', 'a' * 40, tmp_path / 'dest', target)
     fetch.assert_not_called()
 
 
@@ -163,10 +163,10 @@ def test_engine_selection_requires_pinned_release_and_digest(agent, tmp_path, ch
     revision = 'a' * 40
     name = f'ocserv-1.6.1-{target}-amd64-{revision}.tar.gz'
     data = b'fixture'
-    url = f'https://github.com/x/y/releases/download/v1.8.104/{name}'
+    url = f'https://github.com/x/y/releases/download/v1.8.105/{name}'
     metadata = dict(name=name, digest='sha256:' + hashlib.sha256(data).hexdigest(),
                     browser_download_url=url, size=len(data), state='uploaded')
-    release = dict(tag_name='v1.8.104', target_commitish=revision, assets=[metadata], prerelease=False, draft=False)
+    release = dict(tag_name='v1.8.105', target_commitish=revision, assets=[metadata], prerelease=False, draft=False)
     if change == 'digest':
         metadata.pop('digest')
     if change == 'size':
@@ -181,7 +181,7 @@ def test_engine_selection_requires_pinned_release_and_digest(agent, tmp_path, ch
     opener.return_value.open.return_value = io.BytesIO(data)
     dest = tmp_path / 'dest'
     def fetch():
-        agent.download_engines({'REPO': 'x/y', 'api_json': lambda path: release}, '1.8.104', revision, dest, target)
+        agent.download_engines({'REPO': 'x/y', 'api_json': lambda path: release}, '1.8.105', revision, dest, target)
     if change == 'none':
         fetch()
         assert dest.read_bytes() == data
@@ -212,7 +212,7 @@ def wait_for_idle(h, node):
 def idle_report(h, node, sessions=0, engine=OTHER):
     return call(h, 'sync_node', key=node['key'], revision=h.load_nodes()['nodes'][node['id']]['revision'],
                 checks={'admission': True, 'engine': engine, 'engine_platform': 'ubuntu22'},
-                version='1.8.104', vpn_ready=True, telemetry={'sessions': sessions},
+                version='1.8.105', vpn_ready=True, telemetry={'sessions': sessions},
                 certificate_expires=int(time.time()) + 5000)
 
 
@@ -291,7 +291,7 @@ def test_staging_barriers_and_platform_selection(agent, tmp_path, step, target):
     active = Mock(return_value='installed')
     switch = dict(prefix=lambda b: tmp_path / 'absent', Busy=Busy,
                   idle=Mock(side_effect=Busy if step == 'busy' else None), activate=active)
-    release = dict(update_candidate=check('release', ('1.8.104','0'*40)), fetch_release=Mock())
+    release = dict(update_candidate=check('release', ('1.8.105','0'*40)), fetch_release=Mock())
     agent.runpy = Mock()
     agent.runpy.run_path.side_effect = [release, switch, dict(stage=check('stage'))]
     agent.download_engines = Mock(side_effect=check('download'))

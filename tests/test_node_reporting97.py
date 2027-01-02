@@ -15,7 +15,7 @@ from test_node_settings86 import current, view, fleet, panel, setup, fingerprint
 
 CHECKS = dict(listener_probe=True, tcp=True, udp=True, session_limit=253,
               pool_checked=True, pool_slots=253, pool_id='a'*16, client_limit=1024)
-TARGET = '1.8.104'
+TARGET = '1.8.105'
 
 
 @pytest.mark.parametrize('action', ['replace', 'address'])

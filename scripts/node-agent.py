@@ -299,7 +299,7 @@ def listener_status(port, protocol, pid=None):
                    for name, owner in group) for group in owners)
 
 
-def vpn_listeners(port):
+def vpn_listeners(port, *, observed=None):
     try:
         unit = command('systemctl', 'show', '-p', 'ActiveState', '-p', 'MainPID',
                        'ocserv.service', check=False, timeout=2)
@@ -312,6 +312,15 @@ def vpn_listeners(port):
     pid = fields.get('MainPID', '')
     if not re.fullmatch(r'[1-9][0-9]{0,9}', pid) or pid == '1':
         return None, None
+    if observed is not None:
+        # Keep this evidence local. A daemon can restart while the node's
+        # account lease remains valid. PID reuse must invalidate it too.
+        try:
+            start = (Path('/proc') / pid / 'stat').read_bytes().rsplit(b') ', 1)[1].split()[19]
+            if start.isdigit():
+                observed['_device_process'] = pid + ':' + start.decode('ascii')
+        except (OSError, IndexError):
+            pass
     return listener_status(port, 'tcp', pid), listener_status(port, 'udp', pid)
 
 
@@ -337,14 +346,15 @@ def local_health(config):
     except (OSError, ValueError):
         expires = 0
     nat = command('/usr/local/sbin/ocserv-nat', '--check', check=False, timeout=6)
-    tcp, udp = vpn_listeners(config['port'])
+    observed = {'_device_process': None}
+    tcp, udp = vpn_listeners(config['port'], observed=observed)
     config_text = OCSERV.read_text()
     routes = re.findall(r'(?m)^\s*route\s*=\s*([^#\s]+)', config_text)
     network_checks = {'forwarding': Path('/proc/sys/net/ipv4/ip_forward').read_text().strip() == '1',
                       'routing': not routes or 'default' in routes or '0.0.0.0/0' in routes,
                       'nat': nat.returncode == 0, 'tcp': connected and tcp, 'udp': udp}
     recovery_checks = runpy.run_path(TRAFFIC)['recovery_checks'](config_text)
-    return {'certificate_expires': expires,
+    return {**observed, 'certificate_expires': expires,
             'setup': {'host': config.get('next_host', config['host']), 'fingerprint': fingerprint},
             'vpn_ready': bool(expires) and all(network_checks.values()),
             'checks': {'listener_probe': True, **network_checks, **recovery_checks,
@@ -963,7 +973,7 @@ def accept_engine(job, config):
             or job['build'] not in ENGINE_BUILDS or type(job['deadline']) is not int
             or not 0 < job['deadline'] - time.time() <= 180 or config.get('admission') is not True
             or config.get('next_host') or config.get('staged') or not has_admission_hooks()
-            or NODE_VERSION.read_text().strip() != '1.8.104'):
+            or NODE_VERSION.read_text().strip() != '1.8.105'):
         return
     run_id = job['id']
     if engine_state().get('engine_status', {}).get('id') == run_id:
@@ -1045,7 +1055,7 @@ def prepare_and_align(build, directory, deadline):
     try:
         updater = runpy.run_path(str(NODE_VERSION.with_name('update_panel.py')))
         version, revision = updater['update_candidate']()
-        if version != '1.8.104' or NODE_VERSION.read_text().strip() != version:
+        if version != '1.8.105' or NODE_VERSION.read_text().strip() != version:
             raise ValueError('Node release changed.')
         updater['fetch_release'](version, revision, directory, files=ENGINE_FILES)
         scripts = directory / 'scripts'
@@ -1169,7 +1179,47 @@ def device_enabled():
     return OCSERV.is_file() and str(OCSERV.parent / 'userrtm-devices/device-ca.pem') in OCSERV.read_text()
 
 
-def apply_device_trust(config, bundle, *, manual=False, gateway_command=None, confirmed=None):
+
+BOOT_ID = Path('/proc/sys/kernel/random/boot_id')
+
+
+def device_material(config, process):
+    # The public digest must match the exact, bounded CA bytes installed by
+    # the gateway. The private binding must never be part of a heartbeat.
+    if process is None or read_json(CONFIG, {}) != config:
+        raise ValueError('Unverified device process or node registration.')
+    module = device_gateway_module()
+    directory = OCSERV.parent / 'userrtm-devices'
+    ca = directory / 'device-ca.pem'
+    if not device_private(directory, folder=True) or not device_private(ca):
+        raise ValueError('Untrusted device CA file.')
+    with ca.open('rb') as stream:
+        data = stream.read(module['MAX_PEM_BYTES'] + 1)
+    if not 0 < len(data) <= module['MAX_PEM_BYTES']:
+        raise ValueError('Invalid device CA size.')
+    digest = hashlib.sha256(data).hexdigest()
+    binding = [process, BOOT_ID.read_text().strip(), digest,
+               hashlib.sha256(CONFIG.read_bytes()).hexdigest(),
+               hashlib.sha256(OCSERV.read_bytes()).hexdigest()]
+    return digest, hashlib.sha256(json.dumps(binding).encode()).hexdigest()
+
+
+def applied_device_digest(config, snapshot, process):
+    if (not snapshot.get('device_groups') or snapshot.get('device_gateway') != 'ready'
+            or snapshot.get('deadline', 0) <= boot_seconds() or config.get('admission') is not True
+            or any(config.get(k) for k in ('staged', 'reenroll', 'next_host', 'previous_pair'))):
+        return None
+    try:
+        digest, binding = device_material(config, process)
+    except (OSError, TypeError, ValueError, KeyError, ImportError, RuntimeError):
+        return None
+    if digest == snapshot.get('device_trust_digest') and binding == snapshot.get('device_trust_binding'):
+        return digest
+    return None
+
+
+def apply_device_trust(config, bundle, *, manual=False, gateway_command=None, confirmed=None,
+                       proven=None, process=''):
     """The sync lock is held. Do not wait behind ACME or a domain change."""
     if confirmed is not None and (not manual or gateway_command is None or bundle is None):
         raise ValueError('A busy transition requires a confirmed activation job.')
@@ -1192,9 +1242,15 @@ def apply_device_trust(config, bundle, *, manual=False, gateway_command=None, co
             raise ValueError('Device login requires a stable node and online account checks.')
         module = device_gateway_module()
 
+        applied = False
+
         def healthy():
+            nonlocal applied, process
             if gateway_command is None:
-                return local_health(config).get('vpn_ready') is True
+                health = local_health(config)
+                process = health.get('_device_process', '')
+                applied = health.get('vpn_ready') is True
+                return applied
             # A newly started service can be active just before its sockets
             # listen. Retry quick failures only on the detached path.
             stop = time.monotonic() + 3
@@ -1217,7 +1273,26 @@ def apply_device_trust(config, bundle, *, manual=False, gateway_command=None, co
             health=healthy, **({'confirmed': confirmed} if confirmed is not None else {}))
         if state != 'ready':
             return {}
-        return {'device_gateway': 'ready', 'device_groups': sorted(module['validated_groups'](bundle))}
+        groups = sorted(module['validated_groups'](bundle))
+        devices = {'device_gateway': 'ready', 'device_groups': groups}
+        if groups:
+            expected = hashlib.sha256(bundle['ca'].encode('ascii')).hexdigest()
+            # A matching file alone may be left behind by a killed worker
+            # between the atomic write and the HUP. Re-validate and reload
+            # it once on missing proof, never restart an active gateway.
+            if not applied and proven != expected:
+                if process is None:
+                    raise RuntimeError('Unconfirmed device service.')
+                command('ocserv', '-t', '-c', str(OCSERV), timeout=8)
+                command('systemctl', 'kill', '--kill-who=main', '--signal=HUP', 'ocserv.service', timeout=5)
+                command('systemctl', 'is-active', '--quiet', 'ocserv.service', timeout=3)
+                if not healthy():
+                    raise RuntimeError('Device gateway reload not confirmed.')
+            digest, binding = device_material(config, process)
+            if digest != expected:
+                raise RuntimeError('Device CA file differs from the accepted bundle.')
+            devices.update(device_trust_digest=digest, device_trust_binding=binding)
+        return devices
 
 
 def disable_device_login():
@@ -1230,6 +1305,8 @@ def disable_device_login():
         if snapshot:
             snapshot.pop('device_groups', None)
             snapshot.pop('device_gateway', None)
+            snapshot.pop('device_trust_digest', None)
+            snapshot.pop('device_trust_binding', None)
             write_json(SNAPSHOT, snapshot)
         apply_device_trust(read_json(CONFIG, {}), None, manual=True)
 
@@ -1267,7 +1344,7 @@ def device_idle_binding(config, *, staged=False):
     # VPN settings without copying the node key or customer data to the job.
     if read_json(CONFIG, {}) != config:
         raise ValueError('Node registration changed.')
-    paths = (CONFIG, SNAPSHOT, NODE_VERSION)
+    paths = (CONFIG, SNAPSHOT, NODE_VERSION, BOOT_ID)
     if not staged:
         paths += (OCSERV,)
     return [hashlib.sha256(path.read_bytes()).hexdigest() for path in paths]
@@ -1353,9 +1430,33 @@ def report_device_failure(config, checks):
         pass
 
 
-def queue_idle_device(config, report, reply, snapshot, refreshed):
+def take_idle_ticket():
+    # Always invalidate a previous ticket before doing any work. A failed
+    # sync cannot leave it installed. Explicit orders retain cancel-on-sync.
+    path = RUNTIME / 'device-idle.json'
+    try:
+        if device_private(path) and path.stat().st_size <= 4096:
+            item = read_json(path, {})
+            if (isinstance(item, dict) and set(item) == {'order', 'at', 'binding'}
+                    and isinstance(item['order'], dict) and 'confirmed' not in item['order']
+                    and type(item['at']) in (int, float)):
+                return item
+    except (OSError, ValueError, RecursionError):
+        pass
+    finally:
+        path.unlink(missing_ok=True)
+    return None
+
+
+def queue_idle_device(config, report, reply, snapshot, refreshed, prior=None):
     """Run only at the end of an ordinary, stable sync, under its lock."""
     order = reply.get('device_activation')
+    holding = 'device_activation_hold' in reply
+    if holding:
+        if (order or not prior or not reply['device_activation_hold']
+                or prior['order'].get('id') != reply['device_activation_hold']):
+            return
+        order = prior['order']
     sessions = (report.get('telemetry') or {}).get('sessions')
     if (not valid_device_order(order, config) or not device_private(RUNTIME, folder=True)
             or report.get('vpn_ready') is not True or report['checks'].get('admission') is not True
@@ -1377,7 +1478,16 @@ def queue_idle_device(config, report, reply, snapshot, refreshed):
     # trusts no device. Real issuers arrive on the next authenticated sync.
     device_gateway_module()['validated_groups'](reply['device_trust'])
     ticket = RUNTIME / 'device-idle.json'
-    write_json(ticket, {'order': order, 'at': boot_seconds(), 'binding': device_idle_binding(config)})
+    binding = device_idle_binding(config)
+    if holding:
+        # Only the lease in the snapshot may advance. Compare the original
+        # snapshot before sync and require the remaining files to still match.
+        now = boot_seconds()
+        previous = prior['binding']
+        if (now - 45 < prior['at'] <= now and previous[:1] + previous[2:] == binding[:1] + binding[2:]):
+            write_json(ticket, dict(prior, binding=binding))
+        return  # never spawn another worker or extend either expiry
+    write_json(ticket, {'order': order, 'at': boot_seconds(), 'binding': binding})
     try:
         command('systemd-run', '--quiet', '--collect', '--no-block', '--unit=userrtm-device-node',
                 '--property=UMask=0077', '--property=RuntimeMaxSec=300', '--property=Restart=no',
@@ -1417,15 +1527,16 @@ def activate_idle_device():
 
         def fresh():
             now = boot_seconds()
-            return valid_device_order(order, config) and now - 45 < job['at'] <= now
+            deadline = read_json(SNAPSHOT, {}).get('deadline', 0)
+            return (valid_device_order(order, config) and now - 45 < job['at'] <= now
+                    and type(deadline) in (float, int) and now + 330 <= deadline <= now + LEASE_SECONDS)
 
         if not fresh() or device_attempt_blocked(order):
             return
         confirmed = order.get('confirmed')
         if (job['binding'] != device_idle_binding(config) or device_enabled() or not device_sessions_match(confirmed)
                 or local_health(config).get('vpn_ready') is not True or read_json(REVOCATIONS, [])
-                or not fresh()
-                or read_json(SNAPSHOT, {}).get('deadline', 0) - boot_seconds() < 330):
+                or not fresh()):
             return
         fenced = False
 
@@ -1470,8 +1581,7 @@ def synchronize(*, enable_devices=False):
     with sync_lock(defer_activation=not enable_devices) as acquired:
         if not acquired:
             return
-        # A newer heartbeat (even a failed one) invalidates an unclaimed job.
-        (RUNTIME / 'device-idle.json').unlink(missing_ok=True)
+        previous_ticket = take_idle_ticket()
         if OCSERV.is_file():
             try:
                 repair_transport(if_needed=True)
@@ -1479,6 +1589,12 @@ def synchronize(*, enable_devices=False):
                 print(f'VPN recovery settings could not be applied: {error}', file=sys.stderr)
         config = read_json(CONFIG, {})
         registration = config.copy()
+        if previous_ticket:
+            try:
+                if previous_ticket['binding'] != device_idle_binding(config):
+                    previous_ticket = None
+            except (ValueError, OSError):
+                previous_ticket = None
         snapshot = read_json(SNAPSHOT, {})
         guarded_refresh = False
         if snapshot.get('deadline', 0) <= boot_seconds():
@@ -1494,6 +1610,7 @@ def synchronize(*, enable_devices=False):
         else:
             apply_accounts(snapshot.get('accounts', {}))
         health, checks = heartbeat_health(config)
+        process = health.pop('_device_process', '')
         update = report_update()
         host = host_platform()
         sample = collect_node_report()
@@ -1513,6 +1630,13 @@ def synchronize(*, enable_devices=False):
             device_status = 'pending'
         elif enabled:
             device_status = 'ready' if not interrupted and snapshot.get('device_gateway') == 'ready' else 'error'
+        report['checks']['device_trust_capable'] = True
+        report['checks'].pop('device_trust_digest', None)
+        proven = None
+        if device_status == 'ready' and snapshot.get('device_groups'):
+            proven = applied_device_digest(config, snapshot, process)
+            if not proven:
+                device_status = 'error'
         report['checks']['device_gateway'] = device_status
         if device_status == 'off' and report['checks']['admission'] and config.get('admission') is True:
             report_device_inventory(report)
@@ -1541,6 +1665,8 @@ def synchronize(*, enable_devices=False):
                 report['checks']['admission'] = False
             elif report['checks']['admission']:
                 report['checks']['initial_workers'] = workers
+        if proven and report.get('vpn_ready') is True and report['checks']['admission'] is True:
+            report['checks']['device_trust_digest'] = proven
         started = boot_seconds()
         try:
             reply = sync_report(config, report)
@@ -1611,7 +1737,8 @@ def synchronize(*, enable_devices=False):
             try:
                 if enable_devices and bundle is None:
                     raise ValueError('The panel did not authorize device login on this node.')
-                devices = apply_device_trust(config, bundle, manual=enable_devices)
+                devices = apply_device_trust(config, bundle, manual=enable_devices, proven=proven,
+                                             process=process)
                 if not devices and enable_devices:
                     raise RuntimeError('Device login is not active.')
                 if enable_devices and not enabled:
@@ -1657,10 +1784,11 @@ def synchronize(*, enable_devices=False):
                 rollback_domain(config)
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                 print(f'Could not restore the previous node certificate: {error}', file=sys.stderr)
-        if (reply.get('device_activation') and device_status == 'off' and not guarded_refresh
+        if ((reply.get('device_activation') or reply.get('device_activation_hold'))
+                and device_status == 'off' and not guarded_refresh
                 and config == registration):
             try:
-                queue_idle_device(config, report, reply, snapshot, refreshed)
+                queue_idle_device(config, report, reply, snapshot, refreshed, previous_ticket)
             except (OSError, ValueError, RuntimeError, TypeError, KeyError, ImportError,
                     subprocess.SubprocessError) as error:
                 print(f'Device login deferred ({type(error).__name__}).', file=sys.stderr)
